@@ -116,7 +116,7 @@ waiting … signed in as Alex
 The page names what is asking ("The atelier CLI on a laptop wants to act as you"). The code is single-use and lives ten minutes. In dev you can also sign in with your number: the host sends a code from the agent's number, in a chat where no model answers.
 
 ```sh
-atelier login +15555550100       # dev: a code is sent to the number; type it at the code: prompt
+atelier login +15555550100       # dev: a code is sent to the number; type it at the code: prompt of that same run
 atelier whoami                   # acting as Alex · at http://127.0.0.1:4350
 atelier whoami --grants          # and what you may do, in words
 atelier logout                   # end the session on the host and forget it here

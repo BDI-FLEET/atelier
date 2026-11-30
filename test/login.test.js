@@ -141,6 +141,36 @@ test('the session is kept private, per host (0600 in a 0700 folder), and never r
   } finally { await host.close() }
 })
 
+test('a code typed at the prompt goes back with what the host answered its ask with, so a host that takes a code only beside its ask signs in', async () => {
+  // a host that ties a code to its ask: the ask's answer sets a handle, and the code is taken only with that handle beside it
+  const SIGNIN = 'sg_7c1e9a3b5d2f4a6c8e0b1d3f5a7c9e2b'
+  const seen = []
+  const server = http.createServer(async (req, res) => {
+    let raw = ''
+    for await (const c of req) raw += c
+    const body = raw ? JSON.parse(raw) : {}
+    const send = (status, obj, headers = {}) => { res.writeHead(status, { 'content-type': 'application/json', ...headers }); res.end(JSON.stringify(obj)) }
+    if (req.url === '/api/login') return send(202, { sent: true }, { 'set-cookie': [`__Host-atelier_signin=${SIGNIN}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=600`] })
+    if (req.url === '/api/login/code') {
+      seen.push(req.headers.cookie ?? null)
+      if (req.headers.cookie !== `__Host-atelier_signin=${SIGNIN}` || body.code !== CODE) return send(401, { refused: 'That code was not asked for here.' })
+      return send(200, { session: SECRET, expires: '2026-10-31T12:00:00.000Z', person: { id: 'p_alex', name: 'Alex' } })
+    }
+    send(404, { refused: 'No such route.' })
+  })
+  await new Promise((r) => server.listen(0, '127.0.0.1', r))
+  const url = `http://127.0.0.1:${server.address().port}`
+  const home = tmpHome()
+  try {
+    const r = await cli(home, ['login', '--host', url, '--network', 'fake', NUMBER], { input: `${CODE}\n` })
+    assert.equal(r.code, 0, r.out)
+    assert.match(r.stdout, /signed in as Alex/)
+    assert.deepEqual(seen, [`__Host-atelier_signin=${SIGNIN}`])
+    assert.ok(!r.out.includes(SIGNIN), 'the handle must never reach the terminal')
+    assert.ok(!JSON.stringify(creds(home)).includes(SIGNIN), 'the handle is kept nowhere')
+  } finally { server.closeAllConnections(); await new Promise((r) => server.close(r)); fs.rmSync(home, { recursive: true, force: true }) }
+})
+
 test('the credentials live under XDG_CONFIG_HOME when it is set, else under ~/.config', async () => {
   const host = await fakeHost()
   const home = tmpHome()

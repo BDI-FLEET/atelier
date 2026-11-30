@@ -17,7 +17,10 @@
  *
  * With a number (for dev): the host sends a code to the number, from the
  * agent's number, in a chat where no model answers; you type it at the
- * `code:` prompt (or pass --code).
+ * `code:` prompt, and it goes back beside what the host answered the ask
+ * with, held for that one call and kept nowhere: a host may take a code
+ * only from the one that asked for it. --code skips the ask, so it signs in
+ * only on a host that takes a code by itself.
  *
  * Either way the session the host answers with is kept in
  * ~/.config/atelier/credentials, one entry per host. The default host stays
@@ -45,7 +48,7 @@ const SPEC = {
     { flag: '--plain', help: 'the words only: no colour, no picture (also when the output is no terminal)' },
     HOST,
     { flag: '--network', value: 'name', help: 'the network the code goes through (default: the one used last on this host, else signal)' },
-    { flag: '--code', value: 'code', help: 'the code, without the prompt' },
+    { flag: '--code', value: 'code', help: 'the code, without the ask or the prompt: only where the host takes a code by itself' },
   ],
   most: 1,
 };
@@ -61,11 +64,13 @@ const host = resolveHost(opts.host);
 if (!number) await activate();
 network = network || process.env.ATELIER_NETWORK || sessionFor(readCredentials(), host)?.network || 'signal';
 
-// --code means the code was already sent (an earlier `atelier login`, or the fake network in a test): verify only
+// --code means the code was already sent (the fake network in a test): verify only, with nothing of an ask beside it
+let asking = '';
 if (!code) {
   const asked = await askHost(host, 'POST', '/api/login', { body: { network, number } });
   if (asked.status === 0) fail(unreachable(host), 1);
   if (asked.status < 200 || asked.status >= 300) fail(sentenceOf(asked, `the host at ${host} sent no code (${asked.status})`), 1);
+  asking = asked.cookies;
   console.log(`\n  a code was sent to ${number}, from the host, in a chat where no model answers`);
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
   try { code = (await rl.question('  code: ')).trim(); }
@@ -74,7 +79,7 @@ if (!code) {
   if (!code) fail('no code given', 1);
 }
 
-const r = await askHost(host, 'POST', '/api/login/code', { body: { network, number, code } });
+const r = await askHost(host, 'POST', '/api/login/code', { body: { network, number, code }, beside: asking });
 if (r.status === 0) fail(unreachable(host), 1);
 if (r.status !== 200 || !r.body.session) fail(sentenceOf(r, `the host at ${host} refused the code (${r.status})`), 1);
 

@@ -76,21 +76,25 @@ export function resolveHost(flagHost) {
   return flagHost ? normalHost(flagHost) : defaultHost();
 }
 
-/* One call to the host's API. Answers { status, body }; a host that cannot
- * be reached answers { status: 0 }. */
-export async function askHost(host, method, route, { body, session } = {}) {
+/* One call to the host's API. Answers { status, body, cookies }; a host that
+ * cannot be reached answers { status: 0 }. `cookies` is what the host set in
+ * its answer, as a call hands it back (`beside`): a host may take the second
+ * call of an exchange only beside what it answered the first with. */
+export async function askHost(host, method, route, { body, session, beside } = {}) {
   const headers = { accept: 'application/json' };
   if (body !== undefined) headers['content-type'] = 'application/json';
   if (session) headers.authorization = `Session ${session}`;
+  if (beside) headers.cookie = beside;
   let res;
   try {
     res = await fetch(host + route, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   } catch {
-    return { status: 0, body: {} };
+    return { status: 0, body: {}, cookies: '' };
   }
   let parsed = {};
   try { parsed = await res.json(); } catch {}
-  return { status: res.status, body: parsed && typeof parsed === 'object' ? parsed : {} };
+  const cookies = res.headers.getSetCookie().map((c) => c.split(';')[0].trim()).filter(Boolean).join('; ');
+  return { status: res.status, body: parsed && typeof parsed === 'object' ? parsed : {}, cookies };
 }
 
 /* A refusal's sentence: the receiver contract says { error }, the host's other routes { refused }. */
