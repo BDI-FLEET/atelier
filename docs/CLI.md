@@ -1,7 +1,8 @@
 # The CLI and the host: the receiver contract
 
 What `atelier computers` (computers.js), `atelier remote` (remote.js), `atelier create` (create.js), `atelier push` (push.js),
-`atelier clone` (clone.js), `atelier releases` (releases.js), `atelier agents` (agents.js) and `atelier agent share`, `unshare`, `rules` and `rm`
+`atelier clone` (clone.js), `atelier releases` (releases.js), `atelier catalog` and `atelier install` (catalog.js, install.js,
+with catalog-host.js), `atelier agents` (agents.js) and `atelier agent share`, `unshare`, `rules` and `rm`
 (agent-manage.js, with agent-host.js) ask of a host, and (below, *The maintain verbs, the agents and the
 files*) `logs` (logs.js), `ps` (ps.js), `restart` (restart.js), `run` (run.js), `config` (config.js), `data` (data.js), `agent`
 (agent.js), `files` (files.js), `artifacts adopt` (artifacts.js), `apps adopt` (apps.js) and `memory adopt` (memory.js), each through ops.js. The CLI
@@ -91,6 +92,43 @@ is never in argv, the repository's config or the output. Exit codes as above (2 
 app on two computers with none named). `atelier files pull computer:/apps/<app>` copies the live folder with its
 `data/`: the owner's way, never the maintainer's. Inside a sandbox the agent's clone tool clones (the computer holds
 the token); `atelier clone` there says so and exits 2.
+
+## The catalog
+
+`atelier catalog` (catalog.js) and `atelier install` (install.js), with catalog-host.js, read a host's catalog: the apps
+the host offers, each installed as the person's own copy, with its own data, onto the computer of their own 1:1. A host
+that keeps a catalog answers these two routes on the person's session; a host that keeps none answers the read `404`,
+and the CLI says `this host has no catalog` in one line, exit 1, whatever the body says.
+
+- `GET /api/catalog` (session header) → `200 { entries: [{ id, label, name, icon?, description, by, versions: [{ n,
+  commit, source, at, note? }] }], installs: [{ module, entry, label, version, commit, computer, state:
+  'asked'|'live'|'failed', why?, at }] }`: the entries the person may install and the installs onto their computers. An
+  entry's newest version is its highest `n`. Where the person's copy of an entry stands is one install of it (`entry`
+  its `id`), as the host's Catalog page reads it: one `live`, else one `asked`, else the last `failed`, the latest by
+  `at` of each; none, not installed.
+- `POST /api/catalog/install { entry }` (session header), `entry` the entry's `id` → `202 { entry }`: the host installs
+  the entry's newest version onto the computer of the person's own 1:1, a computer the CLI never names. The read then
+  shows the install `asked`, then `live`, or `failed` with `why`.
+
+Refusals of either are a sentence (`refused`, or `error`), printed as it is; the exit is the status's, as for every
+verb: 400 is 2, 401 is 3, 403 is 4 (the host's sentence: no own 1:1 yet, the catalog cannot be read now, the app cannot
+be installed now), anything else 1 (404 on the install: that app is not in the catalog; 503: the host's machinery did
+not answer, the install may have started).
+
+**What the CLI does with it.** `atelier catalog [--host <url>]` prints a block per entry: its label (the word `install`
+takes), its name and `by <who>`; the description; the newest version with its day and its note; and where the person's
+copy stands: `not installed`, `installing`, `installed (version N)` with `version M available` beside it when the newest
+is higher, or `failed: <why>`. `atelier install <app> [--host <url>]`: `<app>` is an entry's label, or its name
+when exactly one entry has that name, case ignored; none or several, exit 1 with the labels it could be, nothing posted.
+A copy live already: said in one line, exit 0, nothing posted. An install `asked` already: nothing posted, it is
+followed. Else the install is posted and followed: the catalog read again every `CATALOG_ASK_MS` (limits.js) until the
+install standing for the entry is another than the one that stood before the post (its `at`) and has settled: `live`,
+exit 0 (`<label> is live · version N · in your sidebar on the portal`); `failed`, exit 1 with the host's why. After
+`CATALOG_INSTALL_MS` it says the install still runs and that `atelier catalog` shows where it is, exit 1. Both are a
+machine's verbs: inside a sandbox there is no session, and they say so (exit 1).
+
+No route of a host yet removes an installed copy, moves it to a newer version, or offers one's own app to the catalog:
+the CLI has no verb for any of the three.
 
 **Optional fields the CLI reads.** A computer's `workspaces` (names, or `{ name }`), shown by `atelier remote`
 (`main` when absent). A computer's `modules` may be a number or a list.
