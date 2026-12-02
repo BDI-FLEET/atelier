@@ -5,12 +5,16 @@
  * transform for frontend sources (they're served per-file), a real bundle for
  * backend.js, and a full bundle for a chrome (chromes bundle with their
  * node_modules, which must be installed for the gate to prove anything).
+ * A page's files (frontend.jsx and what it imports by a relative path) may
+ * import by a bare name only what a module's page resolves (build.js); a
+ * chrome bundles its own, and a backend's helpers are never a page's.
  * Returns a list of problems — empty means the module builds.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { build as esbuildBuild, transform as esbuildTransform } from 'esbuild';
+import { unresolvedPageImports } from './build.js';
 
 function sourceFiles(dir) {
   const out = [];
@@ -50,6 +54,9 @@ export async function buildProblems(dir, { isChrome = false } = {}) {
         define: { 'import.meta.url': JSON.stringify(pathToFileURL(backend).href) },
       });
     } catch (e) { problems.push(e.message); }
+  }
+  if (!isChrome && fs.existsSync(frontend)) {
+    for (const u of await unresolvedPageImports(frontend, { dir, follow: true })) problems.push(`${u.file}: ${u.said}`);
   }
   if (isChrome && fs.existsSync(frontend)) {
     try {

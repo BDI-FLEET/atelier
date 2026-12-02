@@ -104,7 +104,7 @@ export default function Module() { ... }
 ```
 
 Supported keys:
-- `icon` — a rail-icon *name* (a string) the **active chrome** renders; the shell ships no icons. Don't `import` an icon library in a module — module frontends are transformed per-file, not bundled, so only `react` / `react-dom` / `@atelier/kit` resolve; just name the icon and let the chrome draw it. A chrome picks the icon set — [lucide](https://lucide.dev/icons) names like `chef-hat` / `layout-dashboard` are a common choice; how an unknown name is handled (e.g. a square fallback) is the chrome's call.
+- `icon` — a rail-icon *name* (a string) the **active chrome** renders; the shell ships no icons. Don't `import` an icon library in a module — module frontends are transformed per-file, not bundled, so the only name a module's page resolves is `@atelier/kit` (React and ReactDOM are globals, never imports: see [What a module gets](#what-a-module-gets-ambient)); just name the icon and let the chrome draw it. A chrome picks the icon set — [lucide](https://lucide.dev/icons) names like `chef-hat` / `layout-dashboard` are a common choice; how an unknown name is handled (e.g. a square fallback) is the chrome's call.
 - `name` — display name (rail label).
 - `group` — rail section: modules with the same `group` render under a shared header; untagged modules live under the default "modules" section.
 - `primary` — boolean; the module the shell lands on at `/` for its workspace.
@@ -342,7 +342,7 @@ What a module cannot do: reach the page (`window.parent.document`, the chrome's 
 
 No shared UI library to import, no build config:
 
-- **React** on `window.React` (UMD) — `const { useState } = React`, inside its frame.
+- **React** on `window.React` and **ReactDOM** on `window.ReactDOM` (UMD) — `const { useState } = React`, inside its frame. Not imports: a page file's `import … from 'react'`, or of any name but `@atelier/kit`, resolves nowhere in the browser, so it does not build — the build says its line and what to write instead (`line 1 imports "react", which a module's page cannot resolve: React is there as window.React · write const { useEffect, useState } = React`): a local instance answers the file with that error, `atelier package` and `atelier update` refuse the cut, and a host whose build uses this shell's `build.js` refuses the push.
 - **Tailwind** classes from whichever chrome is mounted (tokens from the active chrome's `styles.css`); use `className=` freely.
 - **Rail icon** named by `meta.icon`, rendered by the active chrome (the shell ships none).
 - **`window.__atelier.self(import.meta.url)`** → `{ workspace, id, qid, topic, api, subscribe }`, and **`window.__atelier.subscribe(topic, handler)`** — the WS multiplex. Plus backend `ctx.module(id)` slots and `@atelier/kit`. There is no frontend method-call registry.

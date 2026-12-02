@@ -25,6 +25,56 @@ function maxMtime(paths) {
   return m;
 }
 
+// What a module's page resolves by a bare name: the chrome's kit, through the page's and the frame's import map. React and
+// ReactDOM are the page's globals (UMD), never imports; any other bare name resolves nowhere.
+const PAGE_NAMES = new Set(['@atelier/kit']);
+const PAGE_GLOBALS = { react: { global: 'React', example: 'useState' }, 'react-dom': { global: 'ReactDOM', example: 'createPortal' } };
+const PAGE_IMPORTS = 'atelier-page-imports';
+const bareName = (spec) => !/^(\.{0,2}\/|[a-z][a-z0-9+.-]*:)/i.test(spec);
+
+/* The error a page file's unresolvable import is thrown with, so a caller can tell it from a file that does not compile. */
+export const UNRESOLVED_PAGE_IMPORT = 'ATELIER_UNRESOLVED_PAGE_IMPORT';
+
+/* One unresolvable import, said: its line, the import, what to write instead. */
+function pageImportSaid(spec, { line, lineText = '' }) {
+  const pkg = spec.split('/').slice(0, spec.startsWith('@') ? 2 : 1).join('/');
+  const said = `line ${line} imports "${spec}", which a module's page cannot resolve`;
+  const known = PAGE_GLOBALS[pkg];
+  if (!known) return `${said} (only @atelier/kit is imported by name) · copy what you need into the module's folder and import it by a relative path`;
+  const braces = /^\s*import\s[^'"]*?\{([^}]*)\}/.exec(lineText)?.[1] ?? '';
+  const names = braces.split(',').map((n) => n.trim().replace(/\s+as\s+/, ': ')).filter(Boolean);
+  return `${said}: ${known.global} is there as window.${known.global} · write const { ${(names.length ? names : [known.example]).join(', ')} } = ${known.global}`;
+}
+
+/**
+ * The imports of a page file no module's page resolves, each { file, said }: [] when every one resolves. esbuild reads
+ * the imports, so the words of one in a string or a comment are none. `follow` walks the module's files the page imports
+ * by a relative path too (the gate); without it the file alone (a build, a file at a time). `dir` is what `file` is named
+ * relative to.
+ */
+export async function unresolvedPageImports(entry, { dir = path.dirname(entry), follow = false } = {}) {
+  try {
+    await esbuildBuild({
+      entryPoints: [entry], absWorkingDir: dir, bundle: true, write: false, format: 'esm', platform: 'browser', logLevel: 'silent',
+      loader: { '.js': 'jsx', '.jsx': 'jsx' }, jsx: 'transform', jsxFactory: 'React.createElement', jsxFragment: 'React.Fragment',
+      plugins: [{
+        name: PAGE_IMPORTS,
+        setup(build) {
+          build.onResolve({ filter: /.*/ }, (a) => {
+            if (a.kind === 'entry-point' || (follow && /^\.\.?\//.test(a.path))) return undefined;
+            if (!bareName(a.path) || PAGE_NAMES.has(a.path)) return { path: a.path, external: true };
+            return { errors: [{ text: a.path }] };
+          });
+        },
+      }],
+    });
+    return [];
+  } catch (e) {
+    return (e.errors || []).filter((x) => x.pluginName === PAGE_IMPORTS && x.location)
+      .map((x) => ({ file: x.location.file, said: pageImportSaid(x.text, x.location) }));
+  }
+}
+
 async function runJsx(srcPath) {
   const src = fs.readFileSync(srcPath, 'utf8');
   const result = await esbuildTransform(src, {
@@ -37,6 +87,8 @@ async function runJsx(srcPath) {
     sourcefile: srcPath,
     minify: false,
   });
+  const [refused] = await unresolvedPageImports(srcPath);
+  if (refused) throw Object.assign(new Error(refused.said), { code: UNRESOLVED_PAGE_IMPORT });
   return result.code;
 }
 

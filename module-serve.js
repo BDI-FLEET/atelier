@@ -12,7 +12,8 @@
 //     files under the module's `assets/` folder. A relative import without its extension, as an app written for the old
 //     host may write it (`./util`, `./lib`), is served when exactly one file of the module answers it (util.js, util.jsx,
 //     lib/index.js, lib/index.jsx): a file at that name as itself, a folder by a redirect to its index, so the index's
-//     own relative imports read from its folder; two files that could answer it are neither, and said at the start.
+//     own relative imports read from its folder; two files that could answer it are neither, and said at the start. A
+//     page file that imports a name no module's page resolves (build.js) is said at the start and not served.
 //     Nothing else of the folder leaves the sandbox: not backend.js, not a
 //     backend's helpers (db.js, an import script), not data/ or node_modules/, never a dot or underscore name.
 //     And `atelier-classes.css`: the rules of the classes the module's own files use (Tailwind's utilities over the stock
@@ -65,7 +66,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { pathToFileURL } from 'node:url';
-import { getJsx, compileCss } from './build.js';
+import { getJsx, compileCss, UNRESOLVED_PAGE_IMPORT } from './build.js';
 import { fileURLToPath } from 'node:url';
 import { readModuleJson, TOOL_NAME, BACKEND_FILE, FRONTEND_FILE } from './module-json.js';
 import { unfoundImports, unfoundSaid } from './backend-imports.js';
@@ -160,7 +161,14 @@ async function buildFrontend() {
     const ext = path.extname(abs);
     if (ext === '.jsx' || ext === '.js') sources.push(abs);
     if (ext !== '.jsx' && ext !== '.js') { if (RAW[ext]) files.set(rel, { content: fs.readFileSync(abs), contentType: RAW[ext] }); return; }
-    const built = await getJsx(abs);
+    let built;
+    try { built = await getJsx(abs); }
+    catch (err) {
+      // a page file whose import resolves nowhere is said and not served; the module's backend and its other files stay
+      if (err.code !== UNRESOLVED_PAGE_IMPORT) throw err;
+      console.warn(`  ! ${qid}: ${rel}: ${err.message} · not served`);
+      return;
+    }
     const e = { content: built.content, contentType: built.contentType };
     files.set(rel, e);
     const asJs = rel.replace(/\.jsx$/, '.js');

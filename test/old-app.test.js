@@ -199,3 +199,19 @@ test("a backend with such an import does not start: its process ends at once, ea
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test("an app whose page imports a name no module page resolves keeps its backend up: the page's file is said at the start and not served, the API answers", async () => {
+  const around = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-old-app-bare-'))
+  const copy = path.join(around, 'old-app')
+  fs.cpSync(OLD_APP, copy, { recursive: true })
+  fs.writeFileSync(path.join(copy, 'frontend.jsx'), `import { useMemo } from 'react'\n${fs.readFileSync(path.join(OLD_APP, 'frontend.jsx'), 'utf8')}`)
+  const app = await serve(copy)
+  try {
+    assert.match(app.out(), /frontend\.jsx: line 1 imports "react", which a module's page cannot resolve: React is there as window\.React · write const \{ useMemo \} = React/)
+    assert.equal((await app.request('GET', `${API}/me`)).status, 200)
+    assert.equal((await app.request('GET', '/modules/global/old-app/frontend.js')).status, 404)
+  } finally {
+    app.stop()
+    fs.rmSync(around, { recursive: true, force: true })
+  }
+})
