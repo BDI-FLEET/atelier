@@ -1,16 +1,18 @@
-/* atelier · a host's catalog as the CLI reads it, shared by catalog and install: the read, the entry a word names, where
- * the person's own copy of an entry stands, and the follow of an install until it settles. What both verbs say is
- * written here once (CATALOG_SAYS).
+/* atelier · a host's catalog as the CLI reads it, shared by catalog, catalog add and install: the read, the person's
+ * offers and the apps they name, an offer, the entry a word names, where the person's own copy of an entry stands, and
+ * the follow of an install until it settles. What the verbs say is written here once (CATALOG_SAYS).
  *
- *   GET  /api/catalog                    → { entries: [{ id, label, name, description, by, versions }], installs }
+ *   GET  /api/catalog                    → { entries: [{ id, label, name, description, by, versions }], installs, offers? }
+ *   POST /api/catalog/offer { computer, app, description?, note?, commit? }  → { offer } or { offer, entry, version }
  *   POST /api/catalog/install { entry }  → 202 { entry }: the entry's id, onto the computer of the person's own 1:1
  *
- * A host that keeps no catalog answers the read 404. Nothing here runs on import.
+ * A host that keeps no catalog answers the read and the offer 404. Nothing here runs on import.
  */
-import { askHost, hostAnswer, localTime } from './session.js';
-import { CATALOG_ASK_MS, CATALOG_INSTALL_MS } from './limits.js';
+import { askHost, hostAnswer, localTime, grantMissing, COMPUTERS_PATH } from './session.js';
+import { CATALOG_ASK_MS, CATALOG_INSTALL_MS, SHORT_SHA_CHARS } from './limits.js';
 
 export const CATALOG_PATH = '/api/catalog';
+export const OFFER_PATH = '/api/catalog/offer';
 export const INSTALL_PATH = '/api/catalog/install';
 
 /* The status of a host's read that says it keeps no catalog. */
@@ -37,15 +39,50 @@ export const CATALOG_SAYS = {
   live: (label, n) => `${label} is live · version ${n} · in your sidebar on the portal`,
   didNotFinish: (label, why) => `the install of ${label} failed${why ? `: ${why}` : ''}`,
   stillRuns: (label) => `the install of ${label} still runs · atelier catalog shows where it is`,
+  yourOffers: 'your offers',
+  waits: (commit, day) => `waits for an operator · ${shortOf(commit)} · ${day}`,
+  declined: (why) => (why ? `declined: ${why}` : 'declined'),
+  inCatalog: (label, n, commit) => `${label} is in the catalog at version ${n} · ${shortOf(commit)}`,
+  offered: (app, commit) => `${app} is offered at ${shortOf(commit)} and waits for an operator · atelier catalog shows where it stands`,
 };
 
-/* The host's catalog, { entries, installs }; a host that keeps none, or a refusal, is the verb's failure. */
+/* A commit as a person reads it: its first characters, as git shortens it. */
+const shortOf = (commit) => String(commit ?? '').slice(0, SHORT_SHA_CHARS);
+
+/* The states of an offer that the catalog shows under its apps: one accepted is an entry already. */
+const OFFERS_SHOWN = ['waiting', 'declined'];
+
+/* The host's catalog, { entries, installs, offers }; a host that keeps none, or a refusal, is the verb's failure. */
 export async function readCatalog(host, session, fail) {
-  const r = await askHost(host, 'GET', CATALOG_PATH, { session });
+  const a = hostAnswer(await asked(host, 'GET', CATALOG_PATH, { session }, fail), host, fail);
+  const list = (x) => (Array.isArray(x) ? x : []).filter((y) => y && typeof y === 'object');
+  return { entries: list(a.entries).filter((e) => e.id && e.label), installs: list(a.installs), offers: list(a.offers) };
+}
+
+/* One call of the catalog's: a host that keeps no catalog answers it 404, and the verb fails saying so. */
+async function asked(host, method, route, call, fail) {
+  const r = await askHost(host, method, route, call);
   if (r.status === NO_CATALOG) fail(CATALOG_SAYS.noCatalog, 1);
-  const a = hostAnswer(r, host, fail);
-  return { entries: (Array.isArray(a.entries) ? a.entries : []).filter((e) => e && e.id && e.label),
-    installs: (Array.isArray(a.installs) ? a.installs : []).filter(Boolean) };
+  return r;
+}
+
+/* The offers the catalog shows: those that wait for an operator or were declined. */
+export const offersShown = (offers) => offers.filter((o) => OFFERS_SHOWN.includes(o.state));
+
+/* The labels of the apps on the person's computers by their ids, for the offers, which name an app by its id alone; none
+ * when the host does not answer them. */
+export async function appLabels(host, session) {
+  const r = await askHost(host, 'GET', COMPUTERS_PATH, { session });
+  const computers = r.status === 200 && Array.isArray(r.body.computers) ? r.body.computers : [];
+  return new Map(computers.flatMap((c) => (Array.isArray(c?.modules) ? c.modules : [])).filter((m) => m?.module && m.label).map((m) => [m.module, m.label]));
+}
+
+/* What an offer says beside its app. */
+export const offerWords = (o) => (o.state === 'declined' ? CATALOG_SAYS.declined(o.why) : CATALOG_SAYS.waits(o.commit, dayOf(o.at)));
+
+/* The app `app` on `computer` (a remote's two words) offered to the catalog: the host's answer, { offer, entry?, version? }. */
+export async function offerApp(host, session, { computer, app, ...said }, fail) {
+  return hostAnswer(await asked(host, 'POST', OFFER_PATH, { session, body: { computer, app, ...said } }, fail), host, fail, { missing: grantMissing(app) });
 }
 
 /* An entry's newest version, its highest n; null when it lists none. */

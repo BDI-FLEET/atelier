@@ -1,6 +1,7 @@
-// atelier catalog (catalog.js) and atelier install (install.js), with catalog-host.js — exercised through the real CLI
-// against a stand-in of a host's catalog routes on loopback (GET /api/catalog, POST /api/catalog/install), as the core's
-// portal answers them; the follow's ceiling in-process, its waits shortened.
+// atelier catalog and atelier catalog add (catalog.js) and atelier install (install.js), with catalog-host.js — exercised
+// through the real CLI against a stand-in of a host's catalog routes on loopback (GET /api/catalog, POST
+// /api/catalog/offer, POST /api/catalog/install, and GET /api/computers for the apps' labels), as the core's portal
+// answers them; the follow's ceiling in-process, its waits shortened.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -9,6 +10,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { SECRET, homeAt } from './files-host.js'
 import { cli } from './adopt-host.js'
+import { spawnSync } from 'node:child_process'
 import { followInstall } from '../catalog-host.js'
 import { CATALOG_ASK_MS } from '../limits.js'
 
@@ -35,10 +37,20 @@ const INSTALLS = [
   install('ce_white', 'whiteboard', 'live', '2026-11-28T12:00:00.000Z'),
 ]
 
-/* The host's catalog: `reads[i]` the installs its i-th read answers (the last repeated); `refuse` { status, body } what it
- * answers an install's post, else 202; `status` what it answers every route (a host with no catalog). It keeps every call
- * in `calls`. */
-async function catalogHost({ entries = ENTRIES, reads = [INSTALLS], refuse, status } = {}) {
+const COMMIT = 'c0ffee7'.padEnd(40, '0')
+const offer = (module, state, more = {}) => ({ id: `of_${module.slice(7)}`, module, person: 'person:7f3a2c', name: 'Alex', commit: COMMIT, at: '2026-12-01T12:00:00.000Z', state, ...more })
+const COMPUTERS = [
+  { id: '9b3e', label: 'alex', kind: 'own', line: 'your own', modules: [{ name: 'Reading List', label: 'reading-list', maintain: true, module: 'module:a1' }, { name: 'Notes', label: 'notes', maintain: true, module: 'module:b2' }] },
+  { id: '5d1a', label: 'alex-sam', kind: 'chat', line: 'your chat with Sam', modules: 2 },
+]
+const WAITING = { offer: offer('module:a1', 'waiting', { description: 'A list.', note: 'Sorted.' }) }
+const DESCRIBE = 'say in a sentence or two what the app is for: people read it in the catalog before they install it'
+
+/* The host's catalog: `reads[i]` the installs its i-th read answers (the last repeated), `offers` the person's offers
+ * beside them (absent: none); `refuse` { status, body } what it answers an install's post, else 202; `offered` { status,
+ * body } what it answers an offer, or a function of the offer's body to it; `computers` what /api/computers answers (a status: that status); `status` what it
+ * answers every route (a host with no catalog). It keeps every call in `calls`. */
+async function catalogHost({ entries = ENTRIES, reads = [INSTALLS], offers, refuse, offered = { status: 200, body: WAITING }, computers = COMPUTERS, status } = {}) {
   const calls = []
   let read = 0
   const server = http.createServer(async (req, res) => {
@@ -48,14 +60,19 @@ async function catalogHost({ entries = ENTRIES, reads = [INSTALLS], refuse, stat
     const send = (s, obj) => { res.writeHead(s, { 'content-type': 'application/json' }); res.end(JSON.stringify(obj)) }
     if (req.headers.authorization !== `Session ${SECRET}`) return send(401, { refused: 'the session is not valid; sign in again' })
     if (status) return send(status, NO_ROUTE)
-    if (req.method === 'GET' && req.url === '/api/catalog') return send(200, { entries, installs: reads[Math.min(read++, reads.length - 1)] })
+    if (req.method === 'GET' && req.url === '/api/catalog') return send(200, { entries, installs: reads[Math.min(read++, reads.length - 1)], ...(offers ? { offers } : {}) })
+    if (req.method === 'GET' && req.url === '/api/computers') return typeof computers === 'number' ? send(computers, NO_ROUTE) : send(200, { computers })
+    if (req.method === 'POST' && req.url === '/api/catalog/offer') {
+      const a = typeof offered === 'function' ? offered(calls.at(-1).body) : offered
+      return send(a.status, a.body)
+    }
     if (req.method === 'POST' && req.url === '/api/catalog/install') return refuse ? send(refuse.status, refuse.body) : send(202, { entry: calls.at(-1).body.entry })
     send(404, NO_ROUTE)
   })
   await new Promise((r) => server.listen(0, '127.0.0.1', r))
   return { url: `http://127.0.0.1:${server.address().port}`, calls,
     posts: () => calls.filter((c) => c.method === 'POST').map((c) => c.body),
-    reads: () => calls.filter((c) => c.method === 'GET').length,
+    reads: () => calls.filter((c) => c.path === '/api/catalog').length,
     close: () => new Promise((r) => { server.closeAllConnections(); server.close(r) }) }
 }
 
@@ -189,4 +206,100 @@ test('the follow lets go at its ceiling while the install still runs, having ask
     assert.ok(Date.now() - started >= 200 && Date.now() - started < 2000, `${Date.now() - started} ms`)
     assert.ok(host.reads() >= 5, `${host.reads()} reads`)
   } finally { await host.close() }
+})
+
+test('atelier catalog shows under the apps your offers that wait or were declined, each app by its label among your computers\' apps, else by its id; nothing more asked when there is none', async () => {
+  const offers = [offer('module:a1', 'waiting'), offer('module:b2', 'declined', { why: 'not ready yet' }), offer('module:c3', 'accepted', { entry: 'ce_journal', version: 1 }), offer('module:zz9', 'waiting')]
+  const r = await against({ offers }, ['catalog'])
+  assert.equal(r.code, 0, r.err)
+  assert.ok(r.out.endsWith([
+    '  journal        Day Book · by Alex', `${' '.repeat(17)}A line a day.`, `${' '.repeat(17)}version 1 · 2026-11-16`, `${' '.repeat(17)}not installed`, '',
+    '  your offers',
+    '  reading-list   waits for an operator · c0ffee7 · 2026-12-01',
+    '  notes          declined: not ready yet',
+    '  module:zz9     waits for an operator · c0ffee7 · 2026-12-01',
+    '', ''].join('\n')), r.out)
+  assert.deepEqual(r.host.calls.map((c) => c.path), ['/api/catalog', '/api/computers'])
+
+  // the computers cannot be read: the ids, and the catalog all the same; an empty catalog still shows the offers
+  const ids = await against({ entries: [], reads: [[]], offers: [offer('module:a1', 'waiting')], computers: 500 }, ['catalog'])
+  assert.equal(ids.code, 0, ids.err)
+  assert.equal(ids.out, '\n  the catalog is empty\n\n  your offers\n  module:a1   waits for an operator · c0ffee7 · 2026-12-01\n\n')
+
+  // only accepted ones: nothing more is asked or shown
+  const none = await against({ offers: [offers[2]] }, ['catalog'])
+  assert.doesNotMatch(none.out, /your offers/)
+  assert.deepEqual(none.host.calls.map((c) => c.path), ['/api/catalog'])
+})
+
+/* A module folder of the app reading-list with one commit and the remote atelier at `host` (computer alex). */
+function moduleFolder(home, host) {
+  const dir = path.join(home, 'reading-list'), g = (...a) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd: dir, encoding: 'utf8' }).stdout.trim()
+  fs.mkdirSync(dir)
+  fs.writeFileSync(path.join(dir, 'module.json'), '{ "name": "Reading List" }\n')
+  g('init', '-q', '-b', 'main'); g('add', '.'); g('commit', '-q', '-m', 'first')
+  g('remote', 'add', 'atelier', `${host}/git/alex/reading-list.git`)
+  return { dir, head: g('rev-parse', 'HEAD') }
+}
+
+/* atelier catalog add `args` in the module folder of a fresh host scripted by `script` (`inside: false`: from the home). */
+async function offering(script, args, { inside = true, env } = {}) {
+  const host = await catalogHost(script), home = homeAt(host.url), { dir, head } = moduleFolder(home, host.url)
+  try { return { ...(await cli(home, ['catalog', 'add', ...args], { cwd: inside ? dir : home, env })), host, head } }
+  finally { await host.close(); fs.rmSync(home, { recursive: true, force: true }) }
+}
+
+test('catalog add offers the app the folder\'s remote names by its two words, with what it is for and what is new and no commit when none is named, and says it waits for an operator', async () => {
+  const r = await offering({}, ['--description', 'A list.', '--note', 'Sorted.'])
+  assert.equal(r.code, 0, r.err)
+  assert.deepEqual(r.host.calls.map((c) => [c.method, c.path, c.body]), [['POST', '/api/catalog/offer', { computer: 'alex', app: 'reading-list', description: 'A list.', note: 'Sorted.' }]])
+  assert.equal(r.out, 'reading-list is offered at c0ffee7 and waits for an operator · atelier catalog shows where it stands\n')
+})
+
+test('catalog add with a commit named sends its full hash, and an offer in at once says its version and its commit', async () => {
+  const inAtOnce = (body) => ({ status: 200, body: { offer: offer('module:a1', 'accepted', { commit: body.commit, entry: 'ce_reading', version: 4 }), entry: ENTRIES[0], version: version(4, '2026-12-01') } })
+  const r = await offering({ offered: inAtOnce }, ['HEAD'])
+  assert.equal(r.code, 0, r.err)
+  assert.deepEqual(r.host.posts(), [{ computer: 'alex', app: 'reading-list', commit: r.head }])
+  assert.equal(r.out, `reading-list is in the catalog at version 4 · ${r.head.slice(0, 7)}\n`)
+
+  const wrong = await offering({}, ['nope'])
+  assert.equal(wrong.code, 2, wrong.err)
+  assert.match(wrong.err, /"nope" isn't a commit of this repository/)
+  assert.deepEqual(wrong.host.calls, [], 'nothing offered')
+})
+
+test('catalog add says the host\'s refusal with the exit of its status: what the app is for is owed, the app is not the person\'s (4), a body written wrongly (2)', async () => {
+  for (const [status, error, code] of [[403, DESCRIBE, 4], [403, 'the grant is missing: maintain on reading-list', 4], [403, 'only the person who looks after an app offers it to the catalog', 4], [400, 'an offer names the app it offers', 2], [503, 'the forge did not answer', 1]]) {
+    const r = await offering({ offered: { status, body: { error } } }, [])
+    assert.equal(r.code, code, `${error}: ${r.err}`)
+    assert.ok(r.err.includes(`atelier catalog: ${error}`), r.err)
+    assert.equal(r.out, '')
+  }
+})
+
+test('catalog add outside a module folder or with a remote not set is written wrongly (2) and asks nothing; a host with no catalog is said (1); not signed in 3; inside a sandbox a machine\'s (1)', async () => {
+  const outside = await offering({}, [], { inside: false })
+  assert.equal(outside.code, 2, outside.err)
+  assert.match(outside.err, /not in a module folder/)
+  assert.deepEqual(outside.host.calls, [])
+  const unset = await offering({}, ['-r', 'staging'])
+  assert.equal(unset.code, 2, unset.err)
+  assert.match(unset.err, /remote "staging" not set/)
+  assert.deepEqual(unset.host.calls, [])
+
+  const none = await offering({ status: 404 }, ['--description', 'A list.'])
+  assert.equal(none.code, 1, none.err)
+  assert.match(none.err, /this host has no catalog/)
+  assert.doesNotMatch(none.err, /no such route/)
+
+  const host = await catalogHost(), bare = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-catalog-bare-')), { dir } = moduleFolder(bare, host.url)
+  try {
+    const out = await cli(bare, ['catalog', 'add'], { cwd: dir })
+    assert.equal(out.code, 3, out.err)
+    const sb = await cli(bare, ['catalog', 'add'], { cwd: dir, env: { ATELIER_SOCKET: `${bare}/nowhere.sock`, ATELIER_SANDBOX: 'sandbox:3d9f04' } })
+    assert.equal(sb.code, 1, sb.err)
+    assert.match(sb.err, /inside a sandbox there is no session/)
+    assert.deepEqual(host.calls, [])
+  } finally { await host.close(); fs.rmSync(bare, { recursive: true, force: true }) }
 })
