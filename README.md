@@ -206,31 +206,31 @@ One convention for every verb, so an agent can act on the code alone: 0 done (fo
 
 ## Looking after a live app
 
-Every other verb that names a remote reaches the live app through the host, which checks on each call that the caller may do it: your maintain grant on that app, the same one `push` needs. A person and an agent use the same verbs with the same rights: what a person can do from a laptop, an agent can do from its chat's computer, and the host's record shows which of them did what. In a module folder, with `-r <remote>`:
+Every other verb that names a remote reaches the live app through the host, which checks on each call that the caller may do it: your maintain grant on that app, the same one `push` needs. A person and an agent use the same verbs with the same rights: what a person can do from a laptop, an agent can do from its chat's computer, and the host's record shows which of them did what. In a module folder they act on its remote `atelier`, as `push` does; `-r <remote>` names another:
 
 ```
-$ atelier ps -r atelier
+$ atelier ps
 notes · live 9c04e1f · awake since 7 Oct 14:05 (12 min) · pid 4242
 last request: 14:16 GET /api/global/notes/list 200 3ms · config: 2 keys
-$ atelier logs -f -r atelier                 # its output, its requests with their status, the runtime's lines
-$ atelier config set CRM_MAIL_HOST=imap.example.org -r atelier
+$ atelier logs -f                            # its output, its requests with their status, the runtime's lines
+$ atelier config set CRM_MAIL_HOST=imap.example.org
 remote: 1 key set · notes restarted
-$ atelier config -r atelier
+$ atelier config
 CRM_MAIL_HOST   set 7 Oct 09:41 by Alex
-$ atelier run -r atelier -- node fix-projects.js
+$ atelier run -- node fix-projects.js
 remote: running as notes, beside its data
 2 rows moved to "Client visits"
 remote: done · recorded: Alex, a laptop, 09:52
-$ atelier restart -r atelier
+$ atelier restart
 remote: notes restarted · live 9c04e1f · pid 4311
-$ atelier data push -r atelier
+$ atelier data push
 This replaces the live data of notes in computer alex.
   yours:  48 MB
 Type the app's name to continue: notes
 remote: live data backed up (12 kB) · data replaced (48 MB) · notes restarted
 ```
 
-`logs [-f] [--since 1h|30m|09:41]` reads the app's log on its computer (its last 2 MB); `-f` keeps streaming until Ctrl-C. `ps` says the live commit, since when it is awake, the last request. `restart` stops and starts it from the same commit; its `data/` stays. `run -- command` runs beside the app: in its released code, with its `data/` (`ATELIER_DATA`) and its config, at most ten minutes. From a terminal (or with `--tty`) it gets a terminal of its own on the computer, the size of yours: a full-screen program draws, every key goes to it as you type it, Ctrl-] leaves; from a pipe or a file (or `--no-tty`), what you type or pipe in goes to its input line by line. `config` lists the keys, each with when and by whom, never a value; `set` and `unset` change them and restart the app. `data pull` copies a consistent snapshot of the live `data/` into this folder (asking before it replaces one; `--yes`), `data push` replaces the live one after a backup (`--confirm <app>` types the name for a script). Restarts, runs, config changes and data pushes go into the host's record, with who and from which machine or chat, and `releases` shows the restarts, config changes and data pushes beside the pushes. Without `-r` these verbs would act on your own instance, which the CLI does not do: they say so and name the `-r` form.
+`logs [-f] [--since 1h|30m|09:41]` reads the app's log on its computer (its last 2 MB); `-f` keeps streaming until Ctrl-C. `ps` says the live commit, since when it is awake, the last request. `restart` stops and starts it from the same commit; its `data/` stays. `run -- command` runs beside the app: in its released code, with its `data/` (`ATELIER_DATA`) and its config, at most ten minutes. From a terminal (or with `--tty`) it gets a terminal of its own on the computer, the size of yours: a full-screen program draws, every key goes to it as you type it, Ctrl-] leaves; from a pipe or a file (or `--no-tty`), what you type or pipe in goes to its input line by line. `config` lists the keys, each with when and by whom, never a value; `set` and `unset` change them and restart the app. `data pull` copies a consistent snapshot of the live `data/` into this folder (asking before it replaces one; `--yes`), `data push` replaces the live one after a backup (`--confirm <app>` types the name for a script). Restarts, runs, config changes and data pushes go into the host's record, with who and from which machine or chat, and `releases` shows the restarts, config changes and data pushes beside the pushes. Outside a module folder, with no remote to read, they would act on your own instance, which the CLI does not do: they say so and how to name an app (exit 1).
 
 Inside a workspace one may sit in (the same right as `attach`), `atelier agent [computer][/workspace]` lists its agents, the primary first; `agent new <name> --prompt file` makes one beside it, its prompt held by the computer; `agent primary <name>` names who receives the chat. One session runs per workspace: an agent made beside the primary keeps its prompt, and its session does not start.
 

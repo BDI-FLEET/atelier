@@ -6,6 +6,7 @@
  * its long spelling: `--no-browser` → opts.noBrowser.
  */
 import { DEFAULT_HOST } from './session.js';
+import { DEFAULT_REMOTE } from './repo.js';
 import { HELP_COLUMN } from './limits.js';
 
 export const HOST = {
@@ -13,7 +14,7 @@ export const HOST = {
   check: (h) => /^https?:\/\//.test(h) || `"${h}" isn't a host url (http:// or https://)`,
 };
 
-export const REMOTE = { flag: '-r', also: '--remote', value: 'remote', help: 'the live app: a git remote of this module (atelier remote sets one)' };
+export const REMOTE = { flag: '-r', also: '--remote', value: 'remote', help: `the live app: a git remote of this module (default: ${DEFAULT_REMOTE}; atelier remote sets one)` };
 
 const nameOf = (o) => [o.also, o.flag].find((f) => f?.startsWith('--'))?.slice(2).replace(/-(\w)/g, (_, c) => c.toUpperCase())
   ?? o.flag.replace(/^-+/, '');

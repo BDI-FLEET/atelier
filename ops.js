@@ -40,15 +40,17 @@ export const complainer = (name) => (msg) => console.error(`\natelier ${name}: $
 /* A verb's failure: one sentence, the exit code. */
 export const failer = (name) => (msg, code = 2) => { complainer(name)(msg); process.exit(code); };
 
-/* Where an app lives: this module folder's remote → { host, computer, module }. Without -r the verb would act on your
- * own instance, which the CLI does not do: it says so in one line and names the -r form. */
+/* Where an app lives: this module folder's remote → { host, computer, module }; `remote` null when none was named (a
+ * maintain verb without -r), which is the remote atelier. Outside a module folder a verb that named none would act on your
+ * own instance, which the CLI does not do: it says so in one line and how to name an app. */
 export function whereOf(remote, fail, verb) {
-  if (remote === null) fail(`without -r it acts on your own instance, which this CLI does not do · atelier ${verb} -r ${DEFAULT_REMOTE}`, 1);
   const mod = moduleHere();
+  if (!mod && remote === null) fail(`outside a module folder it would act on your own instance, which this CLI does not do · run it in the app's folder: atelier ${verb} takes its remote ${DEFAULT_REMOTE}, -r <remote> another`, 1);
   if (!mod) fail(NOT_A_MODULE_FOLDER);
-  const url = remoteOf(mod.dir, remote);
+  const name = remote ?? DEFAULT_REMOTE;
+  const url = remoteOf(mod.dir, name);
   const where = url && parseRemote(url);
-  if (!where) fail(`remote "${remote}" not set: atelier remote <computer>${remote === DEFAULT_REMOTE ? '' : ` --name ${remote}`}`);
+  if (!where) fail(`remote "${name}" not set: atelier remote <computer>${name === DEFAULT_REMOTE ? '' : ` --name ${name}`}`);
   return { ...where, dir: mod.dir };
 }
 

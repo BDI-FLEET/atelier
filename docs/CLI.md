@@ -154,5 +154,6 @@ for a push). Only the apps of the sandbox's own computer; a run gets no input th
 
 **Exit status** for all of them, as for every verb: 0 done · 1 the host refused or the work failed (a run whose command
 exited non-zero: its code is printed) · 2 written wrongly, outside a module folder, no such remote · 3 not signed in at
-that host · 4 the grant is missing (the host's sentence). Without `-r`, the maintain verbs would act on your own instance,
-which the CLI does not do: they say so and exit 1.
+that host · 4 the grant is missing (the host's sentence). Without `-r` the maintain verbs take the remote `atelier` of the
+module folder they run in, as `push` and `releases` do; outside a module folder they would act on your own instance, which
+the CLI does not do: they say so, and how to name an app, and exit 1.

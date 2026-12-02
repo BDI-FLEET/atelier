@@ -37,7 +37,7 @@ const SPEC = {
 const fail = failer('run');
 const { opts, rest: argv } = readArgs(process.argv.slice(2), SPEC, fail);
 if (opts.tty && opts.noTty) fail(`--tty or --no-tty, not both\n\n${helpOf(SPEC)}`);
-if (!argv.length) fail(`which command? atelier run -r atelier -- node fix.js\n\n${helpOf(SPEC)}`);
+if (!argv.length) fail(`which command? atelier run -- node fix.js\n\n${helpOf(SPEC)}`);
 const where = whereOf(opts.remote ?? null, fail, 'run');
 // a terminal of its own: asked, refused, or (neither) when this one's input and output are a terminal; never in a sandbox
 const tty = !inSandbox() && (opts.tty || (!opts.noTty && !!process.stdin.isTTY && !!process.stdout.isTTY));

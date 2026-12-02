@@ -28,8 +28,7 @@ import { SHORT_SHA_CHARS } from './limits.js';
 import { readArgs, REMOTE } from './args.js';
 
 const fail = failer('releases');
-const { opts } = readArgs(process.argv.slice(2), { usage: 'atelier releases [-r remote]',
-  options: [{ ...REMOTE, help: `a git remote of this module (default: ${DEFAULT_REMOTE})` }] }, fail);
+const { opts } = readArgs(process.argv.slice(2), { usage: 'atelier releases [-r remote]', options: [REMOTE] }, fail);
 const { host, computer, module } = whereOf(opts.remote ?? DEFAULT_REMOTE, fail, 'releases');
 
 const q = new URLSearchParams({ computer, module });
