@@ -73,6 +73,15 @@ export function socketAnswer(a, fail, what) {
   return a.code;
 }
 
+/* A verb as a person writes it, from its op's verb: `data backups` for data-backups. */
+export const verbWords = (verb) => verb.replace(/-/g, ' ');
+
+/* A host, or the computer behind it, that does not know an op yet: the host answers it as no op (contract/ops.ts notAnOp),
+ * a computer older than its host takes it and ends it saying nothing. */
+const notAnOp = (verb) => `not an op: ${verb}`;
+export const hostOlder = (host, verb) => `the host at ${host} does not know ${verbWords(verb)} yet: it runs an older version · nothing was asked of its computer`;
+export const computerOlder = (computer, verb) => `the computer ${computer} does not know ${verbWords(verb)} yet: it runs a version older than its host's · nothing changed`;
+
 /* Print what the computer says: its words as remote: lines, output as it came. */
 export const printFrame = (f) => {
   if (typeof f.line === 'string') process.stderr.write(`remote: ${f.line}\n`);
@@ -90,12 +99,14 @@ export async function runOp(name, target, op, { during, socket, onFrame = printF
     const a = await askSocket({ verb: 'op', ...(target.computer ? { computer: target.computer } : {}), ...(target.module ? { module: target.module } : {}),
       ...(target.workspace ? { workspace: target.workspace } : {}), op, ...(socket || {}) },
       { timeoutMs: follow ? OP_FOLLOW_MS : OP_QUIET_MS, onFrame });
+    if (a.refused === notAnOp(op.verb)) fail(hostOlder(target.host, op.verb), 1);
     return socketAnswer(a, fail, 'op');
   }
   const { session } = sessionAt(target.host, fail);
-  const started = hostAnswer(await askHost(target.host, 'POST', '/api/ops', { session, body: { computer: target.computer,
-    ...(target.module ? { module: target.module } : {}), ...(target.workspace ? { workspace: target.workspace } : {}), op, machine: machineName() } }),
-  target.host, fail, { ok: 201 });
+  const asked = await askHost(target.host, 'POST', '/api/ops', { session, body: { computer: target.computer,
+    ...(target.module ? { module: target.module } : {}), ...(target.workspace ? { workspace: target.workspace } : {}), op, machine: machineName() } });
+  if (asked.status === 400 && asked.body?.error === notAnOp(op.verb)) fail(hostOlder(target.host, op.verb), 1);
+  const started = hostAnswer(asked, target.host, fail, { ok: 201 });
   if (typeof started.op !== 'string') fail(`the host at ${target.host} started no op`, 1);
   const id = started.op;
   const into = async (body) => {

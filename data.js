@@ -1,10 +1,12 @@
 #!/usr/bin/env node
-/* atelier data pull · atelier data push — an app's data/ has exactly one
- * writer, the running app; these two verbs are the deliberate exceptions, and
- * both are single acts.
+/* atelier data pull · push · backups · restore — an app's data/ has exactly one
+ * writer, the running app; these verbs are the deliberate exceptions, and
+ * each is a single act.
  *
  *   atelier data pull [-r remote] [--yes]
  *   atelier data push [-r remote] [--confirm <app>]
+ *   atelier data backups [-r remote]
+ *   atelier data restore <id> [-r remote] [--confirm <app>]
  *
  * pull copies a consistent snapshot of the live data into the module's local
  * data/, to reproduce a bug on real data; it asks before replacing local data
@@ -19,36 +21,76 @@
  *   This replaces the live data of notes in computer k1.
  *     yours:  48 MB
  *   Type the app's name to continue: notes
- *   remote: live data backed up (12 kB) · data replaced (48 MB) · notes restarted
+ *   remote: live data backed up as data-push-op-… (12 kB) · data replaced (48 MB) · notes restarted
  *
- * Both through the host on your maintain grant (ops.js), both recorded.
+ * backups lists the backups of the live data the computer holds, one line
+ * each, the newest first, its id first; then the computer's keeping rule.
+ * restore puts one back by its id: it shows the backup's line, asks for the
+ * app's name as push does, and the computer backs up the live data first, so
+ * a restore is undone by restoring the backup it took.
+ *
+ * All through the host on your maintain grant (ops.js); push and restore
+ * recorded. A host or a computer that does not know backups and restore yet
+ * is said in one sentence (exit 1).
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline/promises';
 import { spawnSync } from 'node:child_process';
-import { failer, whereOf, runOp, exitOf, sizeWords, shaOf, putPieces } from './ops.js';
+import { failer, whereOf, runOp, exitOf, sizeWords, shaOf, putPieces, printFrame, computerOlder } from './ops.js';
 import { readArgs, helpOf, REMOTE } from './args.js';
+import { labelTyped } from './value-in.js';
 
-const SUBS = ['pull', 'push'];
+const SUBS = ['pull', 'push', 'backups', 'restore'];
 const SNAPSHOT = 'data.tar';
 const SPEC = {
-  usage: 'atelier data pull [-r remote] [--yes]\n       atelier data push [-r remote] [--confirm <app>]',
+  usage: 'atelier data pull [-r remote] [--yes]\n       atelier data push [-r remote] [--confirm <app>]\n       atelier data backups [-r remote]\n       atelier data restore <id> [-r remote] [--confirm <app>]',
   options: [REMOTE, { flag: '--yes', subs: ['pull'], help: "replace this folder's data/ without asking" },
-    { flag: '--confirm', value: 'app', subs: ['push'], help: "the app's name, typed for a script or an agent" }],
+    { flag: '--confirm', value: 'app', subs: ['push', 'restore'], help: "the app's name, typed for a script or an agent" }],
 };
 const fail = failer('data');
 const argv = process.argv.slice(2);
 const sub = SUBS.includes(argv[0]) ? argv.shift() : null;
-const which = () => fail(`data ${argv[0] ?? 'what'}? pull or push\n\n${helpOf(SPEC)}`);
+const which = () => fail(`data ${argv[0] ?? 'what'}? pull, push, backups or restore\n\n${helpOf(SPEC)}`);
 if (!sub && argv[0] && !argv[0].startsWith('-')) which();
-const { opts: { remote = null, yes = false, confirm: given = null } } = readArgs(argv, { ...SPEC, sub }, fail);
+const { opts: { remote = null, yes = false, confirm: given = null }, words: [id] } = readArgs(argv, { ...SPEC, sub, most: sub === 'restore' ? 1 : 0 }, fail);
 if (!sub) which();
-let confirm = given;
+if (sub === 'restore' && !id) fail(`data restore takes a backup's id: atelier data backups lists them\n\n${helpOf(SPEC)}`);
 const where = whereOf(remote, fail, `data ${sub}`);
 const local = path.join(where.dir, 'data');
 const size = (d) => { let n = 0; const go = (p) => { for (const e of fs.readdirSync(p, { withFileTypes: true })) { const q = path.join(p, e.name); if (e.isDirectory()) go(q); else if (e.isFile()) n += fs.statSync(q).size; } }; try { go(d); } catch {} return n; };
 const ask = async (q) => { const rl = readline.createInterface({ input: process.stdin, output: process.stderr }); try { return (await rl.question(q)).trim(); } finally { rl.close(); } };
+
+/* The app's label, typed or given with --confirm, before anything replaces the live data; another word changes nothing. */
+async function confirmed() {
+  const word = await labelTyped(given);
+  if (word === null) fail(`type the app's name to continue: --confirm ${where.module}`, 2);
+  if (word !== where.module) fail(`"${word}" is not ${where.module}; nothing changed`, 1);
+  return word;
+}
+
+/* An op that always says something, its frames as `onFrame` takes them: its code; ended saying nothing, its computer is
+ * older than its host and does not know it. */
+async function said(op, onFrame = printFrame) {
+  let heard = false;
+  const code = await runOp('data', where, op, { onFrame: (f) => { heard ||= typeof f.line === 'string' || typeof f.out === 'string'; onFrame(f); } });
+  if (code !== 0 && !heard) fail(computerOlder(where.computer, op.verb), 1);
+  return code;
+}
+
+if (sub === 'backups') process.exit(exitOf(await said({ verb: 'data-backups' })));
+
+if (sub === 'restore') {
+  // the backup as the computer lists it: what the person is shown before typing the label
+  const lines = [], out = [];
+  const code = await said({ verb: 'data-backups' }, (f) => { if (typeof f.line === 'string') lines.push(f.line); if (typeof f.out === 'string') out.push(f.out); });
+  if (code !== 0) { for (const line of lines) printFrame({ line }); process.exit(exitOf(code)); }
+  const backup = out.join('').split('\n').find((l) => l.split(' · ')[0] === id);
+  if (!backup) fail(`no backup ${id} of ${where.module}'s data on ${where.computer}: atelier data backups lists those it holds`, 1);
+  console.error(`\nThis replaces the live data of ${where.module} in computer ${where.computer} with the backup\n  ${backup}`);
+  const confirm = await confirmed();
+  process.exit(exitOf(await said({ verb: 'data-restore', id, confirm })));
+}
 
 if (sub === 'pull') {
   if (fs.existsSync(local) && size(local) > 0 && !yes) {
@@ -95,11 +137,7 @@ if (sub === 'pull') {
 // push: what will be replaced, the app's name typed, then the tar in pieces
 if (!fs.existsSync(local) || !fs.statSync(local).isDirectory()) fail('this folder has no data/ to push', 2);
 console.error(`\nThis replaces the live data of ${where.module} in computer ${where.computer}.\n  yours:  ${sizeWords(size(local))}`);
-if (confirm === null) {
-  if (!process.stdin.isTTY) fail(`type the app's name to continue: --confirm ${where.module}`, 2);
-  confirm = await ask(`Type the app's name to continue: `);
-}
-if (confirm !== where.module) fail(`"${confirm}" is not ${where.module}; nothing changed`, 1);
+const confirm = await confirmed();
 const work = fs.mkdtempSync(path.join(where.dir, '.atelier-data-'));
 process.on('exit', () => fs.rmSync(work, { recursive: true, force: true }));
 const tar = path.join(work, SNAPSHOT);

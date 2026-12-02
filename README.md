@@ -332,10 +332,27 @@ $ atelier data push
 This replaces the live data of notes in computer alex.
   yours:  48 MB
 Type the app's name to continue: notes
-remote: live data backed up (12 kB) · data replaced (48 MB) · notes restarted
+remote: live data backed up as data-push-op-7a6b5c4d (12 kB) · data replaced (48 MB) · notes restarted
 ```
 
-The pull's question comes only when this folder has a `data/` with something in it; `--yes` answers it, and with no terminal and no `--yes` the pull stops (exit 2); `n` changes nothing (exit 1). The push asks for the app's label as the remote names it (`reading-list` for an app named `Reading List`; `notes` above), and refuses any other word (`"Notes" is not notes; nothing changed`, exit 1); `--confirm <label>` gives it for a script; with no terminal and no `--confirm` it stops, exit 2. The push's backup is the computer's, beside each push's own: it is kept until two newer backups take its place (every push and every data push makes one), and no verb lists it or puts it back, because the computer has no such op yet (not possible yet). To keep a copy you can put back yourself, `data pull` into a clone of the app first; `data push` from that folder later restores it.
+The pull's question comes only when this folder has a `data/` with something in it; `--yes` answers it, and with no terminal and no `--yes` the pull stops (exit 2); `n` changes nothing (exit 1). The push asks for the app's label as the remote names it (`reading-list` for an app named `Reading List`; `notes` above), and refuses any other word (`"Notes" is not notes; nothing changed`, exit 1); `--confirm <label>` gives it for a script; with no terminal and no `--confirm` it stops, exit 2.
+
+**The backups, and one put back.** The computer backs up the live data before every push goes live and before every data push, and keeps the backups beside the app. `data backups` lists them, the newest first: each one's id, when it was taken (UTC), its size, what took it with who and from where, and how long it stays; then the rule it keeps them by. `data restore <id>` puts one back: it shows the backup's line, asks for the label as `data push` does, and the computer backs up the live data first, so a restore is undone by restoring the backup it took:
+
+```
+$ atelier data backups
+data-push-op-7a6b5c4d · 2026-12-02 09:31 UTC · 12.0 kB · before a data push · by Alex · from a laptop · kept until 2 more backups are taken
+9c04e1f · 2026-12-01 14:05 UTC · 11.2 kB · before the release of 9c04e1f · by Alex · from a laptop · kept until the next backup is taken, or longer while 9c04e1f is live
+remote: the computer keeps the 2 newest backups and the one taken before the release live now; each backup it takes removes the others
+$ atelier data restore data-push-op-7a6b5c4d
+
+This replaces the live data of notes in computer alex with the backup
+  data-push-op-7a6b5c4d · 2026-12-02 09:31 UTC · 12.0 kB · before a data push · by Alex · from a laptop · kept until 2 more backups are taken
+Type the app's name to continue: notes
+remote: live data backed up as data-restore-op-1c2d3e4f (48 MB) · data-push-op-7a6b5c4d put back (12.0 kB) · notes restarted
+```
+
+A push's backup is named by the commit it made live and holds the data from before it. The keeping rule is the computer's, said by it: it keeps the newest backups (two, unless its host says otherwise) and the one taken before the release live now, and each backup it takes, a push's, a data push's or a restore's, removes the others; one being restored is never removed while it is. `releases` shows a restore beside the data pushes (`data restore <id> (12.0 kB) · by Alex`). An id the computer does not hold is said (`no backup <id> of notes's data on alex: atelier data backups lists those it holds`, exit 1) and nothing changes; the label, a terminal and `--confirm` as for `data push`. A host, or a computer, older than these verbs says so in one sentence (`the host at <url> does not know data backups yet: it runs an older version · …`, exit 1). To keep a copy beyond the rule, `data pull` into a clone of the app; `data push` from that folder later puts it back.
 
 ## The catalog
 
@@ -404,7 +421,7 @@ A computer on a host runs an agent's programs in a sandbox, with `ATELIER_SOCKET
 
 **Which apps, by which label.** Nothing in a sandbox lists the computer's apps: `computers` is machine only. An agent knows an app's label from what it has: the folders of `~/files/apps/` (an app it made there, or one the clone tool put there, is the folder of its label); the line the computer puts to the primary agent each time an app on it goes live (`notice`, with the app's name, the commit, who pushed, and `maintainer: you` or `nobody`); and the tools of the apps mounted into the sandbox, each tool's description ending with its app in parentheses. For any other app it asks the person in the chat, who reads the label in `atelier computers` on a machine.
 
-**An app the sandbox looks after, and one it does not.** Every verb on an app, `push`, `logs`, `ps`, `restart`, `run`, `config` and `data pull` and `data push`, needs the sandbox to look after that app; until it does, each answers `the grant is missing: maintain on <app>` (exit 4). An app the sandbox made, it looks after from its first push. An app made by anyone else it may clone (below) and read, but neither push nor reach live until it is handed over with the `maintain` tool:
+**An app the sandbox looks after, and one it does not.** Every verb on an app, `push`, `logs`, `ps`, `restart`, `run`, `config` and `data pull`, `data push`, `data backups` and `data restore`, needs the sandbox to look after that app; until it does, each answers `the grant is missing: maintain on <app>` (exit 4). An app the sandbox made, it looks after from its first push. An app made by anyone else it may clone (below) and read, but neither push nor reach live until it is handed over with the `maintain` tool:
 
 ```
 mcp__atelier__maintain { "module": "reading-list", "warrant": "<the id of the person's message>" }
@@ -479,6 +496,8 @@ One line per command: what it does, and in the last column one of the four words
 | `atelier config [set KEY=value… \| set KEY \| unset KEY…] [-r remote]` | the app's settings and secrets, listed by name; `set KEY` reads the value from your input; `set` and `unset` restart it | yes for the list and `unset` · `set`, every form, not in a sandbox (exit 1) |
 | `atelier data pull [-r remote] [--yes]` | the live `data/` down into this folder, in place of its own | yes |
 | `atelier data push [-r remote] [--confirm <app>]` | this folder's `data/` in place of the live one, after a backup | yes · `--confirm` with no terminal |
+| `atelier data backups [-r remote]` | the computer's backups of the live `data/`, the newest first, and the rule it keeps them by | yes |
+| `atelier data restore <id> [-r remote] [--confirm <app>]` | one of those backups in place of the live `data/`, after a backup of it | yes · `--confirm` with no terminal |
 | `atelier attach [computer][/workspace] [--watch]` | a terminal into a workspace's shell, through the host | machine only |
 | `atelier agent [computer][/workspace]` | the agents of a workspace, the primary first | yes · its own workspace only (another: exit 2) |
 | `atelier agent new <name> [--prompt file] [--here --description line [--model m]]` | makes an agent in a workspace; `--here` also lays out its folder on this machine | yes · without `--here`, and shared with no chat; `--here` not in a sandbox |
@@ -514,16 +533,16 @@ Every verb ends with one of these, so a script or an agent can act on the code a
 | Exit | Means | Where a verb differs |
 |---|---|---|
 | 0 | done | `push`: git succeeded and the host's last `----->` line said `live: <app> @ <the commit pushed>`, or git found that commit live already (`<app> @ <commit> is live already`). `install`: the copy is live. `create` and `logout` not signed in, and `create` in a sandbox whose computer cannot be asked: the line says so. `catalog add`: the offer is in, or waits for an operator. |
-| 1 | the host refused, the work failed, or the host cannot be reached | A push the host refused (a build that failed, a release script that failed) leaves the live app as it was. `run`: the command exited non-zero (its code is printed). `install`: also no such app, an install that failed, and one still running after five minutes (it goes on on the host). `catalog`, `catalog add`, `install`: a host with no catalog. `agent new`: the agent was made, but sharing it with your 1:1 or laying out its folder failed (the line says what is not done). `data pull` answered no; `data push` given the wrong name. `logs`, `ps`, `restart`, `run`, `config`, `data` outside a module folder with no `-r`. A verb that is *not in a sandbox*, refused in one (`clone` exits 2). |
-| 2 | written wrongly | Also: `push`, `releases`, `remote` and `catalog add` outside a module folder, and any verb given `-r` outside one; a remote not set; signed in at several hosts with none chosen; `clone` into a folder that exists, of an app two of your computers run, or inside a sandbox; `data pull` over a `data/` with no terminal and no `--yes`; `data push` with no terminal and no `--confirm`, or with no `data/`; `create <name>` when `<name>/` exists; `config set KEY` with an empty value; a word that is no verb. |
+| 1 | the host refused, the work failed, or the host cannot be reached | A push the host refused (a build that failed, a release script that failed) leaves the live app as it was. `run`: the command exited non-zero (its code is printed). `install`: also no such app, an install that failed, and one still running after five minutes (it goes on on the host). `catalog`, `catalog add`, `install`: a host with no catalog. `agent new`: the agent was made, but sharing it with your 1:1 or laying out its folder failed (the line says what is not done). `data pull` answered no; `data push` and `data restore` given the wrong name; `data restore` of an id the computer does not hold; `data backups` and `data restore` on a host or a computer older than them. `logs`, `ps`, `restart`, `run`, `config`, `data` outside a module folder with no `-r`. A verb that is *not in a sandbox*, refused in one (`clone` exits 2). |
+| 2 | written wrongly | Also: `push`, `releases`, `remote` and `catalog add` outside a module folder, and any verb given `-r` outside one; a remote not set; signed in at several hosts with none chosen; `clone` into a folder that exists, of an app two of your computers run, or inside a sandbox; `data pull` over a `data/` with no terminal and no `--yes`; `data push` and `data restore` with no terminal and no `--confirm`, `data push` with no `data/`, `data restore` with no id; `create <name>` when `<name>/` exists; `config set KEY` with an empty value; a word that is no verb. |
 | 3 | not signed in at that host | No session for that host on this machine (nothing is asked of it then), or one the host no longer takes: `atelier login --host <url>`. A *machine only* verb that needs a session, in a sandbox. |
 | 4 | signed in, the grant is missing | The host's sentence names the grant (`the grant is missing: maintain on reading-list`), never who else holds what; the same answer for an app or a computer that is not there. In a sandbox, an app it does not look after. |
 | 130 | stopped by Ctrl-C | Also Ctrl-] in `run`, and Ctrl-C at `config set KEY`'s prompt. |
 
 Where each line goes:
 
-- **stdout:** what a verb answers: `push`'s first line and its last (`in your sidebar on the portal`), the lines of `create`, `clone`, `remote`, `whoami`, `computers`, `releases`, `catalog`, `agents`; `install`'s `… is live` line; `data pull`'s `data/ is the live one now`; and the app's own output that `run`, `logs` and `ps` pass on from the computer.
-- **stderr:** every refusal and failure, as `atelier <verb>: <sentence>` between two blank lines; every `remote:` line (the computer's own words, and in a push the host's lines and git's own, `To …` and the branch line); `install`'s `installing …` line; `data push`'s `This replaces …` lines, both `data` questions, and `config set KEY`'s prompt.
+- **stdout:** what a verb answers: `push`'s first line and its last (`in your sidebar on the portal`), the lines of `create`, `clone`, `remote`, `whoami`, `computers`, `releases`, `catalog`, `agents`; `install`'s `… is live` line; `data pull`'s `data/ is the live one now`; `data backups`' lines, one a backup; and the app's own output that `run`, `logs` and `ps` pass on from the computer.
+- **stderr:** every refusal and failure, as `atelier <verb>: <sentence>` between two blank lines; every `remote:` line (the computer's own words, and in a push the host's lines and git's own, `To …` and the branch line); `install`'s `installing …` line; `data push`'s and `data restore`'s `This replaces …` lines, the `data` questions, and `config set KEY`'s prompt.
 - **One exception:** `login`, once it shows the code, ends its `waiting …` line on stdout, a refusal too (`waiting … the code expired; run atelier login again`, exit 1).
 
 ## Running your own Atelier

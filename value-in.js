@@ -1,8 +1,10 @@
 /* atelier · a value read from your input rather than the command line, for a secret: piped in (`… | atelier config set
- * KEY`), or typed at a terminal with nothing shown. The value is never written anywhere by this file.
+ * KEY`), or typed at a terminal with nothing shown. The value is never written anywhere by this file. And the app's
+ * label, typed to go on with a verb that replaces its live data.
  *
  * Kept free of packages (node builtins only); nothing here runs on import.
  */
+import readline from 'node:readline/promises';
 
 /* The keys a terminal sends in raw mode that end, stop or take back what is typed. */
 const ENTER = new Set(['\r', '\n']);
@@ -56,3 +58,12 @@ export function pipedValue(input) {
 /* The value for `key` from `input`: typed at a terminal, else piped. null when the person stopped. */
 export const valueOf = (key, input = process.stdin, screen = process.stderr) =>
   (input.isTTY ? typedValue(key, input, screen) : pipedValue(input));
+
+/* The app's label for a verb that replaces its live data (data push, data restore): `given` (--confirm) as it is, else
+ * typed at a terminal after the one question; null when there is no terminal to ask at. */
+export async function labelTyped(given, input = process.stdin, screen = process.stderr) {
+  if (given !== null && given !== undefined) return given;
+  if (!input.isTTY) return null;
+  const rl = readline.createInterface({ input, output: screen });
+  try { return (await rl.question('Type the app\'s name to continue: ')).trim(); } finally { rl.close(); }
+}
