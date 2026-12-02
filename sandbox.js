@@ -12,7 +12,7 @@
  * Kept free of packages (node builtins and limits.js only).
  */
 import net from 'node:net';
-import { SOCKET_ANSWER_MS } from './limits.js';
+import { SOCKET_ANSWER_MS, REMOTE_WORD_CHARS } from './limits.js';
 
 /* In a sandbox: both variables set. Then the CLI asks the socket, never a session. */
 export const inSandbox = () => !!(process.env.ATELIER_SOCKET && process.env.ATELIER_SANDBOX);
@@ -59,6 +59,6 @@ export function askSocket(request, { timeoutMs = SOCKET_ANSWER_MS, onLine, onFra
 export async function computerHere() {
   const a = await askSocket(null);
   if (typeof a.refused === 'string') return a;
-  const token = /^computer:([A-Za-z0-9_.-]{1,80})$/.exec(String(a.computer ?? ''))?.[1];
+  const token = new RegExp(`^computer:([A-Za-z0-9_.-]{1,${REMOTE_WORD_CHARS}})$`).exec(String(a.computer ?? ''))?.[1];
   return token ? { token } : { refused: 'the computer did not say which computer it is' };
 }
