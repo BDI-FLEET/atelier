@@ -47,7 +47,7 @@ The words this README uses, each for one thing:
 - An app's **name** is the one people see: module.json's `name` (`Reading List`), else its folder's. Its **label** is the host's word for it, made from the name: lower case, every run of other characters a dash, at most 40 (`reading-list`). The label is what a remote, `clone`, `install` and the agent's tools take.
 - A **computer** is where a host runs apps: one serves each chat (yours with someone, a team's, your own). A computer's **name** is the short word the host gives it (`alex`, `alex-sam`): what `atelier computers` prints first, and what `remote`, `attach`, `files` and `clone --computer` take. The host also knows each computer by a token (`k1`), which a sandbox's remote and the host's record (`from k1/main`) show.
 - **Your 1:1** is the chat between you and your own agent on the host. **Your own computer** is the computer that serves it (`your own` in `atelier computers`): `create` points a new app there, `install` puts a catalog app there, and an agent made there is shared with your 1:1.
-- To **look after** an app is to hold its maintain grant: `push`, `clone` and every verb on a live app need it, and `atelier computers` marks each app you look after.
+- To **look after** an app is to hold its maintain grant: `push`, every verb on a live app, and `atelier clone` on a machine need it, and `atelier computers` marks each app you look after. Inside a sandbox the clone tool also takes an app the chat has without looking after it ([Inside a sandbox](#inside-a-sandbox)).
 - A **machine** is a laptop or a server where someone signed in with `atelier login`: it holds a session for that host. A **sandbox** is where a computer runs an agent's programs: it holds no session, and the verbs that work there ask the computer instead.
 - What a verb does inside a sandbox is one of four words, the last column of [Every command](#every-command):
   - **yes**: it works there; where it asks a host, it asks the computer, on the sandbox's own grant.
@@ -198,7 +198,7 @@ export default function Module() {
 EOF
 ```
 
-Reload — it appears in the rail. A folder with a `frontend.jsx` is the whole requirement. Add a `backend.js` for an API:
+Reload: it is served at `http://hello.localhost:1844/global/hello`, alone in its frame, and in the rail of a chrome once the instance has one (until then the page shows the "add a chrome" screen). A folder with a `frontend.jsx` is the whole requirement. Add a `backend.js` for an API:
 
 ```js
 // hello/backend.js — routes mount at /api/<workspace>/hello
@@ -274,13 +274,13 @@ const categories = JSON.parse(fs.readFileSync(new URL('./seed/categories.json', 
 
 The app's data is one folder by three names: `data/` in the module folder (where `data pull` puts it), `ctx.dataDir` in the backend, and `ATELIER_DATA` for a command `atelier run` starts beside the app. A backend that wants the starter content in its data copies it into `ctx.dataDir` when that holds nothing yet. Name the folder for who reads it: only the page's files reach a browser (`frontend.jsx`, what it imports by a relative path, and the files under the module's `assets/`), so a file in `assets/` reaches whoever opens the app; any other folder, like `seed/`, stays on the computer, for the backend ([Modules](docs/MODULES.md)).
 
-`releases [-r remote]` is what was live and when, newest first: `9c04e1f · 2026-10-06 14:05 · by Alex · from a laptop · live`, with the restarts, config changes and data pushes between them (`9c04e1f · 2026-10-07 14:20 · config 2 keys set · by Alex · from a laptop`). A push an agent made from a computer reads `by agent · from k1/main`.
+`releases [-r remote]` is what was live and when, newest first: `9c04e1f · 2026-12-02 10:05 · by Alex · from a laptop · live`, with the restarts, config changes and data pushes between them (`3e7b2a0 · 2026-12-02 10:25 · config 1 key set · by Alex · from a laptop`). A push an agent made from a computer reads `by agent · from k1/main`.
 
 `clone <app> [folder] [--computer <computer>]` gets the code of an app you look after from the host's git, never its data, and sets its remote `atelier`, so `push` in the folder pushes back:
 
 ```
 $ atelier clone reading-list
-cloned reading-list at 9c04e1f · remote atelier → alex-sam
+cloned reading-list at 9c04e1f · remote atelier → alex
 $ cd reading-list
 ```
 
@@ -292,7 +292,7 @@ Every other verb that names a remote reaches the live app through the host, whic
 
 ```
 $ atelier ps
-notes · live 9c04e1f · awake since 7 Oct 14:05 (12 min) · pid 4242
+notes · live d41b7e2 · awake since 7 Oct 14:05 (12 min) · pid 4242
 last request: 14:16 GET /api/global/notes/list 200 3ms · config: 2 keys
 $ atelier logs -f                            # its output, its requests with their status, the runtime's lines
 $ atelier config set CRM_MAIL_HOST=imap.example.org
@@ -304,10 +304,10 @@ remote: running as notes, beside its data
 2 rows moved to "Client visits"
 remote: done · recorded: Alex, a laptop, 09:52
 $ atelier restart
-remote: notes restarted · live 9c04e1f · pid 4311
+remote: notes restarted · live d41b7e2 · pid 4311
 ```
 
-`logs [-f] [--since 1h|30m|09:41]` reads the app's log on its computer (its last 2 MB); `-f` keeps streaming until Ctrl-C. `ps` says the live commit, since when it is awake, the last request. `restart` stops and starts it from the same commit; its `data/` stays. `run -- command` runs beside the app: in its released code, with its `data/` (`ATELIER_DATA`) and its config, at most ten minutes. From a terminal (or with `--tty`) it gets a terminal of its own on the computer, the size of yours: a full-screen program draws, every key goes to it as you type it, Ctrl-] leaves; from a pipe or a file (or `--no-tty`), what you type or pipe in goes to its input line by line. `config` lists the keys, each with when and by whom, never a value; `set` and `unset` change them and restart the app. Restarts, runs, config changes and data pushes go into the host's record, with who and from which machine or chat, and `releases` shows them beside the pushes. Outside a module folder, with no remote to read, they would act on your own instance, which the CLI does not do: they say so and how to name an app (`outside a module folder it would act on your own instance, which this CLI does not do · run it in the app's folder: atelier ps takes its remote atelier, -r <remote> another`, exit 1); given `-r` outside a module folder, `not in a module folder: a git repository with a module.json (atelier create makes one)` (exit 2).
+`logs [-f] [--since 1h|30m|09:41]` reads the app's log on its computer (its last 2 MB); `-f` keeps streaming until Ctrl-C. `ps` says the live commit, since when it is awake, the last request; an app whose process is not running reads `notes · live d41b7e2 · resting`, with `: <why>` when its start failed, and `nothing live yet` in place of the commit before its first release. `ps` starts no process. A computer that is asleep is woken by any of these verbs: the host says `remote: its computer is starting: waiting for it` and the verb goes on once it is awake, or ends with `remote: its computer could not start: <why>` (exit 1). `restart` stops and starts it from the same commit; its `data/` stays. `run -- command` runs beside the app: in its released code, with its `data/` (`ATELIER_DATA`) and its config, at most ten minutes. From a terminal (or with `--tty`) it gets a terminal of its own on the computer, the size of yours: a full-screen program draws, every key goes to it as you type it, Ctrl-] leaves; from a pipe or a file (or `--no-tty`), what you type or pipe in goes to its input line by line. `config` lists the keys, each with when and by whom, never a value; `set` and `unset` change them and restart the app. Restarts, runs, config changes and data pushes go into the host's record, with who and from which machine or chat, and `releases` shows them beside the pushes. Outside a module folder, with no remote to read, they would act on your own instance, which the CLI does not do: they say so and how to name an app (`outside a module folder it would act on your own instance, which this CLI does not do · run it in the app's folder: atelier ps takes its remote atelier, -r <remote> another`, exit 1); given `-r` outside a module folder, `not in a module folder: a git repository with a module.json (atelier create makes one)` (exit 2).
 
 **A secret.** `config set KEY`, the key alone, reads its one value from your input, so it is never in the command's arguments or your shell's history: typed at a terminal, nothing is shown and Enter ends it; piped in, the whole input is the value, its one trailing newline dropped (a value of several lines keeps the others). An empty value is refused (exit 2) and nothing is asked of the host. `KEY=value` on the command line still sets one or several keys at once, the value then in the arguments while it runs and in your history. A key is `A-Z`, digits and `_`; a value at most 4096 characters.
 
@@ -335,7 +335,7 @@ Type the app's name to continue: notes
 remote: live data backed up (12 kB) · data replaced (48 MB) · notes restarted
 ```
 
-The pull's question comes only when this folder has a `data/` with something in it; `--yes` answers it, and with no terminal and no `--yes` the pull stops (exit 2); `n` changes nothing (exit 1). The push asks for the app's name (`--confirm <app>` gives it for a script; with no terminal and no `--confirm` it stops, exit 2). The push's backup is the computer's, beside each push's own: it is kept until two newer backups take its place (every push and every data push makes one), and no verb lists it or puts it back, because the computer has no such op yet (not possible yet). To keep a copy you can put back yourself, `data pull` into a clone of the app first; `data push` from that folder later restores it.
+The pull's question comes only when this folder has a `data/` with something in it; `--yes` answers it, and with no terminal and no `--yes` the pull stops (exit 2); `n` changes nothing (exit 1). The push asks for the app's label as the remote names it (`reading-list` for an app named `Reading List`; `notes` above), and refuses any other word (`"Notes" is not notes; nothing changed`, exit 1); `--confirm <label>` gives it for a script; with no terminal and no `--confirm` it stops, exit 2. The push's backup is the computer's, beside each push's own: it is kept until two newer backups take its place (every push and every data push makes one), and no verb lists it or puts it back, because the computer has no such op yet (not possible yet). To keep a copy you can put back yourself, `data pull` into a clone of the app first; `data push` from that folder later restores it.
 
 ## The catalog
 
@@ -388,7 +388,7 @@ journal is live · version 1 · in your sidebar on the portal
 
 A word that is neither is refused before anything is asked, with the labels it could be: `no app "notes-app" in the catalog · it could be: reading-list, journal, tally, recipes` (exit 1). A copy live already is said and nothing is asked; a copy installing already is followed; a copy whose install failed is installed again. `install` follows the install until the copy is live or failed, for five minutes at most; past that it says `the install of journal still runs · atelier catalog shows where it is` (exit 1) and the install goes on on the host. Exit 0 only when the copy is live; 1 also for an install that failed (`the install of journal failed: <why>`) and a host that keeps no catalog (`this host has no catalog`). The `installing …` line goes to stderr, the `is live` line to stdout.
 
-**Offer an app.** In the app's folder, `atelier catalog add [-r remote] [--description <text>] [--note <text>] [commit]` offers the app the remote (default `atelier`) names, at the commit named or else the one live as it is offered. `--description` is what the app is for, a sentence or two people read under its name; it is owed at an app's first offer. `--note` is what is new in this version; the catalog shows it on the version line as `what is new: …`. Only the person who looks after an app offers it.
+**Offer an app.** In the app's folder, `atelier catalog add [-r remote] [--description <text>] [--note <text>] [commit]` offers the app the remote (default `atelier`) names, at the commit named or else the one live as it is offered. Either way the commit must be one the host has on the app's main: an app never pushed is refused (`<label> has no commit on its main yet`), and so is a commit never pushed (`<commit> is not on <label>'s main`), as the host words them. `--description` is what the app is for, a sentence or two people read under its name; it is owed at an app's first offer. `--note` is what is new in this version; the catalog shows it on the version line as `what is new: …`. Only the person who looks after an app offers it.
 
 ```
 $ cd notes
@@ -400,7 +400,7 @@ The host either puts it in the catalog at once (`notes is in the catalog at vers
 
 ## Inside a sandbox
 
-A computer on a host runs an agent's programs in a sandbox, with `ATELIER_SOCKET` (the computer's socket) and `ATELIER_SANDBOX` (which sandbox it is) in their environment. A sandbox holds no session and never sees a token. The verbs that work there ask the computer over the socket, and the computer asks the host on the sandbox's own grant, granted and revoked apart from any person's; the host's record names the agent (`releases` shows `by agent · from k1/main`). The computer answers only for its own apps; a refusal on the socket exits by its status, as the host's does. What each verb does there is the last column of [Every command](#every-command); below, what the agent does with them.
+A computer on a host runs an agent's programs in a sandbox, with `ATELIER_SOCKET` (the computer's socket) and `ATELIER_SANDBOX` (which sandbox it is) in their environment. A sandbox holds no session and never sees a token. The verbs that work there ask the computer over the socket, and the computer asks the host on the sandbox's own grant, granted and revoked apart from any person's; the host's record names the agent (`releases` shows `by agent · from k1/main`). The computer answers only for its own apps; a refusal on the socket exits by its status, as the host's does: 400 exits 2, 401 exits 3, 403 exits 4, any other or none 1. What each verb does there is the last column of [Every command](#every-command); below, what the agent does with them.
 
 **Which apps, by which label.** Nothing in a sandbox lists the computer's apps: `computers` is machine only. An agent knows an app's label from what it has: the folders of `~/files/apps/` (an app it made there, or one the clone tool put there, is the folder of its label); the line the computer puts to the primary agent each time an app on it goes live (`notice`, with the app's name, the commit, who pushed, and `maintainer: you` or `nobody`); and the tools of the apps mounted into the sandbox, each tool's description ending with its app in parentheses. For any other app it asks the person in the chat, who reads the label in `atelier computers` on a machine.
 
@@ -410,7 +410,13 @@ A computer on a host runs an agent's programs in a sandbox, with `ATELIER_SOCKET
 mcp__atelier__maintain { "module": "reading-list", "warrant": "<the id of the person's message>" }
 ```
 
-`module` is the app's label or name among this computer's apps and the apps mounted into the sandbox, or its id. `warrant` is the id of a message in this chat, the last field of its frame, in which a person said yes to it: the computer reads that message from the chat's record and the host checks it. It holds only when that person holds the app's maintain grant as a grant of their own (who pushed the app first has one; looking after it by right of their own computer is not enough), the message is at most ten minutes old, and it was not used before. Otherwise the tool refuses in one sentence, among them: `only a chat's primary agent looks after a module`, `nobody whose word counts said so` (no such message of a person here), `there is no module <name> here`, `<person> may not hand over <app>`, `that word is older than ten minutes`, `that word was already used`.
+`module` is the app's label or name among this computer's apps and the apps mounted into the sandbox, or its id. `warrant` is the id of a message in this chat in which a person said yes to it. A chat message reaches the agent's turn as one line, the core's frame in brackets, then the person's words:
+
+```
+[chat chat:a1 · from ＂Ana＂ (person:b2) · 2026-12-02T10:31:05.000Z · m-1a2b3c4d] yes, look after reading-list
+```
+
+The frame's fields are the chat, who wrote it (their name, their id), when, and last the message's id: `m-1a2b3c4d` is the `warrant`. The computer reads that message from the chat's record and the host checks it. It holds only when that person holds the app's maintain grant as a grant of their own (who pushed the app first has one; looking after it by right of their own computer is not enough), the message is at most ten minutes old, and it was not used before. Only the chat's primary agent calls it: the agent whose turns carry the chat's messages framed `[chat …]`, the one `atelier agent` lists first in its workspace; an agent that answers a room's asks gets lines framed `[system · ask …]` or `[ask …]` instead, and is not. Otherwise the tool refuses in one sentence, among them: `only a chat's primary agent looks after a module`, `nobody whose word counts said so` (no such message of a person here), `there is no module <name> here`, `<person> may not hand over <app>`, `that word is older than ten minutes`, `that word was already used`.
 
 **A new app, from inside the sandbox.** `create` points the app at the computer the sandbox runs on (by the token the socket's hello names), and the first `push` makes it there:
 
@@ -435,7 +441,7 @@ Try it before the push as on a machine, in the background ([A first session on a
 
 **In place of what does not work there:**
 
-- `clone` (not in a sandbox, exit 2: `inside a sandbox the clone tool clones an app: the computer holds the token`): the clone tool, `mcp__atelier__clone { "module": "reading-list" }`, called with the app's label, puts its code at `~/files/apps/reading-list`, at the commit live now, with its remote `atelier` set. It clones an app of this computer that is in the chat's sidebar, or one the sandbox looks after, and only the chat's primary agent calls it.
+- `clone` (not in a sandbox, exit 2: `inside a sandbox the clone tool clones an app: the computer holds the token`): the clone tool, `mcp__atelier__clone { "module": "reading-list" }`, called with the app's label, puts its code at `~/files/apps/reading-list`, at the commit live now, with its remote `atelier` set. It clones an app of this computer that the chat has (the host's line that lets the chat use it) or that the sandbox looks after. The agent checks by calling it: an app it may not clone answers `the grant is missing: <app> is not mounted to this chat, and you do not maintain it`, one on another computer `from a sandbox, only the apps of this computer (<token>) for now`, and any agent but the chat's primary `only a chat's primary agent clones`.
 - `releases` (machine only): `git log` in the app's folder lists the commits to go back to, `atelier ps` says which one is live, and going back is `atelier push atelier <commit>`.
 - `computers` and `remote` (machine only): `create` finds the computer itself; labels as above.
 - `files`, `artifacts adopt`, `apps adopt` and `memory adopt` (not in a sandbox: `inside a sandbox the drive is its files/: …`): the sandbox's own `files/` is that drive, read and written as any folder.
