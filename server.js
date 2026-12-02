@@ -67,12 +67,14 @@ const HOST_DIR = path.dirname(fileURLToPath(import.meta.url));
 // top-level node_modules (shell installed as a dependency).
 const hostRequire = createRequire(import.meta.url);
 // ROOT is the instance folder where modules are discovered — distinct from
-// HOST_DIR (the shell's own code). Priority: ATELIER_ROOT → shell-in-node_modules
-// (installed as a dependency) → legacy PWD-parent (shell as a subfolder). See
-// resolveRoot in discovery.js for the full rationale.
+// HOST_DIR (the shell's own code): ATELIER_ROOT, else the project whose
+// node_modules holds the shell, else the folder it runs in (the folder around
+// it when that is the shell's own, a module or a workspace). The rule:
+// resolveRoot in discovery.js.
 const ROOT = resolveRoot({
   atelierRoot: process.env.ATELIER_ROOT,
   pwd: process.env.PWD,
+  cwd: process.cwd(),
   hostDir: HOST_DIR,
 });
 

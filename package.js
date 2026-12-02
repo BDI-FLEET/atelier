@@ -57,7 +57,7 @@ for (let i = 0; i < args.length; i++) {
 if (!modArg) fail(USAGE);
 
 /* ---- locate the module ----------------------------------------------------- */
-const ROOT = resolveRoot({ atelierRoot: process.env.ATELIER_ROOT, pwd: process.env.PWD, hostDir: HOST_DIR });
+const ROOT = resolveRoot({ atelierRoot: process.env.ATELIER_ROOT, pwd: process.env.PWD, cwd: process.cwd(), hostDir: HOST_DIR });
 console.log(`\n  instance: ${ROOT}`);
 
 // Where does this module live? Folders inside the instance root first

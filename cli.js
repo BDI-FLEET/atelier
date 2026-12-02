@@ -83,11 +83,11 @@ const USAGE = `usage: atelier <verb> [args]
  * mode. Anything else is a mistyped verb: the usage, exit 2.
  */
 async function isModuleHere(word) {
-  const fs = await import('node:fs'), path = await import('node:path');
+  const path = await import('node:path'), { isModuleDir } = await import('./discovery.js');
   if (!/^[A-Za-z0-9_.-]+(\/[A-Za-z0-9_.-]+)?$/.test(word)) return false;
   const [a, b] = word.split('/');
   const dirs = b ? [path.join(process.cwd(), `$${a}`, b), path.join(process.cwd(), a, b)] : [path.join(process.cwd(), a)];
-  return dirs.some((d) => ['frontend.jsx', 'backend.js', 'module.json'].some((f) => fs.existsSync(path.join(d, f))));
+  return dirs.some(isModuleDir);
 }
 const word = process.argv[2];
 const verb = VERBS.get(word);

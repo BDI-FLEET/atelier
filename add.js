@@ -66,7 +66,7 @@ for (let i = 0; i < args.length; i++) {
 if (!spec) fail(USAGE);
 if (workspace && !/^[a-zA-Z0-9][\w.-]*$/.test(workspace)) fail(`"${workspace}" isn't a usable workspace name`);
 
-const ROOT = resolveRoot({ atelierRoot: process.env.ATELIER_ROOT, pwd: process.env.PWD, hostDir: HOST_DIR });
+const ROOT = resolveRoot({ atelierRoot: process.env.ATELIER_ROOT, pwd: process.env.PWD, cwd: process.cwd(), hostDir: HOST_DIR });
 console.log(`\n  instance: ${ROOT}`);
 
 /* ---- what kind of argument is this? ----------------------------------------

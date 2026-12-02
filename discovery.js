@@ -49,28 +49,52 @@ export const workspaceName = (dirName) =>
  * INSTANCE ROOT RESOLUTION
  *
  * ROOT is the instance folder whose modules the shell discovers — distinct from
- * where the shell's own code lives (hostDir). Resolved in priority order:
+ * where the shell's own code lives (hostDir). One rule for every verb that
+ * takes an instance (the server, add, list, package, publish, update):
  *   1. ATELIER_ROOT (explicit) — the instance folder itself; for managed
  *      launchers (launchd/systemd/PaaS/Docker) that may not set PWD.
  *   2. Shell installed as a dependency — hostDir is
- *      `<instance>/node_modules/@scope/atelier`, so the instance is the folder
- *      that OWNS that node_modules. Split on the FIRST `/node_modules/` so a
- *      nested store (pnpm's `.pnpm/…/node_modules/…`) still resolves to the
- *      consumer's project, not the store.
- *   3. Legacy layout — the shell is a subfolder of the instance
- *      (`<instance>/atelier`), so the instance is the parent of PWD (the shell's
- *      *logical* cwd, which preserves a shared-symlink path where process.cwd()
- *      would resolve it away). Falls back to hostDir's parent when PWD is unset.
+ *      `<instance>/node_modules/@scope/atelier` — and run in that project or a
+ *      folder of it: the folder that OWNS that node_modules. Split on the FIRST
+ *      `/node_modules/` so a nested store (pnpm's `.pnpm/…/node_modules/…`)
+ *      still resolves to the consumer's project, not the store. A global
+ *      install's prefix is no project: run elsewhere, rule 3 holds.
+ *   3. The folder the command runs in — PWD, its *logical* name (which keeps
+ *      a shared-symlink path that process.cwd() would resolve away) when it
+ *      names the same folder as cwd, else cwd — unless that folder is the
+ *      shell's own (the legacy layout, `<instance>/atelier`), a module or a
+ *      workspace (`$<name>`): then the nearest folder above it that is none
+ *      of these. So `atelier start` in an app's folder serves the folder that
+ *      holds the app.
+ * With no PWD (a launcher that names no folder): the project of rule 2, else
+ * hostDir's parent.
  *
  * (A project literally nested inside a `node_modules/` dir is pathological;
  *  ATELIER_ROOT overrides for that case.)
  * ============================================================================ */
-export function resolveRoot({ atelierRoot, pwd, hostDir }) {
+const MODULE_FILES = ['frontend.jsx', 'backend.js', 'module.json'];
+
+/* A module's folder: it holds a frontend.jsx, a backend.js or a module.json. */
+export const isModuleDir = (dir) => MODULE_FILES.some((f) => fs.existsSync(path.join(dir, f)));
+
+/* A folder by its real name, or as written when it is not there. */
+const realOf = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
+
+const within = (dir, top) => dir === top || dir.startsWith(top + path.sep);
+
+export function resolveRoot({ atelierRoot, pwd, cwd, hostDir }) {
   if (atelierRoot) return path.resolve(atelierRoot);
   const marker = `${path.sep}node_modules${path.sep}`;
   const i = hostDir.indexOf(marker);
-  if (i !== -1) return hostDir.slice(0, i);
-  return path.resolve(pwd || hostDir, '..');
+  const project = i !== -1 ? hostDir.slice(0, i) : null;
+  if (!pwd) return project ?? path.resolve(hostDir, '..');
+  let here = path.resolve(cwd && realOf(pwd) !== realOf(cwd) ? cwd : pwd);
+  if (project && within(realOf(here), realOf(project))) return project;
+  const shell = realOf(hostDir);
+  for (let up = path.dirname(here); up !== here; here = up, up = path.dirname(here)) {
+    if (realOf(here) !== shell && !isModuleDir(here) && !isWorkspaceDir(path.basename(here))) break;
+  }
+  return here;
 }
 
 /* ============================================================================

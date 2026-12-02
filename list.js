@@ -13,7 +13,7 @@ import { resolveRoot } from './discovery.js';
 import { COLLECTIONS_DIR, CLI_NAME, collectionDir, listCollections, listModuleDirs, instanceModuleDirs, git } from './collections.js';
 
 const HOST_DIR = path.dirname(fileURLToPath(import.meta.url));
-const ROOT = resolveRoot({ atelierRoot: process.env.ATELIER_ROOT, pwd: process.env.PWD, hostDir: HOST_DIR });
+const ROOT = resolveRoot({ atelierRoot: process.env.ATELIER_ROOT, pwd: process.env.PWD, cwd: process.cwd(), hostDir: HOST_DIR });
 
 // installed = mounted anywhere: root folders, workspaces, config path-mounts
 const installedIds = () => new Set(instanceModuleDirs(ROOT).map((m) => m.id));

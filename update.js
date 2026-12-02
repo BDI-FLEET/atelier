@@ -74,7 +74,7 @@ for (let i = 0; i < args.length; i++) {
   else fail(`unknown option: ${a}\n\n${USAGE}`);
 }
 
-const ROOT = resolveRoot({ atelierRoot: process.env.ATELIER_ROOT, pwd: process.env.PWD, hostDir: HOST_DIR });
+const ROOT = resolveRoot({ atelierRoot: process.env.ATELIER_ROOT, pwd: process.env.PWD, cwd: process.cwd(), hostDir: HOST_DIR });
 console.log(`\n  instance: ${ROOT}`);
 
 /* ---- a module's repository (modules-git.js) ------------------------------------

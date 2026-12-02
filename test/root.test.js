@@ -4,7 +4,7 @@
 // still come from ATELIER_ROOT.
 import { test, describe } from 'node:test'
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -59,5 +59,58 @@ describe('atelier <module>', () => {
       }
       fs.rmSync(folder, { recursive: true, force: true })
     }
+  })
+})
+
+describe('the folder a verb runs in', () => {
+  // this checkout runs as a linked or global install does: from its own folder, never a node_modules; each instance a
+  // folder of its own in an empty one, so the folder above it holds nothing to serve
+  const envAt = (dir, extra = {}) => {
+    const env = { ...process.env, PWD: dir, HOME: dir, NODE_ENV: 'development', GIT_TERMINAL_PROMPT: '0', ...extra }
+    delete env.ATELIER_ROOT
+    return env
+  }
+
+  /* The server's first line, `Atelier · <mode>  ·  <root>  ·`, from `atelier <args>` run in `dir`; the server stopped by its pid once it said it. */
+  async function bannerOf(args, dir) {
+    const proc = spawn(process.execPath, [CLI, ...args], { cwd: dir, env: envAt(dir, { PORT: String(await freePort()) }), stdio: ['ignore', 'pipe', 'pipe'] })
+    let out = ''
+    proc.stdout.on('data', (d) => { out += d })
+    proc.stderr.on('data', (d) => { out += d })
+    try {
+      for (const end = Date.now() + 20000; !/Atelier · \w+  ·  .*  ·/.test(out) && proc.exitCode == null && Date.now() < end;) await new Promise((r) => setTimeout(r, 50))
+      return out
+    } finally {
+      if (proc.exitCode == null && proc.signalCode == null) {
+        proc.kill('SIGTERM')
+        await new Promise((res) => { const t = setTimeout(() => { try { proc.kill('SIGKILL') } catch {} res() }, 2500); proc.once('exit', () => { clearTimeout(t); res() }) })
+      }
+    }
+  }
+
+  test('add, list, package, publish and update take the folder they run in as the instance, not the folder above it', () => {
+    const around = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-here-')), folder = path.join(around, 'instance')
+    fs.mkdirSync(path.join(folder, '_collections', 'shelf'), { recursive: true })
+    try {
+      const run = (...args) => spawnSync(process.execPath, [CLI, ...args], { cwd: folder, env: envAt(folder), encoding: 'utf8', timeout: 30000 })
+      for (const args of [['add', './nothing-here'], ['list'], ['package', 'nothing-here'], ['update']]) {
+        const r = run(...args)
+        assert.ok(r.stdout.includes(`instance: ${folder}\n`), `${args.join(' ')}: ${r.stdout}${r.stderr}`)
+      }
+      const p = run('publish', 'shelf')
+      assert.match(p.stderr, /_collections\/shelf isn't a git repo/, 'publish found the collection in this folder')
+    } finally { fs.rmSync(around, { recursive: true, force: true }) }
+  })
+
+  test('a bare atelier and atelier start serve the folder they run in; run in a module folder, the folder that holds it', async () => {
+    const around = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-here-')), folder = path.join(around, 'instance')
+    fs.mkdirSync(path.join(folder, 'notes'), { recursive: true })
+    fs.writeFileSync(path.join(folder, 'notes', 'frontend.jsx'), 'export default function Module() { return null }\n')
+    try {
+      for (const [args, dir] of [[[], folder], [['start'], folder], [['start'], path.join(folder, 'notes')]]) {
+        const out = await bannerOf(args, dir)
+        assert.ok(out.includes(`Atelier · host  ·  ${folder}  ·`), `${['atelier', ...args].join(' ')} in ${dir}: ${out}`)
+      }
+    } finally { fs.rmSync(around, { recursive: true, force: true }) }
   })
 })
