@@ -15,7 +15,7 @@ several hosts and none chosen it names them and exits 2 before anything is asked
 
 ## The contract
 
-- `GET /api/computers` (session header) → `{ computers: [{ id, label, kind: 'chat'|'own'|'room'|'project', computer, chat, line, modules }] }` — the person's computers: `alex-sam` (a chat with one other), `alex` (own), `example-co` (shared with a team; `kind` is the host's word for it). `label` is the short name used in remotes; `id` the computer's token, `computer` its id (`computer:<token>`), the one an agent's `computer` in `/api/agents` names; `chat` the chat it serves, for the `own` one the person's own 1:1, which the agent verbs say as `your 1:1`.
+- `GET /api/computers` (session header) → `{ computers: [{ id, label, kind: 'chat'|'own'|'room'|'project', computer, chat, line, modules }] }` — the person's computers: `alex-sam` (a chat with one other), `alex` (own), `example-co` (shared with a team; `kind` is the host's word for it). `label` is the short name used in remotes; `id` the computer's token, `computer` its id (`computer:<token>`), the one an agent's `computer` in `/api/agents` names; `chat` the chat it serves, for the `own` one the person's own 1:1, which the agent verbs say as `your 1:1`. `modules` the apps it runs that the person may see: a count, or `[{ module, name, label, maintain }]` (`module` the app's id, `name` its shown name, `label` the word `clone` and a remote take, `maintain` whether the person looks after it), which `atelier computers` prints under the computer, one line an app: its label, its name, and `you look after it` when `maintain` is true.
 - `GET /api/agents` (session header) → `{ agents: [{ id, name, computer, computerName, exposures: [{ to, name, mode, also, draft }], primary?, rules, version, … }], choices: { chats: [{ id, name }], … } }` — every agent the person has, and `choices.chats` the chats one may be shared with (those the person is in with an agent of their own, never their own 1:1). `primary` marks the person's own 1:1's primary made askable (not the agent `agent primary` names in a workspace). `atelier agents` prints each one's `name`, `primary`, and the `name` of each exposure (where it may be asked from; the one whose `to` is the chat the person's `own` computer serves as `your 1:1`), never its `rules`; the agent verbs name the computer an agent lives on by the `label` of the `/api/computers` row whose `computer` is the agent's (its `computerName` is the computer's token); `atelier agent new --here` reads the `id` of the agent it just made here, by its name (one name per person), as the op does not answer it. `--here` sends the host nothing more than `agent new` does: its `--description` and `--model` are written in the agent's definition on this machine alone (`./<name>/.claude/agents/<name>.md`, the agent as Claude Code defines one), as the host keeps neither.
 - `POST /api/agents/<id>/share { to }` (session header) → `201`, `POST /api/agents/<id>/unshare { to }` → `200`: the line `<agent>#ask@<to>` written or crossed out on the person's word, the routes of the Agents page. The CLI sends `to` alone, so a share is on the owner's word (`mode` the host's default, `on my word`) and its connector holds nothing (no `holds`); it never shares where the agent is asked from already, nor unshares where it is not, as a share with no `holds` would cross out what the connector held. `agent new` asks the share for the agent it made, `to` the chat of the `own` computer it lives on (the computer whose `computer` is the agent's); `agent share` and `agent unshare` with no chat the same, a chat by its `choices.chats` name (share) or its exposure's (unshare), or its id. `403 { refused }` the kernel's refusal, said as it is (exit 4).
 - `POST /api/agents/<id>/rules { rules }` → `200 { version }` (`400 { refused }` an empty prompt or one past the host's limit), `POST /api/agents/<id>/delete` → `200`, for `agent rules` and `agent rm`; an agent that is not the person's `404`. `<id>` is the agent's id as the list answers it, URL-encoded.
@@ -75,7 +75,7 @@ not in `/api/computers` says `the grant is missing: maintain on <computer>`, the
 **Inside a sandbox.** A program a computer started in a sandbox has `ATELIER_SOCKET` (the computer's
 socket) and `ATELIER_SANDBOX` (which sandbox it is) in its environment, and no session and no token. There `atelier push`
 asks the computer to push: after the socket's `hello { sandbox, cwd }` (the computer checks that the caller runs in
-that sandbox's home or a folder in it), one request `push { module, remote, commit }` (the app's label from the remote,
+that sandbox's home or a folder in it, and answers `{ ok, sandbox, computer }`, `computer` its id, `computer:<token>`), one request `push { module, remote, commit }` (the app's label from the remote,
 the remote's name, the commit as a full id). The computer reads the commit and the remote's two words from the
 checkout the hello named, asks the host for the one-push token on the sandbox's own maintain grant (granted and revoked
 apart from any person's), and runs the git push itself with it: the token never reaches the agent, which sees the
@@ -86,6 +86,18 @@ reads the same verdict from them; the exit codes are the host's, from the refusa
 anything else or no status 1), whatever the sentence says. Nothing of the token is in the CLI's process, its environment or a file in the
 sandbox. The receiver records the push as by the sandbox's agent from `<computer>/<sandbox>`, so `atelier releases` shows
 `by agent · from k1/main`.
+
+**A new app from inside a sandbox.** The computer reads the remote's two words, `<computer>/<app>`, never its host: it
+pushes to the host it was given. The computer word must be its own token, else `from a sandbox, only the apps of this
+computer (<token>) for now` (no status: exit 1). An app of that label the computer does not run is a new one: the host
+gives the token on the sandbox's own right to make an app on its own computer, which only the primary agent of the chat
+the computer serves holds (another sandbox: `only a chat's primary agent pushes`), the label a new app's (lower-case
+letters, digits and dashes, at most 40, not the name of a page of the portal); once live, the sandbox maintains the app
+and it is in that chat's sidebar. The checkout is a repository under the sandbox's home. So `atelier create` in a
+sandbox asks the computer the hello alone, and sets the remote `atelier` to `http://atelier/git/<token>/<app>.git`,
+`<token>` the hello's `computer` after `computer:`, the form the computer's own clone writes; its next `atelier push`
+makes the app. A hello refused, or a socket that does not answer: the folder is made, no remote is set, and the line
+says the computer's sentence (exit 0).
 
 **The clone: a maintainer gets an app's code from the host's git, never its data.** `atelier clone <app> [folder]
 [--computer <label>] [--host <url>]` finds the computer the app runs on in `/api/computers` (the computer whose `modules`
@@ -160,7 +172,7 @@ machine's verbs, `catalog add` too: inside a sandbox there is no session, and th
 No route of a host yet removes an installed copy or moves it to a newer version: the CLI has no verb for either.
 
 **Optional fields the CLI reads.** A computer's `workspaces` (names, or `{ name }`), shown by `atelier remote`
-(`main` when absent). A computer's `modules` may be a number or a list.
+(`main` when absent). A computer's `modules` may be a number or a list: a number is shown as a count, a list app by app.
 
 ## The maintain verbs, the agents and the files
 
