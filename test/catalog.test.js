@@ -83,6 +83,24 @@ async function against(script, args) {
   finally { await host.close(); fs.rmSync(home, { recursive: true, force: true }) }
 }
 
+test('catalog and install given no host act on the host of the one login this machine holds; signed in at several, none chosen, they name them and how to choose (2) and ask nothing', async () => {
+  const host = await catalogHost(), home = homeAt(host.url)
+  try {
+    const listed = await cli(home, ['catalog'])
+    assert.equal(listed.code, 0, listed.err)
+    assert.match(listed.out, /reading-list/)
+    const creds = path.join(home, '.config', 'atelier', 'credentials'), elsewhere = 'https://elsewhere.example'
+    fs.writeFileSync(creds, JSON.stringify({ ...JSON.parse(fs.readFileSync(creds, 'utf8')), [elsewhere]: { session: SECRET, expires: '2099-10-31T12:00:00.000Z', person: { id: 'person:7f3a2c', name: 'Alex' } } }), { mode: 0o600 })
+    const asked = host.calls.length
+    for (const verb of [['catalog'], ['install', 'notes']]) {
+      const which = await cli(home, verb)
+      assert.equal(which.code, 2, `${verb[0]}: ${which.err}`)
+      assert.match(which.err, new RegExp(`signed in at ${host.url} and ${elsewhere}, and no host was chosen`))
+    }
+    assert.equal(host.calls.length, asked, 'nothing asked of any host')
+  } finally { await host.close(); fs.rmSync(home, { recursive: true, force: true }) }
+})
+
 test('atelier catalog prints a block per app: its label, name and who added it, its description, its newest version with the day and what is new, and where your own copy stands', async () => {
   const r = await against({}, ['catalog'])
   assert.equal(r.code, 0, r.err)

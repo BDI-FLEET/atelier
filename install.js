@@ -15,8 +15,8 @@
  * Exit 0 the copy is live · 1 the host cannot be reached, refused, has no catalog, has no such app, the install failed or
  * still runs · 2 written wrongly · 3 not signed in on that host · 4 the host's 403, its sentence.
  */
-import { resolveHost, askHost, hostAnswer } from './session.js';
-import { failer, sessionAt, inSandbox } from './ops.js';
+import { askHost, hostAnswer } from './session.js';
+import { failer, hostOf, sessionAt, inSandbox } from './ops.js';
 import { readArgs, helpOf, HOST } from './args.js';
 import { CATALOG_SAYS, INSTALL_PATH, readCatalog, entryNamed, standingOf, newestOf, followInstall } from './catalog-host.js';
 
@@ -29,7 +29,7 @@ const { opts, words: [word] } = readArgs(process.argv.slice(2), SPEC, fail);
 if (!word) fail(`install takes <app>\n\n${helpOf(SPEC)}`);
 if (inSandbox()) fail(CATALOG_SAYS.inSandbox, 1);
 
-const host = resolveHost(opts.host);
+const host = hostOf(opts.host, fail);
 const { session } = sessionAt(host, fail);
 const { entries, installs } = await readCatalog(host, session, fail);
 const { entry, refused } = entryNamed(entries, word);

@@ -12,8 +12,6 @@ host. A verb that reads the app from the module folder's remote (`push`, `releas
 remote names; every other verb asks the host one rule picks (session.js `resolveHost`): `--host`, else `ATELIER_HOST`,
 else the host the module folder's remote `atelier` names, else the host of the one login the machine holds; with logins at
 several hosts and none chosen it names them and exits 2 before anything is asked; with none, `http://127.0.0.1:4350`.
-`atelier catalog` and `atelier install` skip the module folder's remote, and with logins at several hosts and none chosen
-they end on a program error instead of that sentence: a fault of the CLI, open.
 
 ## The contract
 

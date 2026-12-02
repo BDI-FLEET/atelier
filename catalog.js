@@ -27,9 +27,8 @@
  * Exit 0 done · 1 the host cannot be reached, refused, or has no catalog · 2 written wrongly, outside a module folder, no
  * such remote · 3 not signed in on that host · 4 the host's 403, its sentence.
  */
-import { resolveHost } from './session.js';
 import { DEFAULT_REMOTE, commitIn, notACommit } from './repo.js';
-import { failer, sessionAt, inSandbox, whereOf } from './ops.js';
+import { failer, hostOf, sessionAt, inSandbox, whereOf } from './ops.js';
 import { readArgs, HOST, REMOTE } from './args.js';
 import { CATALOG_SAYS, readCatalog, newestOf, copyWords, dayOf, offersShown, appLabels, offerWords, offerApp } from './catalog-host.js';
 
@@ -61,7 +60,7 @@ if (sub === 'add') {
   process.exit(0);
 }
 
-const host = resolveHost(opts.host);
+const host = hostOf(opts.host, fail);
 const { session } = sessionAt(host, fail);
 const { entries, installs, offers } = await readCatalog(host, session, fail);
 const shown = offersShown(offers);
