@@ -2,8 +2,9 @@
 /* atelier push — makes the app live: a git push whose answer is printed in
  * your terminal.
  *
- *   atelier push [remote] [commit]
+ *   atelier push [remote] [commit] [--dry-run]
  *
+ *   reading-list @ 9c04e1f → alex at http://127.0.0.1:4350 · live now 81d07e4
  *   remote: -----> reading-list: building 9c04e1f
  *   remote: -----> runtime started
  *   remote: -----> live: reading-list @ 9c04e1f
@@ -13,6 +14,11 @@
  * does, and uses the remote named atelier when none is given; the commit is
  * HEAD unless named (going back is a push of an older commit: `atelier push
  * atelier 81d07e4`), and it becomes the receiver's main whatever was there.
+ *
+ * Before anything goes, one line says where it goes: the app and the commit,
+ * the computer and the host, and the commit live there now when the host's
+ * record (the one releases reads) says it. --dry-run prints that line and
+ * stops, exit 0: no token is asked for, nothing is pushed.
  *
  * 1 · the remote's URL (<host>/git/<computer>/<module>.git) says the host, the
  *     computer and the app;
@@ -46,18 +52,19 @@
 import { inSandbox, askSocket } from './sandbox.js';
 import { DEFAULT_REMOTE, git, gitToken, gitWithToken } from './repo.js';
 import { failer, sessionAt, socketAnswer, whereOf } from './ops.js';
-import { grantMissing } from './session.js';
+import { askHost, grantMissing, RELEASES_PATH } from './session.js';
 import { readArgs } from './args.js';
 import { PUSH_QUIET_MS, SHORT_SHA_CHARS } from './limits.js';
 
 const SPEC = {
   usage: 'atelier push [remote] [commit]',
   words: [['remote', `a git remote of this module (default: ${DEFAULT_REMOTE})`], ['commit', 'what goes live (default: HEAD); an older commit is how one goes back']],
+  options: [{ flag: '--dry-run', help: 'say where it goes and stop: nothing is pushed' }],
   most: 2,
 };
 const fail = failer('push');
 
-const { words: [remote = DEFAULT_REMOTE, commit = 'HEAD'] } = readArgs(process.argv.slice(2), SPEC, fail);
+const { opts: { dryRun = false }, words: [remote = DEFAULT_REMOTE, commit = 'HEAD'] } = readArgs(process.argv.slice(2), SPEC, fail);
 
 const where = whereOf(remote, fail, 'push');
 const sha = git(where.dir, ['rev-parse', '--verify', '-q', `${commit}^{commit}`]).out;
@@ -68,6 +75,20 @@ const branch = commit === 'HEAD' ? git(where.dir, ['symbolic-ref', '-q', 'HEAD']
 const source = branch && git(where.dir, ['rev-parse', '--verify', '-q', branch]).out === sha ? branch : sha;
 
 const { host, computer, module } = where;
+
+/* Where it goes, said before it goes; with --dry-run that is all. `live` is the commit live there now, when known. */
+function sayWhere(live) {
+  console.log(`${module} @ ${sha.slice(0, SHORT_SHA_CHARS)} → ${computer} at ${host}${live ? ` · live now ${live.slice(0, SHORT_SHA_CHARS)}` : ''}`);
+  if (dryRun) process.exit(0);
+}
+
+/* The commit live on the app now, from the host's record, or null when the record does not say (nothing is asked again). */
+async function liveNow(session) {
+  const r = await askHost(host, 'GET', `${RELEASES_PATH}?${new URLSearchParams({ computer, module })}`, { session });
+  const list = r.status === 200 && Array.isArray(r.body.releases) ? r.body.releases : [];
+  const live = list.find((x) => x && x.live === true && typeof x.op !== 'string' && typeof x.commit === 'string');
+  return live ? live.commit : null;
+}
 
 /* What git said, read for the verdict: the receiver's last ----> line names the commit pushed. */
 function verdict(code, said) {
@@ -87,6 +108,7 @@ function verdict(code, said) {
 if (inSandbox()) {
   // inside a sandbox: no session, no token. The computer pushes from this checkout with a token the host hands to it
   // alone, and streams git's lines back; they are printed as git prints them
+  sayWhere(null);
   let said = '';
   const a = await askSocket({ verb: 'push', module, remote, commit: sha }, { timeoutMs: PUSH_QUIET_MS,
     onLine: (line) => { process.stderr.write(`${line}\n`); said += `${line}\n`; } });
@@ -95,6 +117,7 @@ if (inSandbox()) {
 
 // the session at the remote's host, a token for this one push, and git pushing with it; the remote lines kept for the verdict
 const { session } = sessionAt(host, fail);
+sayWhere(await liveNow(session));
 const { url: target, token } = await gitToken('push', host, session, { computer, module }, fail, grantMissing(computer));
 let said = '';
 const code = await gitWithToken('push', target, token, { after: [`+${source}:refs/heads/main`], cwd: where.dir, onStderr: (d) => { said += d; } }, fail);

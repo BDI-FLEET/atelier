@@ -4,6 +4,8 @@ Still pre-1.0 — anything in the shell surface (URLs, ctx shape, config schema)
 
 ## 0.22.0
 
+**A push says where it goes before it goes.** `atelier push` prints one line before the git push: `reading-list @ 9c04e1f → alex at <host> · live now 81d07e4` (the live commit from the host's record, `GET /api/releases`, when it says one). `atelier push --dry-run` prints the line and exits 0, pushing nothing and asking for no token. No question is asked: an agent runs it as a person does.
+
 **The host is remembered.** Every verb that needs a host and is given none (`--host`, `ATELIER_HOST`, or the remote `atelier` of the module folder it runs in) acts on the host of the one login this machine holds, so `atelier login --host <url>` is the last time the host is named. Signed in at several hosts and none chosen, a verb says `signed in at <a> and <b>, and no host was chosen · choose one: --host <url>, or ATELIER_HOST=<url> for every call` and exits 2 before anything is asked or made; signed in nowhere, the default `http://127.0.0.1:4350` as before. One rule (session.js `resolveHost`) for every verb.
 
 **Modules can bring their own sidebar.** A module may now export `Sidebar` next to its default export; the shell hands it to the chrome (`loadedModules[qid].Sidebar`), which can render it in place of its rail while the module is active — the chrome keeps its own header row, so there is always a way back. The shell reads the export from the module's source and ships `hasSidebar: true` on its module entry, so a chrome can mark the module on first paint — nothing for the author to declare. Additive: modules without the export, and chromes that ignore it, behave exactly as before. See [Module sidebar](./docs/MODULES.md#module-sidebar--export-function-sidebar).

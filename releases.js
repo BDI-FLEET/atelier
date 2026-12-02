@@ -21,7 +21,7 @@
  * outside a module folder, or no such remote · 3 not signed in at the remote's
  * host · 4 the grant is missing (maintain).
  */
-import { askHost, hostAnswer, grantMissing, localTime } from './session.js';
+import { askHost, hostAnswer, grantMissing, localTime, RELEASES_PATH } from './session.js';
 import { DEFAULT_REMOTE } from './repo.js';
 import { failer, sessionAt, whereOf } from './ops.js';
 import { SHORT_SHA_CHARS } from './limits.js';
@@ -33,7 +33,7 @@ const { opts } = readArgs(process.argv.slice(2), { usage: 'atelier releases [-r 
 const { host, computer, module } = whereOf(opts.remote ?? DEFAULT_REMOTE, fail, 'releases');
 
 const q = new URLSearchParams({ computer, module });
-const answer = hostAnswer(await askHost(host, 'GET', `/api/releases?${q}`, { session: sessionAt(host, fail).session }), host, fail,
+const answer = hostAnswer(await askHost(host, 'GET', `${RELEASES_PATH}?${q}`, { session: sessionAt(host, fail).session }), host, fail,
   { missing: grantMissing(computer) });
 
 // a push names its commit; an entry that is not a push (a restart, a config change, a data push) names its words

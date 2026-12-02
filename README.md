@@ -189,6 +189,7 @@ $ atelier create reading-list
 project reading-list · in your space · remote "atelier" set
 $ cd reading-list
 $ atelier push
+reading-list @ 9c04e1f → alex at http://127.0.0.1:4350
 remote: -----> reading-list: building 9c04e1f
 remote: -----> runtime started
 remote: -----> live: reading-list @ 9c04e1f
@@ -197,7 +198,7 @@ in your sidebar on the portal
 
 `create [name]` makes the folder `name/` (or, without a name, takes this folder, the app named as its module.json names it, else after the folder, as `atelier remote` names it) with a module.json, the hello module, a `.gitignore` for `data/` and `node_modules/`, a repository and its first commit. Signed in, it sets the remote `atelier` to your own computer; not signed in, it says so and the folder is made all the same.
 
-`push [remote] [commit]` takes the remote as a plain argument, as git push does, and uses the remote named `atelier` when none is given; the commit is HEAD unless named. The host gives the CLI a token for this one push, this one module, five minutes; git pushes with it, and the host builds, backs up the data, runs the release script and switches before it accepts. Everything it prints reaches your terminal as it happens, each line marked `remote:`. A refused push never touched the running app. Going back is a push of an older commit: `atelier push atelier 81d07e4`.
+`push [remote] [commit]` takes the remote as a plain argument, as git push does, and uses the remote named `atelier` when none is given; the commit is HEAD unless named. Before anything goes it prints one line: the app and the commit, the computer and the host, and `· live now <commit>` when the host's record says what is live there. `--dry-run` prints that line and stops (exit 0): nothing is asked of the host but its record, nothing is pushed. The host gives the CLI a token for this one push, this one module, five minutes; git pushes with it, and the host builds, backs up the data, runs the release script and switches before it accepts. Everything it prints reaches your terminal as it happens, each line marked `remote:`. A refused push never touched the running app. Going back is a push of an older commit: `atelier push atelier 81d07e4`.
 
 `releases [-r remote]` is what was live and when: `9c04e1f · 2026-10-06 14:05 · Alex · live`, newest first, with the restarts, config changes and data pushes between them.
 

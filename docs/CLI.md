@@ -21,7 +21,7 @@ several hosts and none chosen it names them and exits 2 before anything is asked
 - `POST /api/push/token { computer, module }` (session header) → `201 { token, expires, url }` where `url` is the git remote URL to push to (e.g. `http://127.0.0.1:4350/git/<computer>/<module>.git`); the token is good for one push, one module, five minutes. `403 { error }` when the grant (maintain) is missing — the error names the grant. `401` not signed in. A module the computer does not run is made by its first push: the token is minted for a member of a chat that computer serves, the receiver creates the repository and reads the module's name from the pushed `module.json`, and once live the pusher maintains it and it is in the sidebar of the computer's chat; the CLI does nothing different (`atelier create` → `atelier push`).
 - The git push goes to `url` over HTTP with the token as the password (user `atelier`), passed WITHOUT touching the user's git credential store, by a one-off `GIT_ASKPASS` helper (below) that never writes the token to disk or to the shell history. The receiver's hook prints its lines on git's sideband; git shows them as `remote: …`; the CLI passes git's output through unchanged (so `remote: -----> …` appears as the receiver printed it) and maps the result to the exit codes: 0 when git succeeded AND the last remote line is `-----> live: <module> @ <commit>`; 1 otherwise (the receiver refuses by exiting non-zero in the hook, nothing half-done); the CLI adds one final line of its own: `in your sidebar on the portal` on success, or nothing.
 - `POST /api/clone/token { computer, module }` (session header) → `201 { token, expires, url }`, the push token's read side for `atelier clone`: the same `url`, read with git's `git-upload-pack` on the token as the password (user `atelier`); the token is good for one app, five minutes, as many requests as a clone or a fetch makes, and the receiver checks the grant again at each. Minted on the same grant as a push token (maintain); `403 { error }` names it, `401` not signed in. No first clone: an app the computer does not run is just missing.
-- `GET /api/releases?computer=&module=` (session header) → `{ releases: [{ commit, at, by, from, live, op?, what? }] }` for `atelier releases` (`from`: the machine or the computer/sandbox it was pushed from). An entry with `op` is not a push but a restart, a config change or a data push from the host's record: `what` its words (`config 2 keys set`), `commit` the one live then.
+- `GET /api/releases?computer=&module=` (session header) → `{ releases: [{ commit, at, by, from, live, op?, what? }] }` for `atelier releases` (`from`: the machine or the computer/sandbox it was pushed from), and for the line `atelier push` says before it pushes: the push entry with `live: true` is the commit live now. A push reads it and goes on whatever it answers. An entry with `op` is not a push but a restart, a config change or a data push from the host's record: `what` its words (`config 2 keys set`), `commit` the one live then.
 
 ## What the CLI does with it, and what the receiver must know
 
@@ -51,6 +51,11 @@ first request ends the push before git ever asks. Both requests of one push (`in
 
 **Refusal bodies.** The CLI prints `error` from a refusal body, and `refused` (what the host's other routes say) when
 there is no `error`.
+
+**Before the push, one line.** Once the session is found and before the token is asked for, the CLI prints on stdout
+`<module> @ <short commit> → <computer> at <host>`, with ` · live now <short commit>` when the host's record names a live
+push. `--dry-run` prints the line and exits 0: no token is asked for and git does not run. Inside a sandbox the line has no
+`live now` (there is no session to read the record with).
 
 **The verdict, as built.** Exit 0 when git exits 0 and the last receiver line beginning `----->` reads
 `live: <module> @ <hex>`, `<module>` the remote's and `<hex>` a prefix of the commit pushed. Lines after it that do not

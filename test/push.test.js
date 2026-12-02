@@ -89,6 +89,11 @@ async function fakeHost() {
     const send = (status, obj) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(obj)) }
     if (req.headers.authorization !== `Session ${SECRET}`) return send(401, { error: 'not signed in' })
     if (req.method === 'GET' && u.pathname === '/api/computers') return send(200, { computers: COMPUTERS })
+    if (req.method === 'GET' && u.pathname === '/api/releases') {
+      // the record: the receiver's main is the push live now
+      const live = spawnSync('git', ['rev-parse', '--verify', '-q', 'main'], { cwd: bare, encoding: 'utf8' }).stdout.trim()
+      return send(200, { releases: live ? [{ commit: live, at: '2026-10-06T14:05:00Z', by: 'Alex', from: 'a laptop', live: true }] : [] })
+    }
     if (req.method === 'POST' && u.pathname === '/api/push/token') {
       if (body.computer !== 'alex') return send(403, { error: NO_GRANT })
       return send(201, { token: TOKEN, expires: new Date(Date.now() + 300_000).toISOString(),
@@ -149,7 +154,7 @@ test('a push is a git push with a one-push token whose answer is printed as remo
     assert.equal(r.code, 0, r.out)
     assert.match(r.stderr, new RegExp(`remote: -----> reading-list: building ${short}\\s*\\nremote: -----> runtime started\\s*\\nremote: -----> live: reading-list @ ${short}`))
     assert.match(r.stderr, /\* \[new branch\]\s+\S+ -> main/)
-    assert.equal(r.stdout, 'in your sidebar on the portal\n')
+    assert.equal(r.stdout, `reading-list @ ${short} → alex at ${host.url}\nin your sidebar on the portal\n`, 'where it goes, before it goes: nothing is live yet')
     assert.equal(g(host.bare, 'rev-parse', 'main'), sha, 'the commit is the receiver\'s main')
     assert.deepEqual(host.calls.find((c) => c.path === '/api/push/token').body, { computer: 'alex', module: 'reading-list' })
     assert.ok(host.calls.some((c) => c.path.endsWith('/git-receive-pack') && c.auth), 'git sent the token as atelier\'s password')
@@ -164,7 +169,17 @@ test('a push is a git push with a one-push token whose answer is printed as remo
     assert.equal(no.code, 1, no.out)
     assert.match(no.stderr, /remote: -----> release script: exited 1/)
     assert.match(no.stderr, /! \[remote rejected\]/)
-    assert.equal(no.stdout, '')
+    assert.equal(no.stdout, `reading-list @ ${g(dir, 'rev-parse', '--short=7', 'HEAD')} → alex at ${host.url} · live now ${short}\n`, 'where it was going, and nothing more')
+    assert.equal(g(host.bare, 'rev-parse', 'main'), sha)
+
+    // --dry-run says where it would go, and what is live there now, and pushes nothing: no token, no git request
+    const second = g(dir, 'rev-parse', 'HEAD').slice(0, 7)
+    const asked = host.calls.length
+    const dry = await cli(h, dir, ['push', '--dry-run'])
+    assert.equal(dry.code, 0, dry.out)
+    assert.equal(dry.stdout, `reading-list @ ${second} → alex at ${host.url} · live now ${short}\n`)
+    assert.equal(dry.stderr, '')
+    assert.deepEqual(host.calls.slice(asked).map((c) => c.path), ['/api/releases'])
     assert.equal(g(host.bare, 'rev-parse', 'main'), sha)
 
     // the release fixed, it goes live; going back is a push of the older commit
@@ -172,6 +187,7 @@ test('a push is a git push with a one-push token whose answer is printed as remo
     assert.equal((await cli(h, dir, ['push'])).code, 0)
     const back = await cli(h, dir, ['push', 'atelier', short])
     assert.equal(back.code, 0, back.out)
+    assert.equal(back.stdout, `reading-list @ ${short} → alex at ${host.url} · live now ${second}\nin your sidebar on the portal\n`)
     assert.match(back.stderr, new RegExp(`remote: -----> live: reading-list @ ${short}`))
     assert.equal(g(host.bare, 'rev-parse', 'main'), sha)
   } finally { await host.close() }
@@ -271,7 +287,7 @@ test('inside a sandbox, push asks the computer to push: no session, no token in 
     const r = await cli(h, dir, ['push'], null, sup.env)
     assert.equal(r.code, 0, r.out)
     assert.match(r.stderr, new RegExp(`remote: -----> live: reading-list @ ${short}`))
-    assert.equal(r.stdout, 'in your sidebar on the portal\n')
+    assert.equal(r.stdout, `reading-list @ ${short} → alex at ${host.url}\nin your sidebar on the portal\n`, 'where it goes, without the host\'s record: a sandbox has no session')
     assert.equal(g(host.bare, 'rev-parse', 'main'), sha)
     assert.deepEqual(sup.asked.map((x) => x.verb), ['hello', 'push'])
     assert.deepEqual({ module: sup.asked[1].module, remote: sup.asked[1].remote, commit: sup.asked[1].commit }, { module: 'reading-list', remote: 'atelier', commit: sha })

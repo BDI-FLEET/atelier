@@ -48,7 +48,7 @@ const USAGE = `usage: atelier <verb> [args]
   atelier create [name]         a module folder with its repository; the remote atelier to your own computer
   atelier remote <computer>     point this module at a computer (--name <remote>: a second environment)
   atelier clone <app> [folder]  an app you may push: its code from the host's git, never its data; the remote atelier set
-  atelier push [remote] [commit]  make the app live: a git push whose answer is printed as remote: lines
+  atelier push [remote] [commit]  make the app live: says where it goes, then a git push whose answer is printed as remote: lines (--dry-run: where, nothing pushed)
   atelier releases [-r remote]  what was live and when: pushes, restarts, config changes, data pushes
   atelier logs [-f] [--since t] [-r remote]   the app's log: its output, its requests, the runtime's lines
   atelier ps [-r remote]        the live commit, awake or resting since when, the last request
