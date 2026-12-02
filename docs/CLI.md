@@ -95,40 +95,60 @@ the token); `atelier clone` there says so and exits 2.
 
 ## The catalog
 
-`atelier catalog` (catalog.js) and `atelier install` (install.js), with catalog-host.js, read a host's catalog: the apps
-the host offers, each installed as the person's own copy, with its own data, onto the computer of their own 1:1. A host
-that keeps a catalog answers these two routes on the person's session; a host that keeps none answers the read `404`,
-and the CLI says `this host has no catalog` in one line, exit 1, whatever the body says.
+`atelier catalog` and `atelier catalog add` (catalog.js) and `atelier install` (install.js), with catalog-host.js, read a
+host's catalog: the apps the host offers, each installed as the person's own copy, with its own data, onto the computer
+of their own 1:1, and the apps people offered to it. A host that keeps a catalog answers these three routes on the
+person's session; a host that keeps none answers the read or the offer `404`, and the CLI says `this host has no catalog`
+in one line, exit 1, whatever the body says.
 
 - `GET /api/catalog` (session header) → `200 { entries: [{ id, label, name, icon?, description, by, versions: [{ n,
   commit, source, at, note? }] }], installs: [{ module, entry, label, version, commit, computer, state:
   'asked'|'live'|'failed', why?, at }] }`: the entries the person may install and the installs onto their computers. An
   entry's newest version is its highest `n`. Where the person's copy of an entry stands is one install of it (`entry`
   its `id`), as the host's Catalog page reads it: one `live`, else one `asked`, else the last `failed`, the latest by
-  `at` of each; none, not installed.
+  `at` of each; none, not installed. Beside them `offers: [{ id, module, name, description?, note?, commit, at, state:
+  'waiting'|'accepted'|'declined', why?, entry?, version? }]`, the newest offer of each app the person offered, the
+  newest first (absent: none): `module` the app's id, `name` who offered it, `commit` the app's commit it offers, `why`
+  the operator's sentence for one declined. An offer names its app by its id alone; the CLI finds the app's label among
+  the `modules` of `GET /api/computers` (each `{ name, label, maintain, module }`, `module` the app's id), and shows the id
+  when none there has it.
+- `POST /api/catalog/offer { computer, app, description?, note?, commit? }` (session header): the app the module
+  folder's remote names, by its two words as `GET /api/releases` takes them (`computer` and `app` the remote's computer
+  and app), offered to the catalog; `commit` a full commit of the app, absent when none is named (the host keeps the one
+  live as it is offered); `description` what the app is for (owed at an app's first offer), `note` what is new. →
+  `200 { offer }` with `offer.state` `waiting` (an operator lets it in or declines it), or `200 { offer, entry, version
+  }` with `offer.state` `accepted`: in the catalog at once, `entry` as the read shows it, `version.n` its version.
+  Refusals in `{ error }`: `400` the body written wrongly; `403` `the grant is missing: maintain on <app>` (an app that is
+  not the person's, or not there), or the host's sentence (what the app is for is owed at its first offer; only the person
+  who looks after an app offers it); `503` the host's own sentence.
 - `POST /api/catalog/install { entry }` (session header), `entry` the entry's `id` → `202 { entry }`: the host installs
   the entry's newest version onto the computer of the person's own 1:1, a computer the CLI never names. The read then
   shows the install `asked`, then `live`, or `failed` with `why`.
 
-Refusals of either are a sentence (`refused`, or `error`), printed as it is; the exit is the status's, as for every
+Refusals of any of them are a sentence (`refused`, or `error`), printed as it is; the exit is the status's, as for every
 verb: 400 is 2, 401 is 3, 403 is 4 (the host's sentence: no own 1:1 yet, the catalog cannot be read now, the app cannot
-be installed now), anything else 1 (404 on the install: that app is not in the catalog; 503: the host's machinery did
-not answer, the install may have started).
+be installed now, the grant is missing, what the app is for is owed, only who looks after an app offers it), anything
+else 1 (404 on the install: that app is not in the catalog; 503: the host's machinery did not answer, the install may
+have started).
 
 **What the CLI does with it.** `atelier catalog [--host <url>]` prints a block per entry: its label (the word `install`
 takes), its name and `by <who>`; the description; the newest version with its day and its note; and where the person's
 copy stands: `not installed`, `installing`, `installed (version N)` with `version M available` beside it when the newest
-is higher, or `failed: <why>`. `atelier install <app> [--host <url>]`: `<app>` is an entry's label, or its name
+is higher, or `failed: <why>`. Under the entries, when there are any, `your offers`: one line an offer that waits (`waits for an operator`, its short commit and its day) or was declined (`declined: <why>`),
+the app by its label; one accepted is an entry already. `atelier catalog add [-r remote] [--description <text>] [--note
+<text>] [commit]`, in a module folder, the remote (default `atelier`) read as `push` and `releases` read it, the commit
+resolved to its full hash in the folder: one line, `<label> is in the catalog at version N · <short commit>`, or
+`<app> is offered at <short commit> and waits for an operator · atelier catalog shows where it stands`, exit 0; it
+follows nothing. `atelier install <app> [--host <url>]`: `<app>` is an entry's label, or its name
 when exactly one entry has that name, case ignored; none or several, exit 1 with the labels it could be, nothing posted.
 A copy live already: said in one line, exit 0, nothing posted. An install `asked` already: nothing posted, it is
 followed. Else the install is posted and followed: the catalog read again every `CATALOG_ASK_MS` (limits.js) until the
 install standing for the entry is another than the one that stood before the post (its `at`) and has settled: `live`,
 exit 0 (`<label> is live · version N · in your sidebar on the portal`); `failed`, exit 1 with the host's why. After
 `CATALOG_INSTALL_MS` it says the install still runs and that `atelier catalog` shows where it is, exit 1. Both are a
-machine's verbs: inside a sandbox there is no session, and they say so (exit 1).
+machine's verbs, `catalog add` too: inside a sandbox there is no session, and they say so (exit 1).
 
-No route of a host yet removes an installed copy, moves it to a newer version, or offers one's own app to the catalog:
-the CLI has no verb for any of the three.
+No route of a host yet removes an installed copy or moves it to a newer version: the CLI has no verb for either.
 
 **Optional fields the CLI reads.** A computer's `workspaces` (names, or `{ name }`), shown by `atelier remote`
 (`main` when absent). A computer's `modules` may be a number or a list.
