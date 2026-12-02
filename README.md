@@ -76,6 +76,8 @@ Code DOJ83-KKIUQ
 waiting … signed in as Alex
 ```
 
+That is what a program reading the output gets; a terminal also draws a picture and a spinner ([Signing in to a host](#signing-in-to-a-host)).
+
 Without `--no-browser` it opens the link in this machine's browser. An agent with no browser gives the link to a person signed in at the portal; once they approve it there, the waiting command ends `signed in as <them>` and this terminal acts as them, with their grants. The code is single-use and lives ten minutes. A bare `atelier login` on a machine signed in nowhere does not reach your host: it goes to `http://127.0.0.1:4350` and, with nothing there, says `the host at http://127.0.0.1:4350 cannot be reached: no host was chosen, and nothing answers at the default · choose one: --host <url>, or ATELIER_HOST=<url> for every call` (exit 1).
 
 **3 · Who you are, and where an app can go.**
@@ -122,6 +124,9 @@ $ atelier reading-list --port 4400
 
 ```
 $ cd reading-list
+$ $EDITOR frontend.jsx                         # a change, not committed yet
+$ atelier push --dry-run
+reading-list @ 5a1f3c8 → alex at https://atelier.example
 $ git add . && git commit -q -m "a list of what to read"
 $ atelier push --dry-run
 reading-list @ 9c04e1f → alex at https://atelier.example
@@ -135,7 +140,7 @@ To https://atelier.example/git/alex/reading-list.git
 in your sidebar on the portal
 ```
 
-The first line says where it goes; once something is live there it says that too: `reading-list @ 3e7b2a0 → alex at https://atelier.example · live now 9c04e1f`. The `remote:` lines are the host's own words as it builds and starts the app; the `To …` line and the one under it are git's. Exit 0 means the host's last `----->` line said `live: reading-list @ <this commit>`.
+The first `--dry-run` names `5a1f3c8`, the commit `create` made: the edit is not in it until it is committed. The first line says where it goes; once something is live there it says that too: `reading-list @ 3e7b2a0 → alex at https://atelier.example · live now 9c04e1f`. The `remote:` lines are the host's own words as it builds and starts the app; the `To …` line and the one under it are git's. Exit 0 means the host's last `----->` line said `live: reading-list @ <this commit>`.
 
 **7 · See it live.** In the app's folder, after a change committed and pushed the same way (`3e7b2a0`):
 
@@ -221,7 +226,7 @@ A page file that starts `import { useState } from 'react'` does not build. The b
 line 1 imports "react", which a module's page cannot resolve: React is there as window.React · write const { useState } = React
 ```
 
-A local instance prints it (`! build failed for /modules/global/<module>/frontend.js: …`) and answers the file `500` with it, so the frame stays empty; `atelier package` and `atelier update` refuse the cut; on a host's computer the app's process says the same sentence when it starts (`atelier logs` shows it) and serves no page, while its API keeps answering. Any other package (`import { format } from 'date-fns'`): copy what you need into the module's folder and import it by a relative path.
+A local instance prints it (`! build failed for /modules/global/<module>/frontend.js: …`) and answers the file `500` with it, so the frame shows `global/<module> · failed to load` with the browser's error; `atelier package` and `atelier update` refuse the cut; on a host's computer the app's process says the same sentence when it starts (`atelier logs` shows it) and serves no page, while its API keeps answering. Any other package (`import { format } from 'date-fns'`): copy what you need into the module's folder and import it by a relative path.
 
 The full contract — `ctx`, the real-time WebSocket, `ctx.module(id)` slots, hot-reload teardown, the chrome slot, `@atelier/kit`, workspaces, and `atelier.config.json` — is in the [documentation](#documentation).
 
@@ -405,7 +410,7 @@ import fs from 'node:fs'
 const categories = JSON.parse(fs.readFileSync(new URL('./seed/categories.json', import.meta.url), 'utf8'))
 ```
 
-A backend that wants it in its data copies it into `ctx.dataDir` (the module's `data/`) when that holds nothing yet. On a host only the page's files reach a browser (`frontend.jsx`, what it imports by a relative path, and the files under the module's `assets/`); a folder like `seed/` stays on the computer, for the backend ([Modules](docs/MODULES.md)).
+A backend that wants it in its data copies it into `ctx.dataDir` when that holds nothing yet. On a host only the page's files reach a browser (`frontend.jsx`, what it imports by a relative path, and the files under the module's `assets/`); a folder like `seed/` stays on the computer, for the backend ([Modules](docs/MODULES.md)).
 
 `releases [-r remote]` is what was live and when, newest first: `9c04e1f · 2026-10-06 14:05 · by Alex · from a laptop · live`, with the restarts, config changes and data pushes between them (`9c04e1f · 2026-10-07 14:20 · config 2 keys set · by Alex · from a laptop`). A push an agent made from a computer reads `by agent · from k1/main`.
 

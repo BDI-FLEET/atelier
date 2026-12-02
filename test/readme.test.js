@@ -29,6 +29,6 @@ function commandsOf(line) {
 test('every command cli.js lists in its usage has its own row in the README\'s table of every command', () => {
   const commands = USAGE.split('\n').slice(1).flatMap(commandsOf)
   assert.ok(commands.includes('data pull') && commands.includes('agent rm') && commands.includes('help'))
-  const rowOf = (c) => new RegExp(`^\\| \`atelier ${c}(?=[ \`])`, 'm')
+  const rowOf = (c) => new RegExp(`^\\| \`atelier ${c}(?=\`| [^a-z])`, 'm')
   assert.deepEqual(commands.filter((c) => !rowOf(c).test(TABLE)), [])
 })
