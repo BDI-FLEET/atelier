@@ -127,12 +127,12 @@ in one line, exit 1, whatever the body says.
   'asked'|'live'|'failed', why?, at }] }`: the entries the person may install and the installs onto their computers. An
   entry's newest version is its highest `n`. Where the person's copy of an entry stands is one install of it (`entry`
   its `id`), as the host's Catalog page reads it: one `live`, else one `asked`, else the last `failed`, the latest by
-  `at` of each; none, not installed. Beside them `offers: [{ id, module, name, description?, note?, commit, at, state:
-  'waiting'|'accepted'|'declined', why?, entry?, version? }]`, the newest offer of each app the person offered, the
-  newest first (absent: none): `module` the app's id, `name` who offered it, `commit` the app's commit it offers, `why`
-  the operator's sentence for one declined. An offer names its app by its id alone; the CLI finds the app's label among
-  the `modules` of `GET /api/computers` (each `{ name, label, maintain, module }`, `module` the app's id), and shows the id
-  when none there has it.
+  `at` of each; none, not installed. Beside them `offers: [{ id, module, label, appName, name, description?, note?,
+  commit, at, state: 'waiting'|'accepted'|'declined', why?, entry?, version? }]`, the newest offer of each app the person
+  offered, the newest first (absent: none): `module` the app's id, `label` its label and `appName` the name it showed
+  people, both as they were when it was offered, `name` who offered it, `commit` the app's commit it offers, `why` the
+  operator's sentence for one declined. The CLI names an offer's app by its `label`; an older host sends neither field,
+  and the CLI shows the app's id then.
 - `POST /api/catalog/offer { computer, app, description?, note?, commit? }` (session header): the app the module
   folder's remote names, by its two words as `GET /api/releases` takes them (`computer` and `app` the remote's computer
   and app), offered to the catalog; `commit` a full commit of the app, absent when none is named (the host keeps the one
@@ -156,7 +156,7 @@ have started).
 takes), its name and `by <who>`; the description; the newest version with its day and its note; and where the person's
 copy stands: `not installed`, `installing`, `installed (version N)` with `version M available` beside it when the newest
 is higher, or `failed: <why>`. Under the entries, when there are any, `your offers`: one line an offer that waits (`waits for an operator`, its short commit and its day) or was declined (`declined: <why>`),
-the app by its label; one accepted is an entry already. `atelier catalog add [-r remote] [--description <text>] [--note
+the app by the offer's own label (its id, from an older host that sends none), nothing else asked; one accepted is an entry already. `atelier catalog add [-r remote] [--description <text>] [--note
 <text>] [commit]`, in a module folder, the remote (default `atelier`) read as `push` and `releases` read it, the commit
 resolved to its full hash in the folder: one line, `<label> is in the catalog at version N · <short commit>`, or
 `<app> is offered at <short commit> and waits for an operator · atelier catalog shows where it stands`, exit 0; it
