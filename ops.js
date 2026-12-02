@@ -82,7 +82,7 @@ const notAnOp = (verb) => `not an op: ${verb}`;
 export const hostOlder = (host, verb) => `the host at ${host} does not know ${verbWords(verb)} yet: it runs an older version · nothing was asked of its computer`;
 export const computerOlder = (computer, verb) => `the computer ${computer} does not know ${verbWords(verb)} yet: it runs a version older than its host's · nothing changed`;
 
-/* Print what the computer says: its words as remote: lines, output as it came. */
+/* Print what the computer says: its words as remote: lines, output as it came (a { closed } the op's end prints itself). */
 export const printFrame = (f) => {
   if (typeof f.line === 'string') process.stderr.write(`remote: ${f.line}\n`);
   if (typeof f.out === 'string') process.stdout.write(f.out);
@@ -132,7 +132,7 @@ export async function runOp(name, target, op, { during, socket, onFrame = printF
         if (!f) continue;
         if (f.started && during) side = during(into).catch((e) => { process.stderr.write(`remote: ${e.message}\n`); });
         else if (f.done) code = typeof f.code === 'number' ? f.code : 1;
-        else if (typeof f.closed === 'string') { process.stderr.write(`remote: ${f.closed}\n`); code = 1; }
+        else if (typeof f.closed === 'string') { process.stderr.write(`remote: ${f.closed}\n`); code = 1; onFrame(f); }
         else onFrame(f);
       }
       if (code !== null) break;

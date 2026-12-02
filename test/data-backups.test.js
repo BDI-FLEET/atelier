@@ -16,17 +16,19 @@ import { codeLines } from './ours.js'
 
 const CLI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'cli.js')
 const SECRET = 'sess_test_5a1c9e3b7d2f4a6c8e0b1d3f5a7c9e2b'
-const OP = 'op-1c2d3e4f'
-const PUSHED = 'data-push-op-7a6b5c4d'
+const OP = 'op-1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f'
+const PUSHED = 'data-push-op-7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d'
 const LISTING = [
-  `${PUSHED} · 2026-12-02 09:31 UTC · 12.0 kB · before a data push · by Alex · from a laptop · kept until 2 more backups are taken`,
+  `${PUSHED} · 2026-12-02 09:31 UTC · 12 kB · before a data push · by Alex · from a laptop · kept until 2 more backups are taken`,
   '9c04e1f · 2026-12-01 14:05 UTC · 11.2 kB · before the release of 9c04e1f · by Alex · from a laptop · kept until the next backup is taken, or longer while 9c04e1f is live',
 ]
 const RULE = 'the computer keeps the 2 newest backups and the one taken before the release live now; each backup it takes removes the others'
-const RESTORED = `live data backed up as data-restore-${OP} (48.0 MB) · ${PUSHED} put back (12.0 kB) · notes restarted`
+const RESTORED = `live data backed up as data-restore-${OP} (48 MB) · ${PUSHED} put back (12 kB) · notes restarted`
 
 /* The stand-in host. `as`: 'now' plays a host and computer that know both ops; 'older host' answers the op as a host that
- * does not know it; 'older computer' takes it and ends it saying nothing, as a computer that does not know it does. */
+ * does not know it; 'older computer' takes it and ends it saying nothing, as a computer that does not know it does;
+ * 'closed' ends the stream as the host does when the computer did not wake. */
+const CLOSED = 'its computer did not wake: the computers part does not say it is starting'
 async function standIn(as = 'now') {
   const ops = []
   const server = http.createServer(async (req, res) => {
@@ -43,6 +45,7 @@ async function standIn(as = 'now') {
     if (req.method === 'GET' && req.url === `/api/ops/${OP}/stream`) {
       const verb = ops.at(-1).op.verb, frames = [{ started: true }]
       if (as === 'older computer') frames.push({ done: true, code: 1 })
+      else if (as === 'closed') frames.push({ closed: CLOSED })
       else if (verb === 'data-backups') frames.push({ out: LISTING.join('\n') + '\n' }, { line: RULE }, { done: true, code: 0 })
       else frames.push({ line: RESTORED }, { done: true, code: 0 })
       res.writeHead(200, { 'content-type': 'application/x-ndjson' })
@@ -134,6 +137,15 @@ test('a host that does not know the ops, and a computer older than its host, are
     assert.equal(computer.code, 1, computer.err)
     assert.match(computer.err, /atelier data: the computer k1 does not know data backups yet: it runs a version older than its host's · nothing changed\n/)
     assert.deepEqual(computer.ops.map((o) => o.verb), ['data-backups'], args.join(' '))
+  }
+})
+
+test('an op the host closed, its computer not woken, is said as the host said it and never as a computer older than its host: exit 1', async () => {
+  for (const args of [['data', 'backups'], ['data', 'restore', PUSHED, '--confirm', 'notes']]) {
+    const r = await against('closed', args)
+    assert.equal(r.code, 1, r.err)
+    assert.ok(r.err.includes(`remote: ${CLOSED}\n`), r.err)
+    assert.doesNotMatch(r.err, /does not know/, args.join(' '))
   }
 })
 

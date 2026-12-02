@@ -11,8 +11,8 @@
  * In a module folder; the remote (default atelier) says the host, the computer
  * and the app. The host answers GET /api/releases?computer=&module= with
  * { releases: [{ commit, at, by, from, live, op?, what? }] }; shown newest
- * first. An entry with `op` is not a push but a config change, a data push or a
- * restart from the same record, its words in `what`, its commit the one live
+ * first. An entry with `op` is not a push but a config change, a data push, a
+ * data restore or a restart from the same record, its words in `what`, its commit the one live
  * then:
  *
  *   9c04e1f · 2026-10-07 14:20 · config 2 keys set · by Alex · from a laptop

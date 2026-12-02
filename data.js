@@ -69,11 +69,11 @@ async function confirmed() {
   return word;
 }
 
-/* An op that always says something, its frames as `onFrame` takes them: its code; ended saying nothing, its computer is
- * older than its host and does not know it. */
+/* An op that always says something, its frames as `onFrame` takes them: its code; ended by its computer saying nothing
+ * (no word, no output, not closed by the host), its computer is older than its host and does not know it. */
 async function said(op, onFrame = printFrame) {
   let heard = false;
-  const code = await runOp('data', where, op, { onFrame: (f) => { heard ||= typeof f.line === 'string' || typeof f.out === 'string'; onFrame(f); } });
+  const code = await runOp('data', where, op, { onFrame: (f) => { heard ||= typeof f.line === 'string' || typeof f.out === 'string' || typeof f.closed === 'string'; onFrame(f); } });
   if (code !== 0 && !heard) fail(computerOlder(where.computer, op.verb), 1);
   return code;
 }

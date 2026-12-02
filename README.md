@@ -168,7 +168,7 @@ $ atelier releases
 
 ```
 
-(`ps` prints the computer's words; `releases` lists the pushes newest first, with the restarts, config changes and data pushes between them.)
+(`ps` prints the computer's words; `releases` lists the pushes newest first, with the restarts, config changes, data pushes and data restores between them.)
 
 **8 · Go back.** A push of an older commit:
 
@@ -274,7 +274,7 @@ const categories = JSON.parse(fs.readFileSync(new URL('./seed/categories.json', 
 
 The app's data is one folder by three names: `data/` in the module folder (where `data pull` puts it), `ctx.dataDir` in the backend, and `ATELIER_DATA` for a command `atelier run` starts beside the app. A backend that wants the starter content in its data copies it into `ctx.dataDir` when that holds nothing yet. Name the folder for who reads it: only the page's files reach a browser (`frontend.jsx`, what it imports by a relative path, and the files under the module's `assets/`), so a file in `assets/` reaches whoever opens the app; any other folder, like `seed/`, stays on the computer, for the backend ([Modules](docs/MODULES.md)).
 
-`releases [-r remote]` is what was live and when, newest first: `9c04e1f · 2026-12-02 10:05 · by Alex · from a laptop · live`, with the restarts, config changes and data pushes between them (`3e7b2a0 · 2026-12-02 10:25 · config 1 key set · by Alex · from a laptop`). A push an agent made from a computer reads `by agent · from k1/main`.
+`releases [-r remote]` is what was live and when, newest first: `9c04e1f · 2026-12-02 10:05 · by Alex · from a laptop · live`, with the restarts, config changes, data pushes and data restores between them (`3e7b2a0 · 2026-12-02 10:25 · config 1 key set · by Alex · from a laptop`). A push an agent made from a computer reads `by agent · from k1/main`.
 
 `clone <app> [folder] [--computer <computer>]` gets the code of an app you look after from the host's git, never its data, and sets its remote `atelier`, so `push` in the folder pushes back:
 
@@ -307,7 +307,7 @@ $ atelier restart
 remote: notes restarted · live d41b7e2 · pid 4311
 ```
 
-`logs [-f] [--since 1h|30m|09:41]` reads the app's log on its computer (its last 2 MB); `-f` keeps streaming until Ctrl-C. `ps` says the live commit, since when it is awake, the last request; an app whose process is not running reads `notes · live d41b7e2 · resting`, with `: <why>` when its start failed, and `nothing live yet` in place of the commit before its first release. `ps` starts no process. A computer that is asleep is woken by any of these verbs: the host says `remote: its computer is starting: waiting for it` and the verb goes on once it is awake, or ends with `remote: its computer could not start: <why>` (exit 1). `restart` stops and starts it from the same commit; its `data/` stays. `run -- command` runs beside the app: in its released code, with its `data/` (`ATELIER_DATA`) and its config, at most ten minutes. From a terminal (or with `--tty`) it gets a terminal of its own on the computer, the size of yours: a full-screen program draws, every key goes to it as you type it, Ctrl-] leaves; from a pipe or a file (or `--no-tty`), what you type or pipe in goes to its input line by line. `config` lists the keys, each with when and by whom, never a value; `set` and `unset` change them and restart the app. Restarts, runs, config changes and data pushes go into the host's record, with who and from which machine or chat, and `releases` shows them beside the pushes. Outside a module folder, with no remote to read, they would act on your own instance, which the CLI does not do: they say so and how to name an app (`outside a module folder it would act on your own instance, which this CLI does not do · run it in the app's folder: atelier ps takes its remote atelier, -r <remote> another`, exit 1); given `-r` outside a module folder, `not in a module folder: a git repository with a module.json (atelier create makes one)` (exit 2).
+`logs [-f] [--since 1h|30m|09:41]` reads the app's log on its computer (its last 2 MB); `-f` keeps streaming until Ctrl-C. `ps` says the live commit, since when it is awake, the last request; an app whose process is not running reads `notes · live d41b7e2 · resting`, with `: <why>` when its start failed, and `nothing live yet` in place of the commit before its first release. `ps` starts no process. A computer that is asleep is woken by any of these verbs: the host says `remote: its computer is starting: waiting for it` and the verb goes on once it is awake, or ends with `remote: its computer could not start: <why>` (exit 1). `restart` stops and starts it from the same commit; its `data/` stays. `run -- command` runs beside the app: in its released code, with its `data/` (`ATELIER_DATA`) and its config, at most ten minutes. From a terminal (or with `--tty`) it gets a terminal of its own on the computer, the size of yours: a full-screen program draws, every key goes to it as you type it, Ctrl-] leaves; from a pipe or a file (or `--no-tty`), what you type or pipe in goes to its input line by line. `config` lists the keys, each with when and by whom, never a value; `set` and `unset` change them and restart the app. Restarts, runs, config changes, data pushes and data restores go into the host's record, with who and from which machine or chat, and `releases` shows them beside the pushes. Outside a module folder, with no remote to read, they would act on your own instance, which the CLI does not do: they say so and how to name an app (`outside a module folder it would act on your own instance, which this CLI does not do · run it in the app's folder: atelier ps takes its remote atelier, -r <remote> another`, exit 1); given `-r` outside a module folder, `not in a module folder: a git repository with a module.json (atelier create makes one)` (exit 2).
 
 **A secret.** `config set KEY`, the key alone, reads its one value from your input, so it is never in the command's arguments or your shell's history: typed at a terminal, nothing is shown and Enter ends it; piped in, the whole input is the value, its one trailing newline dropped (a value of several lines keeps the others). An empty value is refused (exit 2) and nothing is asked of the host. `KEY=value` on the command line still sets one or several keys at once, the value then in the arguments while it runs and in your history. A key is `A-Z`, digits and `_`; a value at most 4096 characters.
 
@@ -332,7 +332,7 @@ $ atelier data push
 This replaces the live data of notes in computer alex.
   yours:  48 MB
 Type the app's name to continue: notes
-remote: live data backed up as data-push-op-7a6b5c4d (12 kB) · data replaced (48 MB) · notes restarted
+remote: live data backed up as data-push-op-7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d (12 kB) · data replaced (48 MB) · notes restarted
 ```
 
 The pull's question comes only when this folder has a `data/` with something in it; `--yes` answers it, and with no terminal and no `--yes` the pull stops (exit 2); `n` changes nothing (exit 1). The push asks for the app's label as the remote names it (`reading-list` for an app named `Reading List`; `notes` above), and refuses any other word (`"Notes" is not notes; nothing changed`, exit 1); `--confirm <label>` gives it for a script; with no terminal and no `--confirm` it stops, exit 2.
@@ -341,18 +341,18 @@ The pull's question comes only when this folder has a `data/` with something in 
 
 ```
 $ atelier data backups
-data-push-op-7a6b5c4d · 2026-12-02 09:31 UTC · 12.0 kB · before a data push · by Alex · from a laptop · kept until 2 more backups are taken
+data-push-op-7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d · 2026-12-02 09:31 UTC · 12 kB · before a data push · by Alex · from a laptop · kept until 2 more backups are taken
 9c04e1f · 2026-12-01 14:05 UTC · 11.2 kB · before the release of 9c04e1f · by Alex · from a laptop · kept until the next backup is taken, or longer while 9c04e1f is live
 remote: the computer keeps the 2 newest backups and the one taken before the release live now; each backup it takes removes the others
-$ atelier data restore data-push-op-7a6b5c4d
+$ atelier data restore data-push-op-7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d
 
 This replaces the live data of notes in computer alex with the backup
-  data-push-op-7a6b5c4d · 2026-12-02 09:31 UTC · 12.0 kB · before a data push · by Alex · from a laptop · kept until 2 more backups are taken
+  data-push-op-7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d · 2026-12-02 09:31 UTC · 12 kB · before a data push · by Alex · from a laptop · kept until 2 more backups are taken
 Type the app's name to continue: notes
-remote: live data backed up as data-restore-op-1c2d3e4f (48 MB) · data-push-op-7a6b5c4d put back (12.0 kB) · notes restarted
+remote: live data backed up as data-restore-op-1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f (48 MB) · data-push-op-7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d put back (12 kB) · notes restarted
 ```
 
-A push's backup is named by the commit it made live and holds the data from before it. The keeping rule is the computer's, said by it: it keeps the newest backups (two, unless its host says otherwise) and the one taken before the release live now, and each backup it takes, a push's, a data push's or a restore's, removes the others; one being restored is never removed while it is. `releases` shows a restore beside the data pushes (`data restore <id> (12.0 kB) · by Alex`). An id the computer does not hold is said (`no backup <id> of notes's data on alex: atelier data backups lists those it holds`, exit 1) and nothing changes; the label, a terminal and `--confirm` as for `data push`. A host, or a computer, older than these verbs says so in one sentence (`the host at <url> does not know data backups yet: it runs an older version · …`, exit 1). To keep a copy beyond the rule, `data pull` into a clone of the app; `data push` from that folder later puts it back.
+A push's backup is named by the commit it made live and holds the data from before it. The keeping rule is the computer's, said by it: it keeps the newest backups (two, unless its host says otherwise) and the one taken before the release live now, and each backup it takes, a push's, a data push's or a restore's, removes the others; one being restored is never removed while it is. `releases` shows a restore beside the data pushes (`data restore <id> (12 kB) · by Alex`). An id is the backup's name on the computer, `data-push-op-` and the op's 32 characters for a data push's: paste it from the listing. An id the computer does not hold is said (`no backup <id> of notes's data on alex: atelier data backups lists those it holds`, exit 1) and nothing changes; the label, a terminal and `--confirm` as for `data push`. A host, or a computer, older than these verbs says so in one sentence (`the host at <url> does not know data backups yet: it runs an older version · …`, exit 1). To keep a copy beyond the rule, `data pull` into a clone of the app; `data push` from that folder later puts it back.
 
 ## The catalog
 
@@ -488,7 +488,7 @@ One line per command: what it does, and in the last column one of the four words
 | `atelier remote <computer> [--name <remote>] [--host <url>]` | points this module folder at an app on that computer (a git remote) | machine only |
 | `atelier clone <app> [folder] [--computer <computer>] [--host <url>]` | an app's code from the host's git, never its data, with its remote `atelier` set | not in a sandbox (exit 2) · the clone tool |
 | `atelier push [remote] [commit] [--dry-run]` | makes the commit live: says where it goes, then a git push printed as `remote:` lines | yes · a new app too; no `· live now` |
-| `atelier releases [-r remote]` | what was live and when: pushes, restarts, config changes, data pushes | machine only · `git log` and `atelier ps` instead |
+| `atelier releases [-r remote]` | what was live and when: pushes, restarts, config changes, data pushes, data restores | machine only · `git log` and `atelier ps` instead |
 | `atelier logs [-f] [--since t] [-r remote]` | the app's log: its output, its requests, the runtime's lines | yes |
 | `atelier ps [-r remote]` | the live commit, since when it is awake, the last request | yes |
 | `atelier restart [-r remote]` | stops and starts the app from the same commit | yes |
