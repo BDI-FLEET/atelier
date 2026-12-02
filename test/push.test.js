@@ -18,6 +18,7 @@ const CLI = path.resolve(HERE, '..', 'cli.js')
 const SECRET = 'sess_test_7c2e9a1f4b6d8e0a3c5f7b9d1e2a4c6e'
 const TOKEN = 'push_4f8a2c6e0b1d3f5a7c9e2b4d6f8a0c1e'
 const NO_GRANT = 'the grant is missing: maintain on example-co'
+const OWN_COMPUTER_ONLY = 'from a sandbox, only the apps of this computer (k1) for now'
 const COMPUTERS = [
   { id: 'computer:5d1a', label: 'alex-sam', kind: 'chat', line: 'your chat with Sam', modules: 2 },
   { id: 'computer:9b3e', label: 'alex', kind: 'own', line: 'your own', modules: 1 },
@@ -44,11 +45,11 @@ const g = (cwd, ...args) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.e
 
 async function fakeHost() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-receiver-'))
-  const bare = path.join(root, 'git', 'alex', 'reading-list.git')
-  fs.mkdirSync(bare, { recursive: true })
-  g(bare, 'init', '-q', '--bare')
+  // the app on alex, and an empty repository on k1 as the receiver makes one for a first push
+  const bares = ['alex', 'k1'].map((computer) => path.join(root, 'git', computer, 'reading-list.git'))
+  for (const b of bares) { fs.mkdirSync(b, { recursive: true }); g(b, 'init', '-q', '--bare'); fs.writeFileSync(path.join(b, 'hooks', 'pre-receive'), LIVE, { mode: 0o755 }) }
+  const [bare, firstOnK1] = bares
   const hook = (text) => fs.writeFileSync(path.join(bare, 'hooks', 'pre-receive'), text, { mode: 0o755 })
-  hook(LIVE)
   const calls = []
   const server = http.createServer(async (req, res) => {
     const u = new URL(req.url, 'http://x')
@@ -103,7 +104,7 @@ async function fakeHost() {
   })
   await new Promise((r) => server.listen(0, '127.0.0.1', r))
   const host = `http://127.0.0.1:${server.address().port}`
-  return { url: host, bare, hook, calls, close: () => new Promise((r) => { server.closeAllConnections(); server.close(r) }) }
+  return { url: host, bare, firstOnK1, hook, calls, close: () => new Promise((r) => { server.closeAllConnections(); server.close(r) }) }
 }
 
 // a home: signed in at the host (or not), a temp folder of its own for the push's helper
@@ -241,8 +242,9 @@ test('computers given no host lists the computers at the host of the one login t
 
 // a computer's socket, as a sandbox has it: hello first, then `push`. Like the real one it
 // holds the token itself and runs the git push from the sandbox's checkout, streaming git's lines back as `{ line }`, then
-// `{ ok, code }`; or the host's sentence before any git runs
-async function fakeComputer(dir) {
+// `{ ok, code }`; or the host's sentence before any git runs. With `forge`, as the core's supervisor does: the remote's
+// two words read, its host never; a computer word not its own token refused; the push to its forge's repository of them
+async function fakeComputer(dir, { forge } = {}) {
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-sock-')), 'computer.sock')
   const askpass = path.join(path.dirname(file), 'askpass')
   fs.writeFileSync(askpass, '#!/bin/sh\ncase "$1" in Username*) echo atelier ;; *) head -n 1 <&3 ;; esac\n', { mode: 0o700 })
@@ -263,8 +265,12 @@ async function fakeComputer(dir) {
           continue
         }
         if (r.verb !== 'push') { send({ refused: 'not this verb' }); continue }
-        const url = g(cwd, 'remote', 'get-url', r.remote || 'atelier')
-        if (!url.endsWith('/git/alex/reading-list.git') || r.module !== 'reading-list') { send({ refused: NO_GRANT, status: 403 }); continue }
+        let url = g(cwd, 'remote', 'get-url', r.remote || 'atelier')
+        if (forge) {
+          const [, computer, module] = /\/git\/([^/]+)\/([^/]+)\.git$/.exec(new URL(url).pathname) ?? []
+          if (computer !== 'k1') { send({ refused: OWN_COMPUTER_ONLY }); continue }
+          url = `${forge}/git/${computer}/${module}.git`
+        } else if (!url.endsWith('/git/alex/reading-list.git') || r.module !== 'reading-list') { send({ refused: NO_GRANT, status: 403 }); continue }
         const git = spawn('git', ['-c', 'credential.helper=', 'push', url, `+${r.commit}:refs/heads/main`],
           { cwd, stdio: ['ignore', 'pipe', 'pipe', 'pipe'], env: { ...process.env, GIT_ASKPASS: askpass, GIT_TERMINAL_PROMPT: '0' } })
         git.stdio[3].end(`${TOKEN}\n`)
@@ -379,4 +385,30 @@ test('create in a folder whose module.json gives a name names the app as remote 
     assert.equal(again.code, 0, again.out)
     assert.equal(g(dir, 'remote', 'get-url', 'atelier'), url)
   } finally { await host.close() }
+})
+
+test('inside a sandbox, create points the new app at the computer it runs on, by the token its hello names, in the form the computer reads; the first push from there makes the app live, and a remote naming another computer is refused', async () => {
+  const host = await fakeHost()
+  const h = home(null)   // a sandbox's home: never signed in
+  const sup = await fakeComputer(h, { forge: host.url })
+  try {
+    const made = await cli(h, h, ['create', 'reading-list'], null, sup.env)
+    assert.equal(made.code, 0, made.out)
+    assert.equal(made.stdout, 'app folder reading-list/ made · remote atelier → k1, this computer · nothing is on k1 yet: cd reading-list && atelier push makes it live\n')
+    assert.deepEqual(sup.asked.map((x) => x.verb), ['hello'], 'the hello alone: nothing is made before the push')
+    const dir = path.join(h, 'reading-list')
+    assert.equal(g(dir, 'remote', 'get-url', 'atelier'), 'http://atelier/git/k1/reading-list.git')
+
+    const sha = g(dir, 'rev-parse', 'HEAD'), short = sha.slice(0, 7)
+    const pushed = await cli(h, dir, ['push'], null, sup.env)
+    assert.equal(pushed.code, 0, pushed.out)
+    assert.match(pushed.stderr, new RegExp(`remote: -----> live: reading-list @ ${short}`))
+    assert.equal(g(host.firstOnK1, 'rev-parse', 'main'), sha, 'the first push reached the computer\'s own host, whatever the remote\'s address says')
+    assert.ok(!host.calls.some((c) => c.path.startsWith('/api/')), 'no session asked anything of the host')
+
+    g(dir, 'remote', 'set-url', 'atelier', 'http://atelier/git/alex/reading-list.git')
+    const elsewhere = await cli(h, dir, ['push'], null, sup.env)
+    assert.equal(elsewhere.code, 1, elsewhere.out)
+    assert.ok(elsewhere.stderr.includes(OWN_COMPUTER_ONLY), elsewhere.out)
+  } finally { await sup.close(); await host.close() }
 })

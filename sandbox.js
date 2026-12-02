@@ -17,7 +17,8 @@ import { SOCKET_ANSWER_MS } from './limits.js';
 /* In a sandbox: both variables set. Then the CLI asks the socket, never a session. */
 export const inSandbox = () => !!(process.env.ATELIER_SOCKET && process.env.ATELIER_SANDBOX);
 
-/* One request after the hello. Answers the socket's answer, or { refused } when
+/* One request after the hello (none: the hello's own answer, { ok, sandbox,
+ * computer }). Answers the socket's answer, or { refused } when
  * the socket cannot be reached or refuses the hello. A verb that streams (push)
  * sends `{ line }` lines before its answer: each goes to `onLine` as it comes,
  * and the wait starts again with each one. An op (logs, run, …) sends `{ line }`
@@ -42,6 +43,7 @@ export function askSocket(request, { timeoutMs = SOCKET_ANSWER_MS, onLine, onFra
         if (!a) continue;
         if (a.id === 1) {
           if (!a.ok) return end({ refused: a.refused || 'the computer refused the hello', status: a.status });
+          if (!request) { const { id: _, ...said } = a; return end(said); }
           c.write(JSON.stringify({ ...request, id: 2 }) + '\n');
         } else if (a.id === 2 && (typeof a.line === 'string' || typeof a.out === 'string') && a.ok === undefined && a.refused === undefined) {
           clearTimeout(t); t = setTimeout(late, timeoutMs);
@@ -51,4 +53,12 @@ export function askSocket(request, { timeoutMs = SOCKET_ANSWER_MS, onLine, onFra
     });
     c.once('close', () => end({ refused: 'the computer closed the socket' }));
   });
+}
+
+/* The computer this sandbox runs on, by its token, as the hello names it (`computer:<token>`): { token }, or { refused }. */
+export async function computerHere() {
+  const a = await askSocket(null);
+  if (typeof a.refused === 'string') return a;
+  const token = /^computer:([A-Za-z0-9_.-]{1,80})$/.exec(String(a.computer ?? ''))?.[1];
+  return token ? { token } : { refused: 'the computer did not say which computer it is' };
 }

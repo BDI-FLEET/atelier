@@ -22,13 +22,19 @@
  * calls "your own"): <host>/git/<computer>/<name>.git. Creating works offline:
  * not signed in, the folder is made and the line says how to point it later.
  *
+ * Inside a sandbox there is no session: the remote points at the computer the
+ * sandbox runs on, by the token its hello names, in the form the computer
+ * reads (http://atelier/git/<token>/<name>.git: its two words, never its
+ * host); the computer's push then makes the app (docs/CLI.md).
+ *
  * Exit 0 done · 1 git or the host failed · 2 written wrongly, or <name>/
  * exists already.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import { readCredentials, askHost, sessionFor, unreachable, notSignedIn, COMPUTERS_PATH } from './session.js';
-import { DEFAULT_REMOTE, GITIGNORE, appOf, git, remoteUrl, setRemote } from './repo.js';
+import { DEFAULT_REMOTE, GITIGNORE, SANDBOX_REMOTE_HOST, appOf, git, remoteUrl, setRemote } from './repo.js';
+import { inSandbox, computerHere } from './sandbox.js';
 import { failer, hostOf } from './ops.js';
 import { MODULE_JSON, BACKEND_FILE, FRONTEND_FILE } from './module-json.js';
 import { readArgs, helpOf, HOST } from './args.js';
@@ -91,6 +97,15 @@ if (paths.length) {
 
 // what was made, then the remote atelier, to your own computer, when signed in; the next command is the push
 const made = given ? `app folder ${given}/ made` : `this folder is the app ${name}`;
+const next = (computer) => `nothing is on ${computer} yet: ${given ? `cd ${given} && ` : ''}atelier push makes it live`;
+if (inSandbox()) {
+  const here = await computerHere();
+  if (here.token) {
+    setRemote(dir, DEFAULT_REMOTE, remoteUrl(SANDBOX_REMOTE_HOST, here.token, label), fail);
+    console.log(`${made} · remote ${DEFAULT_REMOTE} → ${here.token}, this computer · ${next(here.token)}`);
+    process.exit(0);
+  }
+}
 const entry = sessionFor(readCredentials(), host);
 const later = `${made} · ${notSignedIn(host)}, then atelier remote <computer>`;
 if (!entry) { console.log(later); process.exit(0); }
@@ -100,4 +115,4 @@ if (r.status === 0) { console.log(`${made} · ${unreachable(host)} · atelier re
 const own = r.status === 200 && Array.isArray(r.body.computers) ? r.body.computers.find((c) => c && c.kind === 'own' && c.label) : null;
 if (!own) { console.log(`${made} · no computer of your own at ${host}: atelier remote <computer>`); process.exit(0); }
 setRemote(dir, DEFAULT_REMOTE, remoteUrl(host, own.label, label), fail);
-console.log(`${made} · remote ${DEFAULT_REMOTE} → ${own.label} at ${host} · nothing is on ${own.label} yet: ${given ? `cd ${given} && ` : ''}atelier push makes it live`);
+console.log(`${made} · remote ${DEFAULT_REMOTE} → ${own.label} at ${host} · ${next(own.label)}`);

@@ -70,6 +70,10 @@ export function moduleHere(cwd = process.cwd()) {
   return { dir, name: appOf(dir).label };
 }
 
+/* The address a remote is written with inside a sandbox: the computer reads the remote's two words and pushes to its own
+ * host, never this one (the form its clone writes). */
+export const SANDBOX_REMOTE_HOST = 'http://atelier';
+
 /* A remote's URL: <host>/git/<computer>/<module>.git. */
 export const remoteUrl = (host, computer, module) => `${normalHost(host)}/git/${computer}/${module}.git`;
 
