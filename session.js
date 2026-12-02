@@ -21,13 +21,14 @@
  * DEFAULT_HOST (the default host in dev), and a verb that finds nothing there
  * says that no host was chosen and how to choose one.
  *
- * Kept free of packages (node builtins, global fetch and limits.js) and apart from the
+ * Kept free of packages (node builtins, global fetch, limits.js and sandbox.js) and apart from the
  * server: nothing here runs in the serving process.
  */
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DEV_HOST_PORT } from './limits.js';
+import { inSandbox } from './sandbox.js';
 
 export const DEFAULT_HOST = `http://127.0.0.1:${DEV_HOST_PORT}`;
 
@@ -122,10 +123,13 @@ export const sentenceOf = (r, fallback) =>
 export const unreachable = (host) => `the host at ${host} cannot be reached${chosenBy === 'default' && host === DEFAULT_HOST
   ? ': no host was chosen, and nothing answers at the default · choose one: --host <url>, or ATELIER_HOST=<url> for every call' : ''}`;
 
+/* Inside a sandbox, where no login exists: a verb that needs a session is a person's, on a machine. */
+export const NO_LOGIN_IN_SANDBOX = 'inside a sandbox there is no login: a person runs this on a machine signed in at the host';
+
 /* Not signed in at a host; with `hint`, the verb that signs in there: a bare `atelier login` when the same rule, run
- * from the same place, chose this host without --host. */
-export const notSignedIn = (host, { hint = true } = {}) =>
-  `not signed in at ${host}${hint ? ` · atelier login${chosenBy !== 'flag' && host === chosenHost ? '' : ` --host ${host}`}` : ''}`;
+ * from the same place, chose this host without --host. Inside a sandbox, that no login exists there. */
+export const notSignedIn = (host, { hint = true } = {}) => inSandbox() ? NO_LOGIN_IN_SANDBOX
+  : `not signed in at ${host}${hint ? ` · atelier login${chosenBy !== 'flag' && host === chosenHost ? '' : ` --host ${host}`}` : ''}`;
 
 /* A status the verb did not expect from the host. */
 export const hostAnswered = (host, status) => `the host at ${host} answered ${status}`;

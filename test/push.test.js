@@ -19,6 +19,7 @@ const SECRET = 'sess_test_7c2e9a1f4b6d8e0a3c5f7b9d1e2a4c6e'
 const TOKEN = 'push_4f8a2c6e0b1d3f5a7c9e2b4d6f8a0c1e'
 const NO_GRANT = 'the grant is missing: maintain on example-co'
 const OWN_COMPUTER_ONLY = 'from a sandbox, only the apps of this computer (k1) for now'
+const MACHINE_ONLY = 'inside a sandbox there is no login: a person runs this on a machine signed in at the host'
 const COMPUTERS = [
   { id: 'computer:5d1a', label: 'alex-sam', kind: 'chat', line: 'your chat with Sam', modules: 2 },
   { id: 'computer:9b3e', label: 'alex', kind: 'own', line: 'your own', modules: 1 },
@@ -442,4 +443,16 @@ test('push and releases act on the host their remote names: ATELIER_HOST naming 
     assert.equal((await cli(h, dir, ['push', '--host', elsewhere])).code, 2, 'push takes no --host')
     assert.equal((await cli(h, dir, ['releases', '--host', elsewhere])).code, 2, 'releases takes no --host')
   } finally { await host.close() }
+})
+
+test('inside a sandbox a machine-only verb says there is no login there and that a person on a machine runs it, never to sign in (exit 3; logout 0)', async () => {
+  const h = home(null)
+  const dir = moduleFolder(h, 'http://atelier/git/k1/reading-list.git')
+  const sandbox = { ATELIER_SOCKET: path.join(h, 'no.sock'), ATELIER_SANDBOX: 'sandbox:3d9f04' }
+  for (const [args, code] of [[['whoami'], 3], [['computers'], 3], [['releases'], 3], [['remote', 'k1'], 3], [['logout'], 0]]) {
+    const r = await cli(h, dir, args, null, sandbox)
+    assert.equal(r.code, code, `${args.join(' ')}: ${r.out}`)
+    assert.ok(r.out.includes(MACHINE_ONLY), `${args.join(' ')}: ${r.out}`)
+    assert.ok(!r.out.includes('atelier login'), `${args.join(' ')}: ${r.out}`)
+  }
 })
