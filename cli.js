@@ -47,7 +47,7 @@ const USAGE = `usage: atelier <verb> [args]
   atelier whoami                who this machine acts as, on which host (--sessions, --grants)
   atelier logout                sign out of a host
   atelier computers             the computers you hold a grant on, and each one's apps by the label clone takes
-  atelier create [name]         an app folder with its repository; the remote atelier to your own computer (the push makes the app)
+  atelier create [name]         an app folder with its repository; the remote atelier to your own computer, in a sandbox to its computer (the push makes the app)
   atelier remote <computer>     point this module at a computer (--name <remote>: a second environment)
   atelier clone <app> [folder]  an app you may push: its code from the host's git, never its data; the remote atelier set
   atelier push [remote] [commit]  make the app live: says where it goes, then a git push whose answer is printed as remote: lines (--dry-run: where, nothing pushed)

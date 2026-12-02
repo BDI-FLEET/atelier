@@ -25,7 +25,9 @@
  * Inside a sandbox there is no session: the remote points at the computer the
  * sandbox runs on, by the token its hello names, in the form the computer
  * reads (http://atelier/git/<token>/<name>.git: its two words, never its
- * host); the computer's push then makes the app (docs/CLI.md).
+ * host); the computer's push then makes the app (docs/CLI.md). A computer
+ * that cannot be asked: the folder is made, and the line says why the remote
+ * is not set, never to sign in.
  *
  * Exit 0 done · 1 git or the host failed · 2 written wrongly, or <name>/
  * exists already.
@@ -105,6 +107,8 @@ if (inSandbox()) {
     console.log(`${made} · remote ${DEFAULT_REMOTE} → ${here.token}, this computer · ${next(here.token)}`);
     process.exit(0);
   }
+  console.log(`${made} · the remote ${DEFAULT_REMOTE} is not set: ${here.refused}`);
+  process.exit(0);
 }
 const entry = sessionFor(readCredentials(), host);
 const later = `${made} · ${notSignedIn(host)}, then atelier remote <computer>`;

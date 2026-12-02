@@ -412,3 +412,17 @@ test('inside a sandbox, create points the new app at the computer it runs on, by
     assert.ok(elsewhere.stderr.includes(OWN_COMPUTER_ONLY), elsewhere.out)
   } finally { await sup.close(); await host.close() }
 })
+
+test('inside a sandbox, create that cannot learn its computer makes the folder and says why the remote is not set, never to sign in: a sandbox has no login', async () => {
+  const h = home(null)
+  const gone = await cli(h, h, ['create', 'notes'], null, { ATELIER_SOCKET: path.join(h, 'no.sock'), ATELIER_SANDBOX: 'sandbox:3d9f04' })
+  assert.equal(gone.code, 0, gone.out)
+  assert.equal(gone.stdout, 'app folder notes/ made · the remote atelier is not set: the computer\'s socket cannot be reached: ENOENT\n')
+  const unnamed = await refusingComputer({ refused: 'not this verb' })
+  try {
+    const r = await cli(h, h, ['create', 'tally'], null, unnamed.env)
+    assert.equal(r.code, 0, r.out)
+    assert.equal(r.stdout, 'app folder tally/ made · the remote atelier is not set: the computer did not say which computer it is\n')
+  } finally { await unnamed.close() }
+  for (const dir of ['notes', 'tally']) assert.ok(fs.existsSync(path.join(h, dir, 'module.json')))
+})
