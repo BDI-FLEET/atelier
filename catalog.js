@@ -13,8 +13,8 @@
  *   journal        waits for an operator · 9c04e1f · 2026-12-01
  *
  * The label, first, is the word install takes. Where your copy stands: not installed, installing, installed (version N)
- * and the newer version beside it, or failed with the host's why. An offer names its app by its id alone: its label is
- * found among your computers' apps, else the id is shown.
+ * and the newer version beside it, or failed with the host's why. An offer names its app by the label it carries, as the
+ * app was when it was offered; an older host's carries none, and the app's id is shown.
  *
  *   atelier catalog add [-r remote] [--description <text>] [--note <text>] [commit]
  *
@@ -30,7 +30,7 @@
 import { DEFAULT_REMOTE, commitIn, notACommit } from './repo.js';
 import { failer, hostOf, sessionAt, inSandbox, whereOf } from './ops.js';
 import { readArgs, HOST, REMOTE } from './args.js';
-import { CATALOG_SAYS, readCatalog, newestOf, copyWords, dayOf, offersShown, appLabels, offerWords, offerApp } from './catalog-host.js';
+import { CATALOG_SAYS, readCatalog, newestOf, copyWords, dayOf, offersShown, offeredApp, offerWords, offerApp } from './catalog-host.js';
 
 const SPECS = {
   list: { usage: 'atelier catalog [--host <url>]', options: [HOST] },
@@ -63,9 +63,7 @@ if (sub === 'add') {
 const host = hostOf(opts.host, fail);
 const { session } = sessionAt(host, fail);
 const { entries, installs, offers } = await readCatalog(host, session, fail);
-const shown = offersShown(offers);
-const labels = shown.length ? await appLabels(host, session) : new Map();
-const named = shown.map((o) => ({ app: labels.get(o.module) ?? String(o.module), o }));
+const named = offersShown(offers).map((o) => ({ app: offeredApp(o), o }));
 
 const width = Math.max(0, ...entries.map((e) => String(e.label).length), ...named.map(({ app }) => app.length)) + 3;
 const under = ' '.repeat(width + 2);

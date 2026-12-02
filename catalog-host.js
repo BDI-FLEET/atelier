@@ -2,13 +2,13 @@
  * offers and the apps they name, an offer, the entry a word names, where the person's own copy of an entry stands, and
  * the follow of an install until it settles. What the verbs say is written here once (CATALOG_SAYS).
  *
- *   GET  /api/catalog                    → { entries: [{ id, label, name, description, by, versions }], installs, offers? }
+ *   GET  /api/catalog                    → { entries: [{ id, label, name, description, by, versions }], installs, offers?: [{ module, label?, appName?, … }] }
  *   POST /api/catalog/offer { computer, app, description?, note?, commit? }  → { offer } or { offer, entry, version }
  *   POST /api/catalog/install { entry }  → 202 { entry }: the entry's id, onto the computer of the person's own 1:1
  *
  * A host that keeps no catalog answers the read and the offer 404. Nothing here runs on import.
  */
-import { askHost, hostAnswer, localTime, grantMissing, COMPUTERS_PATH } from './session.js';
+import { askHost, hostAnswer, localTime, grantMissing } from './session.js';
 import { CATALOG_ASK_MS, CATALOG_INSTALL_MS, SHORT_SHA_CHARS } from './limits.js';
 
 export const CATALOG_PATH = '/api/catalog';
@@ -69,13 +69,9 @@ async function asked(host, method, route, call, fail) {
 /* The offers the catalog shows: those that wait for an operator or were declined. */
 export const offersShown = (offers) => offers.filter((o) => OFFERS_SHOWN.includes(o.state));
 
-/* The labels of the apps on the person's computers by their ids, for the offers, which name an app by its id alone; none
- * when the host does not answer them. */
-export async function appLabels(host, session) {
-  const r = await askHost(host, 'GET', COMPUTERS_PATH, { session });
-  const computers = r.status === 200 && Array.isArray(r.body.computers) ? r.body.computers : [];
-  return new Map(computers.flatMap((c) => (Array.isArray(c?.modules) ? c.modules : [])).filter((m) => m?.module && m.label).map((m) => [m.module, m.label]));
-}
+/* The word an offer names its app by: the label it carries, as the app was when it was offered; an older host's offer
+ * carries none, and its app's id names it. */
+export const offeredApp = (o) => (typeof o.label === 'string' && o.label ? o.label : String(o.module));
 
 /* What an offer says beside its app. */
 export const offerWords = (o) => (o.state === 'declined' ? CATALOG_SAYS.declined(o.why) : CATALOG_SAYS.waits(o.commit, dayOf(o.at)));

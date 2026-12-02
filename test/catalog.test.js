@@ -1,7 +1,7 @@
 // atelier catalog and atelier catalog add (catalog.js) and atelier install (install.js), with catalog-host.js — exercised
 // through the real CLI against a stand-in of a host's catalog routes on loopback (GET /api/catalog, POST
-// /api/catalog/offer, POST /api/catalog/install, and GET /api/computers for the apps' labels), as the core's portal
-// answers them; the follow's ceiling in-process, its waits shortened.
+// /api/catalog/offer, POST /api/catalog/install, and GET /api/computers, which the catalog never needs), as the core's
+// portal answers them; the follow's ceiling in-process, its waits shortened.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -226,8 +226,10 @@ test('the follow lets go at its ceiling while the install still runs, having ask
   } finally { await host.close() }
 })
 
-test('atelier catalog shows under the apps your offers that wait or were declined, each app by its label among your computers\' apps, else by its id; nothing more asked when there is none', async () => {
-  const offers = [offer('module:a1', 'waiting'), offer('module:b2', 'declined', { why: 'not ready yet' }), offer('module:c3', 'accepted', { entry: 'ce_journal', version: 1 }), offer('module:zz9', 'waiting')]
+test('atelier catalog shows under the apps your offers that wait or were declined, each app by the label the offer itself carries, nothing else asked of the host', async () => {
+  const named = (label, appName) => ({ label, appName })
+  const offers = [offer('module:a1', 'waiting', named('reading-list', 'Reading List')), offer('module:b2', 'declined', { why: 'not ready yet', ...named('notes', 'Notes') }),
+    offer('module:c3', 'accepted', { entry: 'ce_journal', version: 1, ...named('journal', 'Day Book') }), offer('module:zz9', 'waiting', named('field-guide', 'Field Guide'))]
   const r = await against({ offers }, ['catalog'])
   assert.equal(r.code, 0, r.err)
   assert.ok(r.out.endsWith([
@@ -235,14 +237,16 @@ test('atelier catalog shows under the apps your offers that wait or were decline
     '  your offers',
     '  reading-list   waits for an operator · c0ffee7 · 2026-12-01',
     '  notes          declined: not ready yet',
-    '  module:zz9     waits for an operator · c0ffee7 · 2026-12-01',
+    '  field-guide    waits for an operator · c0ffee7 · 2026-12-01',
     '', ''].join('\n')), r.out)
-  assert.deepEqual(r.host.calls.map((c) => c.path), ['/api/catalog', '/api/computers'])
+  assert.deepEqual(r.host.calls.map((c) => c.path), ['/api/catalog'], 'the offers name their apps: /api/computers is never asked')
 
-  // the computers cannot be read: the ids, and the catalog all the same; an empty catalog still shows the offers
-  const ids = await against({ entries: [], reads: [[]], offers: [offer('module:a1', 'waiting')], computers: 500 }, ['catalog'])
-  assert.equal(ids.code, 0, ids.err)
-  assert.equal(ids.out, '\n  the catalog is empty\n\n  your offers\n  module:a1   waits for an operator · c0ffee7 · 2026-12-01\n\n')
+  // an older host sends neither field: each app by its id, as before, with no second request and no crash; an empty
+  // catalog still shows the offers
+  const older = await against({ entries: [], reads: [[]], offers: [offer('module:a1', 'waiting'), offer('module:b2', 'declined', { why: 'not ready yet' })] }, ['catalog'])
+  assert.equal(older.code, 0, older.err)
+  assert.equal(older.out, '\n  the catalog is empty\n\n  your offers\n  module:a1   waits for an operator · c0ffee7 · 2026-12-01\n  module:b2   declined: not ready yet\n\n')
+  assert.deepEqual(older.host.calls.map((c) => c.path), ['/api/catalog'], 'nothing more asked of an older host')
 
   // only accepted ones: nothing more is asked or shown
   const none = await against({ offers: [offers[2]] }, ['catalog'])
