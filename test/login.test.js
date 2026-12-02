@@ -157,6 +157,10 @@ test('a verb given no host acts on the host of the one login this machine holds;
     assert.equal(which.stderr, `\natelier whoami: signed in at ${host.url} and ${elsewhere}, and no host was chosen · choose one: --host <url>, or ATELIER_HOST=<url> for every call\n\n`)
     assert.equal((await cli(several, ['whoami', '--host', host.url])).code, 0, '--host chooses')
     assert.equal((await cli(several, ['whoami'], { env: { ATELIER_HOST: host.url } })).code, 0, 'ATELIER_HOST chooses')
+    const made = await cli(several, ['create', 'todo'])
+    assert.equal(made.code, 2, made.out)
+    assert.match(made.stderr, /atelier create: signed in at .* and .*, and no host was chosen/)
+    assert.ok(!fs.existsSync(path.join(several, 'todo')), 'nothing is made before the host is chosen')
 
     // inside a module folder whose remote atelier names a host, that host
     const mod = path.join(several, 'notes')
