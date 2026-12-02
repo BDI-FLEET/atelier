@@ -57,7 +57,7 @@ import { readArgs } from './args.js';
 import { PUSH_QUIET_MS, SHORT_SHA_CHARS } from './limits.js';
 
 const SPEC = {
-  usage: 'atelier push [remote] [commit]',
+  usage: 'atelier push [remote] [commit] [--dry-run]',
   words: [['remote', `a git remote of this module (default: ${DEFAULT_REMOTE})`], ['commit', 'what goes live (default: HEAD); an older commit is how one goes back']],
   options: [{ flag: '--dry-run', help: 'say where it goes and stop: nothing is pushed' }],
   most: 2,
@@ -82,7 +82,7 @@ function sayWhere(live) {
   if (dryRun) process.exit(0);
 }
 
-/* The commit live on the app now, from the host's record, or null when the record does not say (nothing is asked again). */
+/* The commit live on the app now, from the host's record, or null when the record does not say. */
 async function liveNow(session) {
   const r = await askHost(host, 'GET', `${RELEASES_PATH}?${new URLSearchParams({ computer, module })}`, { session });
   const list = r.status === 200 && Array.isArray(r.body.releases) ? r.body.releases : [];
