@@ -22,7 +22,7 @@ several hosts and none chosen it names them and exits 2 before anything is asked
 - `POST /api/push/token { computer, module }` (session header) → `201 { token, expires, url }` where `url` is the git remote URL to push to (e.g. `http://127.0.0.1:4350/git/<computer>/<module>.git`); the token is good for one push, one module, five minutes. `403 { error }` when the grant (maintain) is missing — the error names the grant. `401` not signed in. A module the computer does not run is made by its first push: the token is minted for a member of a chat that computer serves, the receiver creates the repository and reads the module's name from the pushed `module.json`, and once live the pusher maintains it and it is in the sidebar of the computer's chat; the CLI does nothing different (`atelier create` → `atelier push`).
 - The git push goes to `url` over HTTP with the token as the password (user `atelier`), passed WITHOUT touching the user's git credential store, by a one-off `GIT_ASKPASS` helper (below) that never writes the token to disk or to the shell history. The receiver's hook prints its lines on git's sideband; git shows them as `remote: …`; the CLI passes git's output through unchanged (so `remote: -----> …` appears as the receiver printed it) and maps the result to the exit codes: 0 when git succeeded AND the last remote line is `-----> live: <module> @ <commit>`; 1 otherwise (the receiver refuses by exiting non-zero in the hook, nothing half-done); the CLI adds one final line of its own: `in your sidebar on the portal` on success, or nothing.
 - `POST /api/clone/token { computer, module }` (session header) → `201 { token, expires, url }`, the push token's read side for `atelier clone`: the same `url`, read with git's `git-upload-pack` on the token as the password (user `atelier`); the token is good for one app, five minutes, as many requests as a clone or a fetch makes, and the receiver checks the grant again at each. Minted on the same grant as a push token (maintain); `403 { error }` names it, `401` not signed in. No first clone: an app the computer does not run is just missing.
-- `GET /api/releases?computer=&module=` (session header) → `{ releases: [{ commit, at, by, from, live, op?, what? }] }` for `atelier releases` (`from`: the machine or the computer/sandbox it was pushed from), and for the line `atelier push` says before it pushes: the push entry with `live: true` is the commit live now. A push reads it and goes on whatever it answers. An entry with `op` is not a push but a restart, a config change or a data push from the host's record: `what` its words (`config 2 keys set`), `commit` the one live then.
+- `GET /api/releases?computer=&module=` (session header) → `{ releases: [{ commit, at, by, from, live, op?, what? }] }` for `atelier releases` (`from`: the machine or the computer/sandbox it was pushed from), and for the line `atelier push` says before it pushes: the push entry with `live: true` is the commit live now. A push reads it and goes on whatever it answers. An entry with `op` is not a push but a restart, a config change, a data push or a data restore from the host's record: `what` its words (`config 2 keys set`, `data restore <id> (48.0 MB)`), `commit` the one live then.
 
 ## What the CLI does with it, and what the receiver must know
 
@@ -185,6 +185,12 @@ app), the host checks the grant and sends the op to that computer, and what the 
 - `POST /api/ops { computer, module?, workspace?, op, machine }` → `201 { op, computer }`. `op` is the verb and its
   arguments: `{ verb: 'logs', since?, follow? }`, `{ verb: 'ps' }`, `{ verb: 'restart' }`, `{ verb: 'run', argv, tty? }`,
   `{ verb: 'config', set?: [KEY…], unset?: [KEY…] }` (names only), `{ verb: 'data-pull' }`, `{ verb: 'data-push', confirm }`,
+  `{ verb: 'data-backups' }` (nothing goes in; one `{ out }` line a backup the computer holds of the app's data, newest
+  first, `<id> · <YYYY-MM-DD HH:MM> UTC · <size> · <what took it>[ · by <who>][ · from <where>] · <how long it stays>`, the id
+  first and lower-case letters, digits and dashes; then one `{ line }`, the computer's keeping rule; none held: a `{ line }`
+  saying so, then the rule), `{ verb: 'data-restore', id, confirm }` (`id` as the listing says it, `confirm` the app's
+  label as for `data-push`: the computer backs up the live data, puts the backup in its place and restarts the app, one
+  `{ line }` saying the new backup's id; an id it does not hold, or another word than the label, changes nothing),
   `{ verb: 'files-push' | 'files-pull', path }` (no module: the computer's drive), `{ verb: 'artifacts-adopt', path }` (the
   drive's folder of artifacts moved there, on files write as a push: nothing goes in, one line an artifact comes out,
   `<name> · <n> versions · <link>`, or `… · already · artifact <token>` for one adopted before), `{ verb: 'apps-adopt',
@@ -198,6 +204,8 @@ app), the host checks the grant and sends the op to that computer, and what the 
   the person's own when absent). `machine` names this machine in the host's record (its hostname, or `ATELIER_MACHINE`). `403 { error }` names the
   grant: `the grant is missing: maintain on notes`, `… files write on alex`, `… member of the chat k1/main serves`; the
   same answer for an app that is not yours and one that is not there. `400 { error }` written wrongly, `401` not signed in.
+  A host that does not know a verb answers `400 { error: 'not an op: <verb>' }`; a computer older than its host takes
+  the op and ends it `{ done, code: 1 }` having said nothing: the CLI says either in one sentence, exit 1.
 - `GET /api/ops/<op>/stream` → JSON lines: `{ started }` once the computer took it, then `{ line }` (the computer's own
   words: printed `remote: …` on stderr), `{ out }` (output as it came: a run's, the log's, a listing; printed as it is on
   stdout), `{ alive }` now and then while nothing happens (nothing to do with it: it keeps the answer awake through a
