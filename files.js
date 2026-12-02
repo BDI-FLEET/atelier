@@ -30,9 +30,8 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { failer, runOp, exitOf, inSandbox, sizeWords, shaOf, putPieces } from './ops.js';
+import { failer, hostOf, runOp, exitOf, inSandbox, sizeWords, shaOf, putPieces } from './ops.js';
 import { FILES_PER_ASK, FILES_IN_FLIGHT, FILE_TRIES, MISSING_NAMED } from './limits.js';
-import { resolveHost } from './session.js';
 import { readArgs, helpOf, HOST } from './args.js';
 
 const SUBS = ['push', 'pull', 'sync'];
@@ -54,7 +53,7 @@ const argv = process.argv.slice(2);
 const sub = SUBS.includes(argv[0]) ? argv.shift() : null;
 const { opts, words } = readArgs(argv, { ...SPEC, sub }, fail);
 if (!sub) fail(`files ${argv[0] ?? 'what'}? push, pull or sync\n\n${USAGE}`);
-const host = resolveHost(opts.host);
+const host = hostOf(opts.host, fail);
 if (inSandbox()) fail('inside a sandbox the drive is its files/: files push and pull are a machine\'s', 1);
 const dir = sub === 'pull' ? 0 : 1;   // which word is the drive's
 const ways = WAYS.filter((w) => opts[w]);

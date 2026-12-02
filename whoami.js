@@ -13,8 +13,8 @@
  * Exit 0 done · 1 the host cannot be reached or refused · 2 written wrongly ·
  * 3 not signed in on that host.
  */
-import { resolveHost, askHost, hostAnswer } from './session.js';
-import { failer, sessionAt } from './ops.js';
+import { askHost, hostAnswer } from './session.js';
+import { failer, hostOf, sessionAt } from './ops.js';
 import { readArgs, HOST } from './args.js';
 import { ISO_MINUTE_CHARS, TOKEN_SHOWN_CHARS } from './limits.js';
 
@@ -24,7 +24,7 @@ const { opts: { grants, sessions, host: flagHost } } = readArgs(process.argv.sli
   options: [{ flag: '--grants', help: 'what you may do, in words' }, { flag: '--sessions', help: 'every machine signed in as you, until when' }, HOST],
 }, fail);
 
-const host = resolveHost(flagHost);
+const host = hostOf(flagHost, fail);
 const me = hostAnswer(await askHost(host, 'GET', '/api/whoami', { session: sessionAt(host, fail).session }), host, fail);
 
 const person = me.person || {};

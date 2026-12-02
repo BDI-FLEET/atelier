@@ -36,8 +36,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { failer, complainer, runOp, exitOf, inSandbox } from './ops.js';
-import { resolveHost } from './session.js';
+import { failer, hostOf, complainer, runOp, exitOf, inSandbox } from './ops.js';
 import { readArgs, helpOf, HOST } from './args.js';
 import { AGENT_NAME_CHARS, AGENT_DESCRIPTION_CHARS, AGENT_MODEL_CHARS } from './limits.js';
 import { NAMING_FILE, SETTINGS_FILE, definitionOf, oneLine, notFree, layOut } from './agent-folder.js';
@@ -74,7 +73,7 @@ let prompt = null;
 if (opts.prompt) { try { prompt = fs.readFileSync(opts.prompt, 'utf8'); } catch { fail(`cannot read ${opts.prompt}`); } }
 if (target !== null && !/^[A-Za-z0-9_.-]*(\/[A-Za-z0-9_.-]*)?$/.test(target)) fail(`"${target}" isn't a workspace: [computer][/workspace]\n\n${USAGE}`);
 const [computer, workspace] = target ? target.split('/') : [];
-const where = { host: resolveHost(opts.host), ...(computer ? { computer } : {}), ...(workspace ? { workspace } : {}) };
+const where = { host: hostOf(opts.host, fail), ...(computer ? { computer } : {}), ...(workspace ? { workspace } : {}) };
 if (inSandbox() && (computer || workspace)) fail('inside a workspace, agent acts on this one: no target', 2);
 const taken = folder && notFree(folder, shown);
 if (taken) fail(`${taken}: agent new --here lays out a folder of its own`);

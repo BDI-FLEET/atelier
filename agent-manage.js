@@ -20,8 +20,7 @@
  * agent or chat, a prompt the host refuses · 3 not signed in on that host · 4 the host refused it (its sentence).
  */
 import fs from 'node:fs';
-import { resolveHost } from './session.js';
-import { failer, inSandbox } from './ops.js';
+import { failer, hostOf, inSandbox } from './ops.js';
 import { readArgs, helpOf, HOST } from './args.js';
 import { folderFor } from './agent-folder.js';
 import { listedAt, computersAt, ownChatOf, homeNameOf, placesOf, oneNamed, agentAnswer, sharedLine, YOUR_ONE_TO_ONE } from './agent-host.js';
@@ -49,7 +48,7 @@ if (sub === 'rules') {
   try { prompt = fs.readFileSync(opts.prompt, 'utf8'); } catch { fail(`cannot read ${opts.prompt}`); }
 }
 
-const host = resolveHost(opts.host);
+const host = hostOf(opts.host, fail);
 const { agents, chats } = await listedAt(host, fail);
 const agent = oneNamed(agents, name, { what: 'agent', fail, none: () => fail(`no agent of yours is named "${name}" · atelier agents`) });
 const folder = folderFor(process.cwd(), host, agent);

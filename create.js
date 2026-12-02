@@ -26,9 +26,9 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { readCredentials, resolveHost, askHost, sessionFor, unreachable, notSignedIn, COMPUTERS_PATH } from './session.js';
+import { readCredentials, askHost, sessionFor, unreachable, notSignedIn, COMPUTERS_PATH } from './session.js';
 import { DEFAULT_REMOTE, GITIGNORE, appOf, git, remoteUrl, setRemote } from './repo.js';
-import { failer } from './ops.js';
+import { failer, hostOf } from './ops.js';
 import { MODULE_JSON, BACKEND_FILE, FRONTEND_FILE } from './module-json.js';
 import { readArgs, helpOf, HOST } from './args.js';
 
@@ -43,6 +43,8 @@ const fail = failer('create');
 const { opts, words: [given = null] } = readArgs(process.argv.slice(2), SPEC, fail);
 if (given !== null && !/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(given)) fail(`"${given}" isn't a folder name: letters, digits, - _ .\n\n${helpOf(SPEC)}`);
 
+// the host first: a machine signed in at several, none chosen, is refused before anything is made
+const host = hostOf(opts.host, fail);
 const dir = given ? path.resolve(given) : process.cwd();
 const { name, label } = appOf(dir);
 if (!label) fail(`"${name}" leaves no name for the app: give one, atelier create <name>`);
@@ -87,7 +89,6 @@ if (paths.length) {
 }
 
 // the remote atelier, to your own computer, when signed in
-const host = resolveHost(opts.host);
 const entry = sessionFor(readCredentials(), host);
 const later = `project ${name} · ${notSignedIn(host)}, then atelier remote <computer>`;
 if (!entry) { console.log(later); process.exit(0); }

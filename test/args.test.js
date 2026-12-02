@@ -38,7 +38,7 @@ test('every verb answers -h with its help (the --host line from the default host
       const help = cli(home, [...verb, '-h'])
       assert.equal(help.code, 0, `${name}: ${help.out}`)
       assert.match(help.out, new RegExp(`^usage: atelier ${said}`), name)
-      if (WITH_HOST.has(name)) assert.match(help.out, new RegExp(`\\n  --host <url> +another host, for this call \\(default: ATELIER_HOST, else ${DEFAULT_HOST}\\)`), name)
+      if (WITH_HOST.has(name)) assert.match(help.out, new RegExp(`\\n  --host <url> +the host, for this call \\(default: ATELIER_HOST, else this module's remote's, else the one you are signed in at, else ${DEFAULT_HOST}\\)`), name)
       const bad = cli(home, [...verb, '--no-such-option'])
       assert.equal(bad.code, 2, `${name}: ${bad.out}`)
       assert.match(bad.out, new RegExp(`atelier ${said}: unknown option: --no-such-option`), name)

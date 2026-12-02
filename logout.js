@@ -7,14 +7,15 @@
  * host cannot be reached the session is still forgotten here; on the host
  * it ends at its expiry.
  */
-import { readCredentials, writeCredentials, resolveHost, askHost, sessionFor, unreachable, notSignedIn } from './session.js';
-import { failer } from './ops.js';
+import { readCredentials, writeCredentials, askHost, sessionFor, unreachable, notSignedIn } from './session.js';
+import { failer, hostOf } from './ops.js';
 import { readArgs, HOST } from './args.js';
 
-const { opts } = readArgs(process.argv.slice(2), { usage: 'atelier logout [--host <url>]', options: [HOST] }, failer('logout'));
+const fail = failer('logout');
+const { opts } = readArgs(process.argv.slice(2), { usage: 'atelier logout [--host <url>]', options: [HOST] }, fail);
 
 const creds = readCredentials();
-const host = resolveHost(opts.host);
+const host = hostOf(opts.host, fail);
 if (!creds[host]) { console.log(`\n  ${notSignedIn(host, { hint: false })}\n`); process.exit(0); }
 
 const entry = sessionFor(creds, host);

@@ -11,8 +11,7 @@
  *
  * Through the host with your session (ops.js), on files write on that computer, as files push. A machine's verb.
  */
-import { failer, runOp, exitOf, inSandbox } from './ops.js';
-import { resolveHost } from './session.js';
+import { failer, hostOf, runOp, exitOf, inSandbox } from './ops.js';
 import { readArgs, helpOf, HOST } from './args.js';
 
 const SPEC = { usage: 'atelier memory adopt <computer>:/<path>', words: [['<computer>', 'one of atelier computers; <path> inside its files/']], options: [HOST], most: 1 };
@@ -31,4 +30,4 @@ const drive = /^([A-Za-z0-9_.-]+):(\/.*)?$/.exec(words[0]);
 if (!drive) fail(`"${words[0]}" is not computer:/path\n\n${USAGE}`);
 const path = (drive[2] || '/').replace(/^\/+/, '');
 if (path.split('/').includes('..')) fail('the path stays inside the drive');
-process.exit(exitOf(await runOp('memory', { host: resolveHost(opts.host), computer: drive[1] }, { verb: 'memory-adopt', path })));
+process.exit(exitOf(await runOp('memory', { host: hostOf(opts.host, fail), computer: drive[1] }, { verb: 'memory-adopt', path })));

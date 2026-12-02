@@ -122,7 +122,7 @@ atelier whoami --grants          # and what you may do, in words
 atelier logout                   # end the session on the host and forget it here
 ```
 
-There is one default host: `ATELIER_HOST`, else `http://127.0.0.1:4350`. `--host <url>` signs in to another one, for that call only; it never moves the default. The session is kept in `~/.config/atelier/credentials`, one entry per host, readable by you alone, and is never printed. Signing in says who you are and grants nothing: what you may do is the grants `whoami --grants` lists.
+Which host a verb acts on is one rule for every verb: `--host <url>` for that call, else `ATELIER_HOST`, else the host the remote `atelier` of the module folder you are in names, else the host of the one login this machine holds. Signed in at several hosts and none chosen, a verb names them and asks you to choose one (exit 2); signed in nowhere, it is `http://127.0.0.1:4350`. So after `atelier login --host <url>`, every other verb acts there without being told. The session is kept in `~/.config/atelier/credentials`, one entry per host, readable by you alone, and is never printed. Signing in says who you are and grants nothing: what you may do is the grants `whoami --grants` lists.
 
 ## Attaching to a workspace
 

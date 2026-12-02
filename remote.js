@@ -17,9 +17,9 @@
  * or outside a module folder · 3 not signed in on that host · 4 the computer is
  * not one you hold a grant on.
  */
-import { resolveHost, askHost, hostAnswer, grantMissing, COMPUTERS_PATH } from './session.js';
+import { askHost, hostAnswer, grantMissing, COMPUTERS_PATH } from './session.js';
 import { DEFAULT_REMOTE, NOT_A_MODULE_FOLDER, moduleHere, remoteUrl, setRemote } from './repo.js';
-import { failer, sessionAt } from './ops.js';
+import { failer, hostOf, sessionAt } from './ops.js';
 import { readArgs, helpOf, HOST } from './args.js';
 
 const NAME = /^[A-Za-z0-9_.-]+$/;
@@ -42,7 +42,7 @@ if (!NAME.test(computer)) fail(`"${computer}" isn't a computer's name\n\n${helpO
 const mod = moduleHere();
 if (!mod) fail(NOT_A_MODULE_FOLDER);
 
-const host = resolveHost(opts.host);
+const host = hostOf(opts.host, fail);
 const { session } = sessionAt(host, fail);
 const listed = hostAnswer(await askHost(host, 'GET', COMPUTERS_PATH, { session }), host, fail);
 const found = (Array.isArray(listed.computers) ? listed.computers : []).find((c) => c && c.label === computer);

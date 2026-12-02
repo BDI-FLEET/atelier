@@ -23,8 +23,9 @@
  * only on a host that takes a code by itself.
  *
  * Either way the session the host answers with is kept in
- * ~/.config/atelier/credentials, one entry per host. The default host stays
- * as it is; --host signs in to another one for that call. Signing in
+ * ~/.config/atelier/credentials, one entry per host. Which host is the rule
+ * every verb follows (session.js resolveHost); the one login a machine holds
+ * is where a verb given no host acts. Signing in
  * says who you are and grants nothing; what you may do is the grants (see
  * `atelier whoami --grants`).
  */
@@ -32,8 +33,8 @@ import readline from 'node:readline/promises';
 import os from 'node:os';
 import fs from 'node:fs';
 import { screen, openBrowser, copyText, colourDepth, SCENE_WIDTH } from './login-screen.js';
-import { readCredentials, resolveHost, askHost, sessionFor, keepSession, sentenceOf, hostAnswered, unreachable, localTime } from './session.js';
-import { failer, INTERRUPTED } from './ops.js';
+import { readCredentials, askHost, sessionFor, keepSession, sentenceOf, hostAnswered, unreachable, localTime } from './session.js';
+import { failer, hostOf, INTERRUPTED } from './ops.js';
 import { LOGIN_ASK_MS, LOGIN_CODE_MS, SPINNER_MS } from './limits.js';
 import { readArgs, helpOf, HOST } from './args.js';
 
@@ -60,7 +61,7 @@ let { network = null, code = null } = opts;
 if (!number && (network || code)) fail(`--network and --code go with a number\n\n${helpOf(SPEC)}`);
 if (number && (noBrowser || plain)) fail(`--no-browser and --plain go without a number\n\n${helpOf(SPEC)}`);
 
-const host = resolveHost(opts.host);
+const host = hostOf(opts.host, fail);
 if (!number) await activate();
 network = network || process.env.ATELIER_NETWORK || sessionFor(readCredentials(), host)?.network || 'signal';
 

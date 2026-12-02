@@ -13,12 +13,13 @@
  * kept for the next login.
  * Nothing else is stored. The session value is never printed.
  *
- * Which host: there is one default host, and --host signs in to another one:
- * --host <url> for that call, else ATELIER_HOST (how a machine names its
- * default host), else DEFAULT_HOST (the default host in dev); a verb whose
- * host fell to DEFAULT_HOST and finds nothing there says that no host was
- * chosen and how to choose one.
- * Signing in somewhere else never moves the default.
+ * Which host, one rule for every verb (resolveHost): --host <url> for that
+ * call, else ATELIER_HOST (how a machine names its default host), else the
+ * host the remote atelier of the module folder it runs in names, else the
+ * host of the one login this machine holds; signed in at several, none of
+ * them chosen, the verb names them and how to choose one; signed in nowhere,
+ * DEFAULT_HOST (the default host in dev), and a verb that finds nothing there
+ * says that no host was chosen and how to choose one.
  *
  * Kept free of packages (node builtins, global fetch and limits.js) and apart from the
  * server: nothing here runs in the serving process.
@@ -64,16 +65,30 @@ export function writeCredentials(creds) {
   fs.renameSync(tmp, file);
 }
 
-/* The host this machine names by default: ATELIER_HOST, else DEFAULT_HOST. */
-const defaultHost = () => normalHost(process.env.ATELIER_HOST || DEFAULT_HOST);
+/* The hosts this machine holds a session at, in the order they were first signed in to. */
+const signedInHosts = (creds = readCredentials()) => Object.keys(creds).filter((h) => sessionFor(creds, h));
 
-/* Whether the verb's host fell to DEFAULT_HOST, neither --host nor ATELIER_HOST naming one: set as the verb resolves it. */
-let noneChosen = false;
+/* How the verb's host was chosen, set as the verb resolves it: 'flag', 'env', 'here', 'login', or 'default' when it
+ * fell to DEFAULT_HOST, nothing naming one. */
+let chosenBy = null;
+let chosenHost = null;
 
-/* The host a verb acts on: --host for that call, else the default. */
-export function resolveHost(flagHost) {
-  noneChosen = !flagHost && !process.env.ATELIER_HOST;
-  return flagHost ? normalHost(flagHost) : defaultHost();
+/* Signed in at several hosts, none of them chosen. */
+const severalHosts = (hosts) =>
+  `signed in at ${hosts.slice(0, -1).join(', ')} and ${hosts.at(-1)}, and no host was chosen · choose one: --host <url>, or ATELIER_HOST=<url> for every call`;
+
+/* The host a verb acts on (the rule above). `here()` answers the host the module folder's remote names, or null; `fail`
+ * ends the verb when the machine is signed in at several hosts and none was chosen (exit 2). */
+export function resolveHost(flagHost, fail, here = () => null) {
+  const pick = (by, host) => { chosenBy = by; chosenHost = normalHost(host); return chosenHost; };
+  if (flagHost) return pick('flag', flagHost);
+  if (process.env.ATELIER_HOST) return pick('env', process.env.ATELIER_HOST);
+  const local = here();
+  if (local) return pick('here', local);
+  const hosts = signedInHosts();
+  if (hosts.length === 1) return pick('login', hosts[0]);
+  if (hosts.length > 1) fail(severalHosts(hosts), 2);
+  return pick('default', DEFAULT_HOST);
 }
 
 /* One call to the host's API. Answers { status, body, cookies }; a host that
@@ -101,12 +116,13 @@ export async function askHost(host, method, route, { body, session, beside } = {
 export const sentenceOf = (r, fallback) =>
   (typeof r.body.error === 'string' && r.body.error) || (typeof r.body.refused === 'string' && r.body.refused) || fallback;
 
-export const unreachable = (host) => `the host at ${host} cannot be reached${noneChosen && host === DEFAULT_HOST
+export const unreachable = (host) => `the host at ${host} cannot be reached${chosenBy === 'default' && host === DEFAULT_HOST
   ? ': no host was chosen, and nothing answers at the default · choose one: --host <url>, or ATELIER_HOST=<url> for every call' : ''}`;
 
-/* Not signed in at a host; with `hint`, the verb that signs in there. */
+/* Not signed in at a host; with `hint`, the verb that signs in there: a bare `atelier login` when the same rule, run
+ * from the same place, chose this host without --host. */
 export const notSignedIn = (host, { hint = true } = {}) =>
-  `not signed in at ${host}${hint ? ` · atelier login${host === defaultHost() ? '' : ` --host ${host}`}` : ''}`;
+  `not signed in at ${host}${hint ? ` · atelier login${chosenBy !== 'flag' && host === chosenHost ? '' : ` --host ${host}`}` : ''}`;
 
 /* A status the verb did not expect from the host. */
 export const hostAnswered = (host, status) => `the host at ${host} answered ${status}`;

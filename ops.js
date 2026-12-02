@@ -26,9 +26,9 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import crypto from 'node:crypto';
-import { readCredentials, askHost, sessionFor, sentenceOf, notSignedIn, unreachable, hostAnswer, hostAnswered, exitOfRefusal } from './session.js';
+import { readCredentials, askHost, sessionFor, sentenceOf, notSignedIn, unreachable, hostAnswer, hostAnswered, exitOfRefusal, resolveHost } from './session.js';
 import { inSandbox, askSocket } from './sandbox.js';
-import { DEFAULT_REMOTE, NOT_A_MODULE_FOLDER, moduleHere, parseRemote, remoteOf } from './repo.js';
+import { DEFAULT_REMOTE, NOT_A_MODULE_FOLDER, moduleHere, parseRemote, remoteOf, remoteHostHere } from './repo.js';
 import { readArgs, REMOTE } from './args.js';
 import { OP_QUIET_MS, OP_FOLLOW_MS, MACHINE_NAME_CHARS, PIECE } from './limits.js';
 
@@ -51,6 +51,9 @@ export function whereOf(remote, fail, verb) {
   if (!where) fail(`remote "${remote}" not set: atelier remote <computer>${remote === DEFAULT_REMOTE ? '' : ` --name ${remote}`}`);
   return { ...where, dir: mod.dir };
 }
+
+/* The host a verb acts on, by the one rule (session.js resolveHost), the module folder's remote among its choices. */
+export const hostOf = (flagHost, fail) => resolveHost(flagHost, fail, remoteHostHere);
 
 /* What is stored for a host ({ session, person, … }) when it holds a session, or exit 3. */
 export function sessionAt(host, fail) {

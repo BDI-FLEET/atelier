@@ -16,8 +16,7 @@
  * Exit 0 done · 1 the host cannot be reached or refused, or inside a sandbox · 2 written wrongly · 3 not signed in on
  * that host.
  */
-import { resolveHost } from './session.js';
-import { failer, inSandbox } from './ops.js';
+import { failer, hostOf, inSandbox } from './ops.js';
 import { readArgs, HOST } from './args.js';
 import { folderFor } from './agent-folder.js';
 import { agentsAt, computersAt, askedFrom } from './agent-host.js';
@@ -26,7 +25,7 @@ const fail = failer('agents');
 const { opts } = readArgs(process.argv.slice(2), { usage: 'atelier agents [--host <url>]', options: [HOST] }, fail);
 if (inSandbox()) fail('inside a sandbox the agents are the fleet\'s: atelier agents is a machine\'s', 1);
 
-const host = resolveHost(opts.host);
+const host = hostOf(opts.host, fail);
 const list = await agentsAt(host, fail);
 if (!list.length) { console.log('\n  no agents yet\n'); process.exit(0); }
 const computers = await computersAt(host, fail);

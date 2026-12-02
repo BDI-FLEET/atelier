@@ -213,6 +213,16 @@ test('push, remote and computers keep the one exit convention: 2 written wrongly
   } finally { await host.close() }
 })
 
+test('computers given no host lists the computers at the host of the one login this machine holds', async () => {
+  const host = await fakeHost()
+  try {
+    const h = home(host.url)
+    const r = await cli(h, h, ['computers'])
+    assert.equal(r.code, 0, r.out)
+    assert.match(r.stdout, /alex-sam +your chat with Sam · 2 modules\n  alex +your own · 1 module\n/)
+  } finally { await host.close() }
+})
+
 // a computer's socket, as a sandbox has it: hello first, then `push`. Like the real one it
 // holds the token itself and runs the git push from the sandbox's checkout, streaming git's lines back as `{ line }`, then
 // `{ ok, code }`; or the host's sentence before any git runs

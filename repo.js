@@ -82,6 +82,13 @@ export function remoteOf(dir, name) {
   return r.code === 0 && r.out ? r.out : null;
 }
 
+/* The host the remote atelier of the module folder this command runs in names, or null. */
+export function remoteHostHere(cwd = process.cwd()) {
+  const mod = moduleHere(cwd);
+  const url = mod && remoteOf(mod.dir, DEFAULT_REMOTE);
+  return (url && parseRemote(url)?.host) || null;
+}
+
 /* Add the remote, or point it elsewhere when it exists; the verb fails when git cannot. */
 export function setRemote(dir, name, url, fail) {
   const had = remoteOf(dir, name) !== null;

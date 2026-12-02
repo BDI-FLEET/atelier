@@ -38,10 +38,10 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { resolveHost, askHost, hostAnswer, grantMissing, COMPUTERS_PATH } from './session.js';
+import { askHost, hostAnswer, grantMissing, COMPUTERS_PATH } from './session.js';
 import { inSandbox } from './sandbox.js';
 import { DEFAULT_REMOTE, GITIGNORE, git, gitToken, gitWithToken, remoteUrl, setRemote } from './repo.js';
-import { failer, sessionAt } from './ops.js';
+import { failer, hostOf, sessionAt } from './ops.js';
 import { readArgs, helpOf, HOST } from './args.js';
 import { REMOTE_WORD_CHARS, SHORT_SHA_CHARS } from './limits.js';
 
@@ -66,7 +66,7 @@ if (inSandbox()) fail('inside a sandbox the clone tool clones an app: the comput
 const dir = path.resolve(folder);
 if (fs.existsSync(dir) && !(fs.statSync(dir).isDirectory() && fs.readdirSync(dir).length === 0)) fail(`${folder}/ exists already`);
 
-const host = resolveHost(opts.host);
+const host = hostOf(opts.host, fail);
 const { session } = sessionAt(host, fail);
 
 // 1 · the computer the app runs on, among yours

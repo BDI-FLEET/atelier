@@ -28,9 +28,9 @@
  *
  * Dependency-free: node builtins and global fetch with a streaming body.
  */
-import { resolveHost, askHost, sentenceOf, hostAnswer, hostAnswered, unreachable, notSignedIn, normalHost, COMPUTERS_PATH } from './session.js';
+import { askHost, sentenceOf, hostAnswer, hostAnswered, unreachable, notSignedIn, normalHost, COMPUTERS_PATH } from './session.js';
 import { DEFAULT_REMOTE, moduleHere, parseRemote, remoteOf } from './repo.js';
-import { failer, sessionAt } from './ops.js';
+import { failer, hostOf, sessionAt } from './ops.js';
 import { readArgs, helpOf, HOST } from './args.js';
 import { attachTerminal, terminalSize, markedLines, SHELL_EXITED } from './attach-terminal.js';
 
@@ -96,7 +96,7 @@ export async function runAttach(onto) {
   if (target !== null && !/^[A-Za-z0-9_.-]*(\/[A-Za-z0-9_.-]*)?$/.test(target)) fail(`"${target}" isn't a target: [computer][/workspace]\n\n${USAGE}`);
   const mode = opts.watch ? 'watch' : opts.write ? 'write' : verb.mode, watch = mode === 'watch';
 
-  const host = resolveHost(opts.host);
+  const host = hostOf(opts.host, fail);
   const entry = sessionAt(host, fail), { session } = entry;
 
   // 1 · asked: the session, the target, what to be put in front of, and this terminal's size, to the host

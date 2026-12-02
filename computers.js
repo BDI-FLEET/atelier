@@ -16,14 +16,14 @@
  * Exit 0 done · 1 the host cannot be reached or refused · 2 written wrongly ·
  * 3 not signed in on that host.
  */
-import { resolveHost, askHost, hostAnswer, COMPUTERS_PATH } from './session.js';
-import { failer, sessionAt } from './ops.js';
+import { askHost, hostAnswer, COMPUTERS_PATH } from './session.js';
+import { failer, hostOf, sessionAt } from './ops.js';
 import { readArgs, HOST } from './args.js';
 
 const fail = failer('computers');
 const { opts } = readArgs(process.argv.slice(2), { usage: 'atelier computers [--host <url>]', options: [HOST] }, fail);
 
-const host = resolveHost(opts.host);
+const host = hostOf(opts.host, fail);
 const listed = hostAnswer(await askHost(host, 'GET', COMPUTERS_PATH, { session: sessionAt(host, fail).session }), host, fail);
 
 const list = (Array.isArray(listed.computers) ? listed.computers : []).filter((c) => c && c.label);

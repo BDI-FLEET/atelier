@@ -7,7 +7,10 @@ files*) `logs` (logs.js), `ps` (ps.js), `restart` (restart.js), `run` (run.js), 
 (agent.js), `files` (files.js), `artifacts adopt` (artifacts.js), `apps adopt` (apps.js) and `memory adopt` (memory.js), each through ops.js. The CLI
 is coded against exactly this; the host's receiver (the hook of the host's git) answers it. Every call but the git push carries the
 session header the other verbs send, `Authorization: Session <session>`, from `~/.config/atelier/credentials` for that
-host.
+host. A verb that reads the app from the module folder's remote (`push`, `releases`, the maintain verbs) asks the host the
+remote names; every other verb asks the host one rule picks (session.js `resolveHost`): `--host`, else `ATELIER_HOST`,
+else the host the module folder's remote `atelier` names, else the host of the one login the machine holds; with logins at
+several hosts and none chosen it names them and exits 2 before anything is asked; with none, `http://127.0.0.1:4350`.
 
 ## The contract
 

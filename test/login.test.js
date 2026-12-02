@@ -3,7 +3,7 @@
 // kept private and never printed, whoami in words, sign-out ends it on the host.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import http from 'node:http'
 import os from 'node:os'
@@ -82,13 +82,13 @@ async function opened(home) {
 }
 
 // async spawn — spawnSync would block the fake host living in this process
-function cli(home, args, { env = {}, input } = {}) {
+function cli(home, args, { env = {}, input, cwd = home } = {}) {
   return new Promise((resolve) => {
     const childEnv = { ...process.env, HOME: home, BROWSER: fakeBrowser(home), ...env }
     if (!('ATELIER_HOST' in env)) delete childEnv.ATELIER_HOST
     if (!('XDG_CONFIG_HOME' in env)) delete childEnv.XDG_CONFIG_HOME
     delete childEnv.ATELIER_NETWORK
-    const p = spawn(process.execPath, [CLI, ...args], { env: childEnv, stdio: ['pipe', 'pipe', 'pipe'] })
+    const p = spawn(process.execPath, [CLI, ...args], { cwd, env: childEnv, stdio: ['pipe', 'pipe', 'pipe'] })
     let stdout = '', stderr = ''
     p.stdout.on('data', (d) => { stdout += d })
     p.stderr.on('data', (d) => { stderr += d })
@@ -102,11 +102,14 @@ const tmpHome = () => fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-login-'))
 const credFile = (home) => path.join(home, '.config', 'atelier', 'credentials')
 const creds = (home) => JSON.parse(fs.readFileSync(credFile(home), 'utf8'))
 
-test('a host that cannot be reached is said so, and when none was chosen (no --host, no ATELIER_HOST) the sentence says no host was chosen and how to choose one', async () => {
+test('a host that cannot be reached is said so, and when none was chosen (no --host, no ATELIER_HOST, no login) the sentence says no host was chosen and how to choose one', async () => {
   const plain = (host) => `the host at ${host} cannot be reached`
-  const kept = process.env.ATELIER_HOST
+  const kept = { ATELIER_HOST: process.env.ATELIER_HOST, HOME: process.env.HOME, XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME }
+  const signedInNowhere = tmpHome()
   try {
     delete process.env.ATELIER_HOST
+    delete process.env.XDG_CONFIG_HOME
+    process.env.HOME = signedInNowhere
     assert.equal(resolveHost(), DEFAULT_HOST)
     assert.equal(unreachable(DEFAULT_HOST), `${plain(DEFAULT_HOST)}: no host was chosen, and nothing answers at the default · choose one: --host <url>, or ATELIER_HOST=<url> for every call`)
     assert.equal(resolveHost(DEFAULT_HOST), DEFAULT_HOST)
@@ -114,7 +117,10 @@ test('a host that cannot be reached is said so, and when none was chosen (no --h
     process.env.ATELIER_HOST = DEFAULT_HOST
     resolveHost()
     assert.equal(unreachable(DEFAULT_HOST), plain(DEFAULT_HOST), 'ATELIER_HOST names it: it was chosen')
-  } finally { if (kept === undefined) delete process.env.ATELIER_HOST; else process.env.ATELIER_HOST = kept }
+  } finally {
+    for (const [k, v] of Object.entries(kept)) { if (v === undefined) delete process.env[k]; else process.env[k] = v }
+    fs.rmSync(signedInNowhere, { recursive: true, force: true })
+  }
   const nowhere = 'http://127.0.0.1:1', home = tmpHome()
   try {
     fs.mkdirSync(path.dirname(credFile(home)), { recursive: true, mode: 0o700 })
@@ -125,6 +131,56 @@ test('a host that cannot be reached is said so, and when none was chosen (no --h
       assert.equal(r.stderr, `\natelier whoami: ${plain(nowhere)}\n\n`)
     }
   } finally { fs.rmSync(home, { recursive: true, force: true }) }
+})
+
+// a home signed in at each of `hosts`, in that order
+function signedInAt(...hosts) {
+  const home = tmpHome()
+  fs.mkdirSync(path.dirname(credFile(home)), { recursive: true, mode: 0o700 })
+  fs.writeFileSync(credFile(home), JSON.stringify(Object.fromEntries(hosts.map((h) => [h, { session: SECRET, expires: '2099-10-31T12:00:00.000Z', person: { id: 'p_alex', name: 'Alex' } }]))), { mode: 0o600 })
+  return home
+}
+
+test('a verb given no host acts on the host of the one login this machine holds; signed in at several, it names them and how to choose; signed in nowhere, the default', async () => {
+  const host = await fakeHost()
+  host.sessions.add(SECRET)
+  const elsewhere = 'http://127.0.0.1:9'
+  try {
+    const one = signedInAt(host.url)
+    const me = await cli(one, ['whoami'])
+    assert.equal(me.code, 0, me.out)
+    assert.equal(me.stdout, `\n  acting as Alex · at ${host.url}\n\n`)
+
+    const several = signedInAt(host.url, elsewhere)
+    const which = await cli(several, ['whoami'])
+    assert.equal(which.code, 2, which.out)
+    assert.equal(which.stderr, `\natelier whoami: signed in at ${host.url} and ${elsewhere}, and no host was chosen · choose one: --host <url>, or ATELIER_HOST=<url> for every call\n\n`)
+    assert.equal((await cli(several, ['whoami', '--host', host.url])).code, 0, '--host chooses')
+    assert.equal((await cli(several, ['whoami'], { env: { ATELIER_HOST: host.url } })).code, 0, 'ATELIER_HOST chooses')
+
+    // inside a module folder whose remote atelier names a host, that host
+    const mod = path.join(several, 'notes')
+    fs.mkdirSync(mod)
+    fs.writeFileSync(path.join(mod, 'module.json'), '{ "name": "notes" }\n')
+    spawnSync('git', ['init', '-q'], { cwd: mod })
+    spawnSync('git', ['remote', 'add', 'atelier', `${host.url}/git/alex/notes.git`], { cwd: mod })
+    const there = await cli(several, ['whoami'], { cwd: mod })
+    assert.equal(there.code, 0, there.out)
+    assert.match(there.stdout, new RegExp(`acting as Alex · at ${host.url}`))
+
+    // the one login's host is the one logout leaves
+    const out = await cli(one, ['logout'])
+    assert.equal(out.code, 0, out.out)
+    assert.match(out.stdout, new RegExp(`signed out of ${host.url}`))
+    assert.equal(creds(one)[host.url], undefined)
+
+    // signed in nowhere: the default, named in the sentence, and nothing is asked of it before a session is found
+    const nowhere = tmpHome()
+    const none = await cli(nowhere, ['whoami'])
+    assert.equal(none.code, 3, none.out)
+    assert.equal(none.stderr, `\natelier whoami: not signed in at ${DEFAULT_HOST} · atelier login\n\n`)
+    assert.ok(!(me.out + which.out + there.out + out.out).includes(SECRET), 'the session is never printed')
+  } finally { await host.close() }
 })
 
 test('the session is kept private, per host (0600 in a 0700 folder), and never reaches the terminal', async () => {
