@@ -32,6 +32,141 @@ The whole shell is **one package**, and your modules ship **zero dependencies of
 
 > **Platform.** Atelier runs anywhere Node 24+ does — there is no OS-specific install layer (you run it; your process manager / PaaS / reverse proxy is your concern).
 
+## Start here
+
+Three kinds of reader, each with the sections it needs:
+
+- **You run your own Atelier** (an instance: a folder of modules served on this machine): [Quickstart](#quickstart), [Write a module](#write-a-module), [Each module apart](#each-module-apart-a-process-a-frame-a-declaration), [Adding a module](#adding-a-module), then [docs/README.md](docs/README.md).
+- **You, a person or an agent, put an app on a host someone else runs** (a host: a server that runs Atelier apps for other people, each on a computer of its own): [A first session on a host](#a-first-session-on-a-host), then [Write a module](#write-a-module), [Signing in to a host](#signing-in-to-a-host), [Deploying](#deploying), [Looking after a live app](#looking-after-a-live-app) and [The catalog](#the-catalog). [Every command](#every-command) lists every verb; [Exit codes and where each line prints](#exit-codes-and-where-each-line-prints) says how to read what a verb answers.
+- **You are an agent inside a computer on a host** (your programs run with `ATELIER_SOCKET` and `ATELIER_SANDBOX` set): [Inside a sandbox](#inside-a-sandbox) first, then the last column of [Every command](#every-command).
+
+The words this README uses for them:
+
+- A **module** is a folder Atelier runs: a `frontend.jsx` and/or a `backend.js`, and optionally a `module.json`.
+- An **app** is a module that lives on a host: the same folder, kept in a git repository with a `module.json` at its top (a *module folder*), pushed to a computer. The verbs that act on one app (`push`, `releases`, `ps`, `logs`, …) run in its module folder.
+- A **machine** is a laptop or a server where someone signed in with `atelier login`: it holds a session for that host. A **sandbox** is where a computer on a host runs an agent's programs: it holds no session, and the verbs that work there ask the computer instead. A *machine's verb* is one that works only with a session.
+- Two addresses, two programs: `http://localhost:1844` is where an instance you run serves (`atelier start`, `atelier <module>`; `--port` or `PORT` changes it); `http://127.0.0.1:4350` is where the CLI looks for a host when none was chosen, a host run in development on this machine.
+
+## A first session on a host
+
+**What you need:** Node 24 or newer, git, and `tar` (the `data` verbs use it); the host's address (below, `https://atelier.example`); and an account on its portal, the host's web page where a person signs in. An agent with no browser needs a person who has that account to approve its sign-in (step 2).
+
+**1 · Get the command.** `atelier` is the command this package installs (`package.json` `bin`: `cli.js`). From a checkout of this repository:
+
+```sh
+npm install              # in the checkout
+npm install -g .         # puts atelier on your PATH; or run node <checkout>/cli.js <verb> without it
+atelier help             # every verb this copy knows
+```
+
+The package on npm, `@pa1nd/atelier`, installs the same command; `atelier help` says whether a copy has the host verbs (`push`, `clone`, `catalog`, …).
+
+**2 · Sign in at the host.** Name the host the first time; after that, while it is the only host this machine is signed in at, every verb acts there without being told (the rule: [Signing in to a host](#signing-in-to-a-host)):
+
+```
+$ atelier login --host https://atelier.example --no-browser
+Welcome to the atelier · 0.22.0
+
+This signs this terminal in to your atelier at https://atelier.example: open the link below in a browser where you are signed in, and approve it.
+
+The link
+https://atelier.example/activate?code=DOJ83-KKIUQ
+Code DOJ83-KKIUQ
+
+waiting … signed in as Alex
+```
+
+Without `--no-browser` it opens the link in this machine's browser. An agent with no browser gives the link to a person signed in at the portal; once they approve it there, the waiting command ends `signed in as <them>` and this terminal acts as them, with their grants. The code is single-use and lives ten minutes. A bare `atelier login` on a machine signed in nowhere does not reach your host: it goes to `http://127.0.0.1:4350` and, with nothing there, says `the host at http://127.0.0.1:4350 cannot be reached: no host was chosen, and nothing answers at the default · choose one: --host <url>, or ATELIER_HOST=<url> for every call` (exit 1).
+
+**3 · Who you are, and where an app can go.**
+
+```
+$ atelier whoami
+
+  acting as Alex · at https://atelier.example
+
+$ atelier computers
+
+  alex-sam     your chat with Sam · 2 modules
+  alex         your own · 1 module
+  example-co   shared with your team
+
+```
+
+The words after each name are the host's. Your own computer (the host's `kind: own`, here `alex`) is where `create` points a new app and where `install` puts a catalog app.
+
+**4 · Make the app.**
+
+```
+$ atelier create reading-list
+app folder reading-list/ made · remote atelier → alex at https://atelier.example · nothing is on alex yet: cd reading-list && atelier push makes it live
+```
+
+`reading-list/` holds a `module.json` (`{ "name": "reading-list" }`), a `frontend.jsx`, a `backend.js` with one route (`/ping`), a `.gitignore` for `data/` and `node_modules/`, and a git repository with one commit. Nothing is made on the host yet.
+
+**5 · Run it on this machine.** From the folder that holds `reading-list/`, not inside it:
+
+```
+$ atelier reading-list --port 4400
+
+  Atelier · standalone  ·  /Users/alex/apps  ·  env=development
+    • global/reading-list
+  + mounted global/reading-list backend · pid 7700
+  http://localhost:4400
+
+```
+
+`http://reading-list.localhost:4400/global/reading-list` shows the app alone, in its frame; its route answers at `http://localhost:4400/api/global/reading-list/ping` with `{"ok":true,"from":"global/reading-list"}`. `http://localhost:4400` itself shows the "add a chrome" screen: no chrome module is in this folder ([Quickstart](#quickstart)). Saving a file rebuilds and reloads it; Ctrl-C stops it. Without `--port` it serves on 1844.
+
+**6 · Commit, then push.** `push` sends the commit `HEAD` names, never the files as they are on disk: a change not committed is not in it.
+
+```
+$ cd reading-list
+$ git add . && git commit -q -m "a list of what to read"
+$ atelier push --dry-run
+reading-list @ 9c04e1f → alex at https://atelier.example
+$ atelier push
+reading-list @ 9c04e1f → alex at https://atelier.example
+remote: -----> reading-list: building 9c04e1f
+remote: -----> runtime started
+remote: -----> live: reading-list @ 9c04e1f
+To https://atelier.example/git/alex/reading-list.git
+ * [new branch]      main -> main
+in your sidebar on the portal
+```
+
+The first line says where it goes; once something is live there it says that too: `reading-list @ 3e7b2a0 → alex at https://atelier.example · live now 9c04e1f`. The `remote:` lines are the host's own words as it builds and starts the app; the `To …` line and the one under it are git's. Exit 0 means the host's last `----->` line said `live: reading-list @ <this commit>`.
+
+**7 · See it live.** In the app's folder, after a change committed and pushed the same way (`3e7b2a0`):
+
+```
+$ atelier ps
+reading-list · live 3e7b2a0 · awake since 2 Dec 10:20 (12 min) · pid 4242
+last request: 10:31 GET /api/global/reading-list/ping 200 3ms · config: 0 keys
+$ atelier releases
+
+  3e7b2a0 · 2026-12-02 10:20 · by Alex · from a laptop · live
+  9c04e1f · 2026-12-02 10:05 · by Alex · from a laptop
+
+```
+
+(`ps` prints the computer's words; `releases` lists the pushes newest first, with the restarts, config changes and data pushes between them.)
+
+**8 · Go back.** A push of an older commit:
+
+```
+$ atelier push atelier 9c04e1f
+reading-list @ 9c04e1f → alex at https://atelier.example · live now 3e7b2a0
+remote: -----> reading-list: building 9c04e1f
+remote: -----> runtime started
+remote: -----> live: reading-list @ 9c04e1f
+To https://atelier.example/git/alex/reading-list.git
+ + 3e7b2a0...9c04e1f 9c04e1f5b2d0c8a7e6f4a3b2c1d0e9f8a7b6c5d4 -> main (forced update)
+in your sidebar on the portal
+```
+
+Going back moves the code only; the app's `data/` on the computer stays as it is ([Deploying](#deploying)). Next: settings and secrets with `config`, the app's data with `data pull` and `data push` ([Looking after a live app](#looking-after-a-live-app)).
+
 ## Quickstart
 
 ```sh
@@ -70,6 +205,24 @@ export default {
 }
 ```
 
+**React in a page.** React and ReactDOM are the page's globals, never imports: take what you need from them, and import nothing by a bare name but `@atelier/kit`.
+
+```jsx
+const { useState } = React
+export default function Module() {
+  const [n, setN] = useState(0)
+  return <button onClick={() => setN(n + 1)}>clicked {n}</button>
+}
+```
+
+A page file that starts `import { useState } from 'react'` does not build. The build says, for that file:
+
+```
+line 1 imports "react", which a module's page cannot resolve: React is there as window.React · write const { useState } = React
+```
+
+A local instance prints it (`! build failed for /modules/global/<module>/frontend.js: …`) and answers the file `500` with it, so the frame stays empty; `atelier package` and `atelier update` refuse the cut; on a host's computer the app's process says the same sentence when it starts (`atelier logs` shows it) and serves no page, while its API keeps answering. Any other package (`import { format } from 'date-fns'`): copy what you need into the module's folder and import it by a relative path.
+
 The full contract — `ctx`, the real-time WebSocket, `ctx.module(id)` slots, hot-reload teardown, the chrome slot, `@atelier/kit`, workspaces, and `atelier.config.json` — is in the [documentation](#documentation).
 
 ## Each module apart: a process, a frame, a declaration
@@ -99,30 +252,30 @@ The names the pages refer to are a contract between the pages and the chrome:
 The CLI can sign you in to a host — a server that runs Atelier apps for other people, each on a computer of its own — through its portal, the host's web page where a person signs in. The CLI opens the portal's /activate page in your browser with the code in the link; you approve it there, where you are signed in (or sign in first), and the waiting command finishes:
 
 ```
-$ atelier login
+$ atelier login --host https://atelier.example
 Welcome to the atelier · 0.22.0
   (a horse, drawn in block characters)
-This signs this terminal in to your atelier at http://127.0.0.1:4350: approve it in the browser that just opened.
+This signs this terminal in to your atelier at https://atelier.example: approve it in the browser that just opened.
 
 Browser didn't open? Use the link below (c to copy)
-http://127.0.0.1:4350/activate?code=DOJ83-KKIUQ
+https://atelier.example/activate?code=DOJ83-KKIUQ
 Code DOJ83-KKIUQ
 
 waiting … signed in as Alex
 ```
 
-`--no-browser` opens nothing (the link and the code are printed for another machine); `--plain`, and any output that is no terminal, prints the words without colour or picture. Ctrl-C stops waiting.
+`--no-browser` opens nothing (the link and the code are printed for another machine or a person: [A first session on a host](#a-first-session-on-a-host), step 2); `--plain`, and any output that is no terminal, prints the words without colour or picture. Ctrl-C stops waiting (exit 130).
 
 The page names what is asking ("The atelier CLI on a laptop wants to act as you"). The code is single-use and lives ten minutes. In dev you can also sign in with your number: the host sends a code from the agent's number, in a chat where no model answers.
 
 ```sh
 atelier login +15555550100       # dev: a code is sent to the number; type it at the code: prompt of that same run
-atelier whoami                   # acting as Alex · at http://127.0.0.1:4350
+atelier whoami                   # acting as Alex · at https://atelier.example
 atelier whoami --grants          # and what you may do, in words
 atelier logout                   # end the session on the host and forget it here
 ```
 
-Which host a verb acts on is one rule for every verb: `--host <url>` for that call, else `ATELIER_HOST`, else the host the remote `atelier` of the module folder you are in names, else the host of the one login this machine holds. Signed in at several hosts and none chosen, a verb names them and asks you to choose one (exit 2); signed in nowhere, it is `http://127.0.0.1:4350`. So after `atelier login --host <url>`, every other verb acts there without being told. The session is kept in `~/.config/atelier/credentials`, one entry per host, readable by you alone, and is never printed. Signing in says who you are and grants nothing: what you may do is the grants `whoami --grants` lists.
+Which host a verb acts on is one rule: `--host <url>` for that call, else `ATELIER_HOST`, else the host the remote `atelier` of the module folder you are in names, else the host of the one login this machine holds. Signed in at several hosts and none chosen, a verb names them and asks you to choose one (exit 2); signed in nowhere, it is `http://127.0.0.1:4350`, a host run in development on this machine, not one you named. So after `atelier login --host <url>`, every other verb acts there without being told. Two verbs skip the module folder's remote: `catalog` (its list) and `install` (and, signed in at several hosts, they need `--host`: without it they stop with a program error, not that sentence). A verb that reads one app (`push`, `releases`, the maintain verbs) acts on the host its remote's address names. The session is kept in `~/.config/atelier/credentials`, one entry per host, readable by you alone, and is never printed. Signing in says who you are and grants nothing: what you may do is the grants `whoami --grants` lists.
 
 ## Attaching to a workspace
 
@@ -162,7 +315,7 @@ detached · the workspace keeps running · handover written
 
 Talk and attach are one right: you type into the agent's session, as into the shell (ask it why it said what it said). The agent types the chat's messages into the same input, so your keys go through it: while it types one, your keys wait a moment; while you type (a key in the last 3 seconds), it waits for you, and it never clears what you typed. What the agent says to your line stays on its screen; it is never a reply in the chat. Every line is on the host's record with its author, and a line someone else typed shows their name. `--watch`: the screen only. The footer, `Ctrl-]` and the handover are as for `attach`.
 
-Both verbs: exit 0 done, 1 refused or failed, 2 written wrongly, 3 not signed in on that host, 4 signed in but no grant (the message names the line you would need, built from the name you typed: the same answer for a workspace that is not yours and one that does not exist).
+Both verbs exit as every verb does ([Exit codes](#exit-codes-and-where-each-line-prints)); their 4 names the line you would need, built from the name you typed: the same answer for a workspace that is not yours and one that does not exist.
 
 ## Computers
 
@@ -177,65 +330,98 @@ $ atelier remote alex-sam
 remote → alex-sam · workspaces: main
 ```
 
+Each line is a computer's name (the word every verb takes), then the host's words for it and how many apps it runs; no verb lists those apps by name. Your own computer, the one the host marks as yours alone (`kind: own` in its answer, `your own` above), is the computer of your own 1:1: `atelier create` points a new app at it, and `atelier install` puts a catalog app on it.
+
 `atelier remote <computer>` points this module at an app on that computer. The app's name is module.json's `name` (lower case, dashes), else the folder's. The remote is called `atelier` unless `--name` says otherwise, which is how a second environment is added. It is a plain git remote, `<host>/git/<computer>/<module>.git`: `git remote -v` shows where an app lives, `git remote remove` undoes it. Nothing is pushed.
 
 ## The catalog
 
-A host may keep a catalog: apps it offers, each one installed as your own copy, with its own data, onto the computer of your own 1:1. An app goes into the catalog as its code alone: nothing of its owner's `data/` travels with it, and each copy installed starts with no data and fills with its person's own. `atelier catalog` lists them, with where your copy of each stands, and under them your offers that wait or were declined; `atelier install <app>` installs one and follows it until it is live; `atelier catalog add`, in an app's folder, offers that app to the catalog.
+A host may keep a catalog: apps it offers, each one installed as your own copy, with its own data, onto your own computer (the computer of your own 1:1: [Computers](#computers)). An app goes into the catalog as its code alone: nothing of its owner's `data/` travels with it, and each copy installed starts with no data and fills with its person's own. `atelier catalog` lists them, with where your copy of each stands, and under them your offers that wait or were declined; `atelier install <app>` installs one and follows it until it is live; `atelier catalog add`, in an app's folder, offers that app to the catalog.
+
+Two verbs install, two different things: `atelier install <app>` puts an app of a host's catalog onto your computer on that host; `atelier add <source>` puts a module into an instance you run yourself ([Adding a module](#adding-a-module)).
+
+Alex reads the catalog and installs an app Sam offered, by its name:
 
 ```
 $ atelier catalog
-  reading-list   Reading List · by Alex
+
+  reading-list   Reading List · by Sam
                  A list of what to read, with a note on each.
                  version 3 · 2026-11-30 · what is new: sorts by the day added
                  installed (version 2) · version 3 available
 
-  journal        Day Book · by Alex
+  journal        Day Book · by Sam
                  A line a day.
                  version 1 · 2026-11-16
                  not installed
 
-  your offers
-  notes          waits for an operator · 3f9c2a1 · 2026-12-01
-$ atelier install journal
+$ atelier install "day book"
 installing journal · version 1 · onto the computer of your own 1:1 …
 journal is live · version 1 · in your sidebar on the portal
-$ cd notes && atelier catalog add --description "Notes kept per chat." --note "Sorted by day."
-notes is offered at 3f9c2a1 and waits for an operator · atelier catalog shows where it stands
 ```
 
-`<app>` is the label the list shows first, or the app's name when only one app has it. A copy live already is said and nothing is asked; a copy whose install failed shows the host's why, and `install` tries again. `install` follows for five minutes at most (`CATALOG_INSTALL_MS`, limits.js); past that the install still runs on the host, and `atelier catalog` shows where it is. Exit 0 only when the copy is live; 1 for an app the catalog does not hold (the labels it could be are named), an install that failed or still runs, and a host that keeps no catalog (`this host has no catalog`). `catalog add [-r remote] [--description <text>] [--note <text>] [commit]` offers the app the remote (default `atelier`) names, at the commit named or else the one live as it is offered; what it is for is owed at its first offer, and only the person who looks after an app offers it. The host either puts it in the catalog at once (`notes is in the catalog at version 2 · 3f9c2a1`) or keeps it for an operator, who lets it in or declines it with a sentence that `atelier catalog` shows. No verb yet removes a copy or moves it to a newer version: no host answers those. The routes: [docs/CLI.md](docs/CLI.md).
+`<app>` is the label the list shows first, written exactly as shown (`journal`), or the app's name (`Day Book`) when only one app has that name, its case ignored. `atelier install Journal` is neither: `no app "Journal" in the catalog · it could be: reading-list, journal` (exit 1, nothing asked). A copy live already is said and nothing is asked; a copy whose install failed shows the host's why, and `install` tries again. `install` follows the install for five minutes at most; past that it says `the install of journal still runs · atelier catalog shows where it is` (exit 1) and the install goes on on the host. Exit 0 only when the copy is live; 1 also for an install that failed and a host that keeps no catalog (`this host has no catalog`). The `installing …` line goes to stderr, the `is live` line to stdout.
+
+Alex offers an app of Alex's own, in its folder; the catalog then shows the offer under the apps:
+
+```
+$ cd notes
+$ atelier catalog add --description "Notes kept per chat." --note "Sorted by day."
+notes is offered at 3f9c2a1 and waits for an operator · atelier catalog shows where it stands
+$ atelier catalog
+
+  reading-list   Reading List · by Sam
+                 A list of what to read, with a note on each.
+                 version 3 · 2026-11-30 · what is new: sorts by the day added
+                 installed (version 2) · version 3 available
+
+  journal        Day Book · by Sam
+                 A line a day.
+                 version 1 · 2026-11-16
+                 installed (version 1)
+
+  your offers
+  notes          waits for an operator · 3f9c2a1 · 2026-12-01
+
+```
+
+`catalog add [-r remote] [--description <text>] [--note <text>] [commit]` offers the app the remote (default `atelier`) names, at the commit named or else the one live as it is offered; what it is for is owed at its first offer, and only the person who looks after an app offers it. The host either puts it in the catalog at once (`notes is in the catalog at version 2 · 3f9c2a1`) or keeps it for an operator, who lets it in or declines it with a sentence that `atelier catalog` shows. No verb yet removes a copy or moves it to a newer version: no host answers those. The routes: [docs/CLI.md](docs/CLI.md#the-catalog).
 
 ## Deploying
 
-An app gets to its computer by `atelier push`, which is a git push whose answer is printed in your terminal. The first time, `atelier create` makes the module and points it at your own computer:
+An app gets to its computer by `atelier push`, which is a git push whose answer is printed in your terminal. The first time, `atelier create` makes the module and points it at your own computer; the whole first session, with what each command prints, is [A first session on a host](#a-first-session-on-a-host).
+
+`create [name]` makes the folder `name/` (or, without a name, takes this folder, the app named as its module.json names it, else after the folder, as `atelier remote` names it) with a module.json, the hello module, a `.gitignore` for `data/` and `node_modules/`, a repository and its first commit. Signed in, it sets the remote `atelier` to your own computer; not signed in, it says so (`app folder reading-list/ made · not signed in at <host> · atelier login, then atelier remote <computer>`, exit 0) and the folder is made all the same. Nothing is made on the host: the app is made there by its first push.
+
+`push [remote] [commit]` takes the remote as a plain argument, as git push does, and uses the remote named `atelier` when none is given; the commit is HEAD unless named. It pushes a commit, never your working files: commit a change before you push it. Before anything goes it prints one line: the app and the commit, the computer and the host, and `· live now <commit>` when the host's record says what is live there. `--dry-run` prints that line and stops (exit 0): nothing is asked of the host but its record, nothing is pushed. The host gives the CLI a token for this one push, this one module, five minutes; git pushes with it, and the host builds, backs up the data, runs the release script and switches before it accepts. Everything it prints reaches your terminal as it happens, each line marked `remote:`. A refused push never touched the running app. Going back is a push of an older commit: `atelier push atelier 81d07e4`. A commit live already: `reading-list @ 9c04e1f is live already` (exit 0).
+
+**A push carries the app's code, never its data.** What the app stored while people used it lives in its `data/` folder, which `create` and `clone` keep out of the repository, so a new version runs over the data the app already has on its computer and going back to an older commit leaves that data as it is. Data moves only when you say so: `atelier data pull` copies the live `data/` down into this folder, `atelier data push` replaces the live one with this folder's ([Looking after a live app](#looking-after-a-live-app)). What an app needs in order to start (a template, a list of categories) is part of its code, in a folder of another name: a file kept in `data/` is not there on anyone else's computer.
+
+No folder name is reserved for that: any folder but `data/`, committed with the code, goes with every push. A backend reads it by a path relative to its own `backend.js`, which holds on a laptop and on a host's computer alike (`seed/` here is only an example):
+
+```js
+// backend.js
+import fs from 'node:fs'
+const categories = JSON.parse(fs.readFileSync(new URL('./seed/categories.json', import.meta.url), 'utf8'))
+```
+
+A backend that wants it in its data copies it into `ctx.dataDir` (the module's `data/`) when that holds nothing yet. On a host only the page's files reach a browser (`frontend.jsx`, what it imports by a relative path, and the files under the module's `assets/`); a folder like `seed/` stays on the computer, for the backend ([Modules](docs/MODULES.md)).
+
+`releases [-r remote]` is what was live and when, newest first: `9c04e1f · 2026-10-06 14:05 · by Alex · from a laptop · live`, with the restarts, config changes and data pushes between them (`9c04e1f · 2026-10-07 14:20 · config 2 keys set · by Alex · from a laptop`). A push an agent made from a computer reads `by agent · from k1/main`.
+
+`clone <app> [folder] [--computer <label>]` gets the code of an app you may push (your maintain grant, the one `push` needs) from the host's git, never its data, and sets its remote `atelier`, so `push` in the folder pushes back:
 
 ```
-$ atelier login
-$ atelier create reading-list
-app folder reading-list/ made · remote atelier → alex at http://127.0.0.1:4350 · nothing is on alex yet: cd reading-list && atelier push makes it live
+$ atelier clone reading-list
+cloned reading-list at 9c04e1f · remote atelier → alex-sam
 $ cd reading-list
-$ atelier push
-reading-list @ 9c04e1f → alex at http://127.0.0.1:4350
-remote: -----> reading-list: building 9c04e1f
-remote: -----> runtime started
-remote: -----> live: reading-list @ 9c04e1f
-in your sidebar on the portal
 ```
 
-`create [name]` makes the folder `name/` (or, without a name, takes this folder, the app named as its module.json names it, else after the folder, as `atelier remote` names it) with a module.json, the hello module, a `.gitignore` for `data/` and `node_modules/`, a repository and its first commit. Signed in, it sets the remote `atelier` to your own computer; not signed in, it says so and the folder is made all the same. Nothing is made on the host: the app is made there by its first push.
-
-`push [remote] [commit]` takes the remote as a plain argument, as git push does, and uses the remote named `atelier` when none is given; the commit is HEAD unless named. Before anything goes it prints one line: the app and the commit, the computer and the host, and `· live now <commit>` when the host's record says what is live there. `--dry-run` prints that line and stops (exit 0): nothing is asked of the host but its record, nothing is pushed. The host gives the CLI a token for this one push, this one module, five minutes; git pushes with it, and the host builds, backs up the data, runs the release script and switches before it accepts. Everything it prints reaches your terminal as it happens, each line marked `remote:`. A refused push never touched the running app. Going back is a push of an older commit: `atelier push atelier 81d07e4`.
-
-**A push carries the app's code, never its data.** What the app stored while people used it lives in its `data/` folder, which `create` and `clone` keep out of the repository, so a new version runs over the data the app already has on its computer and going back to an older commit leaves that data as it is. Data moves only when you say so: `atelier data pull` copies the live `data/` down into this folder, `atelier data push` replaces the live one with this folder's (shown below). What an app needs in order to start (a template, a list of categories) is part of its code, in a folder of another name: a file kept in `data/` is not there on anyone else's computer.
-
-`releases [-r remote]` is what was live and when: `9c04e1f · 2026-10-06 14:05 · Alex · live`, newest first, with the restarts, config changes and data pushes between them.
-
-One convention for every verb, so an agent can act on the code alone: 0 done (for push: the app is live on the commit that was printed), 1 the host refused or the work failed, nothing half-done, 2 written wrongly, 3 not signed in on that host (run `atelier login`), 4 signed in but the grant is missing (the message names the grant, never who else holds what). What the CLI asks of the host, and how the token reaches git without being stored anywhere: [docs/CLI.md](docs/CLI.md).
+`<app>` is the app's label: its module.json `name`, lower case, every run of other characters a dash (`Reading List` is `reading-list`). The folder defaults to the label and must not exist or must be empty (exit 2, checked before anything is asked). When two of your computers run an app of that name, the one you maintain is taken, else `--computer <label>` names it (exit 2 until it does). An app that is not there and one you may not maintain get one answer: `the grant is missing: maintain on reading-list` (exit 4). A repository without a `.gitignore` gets one with `data/` and `node_modules/`, left for you to commit. What the CLI asks of the host for `push` and `clone`, and how the token reaches git without being stored anywhere: [docs/CLI.md](docs/CLI.md).
 
 ## Looking after a live app
 
-Every other verb that names a remote reaches the live app through the host, which checks on each call that the caller may do it: your maintain grant on that app, the same one `push` needs. A person and an agent use the same verbs with the same rights: what a person can do from a laptop, an agent can do from its chat's computer, and the host's record shows which of them did what. In a module folder they act on its remote `atelier`, as `push` does; `-r <remote>` names another:
+Every other verb that names a remote reaches the live app through the host, which checks on each call that the caller may do it: your maintain grant on that app, the same one `push` needs. From a machine a verb acts on your grant; from inside a sandbox, an agent's, on the sandbox's own grant, and only some verbs work there ([Inside a sandbox](#inside-a-sandbox)). The host's record shows which of them did what. In a module folder they act on its remote `atelier`, as `push` does; `-r <remote>` names another:
 
 ```
 $ atelier ps
@@ -259,15 +445,36 @@ Type the app's name to continue: notes
 remote: live data backed up (12 kB) · data replaced (48 MB) · notes restarted
 ```
 
-`logs [-f] [--since 1h|30m|09:41]` reads the app's log on its computer (its last 2 MB); `-f` keeps streaming until Ctrl-C. `ps` says the live commit, since when it is awake, the last request. `restart` stops and starts it from the same commit; its `data/` stays. `run -- command` runs beside the app: in its released code, with its `data/` (`ATELIER_DATA`) and its config, at most ten minutes. From a terminal (or with `--tty`) it gets a terminal of its own on the computer, the size of yours: a full-screen program draws, every key goes to it as you type it, Ctrl-] leaves; from a pipe or a file (or `--no-tty`), what you type or pipe in goes to its input line by line. `config` lists the keys, each with when and by whom, never a value; `set` and `unset` change them and restart the app. `data pull` copies a consistent snapshot of the live `data/` into this folder (asking before it replaces one; `--yes`), `data push` replaces the live one after a backup (`--confirm <app>` types the name for a script). Restarts, runs, config changes and data pushes go into the host's record, with who and from which machine or chat, and `releases` shows the restarts, config changes and data pushes beside the pushes. Outside a module folder, with no remote to read, they would act on your own instance, which the CLI does not do: they say so and how to name an app (exit 1).
+`logs [-f] [--since 1h|30m|09:41]` reads the app's log on its computer (its last 2 MB); `-f` keeps streaming until Ctrl-C. `ps` says the live commit, since when it is awake, the last request. `restart` stops and starts it from the same commit; its `data/` stays. `run -- command` runs beside the app: in its released code, with its `data/` (`ATELIER_DATA`) and its config, at most ten minutes. From a terminal (or with `--tty`) it gets a terminal of its own on the computer, the size of yours: a full-screen program draws, every key goes to it as you type it, Ctrl-] leaves; from a pipe or a file (or `--no-tty`), what you type or pipe in goes to its input line by line. `config` lists the keys, each with when and by whom, never a value; `set` and `unset` change them and restart the app. `data pull` copies a consistent snapshot of the live `data/` into this folder (asking before it replaces one; `--yes`), `data push` replaces the live one after a backup (`--confirm <app>` types the name for a script). Restarts, runs, config changes and data pushes go into the host's record, with who and from which machine or chat, and `releases` shows the restarts, config changes and data pushes beside the pushes. Outside a module folder, with no remote to read, they would act on your own instance, which the CLI does not do: they say so and how to name an app (`outside a module folder it would act on your own instance, which this CLI does not do · run it in the app's folder: atelier ps takes its remote atelier, -r <remote> another`, exit 1); given `-r` outside a module folder, `not in a module folder: a git repository with a module.json (atelier create makes one)` (exit 2).
+
+**A secret.** `config set` takes a value only as `KEY=value` on its command line (a key is `A-Z`, digits and `_`; a value at most 4096 characters). No form reads the value from your input or from a file: not possible yet. A value written there is in the command's arguments while it runs, and in your shell's history unless you keep it out; a shell variable keeps it out of the history (not out of the arguments):
+
+```
+$ read -rs CRM_API_KEY_VALUE                   # type it; nothing is shown
+$ atelier config set CRM_API_KEY="$CRM_API_KEY_VALUE"
+remote: 1 key set · notes restarted
+```
+
+The value goes to the computer apart from the op the host records, which keeps the key's name only, and `config` never shows it again, to anyone. Inside a sandbox `config set` is refused: `a secret's value is set on the portal by the person who looks after the app, never typed to an agent` (exit 1).
+
+**The live data, down and up.** `data pull` copies a consistent snapshot of the live `data/` (the computer stops the app while it takes it, then starts it again) and puts it in place of this folder's `data/`:
+
+```
+$ atelier data pull
+This replaces your local data/ (12.0 kB) with the live one. Continue? [y/N] y
+remote: snapshot of notes's data/ · 48 MB · notes running again
+data/ is the live one now · 48.0 MB
+```
+
+The question comes only when this folder has a `data/` with something in it; `--yes` answers it, and with no terminal and no `--yes` the pull stops (exit 2); `n` changes nothing (exit 1). `data push` shows what it replaces, asks for the app's name (`--confirm <app>` gives it for a script; with no terminal and no `--confirm` it stops, exit 2), backs up the live data on the computer, replaces it and restarts the app, as in the example above. That backup stays on the computer: no verb of this CLI lists it or puts it back (not possible yet). To keep a copy you can put back yourself, `data pull` into a clone of the app first; `data push` from that folder later restores it.
 
 Inside a workspace one may sit in (the same right as `attach`), `atelier agent [computer][/workspace]` lists its agents, the primary first; `agent new <name> --prompt file` makes one beside it, its prompt held by the computer; `agent primary <name>` names who receives the chat. One session runs per workspace: an agent made beside the primary keeps its prompt, and its session does not start.
 
-`agent new <name> --prompt file --here --description "<one line>"` also gives the agent a folder on this machine, `./<name>/`, holding it as Claude Code defines an agent. `.claude/agents/<name>.md` is its definition: front matter with its `name`, the `description` (and the `model`, given `--model`), then the prompt file byte for byte, which is the agent's own system prompt in place of Claude Code's (a `CLAUDE.md` would only add instructions to Claude Code's own). `.claude/settings.json` holds `{ "agent": "<name>" }`, so `claude` started in the folder is that agent, as is `claude --agent <name>` there. `.atelier-agent.json` names the agent (its id as the host lists it, its name, the host, when), readable by you alone, never your session. Claude Code skips a definition without a description, so `--here` needs one: one line, at most `AGENT_DESCRIPTION_CHARS` (limits.js); it and the model are written in the folder alone, never sent to the host. A `./<name>` that is a file or a folder that is not empty is refused before anything is made. `atelier agents` lists every agent the fleet holds as yours, one line each: whether it is the primary of your 1:1 (your own agent, once made askable on the Agents page), where it may be asked from, and its folder when you run it inside or beside one. Which agent a workspace runs is that workspace's: `atelier agent`. Both are a machine's verbs.
+`agent new <name> --prompt file --here --description "<one line>"` also gives the agent a folder on this machine, `./<name>/`, holding it as Claude Code defines an agent. `.claude/agents/<name>.md` is its definition: front matter with its `name`, the `description` (and the `model`, given `--model`), then the prompt file byte for byte, which is the agent's own system prompt in place of Claude Code's (a `CLAUDE.md` would only add instructions to Claude Code's own). `.claude/settings.json` holds `{ "agent": "<name>" }`, so `claude` started in the folder is that agent, as is `claude --agent <name>` there. `.atelier-agent.json` names the agent (its id as the host lists it, its name, the host, when), readable by you alone, never your session. Claude Code skips a definition without a description, so `--here` needs one: one line, at most 1024 characters; it and the model are written in the folder alone, never sent to the host. A `./<name>` that is a file or a folder that is not empty is refused before anything is made. `atelier agents` lists every agent the fleet holds as yours, one line each: whether it is the primary of your 1:1 (your own agent, once made askable on the Agents page), where it may be asked from, and its folder when you run it inside or beside one. Which agent a workspace runs is that workspace's: `atelier agent`. `agent new --here` and `atelier agents` are a machine's verbs ([Inside a sandbox](#inside-a-sandbox)).
 
 The agent of your 1:1 knows the agents you make, and may ask them. `agent new` on your own computer (with or without `--here`) shares the agent at once with your own 1:1, the chat that computer serves, as the Agents page shares one: the agent of your 1:1 may ask it, on a message of yours, and its connector (its own sandbox on your computer) holds nothing you did not give it. If that share is refused, the agent stays made, the line says it is not yet askable and `atelier agent share <name>` shares it (exit 1). An agent made on another computer (a room's workspace) is shared with no chat: name one with `agent share`. `atelier agents` says `your 1:1` among where each one may be asked from.
 
-`agent share <name> [<chat>]` and `agent unshare <name> [<chat>]` say who may ask one of your agents: no chat is your own 1:1 (the one its own computer serves); a chat to share with is named as the host offers it, a chat you are in with an agent of its own, by its name or its id; a chat to unshare from is one `atelier agents` lists for it. Shared there already, or not shared there, nothing is asked. `agent rules <name> --prompt file` replaces the prompt the host holds; `agent rm <name>` deletes the agent. The agent is named as `atelier agents` lists it. A folder of it on this machine stays as it is: its definition keeps the prompt it was laid out with. All four are a machine's verbs.
+`agent share <name> [<chat>]` and `agent unshare <name> [<chat>]` say who may ask one of your agents: no chat is your own 1:1 (the one its own computer serves); a chat to share with is named as the host offers it, a chat you are in with an agent of its own, by its name or its id; a chat to unshare from is one `atelier agents` lists for it. Shared there already, or not shared there, nothing is asked. `agent rules <name> --prompt file` replaces the prompt the host holds; `agent rm <name>` deletes the agent. The agent is named as `atelier agents` lists it. A folder of it on this machine stays as it is: its definition keeps the prompt it was laid out with. All four are a machine's verbs ([Inside a sandbox](#inside-a-sandbox)).
 
 ```
 $ atelier agent new reviewer --prompt reviewer.md --here --description "Reads pull requests and says what breaks"
@@ -293,18 +500,98 @@ done · 412 files · 6 min 12 s
 
 ## Adding a module
 
-A module is a git repository. `atelier add <git-url>` clones it into the instance folder; `atelier update [module]` pulls it, and every module with a remote when none is named. A collection given to `add` or `update` is subscribed to and installed, or brought up to its latest cut; `package`, `publish` and `list` cut, move and list collections ([docs/INSTALL.md](docs/INSTALL.md)).
+A module is a git repository. `atelier add <git-url>` clones it into the instance folder (into an instance you run: `atelier install` is the other install, a catalog app onto a host); `atelier update [module]` pulls it, and every module with a remote when none is named. A collection given to `add` or `update` is subscribed to and installed, or brought up to its latest cut; `package`, `publish` and `list` cut, move and list collections ([docs/INSTALL.md](docs/INSTALL.md)).
+
+## Every command
+
+One line per command: what it does, and whether it works inside a sandbox ([Inside a sandbox](#inside-a-sandbox)). `atelier <verb> --help` prints a verb's own usage; `atelier help` the list below in short. "Machine only" means it needs a session, which a sandbox does not hold: there it answers `not signed in` (exit 3).
+
+| Command | What it does | Inside a sandbox |
+|---|---|---|
+| `atelier` / `atelier start [--port n]` | runs the instance in this folder (port 1844 unless told) | not a host verb |
+| `atelier <module> [--port n]` | runs one module of this folder alone (`<workspace>/<module>` for a workspace's) | not a host verb |
+| `atelier login [--host <url>] [--no-browser] [--plain]` | signs this machine in to a host: approve the code on `<host>/activate` | not for a sandbox: the verbs that work there never read a login |
+| `atelier whoami [--grants] [--sessions] [--host <url>]` | who this machine acts as, on which host | machine only (exit 3) |
+| `atelier logout [--host <url>]` | ends the session on the host and forgets it here | machine only (says `not signed in`, exit 0) |
+| `atelier computers [--host <url>]` | the computers you hold a grant on, each with how many apps it runs | machine only (exit 3) |
+| `atelier create [name] [--host <url>]` | an app folder with its repository and first commit; the remote `atelier` to your own computer | yes, but sets no remote: there is no session |
+| `atelier remote <computer> [--name <remote>] [--host <url>]` | points this module folder at an app on that computer (a git remote) | machine only (exit 3) |
+| `atelier clone <app> [folder] [--computer <label>] [--host <url>]` | an app's code from the host's git, never its data, with its remote `atelier` set | no (exit 2): the agent's clone tool clones |
+| `atelier push [remote] [commit] [--dry-run]` | makes the commit live: says where it goes, then a git push printed as `remote:` lines | yes, through the computer, on the sandbox's grant; no `· live now` |
+| `atelier releases [-r remote]` | what was live and when: pushes, restarts, config changes, data pushes | machine only (exit 3) |
+| `atelier logs [-f] [--since t] [-r remote]` | the app's log: its output, its requests, the runtime's lines | yes, through the computer |
+| `atelier ps [-r remote]` | the live commit, since when it is awake, the last request | yes, through the computer |
+| `atelier restart [-r remote]` | stops and starts the app from the same commit | yes, through the computer |
+| `atelier run [-r remote] [--tty \| --no-tty] -- command` | a command beside the live app, with its `data/` and config, at most ten minutes | yes, through the computer; no input, no terminal |
+| `atelier config [set KEY=value… \| unset KEY…] [-r remote]` | the app's settings and secrets, listed by name; `set` and `unset` restart it | list and `unset` yes; `set` no (exit 1): a person sets a value |
+| `atelier data pull [-r remote] [--yes]` | the live `data/` down into this folder, in place of its own | yes, through the computer |
+| `atelier data push [-r remote] [--confirm <app>]` | this folder's `data/` in place of the live one, after a backup | yes, through the computer (`--confirm` with no terminal) |
+| `atelier attach [computer][/workspace] [--watch]` | a terminal into a workspace's shell, through the host | machine only (exit 3) |
+| `atelier agent [computer][/workspace]` | the agents of a workspace, the primary first | yes, its own workspace only (a target: exit 2) |
+| `atelier agent new <name> [--prompt file] [--here --description line [--model m]]` | makes an agent in a workspace; `--here` also lays out its folder on this machine | yes without `--here`, not shared with anybody's 1:1; `--here` no (exit 1) |
+| `atelier agent primary <name>` | names the agent that receives the workspace's chat | yes, its own workspace only |
+| `atelier agent share <name> [<chat>]` | lets a chat (your own 1:1 when none is named) ask one of your agents | no (exit 1) |
+| `atelier agent unshare <name> [<chat>]` | stops a chat asking it | no (exit 1) |
+| `atelier agent rules <name> --prompt file` | replaces the prompt the host holds for it | no (exit 1) |
+| `atelier agent rm <name>` | deletes the agent | no (exit 1) |
+| `atelier agents [--host <url>]` | every agent you have: your 1:1's primary or not, asked from where, its folder here | no (exit 1) |
+| `atelier agent attach [computer][/workspace] [--watch]` | your terminal in front of an agent's live session | machine only (exit 3) |
+| `atelier files push <folder> <computer>:/<path>` | copies a folder to a computer's drive, only what differs | no (exit 1): the drive is the sandbox's `files/` |
+| `atelier files pull <computer>:/<path> <folder>` | copies it back | no (exit 1) |
+| `atelier files sync <folder> <computer>:/<path> --up \| --down \| --both` | keeps the two in step | no (exit 1) |
+| `atelier artifacts adopt <computer>:/<path>` | the artifacts moved onto a computer's drive become its chat's | no (exit 1) |
+| `atelier apps adopt <computer>:/<path>` | the apps moved onto a computer's drive become its apps | no (exit 1) |
+| `atelier memory adopt <computer>:/<path>` | what an agent kept between sessions, moved onto a computer's drive, becomes its agent's | no (exit 1) |
+| `atelier catalog [--host <url>]` | the host's catalog: the apps you may install, where your copy of each stands, your offers | no (exit 1) |
+| `atelier catalog add [-r remote] [--description <text>] [--note <text>] [commit]` | offers this app to the catalog | no (exit 1) |
+| `atelier install <app> [--host <url>]` | an app of the catalog as your own copy on your own computer, followed until live | no (exit 1) |
+| `atelier add <source>` | puts a module or a collection into the instance you run | not a host verb |
+| `atelier update [module]` | pulls a module, every module with a remote when none is named; a collection to its latest cut | not a host verb |
+| `atelier package <module>` | cuts a checked snapshot of a module into a collection | not a host verb |
+| `atelier publish <collection>` | moves a collection where others can add it from | not a host verb |
+| `atelier list` | your collections and what they offer | not a host verb |
+| `atelier help` | the list of verbs (also `--help`, `-h`) | yes |
+
+## Inside a sandbox
+
+A computer on a host runs an agent's programs in a sandbox, with `ATELIER_SOCKET` (the computer's socket) and `ATELIER_SANDBOX` (which sandbox it is) in their environment. A sandbox holds no session and never sees a token. The verbs that work there ask the computer over the socket, and the computer asks the host on the sandbox's own maintain grant, granted and revoked apart from any person's; the host's record names the agent (`releases` shows `by agent · from k1/main`). So an agent in a sandbox and a person on a machine do not hold the same rights or reach the same verbs:
+
+- **Through the computer, on the sandbox's grant:** `push` (its first line has no `· live now`: there is no session to read the record with; the `remote:` lines and the exit codes are as on a machine); `logs`, `ps`, `restart`; `run` (the command gets no input and no terminal); `config` and `config unset`; `data pull` and `data push` (the snapshot passes as a file in your folder); `agent`, `agent new <name>` and `agent primary <name>` on the workspace the sandbox is in (naming another is refused, exit 2), and `agent new` there shares the agent with no chat. The computer answers them only for the apps it runs itself ([docs/CLI.md](docs/CLI.md#the-maintain-verbs-the-agents-and-the-files)). A refusal on the socket exits by its status, as the host's does.
+- **Refused at once, nothing asked, exit 1:** `catalog`, `catalog add` and `install` (`inside a sandbox there is no session: the catalog is a machine's`); `files`, `artifacts adopt`, `apps adopt` and `memory adopt` (`inside a sandbox the drive is its files/: …`); `agents`, `agent share`, `agent unshare`, `agent rules`, `agent rm` and `agent new --here`; `config set` (`a secret's value is set on the portal by the person who looks after the app, never typed to an agent`).
+- **Refused, exit 2:** `clone` (`inside a sandbox the clone tool clones an app: the computer holds the token`): there the agent's clone tool, not this CLI, gets an app's code.
+- **Not asked of the computer:** `whoami`, `computers`, `remote`, `releases`, `attach` and `agent attach` need a session and answer `not signed in at <host> · atelier login` (exit 3); `logout` says `not signed in at <host>` (exit 0). The verbs that work in a sandbox never read a login there, so signing a sandbox in gives them nothing.
+- **`create`** makes the folder, its repository and its first commit, and sets no remote (there is no session to find your own computer with). A remote is a plain git remote, `<host>/git/<computer>/<app>.git`; whether the computer pushes a new app whose remote was set by hand is the computer's to say, and this repository does not show it.
+
+## Exit codes and where each line prints
+
+Every verb ends with one of these, so a script or an agent can act on the code alone:
+
+| Exit | Means | Where a verb differs |
+|---|---|---|
+| 0 | done | `push`: the host's last `----->` line said `live: <app> @ <the commit pushed>`, or that commit was live already. `install`: the copy is live. `create` and `logout` not signed in: 0, the line says so. |
+| 1 | the host refused, the work failed, or the host cannot be reached | A push the host refused leaves the live app as it was. `run`: the command exited non-zero (its code is printed). `install`: also no such app, an install that failed, and one still running after five minutes (it goes on on the host). `catalog`, `catalog add`, `install`: a host with no catalog. `agent new`: the agent was made, but sharing it with your 1:1 or laying out its folder failed (the line says what is not done). `data pull` answered no; `data push` given the wrong name. `logs`, `ps`, `restart`, `run`, `config`, `data` outside a module folder with no `-r`. A machine's verb refused inside a sandbox. |
+| 2 | written wrongly | Also: `push`, `releases`, `remote` and `catalog add` outside a module folder, and any verb given `-r` outside one; a remote not set; signed in at several hosts with none chosen; `clone` into a folder that exists, of an app two of your computers run, or inside a sandbox; `data pull` over a `data/` with no terminal and no `--yes`; `data push` with no terminal and no `--confirm`, or with no `data/`; `create <name>` when `<name>/` exists; a word that is no verb. |
+| 3 | not signed in at that host | No session for that host on this machine (nothing is asked of it then), or one the host no longer takes: `atelier login --host <url>`. |
+| 4 | signed in, the grant is missing | The host's sentence names the grant (`the grant is missing: maintain on reading-list`), never who else holds what; the same answer for an app or a computer that is not there. |
+| 130 | stopped by Ctrl-C | Also Ctrl-] in `run`. |
+
+Where each line goes:
+
+- **stdout:** what a verb answers: `push`'s first line and its last (`in your sidebar on the portal`), the lines of `create`, `clone`, `remote`, `whoami`, `computers`, `releases`, `catalog`, `agents`; `install`'s `… is live` line; `data pull`'s `data/ is the live one now`; and the app's own output that `run`, `logs` and `ps` pass on from the computer.
+- **stderr:** every refusal and failure, as `atelier <verb>: <sentence>` between two blank lines; every `remote:` line (the computer's own words, and in a push the host's lines and git's own, `To …` and the branch line); `install`'s `installing …` line; `data push`'s `This replaces …` lines and both `data` questions.
+- **One exception:** `login`, once it shows the code, ends its `waiting …` line on stdout, a refusal too (`waiting … the code expired; run atelier login again`, exit 1).
 
 ## Documentation
 
-Four pages (a chrome may also surface these in-app), in this order:
+The documentation (a chrome may also surface these pages in-app):
 
 - **[docs/README.md](docs/README.md)** — **Atelier**: running an instance, what lives in `atelier/`, and `atelier.config.json`.
 - **[docs/INSTALL.md](docs/INSTALL.md)** — **Install**: creating an instance, collections and the sharing verbs (`package` / `publish` / `add` / `list`), the shipping convention.
 - **[docs/MODULES.md](docs/MODULES.md)** — **Modules**: module shape, `ctx`, real-time (`self`/`broadcast`), hot-reload, cross-module slots, sidecar servers — plus the special modules (the **chrome** + `@atelier/kit`).
+- **[docs/RECIPES.md](docs/RECIPES.md)** — **Recipes**: proven shapes for links, sidecars, live data and sidecar ports.
 - **[docs/WORKSPACES.md](docs/WORKSPACES.md)** — **Workspaces**: the multi-tenant model (`global` + `$<ws>/`), the `qualifiedId`, rail and picker.
 - **[docs/AUTH.md](docs/AUTH.md)** — **Auth**: the auth-module slot, the `user`/`defaultUser` contract, request + WebSocket gating, takeover render.
-- **[docs/CLI.md](docs/CLI.md)** — **The CLI and the host**: what `computers`, `remote`, `create`, `push`, `releases`, the maintain verbs (`logs`, `ps`, `restart`, `run`, `config`, `data`), `agent`, `agents` and `files` ask of a host, the push token, the exit codes.
+- **[docs/CLI.md](docs/CLI.md)** — **The CLI and the host**: what `computers`, `remote`, `create`, `push`, `clone`, `releases`, `catalog`, `catalog add`, `install`, the maintain verbs (`logs`, `ps`, `restart`, `run`, `config`, `data`), `agent`, `agents`, `files` and the `adopt` verbs ask of a host, the push token, inside a sandbox.
 - **[CHANGELOG.md](CHANGELOG.md)** — version history and migration notes.
 
 ## Tests
