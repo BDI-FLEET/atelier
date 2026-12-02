@@ -2,13 +2,13 @@
  * offers and the apps they name, an offer, the entry a word names, where the person's own copy of an entry stands, and
  * the follow of an install until it settles. What the verbs say is written here once (CATALOG_SAYS).
  *
- *   GET  /api/catalog                    → { entries: [{ id, label, name, description, by, versions }], installs, offers? }
+ *   GET  /api/catalog                    → { entries: [{ id, label, name, description, by, versions }], installs, offers?: [{ module, label?, appName?, … }] }
  *   POST /api/catalog/offer { computer, app, description?, note?, commit? }  → { offer } or { offer, entry, version }
  *   POST /api/catalog/install { entry }  → 202 { entry }: the entry's id, onto the computer of the person's own 1:1
  *
  * A host that keeps no catalog answers the read and the offer 404. Nothing here runs on import.
  */
-import { askHost, hostAnswer, localTime, grantMissing, COMPUTERS_PATH } from './session.js';
+import { askHost, hostAnswer, localTime, grantMissing } from './session.js';
 import { CATALOG_ASK_MS, CATALOG_INSTALL_MS, SHORT_SHA_CHARS } from './limits.js';
 
 export const CATALOG_PATH = '/api/catalog';
@@ -31,6 +31,8 @@ export const CATALOG_SAYS = {
   installed: (n) => `installed (version ${n})`,
   available: (n) => `version ${n} available`,
   failed: (why) => (why ? `failed: ${why}` : 'failed'),
+  updateFailed: (to, what) => `the update to version ${to} did not finish${what ? `: ${what}` : ''}`,
+  updateMayLand: (have) => `your copy runs version ${have} unless the update still lands`,
   unknown: (word, labels) => `no app "${word}" in the catalog${labels.length ? ` · it could be: ${labels.join(', ')}` : ': it is empty'}`,
   several: (word, labels) => `"${word}" names more than one app of the catalog: ${labels.join(', ')} · name one by its label`,
   already: (label, n) => `${label} is installed already (version ${n})`,
@@ -45,6 +47,36 @@ export const CATALOG_SAYS = {
   inCatalog: (label, n, commit) => `${label} is in the catalog at version ${n} · ${shortOf(commit)}`,
   offered: (app, commit) => `${app} is offered at ${shortOf(commit)} and waits for an operator · atelier catalog shows where it stands`,
 };
+
+/* What happened when an install or an update failed, by the kind the host names (`failure`), in the words the host's
+ * Catalog page says them; a kind not here is said as one that did not finish. `silent`: the computer may still finish it. */
+export const FAILURE_SAYS = {
+  build: 'the app could not be built on your computer',
+  backup: "the app's data could not be backed up first",
+  pause: 'the app could not be paused for the change',
+  script: "the app's own setup step failed",
+  start: 'the app did not start on your computer',
+  cut: 'your computer restarted in the middle of it',
+  silent: 'your computer did not answer in time',
+  copy: 'the app could not be copied to your computer',
+};
+/* What happened, for a kind the CLI knows; null for any other, or none. */
+const happened = (failure) => (typeof failure === 'string' && Object.hasOwn(FAILURE_SAYS, failure) ? FAILURE_SAYS[failure] : null);
+
+/* A failed install as a person reads it: the page's sentence of its kind and what holds now; an older host's, which names
+ * no kind, its why as before. */
+export function installFailedWords(i) {
+  const what = happened(i.failure);
+  if (!what && !i.failure && i.why) return CATALOG_SAYS.failed(i.why);
+  const holds = i.failure === 'silent' ? 'It may still appear on your computer; if it does not, you can try again.' : 'Nothing was installed; you can try again.';
+  return `The install did not finish${what ? `: ${what}` : ''}. ${holds}`;
+}
+
+/* A failed update of a live copy at `have`, beside its version: what happened by its kind, an older host's why as before. */
+function updateFailedWords(u, have) {
+  const what = happened(u.failure) ?? (!u.failure && u.why ? u.why : null);
+  return [CATALOG_SAYS.updateFailed(u.version, what), ...(u.failure === 'silent' ? [CATALOG_SAYS.updateMayLand(have)] : [])];
+}
 
 /* A commit as a person reads it: its first characters, as git shortens it. */
 const shortOf = (commit) => String(commit ?? '').slice(0, SHORT_SHA_CHARS);
@@ -69,13 +101,9 @@ async function asked(host, method, route, call, fail) {
 /* The offers the catalog shows: those that wait for an operator or were declined. */
 export const offersShown = (offers) => offers.filter((o) => OFFERS_SHOWN.includes(o.state));
 
-/* The labels of the apps on the person's computers by their ids, for the offers, which name an app by its id alone; none
- * when the host does not answer them. */
-export async function appLabels(host, session) {
-  const r = await askHost(host, 'GET', COMPUTERS_PATH, { session });
-  const computers = r.status === 200 && Array.isArray(r.body.computers) ? r.body.computers : [];
-  return new Map(computers.flatMap((c) => (Array.isArray(c?.modules) ? c.modules : [])).filter((m) => m?.module && m.label).map((m) => [m.module, m.label]));
-}
+/* The word an offer names its app by: the label it carries, as the app was when it was offered; an older host's offer
+ * carries none, and its app's id names it. */
+export const offeredApp = (o) => (typeof o.label === 'string' && o.label ? o.label : String(o.module));
 
 /* What an offer says beside its app. */
 export const offerWords = (o) => (o.state === 'declined' ? CATALOG_SAYS.declined(o.why) : CATALOG_SAYS.waits(o.commit, dayOf(o.at)));
@@ -99,8 +127,10 @@ export function copyWords(entry, installs) {
   const i = standingOf(entry, installs), newest = newestOf(entry)?.n ?? 0;
   if (!i) return CATALOG_SAYS.notInstalled;
   if (i.state === 'asked') return CATALOG_SAYS.installing;
-  if (i.state === 'failed') return CATALOG_SAYS.failed(i.why);
-  return [CATALOG_SAYS.installed(i.version), ...(newest > i.version ? [CATALOG_SAYS.available(newest)] : [])].join(' · ');
+  if (i.state === 'failed') return installFailedWords(i);
+  const failed = i.update?.state === 'failed' && i.update.version > i.version ? i.update : null;
+  return [CATALOG_SAYS.installed(i.version), ...(failed ? updateFailedWords(failed, i.version) : []),
+    ...(newest > Math.max(i.version, failed?.version ?? 0) ? [CATALOG_SAYS.available(newest)] : [])].join(' · ');
 }
 
 /* The day of a version, on this machine's clock: the date of its local time. */

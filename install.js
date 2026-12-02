@@ -18,7 +18,7 @@
 import { askHost, hostAnswer } from './session.js';
 import { failer, hostOf, sessionAt, inSandbox } from './ops.js';
 import { readArgs, helpOf, HOST } from './args.js';
-import { CATALOG_SAYS, INSTALL_PATH, readCatalog, entryNamed, standingOf, newestOf, followInstall } from './catalog-host.js';
+import { CATALOG_SAYS, INSTALL_PATH, readCatalog, entryNamed, standingOf, newestOf, followInstall, installFailedWords } from './catalog-host.js';
 
 /* The status a host takes an install with: it runs on. */
 const TAKEN = 202;
@@ -50,5 +50,5 @@ else {
 const held = before?.state === 'failed' ? before.at ?? null : null;
 const ended = await followInstall({ host, session, entry, held, fail });
 if (!ended) fail(CATALOG_SAYS.stillRuns(entry.label), 1);
-if (ended.state === 'failed') fail(CATALOG_SAYS.didNotFinish(entry.label, ended.why), 1);
+if (ended.state === 'failed') fail(ended.failure || !ended.why ? installFailedWords(ended) : CATALOG_SAYS.didNotFinish(entry.label, ended.why), 1);
 console.log(CATALOG_SAYS.live(entry.label, ended.version));
