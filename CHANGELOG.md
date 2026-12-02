@@ -4,6 +4,8 @@ Still pre-1.0 — anything in the shell surface (URLs, ctx shape, config schema)
 
 ## 0.22.0
 
+**`atelier <module>` runs the module of the folder it is run in.** The bin found the module in the folder you ran it in, but the server then looked for it one folder up (the subfolder layout's rule, the parent of `PWD`, applies whenever the shell is a checkout rather than a dependency) and answered `Module 'todo' not found. No modules discovered in <the folder above>`. Standalone, that folder is now the instance (`ATELIER_ROOT` still wins), and `--port n` is taken as `atelier start` takes it; any other word after the module is refused (exit 2).
+
 **One convention for the default remote.** `ps`, `logs`, `restart`, `run`, `config` and `data` take the remote `atelier` of the module folder they run in when no `-r` is given, as `push` and `releases` always did. Outside a module folder they still refuse to act on your own instance, now saying how to name an app: `outside a module folder it would act on your own instance, which this CLI does not do · run it in the app's folder: atelier ps takes its remote atelier, -r <remote> another` (exit 1).
 
 **A push says where it goes before it goes.** `atelier push` prints one line before the git push: `reading-list @ 9c04e1f → alex at <host> · live now 81d07e4` (the live commit from the host's record, `GET /api/releases`, when it says one). `atelier push --dry-run` prints the line and exits 0, pushing nothing and asking for no token. No question is asked: an agent runs it as a person does.

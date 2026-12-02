@@ -55,7 +55,7 @@ An atelier instance is a **folder you run** — no launchd, no `~/.atelier/`. Th
 
 ```
 npx atelier                                # http://localhost:1844 (PORT= to override), hot reload
-npx atelier <id>                           # standalone — just one module
+npx atelier <id> [--port n]                # standalone — just one module, of the folder you run it in
 npx atelier <workspace>/<id>               # standalone — a workspace module
 npx atelier help                           # the usage, one line per verb; a word that is no verb and no module folder here prints it, exit 2
 ```
@@ -71,7 +71,7 @@ npm run dev:module -- <workspace>/<id>     # standalone — a workspace module
 
 Either way it's the same server (`npm run dev` and the `atelier` bin are both just `server.js`). Install modules into the instance with **`npx atelier add <source>`** — collections and the sharing verbs are documented in [Install](./INSTALL.md). Point a browser at the port; you'll see an "add a chrome" screen until a chrome is installed (the shell ships none). Standalone mode runs a single module in isolation — it shows no chrome unless the requested module is itself one.
 
-> **Which folder is the instance?** Resolved in priority order: **1.** `ATELIER_ROOT=/path/to/instance` — explicit; for **managed launchers** (launchd, systemd, Docker, a PaaS) that may not set `PWD`, and for monorepos whose hoisting puts the shell in the repo-root `node_modules`. **2.** Shell installed as a dependency — the instance is the folder that *owns* the `node_modules` the shell runs from (a pnpm nested store resolves to the consumer project, not the store). **3.** Subfolder layout — the parent of the folder you run from, inferred from `PWD` (your shell's logical working directory — so it still points at the instance even when `atelier/` is a shared symlink). The resolved root is printed at startup (`Atelier · <mode> · <root> · env=<env>`), so a wrong one is obvious.
+> **Which folder is the instance?** Resolved in priority order: **1.** `ATELIER_ROOT=/path/to/instance` — explicit; for **managed launchers** (launchd, systemd, Docker, a PaaS) that may not set `PWD`, and for monorepos whose hoisting puts the shell in the repo-root `node_modules`. **2.** Shell installed as a dependency — the instance is the folder that *owns* the `node_modules` the shell runs from (a pnpm nested store resolves to the consumer project, not the store). **3.** Subfolder layout — the parent of the folder you run from, inferred from `PWD` (your shell's logical working directory — so it still points at the instance even when `atelier/` is a shared symlink). `atelier <id>` (the bin, standalone) is the exception: it runs a module it found in the folder you run it in, so that folder is the instance unless `ATELIER_ROOT` names one. The resolved root is printed at startup (`Atelier · <mode> · <root> · env=<env>`), so a wrong one is obvious.
 
 ### One folder = one instance
 

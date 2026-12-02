@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /* Atelier bin — dispatches the verbs (USAGE lists them); anything else is the server: `atelier` (host mode),
- * `atelier <id>` / `atelier <ws>/<id>` (standalone).
+ * `atelier <id>` / `atelier <ws>/<id>` (standalone: a module of the folder it is run in, that folder the instance).
  *
  * The verbs are reserved words for standalone mode: a module literally named `add` can still be run with
  * `node server.js add`. A word that is no verb and no module folder here prints the usage and exits 2.
@@ -40,7 +40,7 @@ const AGENT = new Map([['attach', ATTACH], ...['share', 'unshare', 'rules', 'rm'
 // The usage: one line per verb (`atelier help`, `--help`, `-h`, and a word that is no verb)
 const USAGE = `usage: atelier <verb> [args]
   atelier                       run the instance in this folder (atelier start [--port n] the same)
-  atelier <module>              one module of this folder, standalone (<workspace>/<module> for a workspace's)
+  atelier <module> [--port n]   one module of this folder, standalone (<workspace>/<module> for a workspace's)
   atelier login                 sign in to a host: approve the code on <host>/activate (--host <url>)
   atelier whoami                who this machine acts as, on which host (--sessions, --grants)
   atelier logout                sign out of a host
@@ -93,17 +93,21 @@ if (word === 'help' || word === '--help' || word === '-h') {
   console.error(`\natelier: "${word}" is not a verb${/^[A-Za-z0-9_.-]+(\/[A-Za-z0-9_.-]+)?$/.test(word) ? ', nor a module folder here' : ''}\n\n${USAGE}\n`);
   process.exit(2);
 }
-if (word === 'start') {
-  // `atelier start [--port n]`: the instance in this folder. Same server as a bare `atelier`.
+/* `--port n` after the word, as PORT for the server; any other word after it is refused (exit 2). */
+function takePort(said) {
   const rest = process.argv.slice(3);
   const i = rest.indexOf('--port');
   if (i >= 0) {
     const n = Number(rest[i + 1]);
-    if (!Number.isInteger(n) || n <= 0 || n > 65535) { console.error('\natelier start: --port takes a port number\n'); process.exit(2); }
+    if (!Number.isInteger(n) || n <= 0 || n > 65535) { console.error(`\natelier ${said}: --port takes a port number\n`); process.exit(2); }
     process.env.PORT = String(n);
     rest.splice(i, 2);
   }
-  if (rest.length) { console.error(`\natelier start: unknown ${rest.join(' ')} · atelier start [--port n]\n`); process.exit(2); }
+  if (rest.length) { console.error(`\natelier ${said}: unknown ${rest.join(' ')} · atelier ${said} [--port n]\n`); process.exit(2); }
+}
+if (word === 'start') {
+  // `atelier start [--port n]`: the instance in this folder. Same server as a bare `atelier`.
+  takePort('start');
   process.argv.splice(2);
   await import('./server.js');
 } else if (process.argv[2] === 'agent') {
@@ -114,6 +118,12 @@ if (word === 'start') {
 } else if (verb) {
   process.argv.splice(2, 1);   // the verb reads its args from argv[2…]
   await import(verb);
+} else if (word !== undefined) {
+  // `atelier <module> [--port n]`: the module was found in this folder, so this folder is the instance the server looks in
+  takePort(word);
+  process.argv.splice(3);
+  process.env.ATELIER_ROOT ||= process.cwd();
+  await import('./server.js');
 } else {
   await import('./server.js');
 }
