@@ -544,6 +544,16 @@ The chrome renders `active.element` as the page body and draws the rail/nav from
 
 **When the chrome does not load**, the browser's own error says the same thing whatever happened (`Importing a module script failed.`), so the shell fetches the chrome's address once more and says why in plain words, with a Reload button: the host did not answer (check the connection), answered an error status (401/403: sign in again, 404: this chrome is not installed, 5xx: try again in a minute), answered something that is not a script (a proxy or a sign-in page in the way), or served the script and the browser refused to run it. That last one is the usual cause: a script blocker is on for the site (Brave's Block scripts, NoScript or a similar extension), and the page names the site's host to allow scripts for. The browser's own line stays as the last line. The sign-in takeover says the same when the auth module's bundle does not load. The words live in `bundle-failure.js`.
 
+### Under a host: the identity
+
+Under a host, the shell wears one identity: a midnight ground, paper text, a Garamond voice, gold for the one thing that is alive. It has one owner, the chrome: `bdi-chrome` in the collection `BDI-FLEET/atelier-modules`, whose `styles.css` writes the faces over its own `fonts/`, the colours, and light and dark. The shell writes no face and no colour of its own; it serves the chrome's stylesheet and, for every `url(fonts/<file>)` in it, the font: to the page at `/modules/<chrome>/fonts/<file>` (to anyone for the sign-in page), and to a module's frame at `/_frame/fonts/<file>` (kept a year: a file's name carries its version).
+
+The names the pages refer to are a contract between the pages and the chrome:
+
+- **Faces.** `--font-sans`, `--font-serif`, `--font-mono`.
+- **Tokens.** `--ink`, `--panel`, `--sheet`, `--paper`, `--muted`, `--caps`, `--live`, `--live-bright`, `--line`, `--edge`.
+- **The chrome's colours.** `--color-zinc-50` to `--color-zinc-950`, and `--color-lime-400` and `--color-lime-500`, both `--live`.
+
 ### A chrome can bring real dependencies
 
 The shell detects chrome modules at request time and routes their `frontend.jsx` through full esbuild **bundling** (`react`/`react-dom`/`react/jsx-runtime` aliased to `atelier/shims/*` so the chrome shares the shell's React instance). So a chrome can ship its own `node_modules/` and use bare specifiers:

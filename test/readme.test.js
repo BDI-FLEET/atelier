@@ -33,13 +33,13 @@ test('every command cli.js lists in its usage has its own row in the README\'s t
   assert.deepEqual(commands.filter((c) => !rowOf(c).test(TABLE)), [])
 })
 
-test('the README\'s column of what each command does inside a sandbox speaks only the words it defines: yes, machine only, not in a sandbox', () => {
+test('the README\'s column of what each command does inside a sandbox starts every cell with one of the four words Start here defines', () => {
   const said = TABLE.split('\n').filter((l) => /^\| `atelier/.test(l)).map((l) => l.split(/(?<!\\)\|/).at(-2).trim())
   assert.ok(said.length > 40)
-  const WORDS = /^(yes|machine only|not in a sandbox|not a host verb|not for a sandbox|list and `unset` yes)\b/
-  assert.deepEqual(said.filter((cell) => !WORDS.test(cell)), [])
+  const WORDS = ['yes', 'machine only', 'not in a sandbox', 'local']
+  assert.deepEqual(said.filter((cell) => !WORDS.some((w) => new RegExp(`^${w}( · | \\(exit \\d\\)|$| for )`).test(cell))), [])
   const start = /\n## Start here\n([\s\S]*?)(?=\n## )/.exec(read('README.md'))[1]
-  assert.ok(start.includes('**machine only**') && start.includes('**not in a sandbox**'), 'Start here defines both')
+  assert.deepEqual(WORDS.filter((w) => !start.includes(`**${w}**`)), [], 'Start here defines each')
 })
 
 test('every link of the README to a heading of its own lands on one', () => {
@@ -49,4 +49,9 @@ test('every link of the README to a heading of its own lands on one', () => {
   const links = [...readme.matchAll(/\]\(#([^)]+)\)/g)].map((m) => m[1])
   assert.ok(links.length > 10)
   assert.deepEqual([...new Set(links.filter((l) => !headings.has(l)))], [])
+  // and every link into a page of docs/ lands on one of its headings
+  const into = [...readme.matchAll(/\]\((docs\/[A-Z]+\.md)#([^)]+)\)/g)].map((m) => [m[1], m[2]])
+  assert.ok(into.length > 3)
+  const missed = into.filter(([file, anchor]) => ![...read(file).matchAll(/^#{1,6} (.+)$/gm)].some((m) => slug(m[1]) === anchor))
+  assert.deepEqual(missed, [])
 })

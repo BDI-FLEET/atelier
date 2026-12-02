@@ -228,3 +228,91 @@ exited non-zero: its code is printed) · 2 written wrongly, no such remote, `-r`
 signed in at that host · 4 the grant is missing (the host's sentence). Without `-r` the maintain verbs take the remote
 `atelier` of the module folder they run in, as `push` and `releases` do; outside a module folder they would act on your
 own instance, which the CLI does not do: they say so, and how to name an app, and exit 1.
+
+## A person's verbs beside the app
+
+What a person does with these verbs, told here for the README, which keeps one line each in its table of every
+command. What each asks of a host is above.
+
+### Signing in: the page, and with a number in dev
+
+The page names what is asking ("The atelier CLI on a laptop wants to act as you"). The code is single-use and lives ten minutes. In dev you can also sign in with your number: the host sends a code from the agent's number, in a chat where no model answers.
+
+```sh
+atelier login +15555550100       # dev: a code is sent to the number; type it at the code: prompt of that same run
+atelier whoami                   # acting as Alex · at https://atelier.example
+atelier whoami --grants          # and what you may do, in words
+atelier logout                   # end the session on the host and forget it here
+```
+
+### Attaching to a workspace
+
+`atelier attach` opens a terminal into a workspace on a computer, through the host, with your login: the workspace's shell, kept by the computer whether anyone is attached or not. You never have a user on that machine; what you can reach from it is what the workspace can reach.
+
+```sh
+atelier attach                   # the remote computer's main
+atelier attach k1                # a bare name is a computer: k1/main
+atelier attach /pair             # a leading slash: a workspace on the remote
+atelier attach k1/main --watch   # the full path always works; --watch: see the screen, your keys are not sent
+```
+
+The remote is the one `atelier remote <computer>` set on the module folder you are in (its git remote `atelier`, on the host you are talking to). Outside a module folder, with one computer, that one; with several, the CLI does not pick: it names them and asks you to name one or set the remote. A computer is named by the word `atelier computers` prints, or by the host's own name for it (`k1`).
+
+```
+attached · k1/main · also here: Sam
+~ $ git -C repos/billing-api status
+[Sam] ~ $ npm test -- invoice
+…
+detached · the workspace keeps running · handover written
+```
+
+The host checks that you may sit in that workspace — you are a member of the chat it serves — (or watch it). Several people may be attached at once: everyone sees the same screen and may type, every line typed is on the host's record with its author, and a line someone else started typing shows their name in front of it. `Ctrl-]` detaches; the shell and everything in it stay, and the next attach finds them. The last one out of the workspace (its shell or its agent's session) leaves a handover for the primary agent (else: "others still here"). `exit` (or `Ctrl-D`) ends the shell itself: you are detached, and the next attach starts a new one.
+
+`atelier agent attach` puts your terminal in front of one agent instead of the shell: its live session, kept open by the computer whether anyone is attached.
+
+```sh
+atelier agent attach                   # the remote computer's main: you type into its session
+atelier agent attach k1/main --watch   # see the screen; your keys are not sent
+```
+
+```
+attached · k1/main · also here: nobody · typing to the agent
+…
+detached · the workspace keeps running · handover written
+```
+
+Talk and attach are one right: you type into the agent's session, as into the shell (ask it why it said what it said). The agent types the chat's messages into the same input, so your keys go through it: while it types one, your keys wait a moment; while you type (a key in the last 3 seconds), it waits for you, and it never clears what you typed. What the agent says to your line stays on its screen; it is never a reply in the chat. Every line is on the host's record with its author, and a line someone else typed shows their name. `--watch`: the screen only. The footer, `Ctrl-]` and the handover are as for `attach`.
+
+Both verbs exit as every verb does ([Exit codes](../README.md#exit-codes-and-where-each-line-prints)); their 4 names the line you would need, built from the name you typed: the same answer for a workspace that is not yours and one that does not exist.
+
+### Agents in a workspace
+
+Inside a workspace one may sit in (the same right as `attach`), `atelier agent [computer][/workspace]` lists its agents, the primary first; `agent new <name> --prompt file` makes one beside it, its prompt held by the computer; `agent primary <name>` names who receives the chat. One session runs per workspace: an agent made beside the primary keeps its prompt, and its session does not start.
+
+`agent new <name> --prompt file --here --description "<one line>"` also gives the agent a folder on this machine, `./<name>/`, holding it as Claude Code defines an agent. `.claude/agents/<name>.md` is its definition: front matter with its `name`, the `description` (and the `model`, given `--model`), then the prompt file byte for byte, which is the agent's own system prompt in place of Claude Code's (a `CLAUDE.md` would only add instructions to Claude Code's own). `.claude/settings.json` holds `{ "agent": "<name>" }`, so `claude` started in the folder is that agent, as is `claude --agent <name>` there. `.atelier-agent.json` names the agent (its id as the host lists it, its name, the host, when), readable by you alone, never your session. Claude Code skips a definition without a description, so `--here` needs one: one line, at most 1024 characters; it and the model are written in the folder alone, never sent to the host. A `./<name>` that is a file or a folder that is not empty is refused before anything is made. `atelier agents` lists every agent the fleet holds as yours, one line each: whether it is the primary of your 1:1 (your own agent, once made askable on the Agents page), where it may be asked from, and its folder when you run it inside or beside one. Which agent a workspace runs is that workspace's: `atelier agent`. `agent new --here` and `atelier agents` are not in a sandbox ([Inside a sandbox](../README.md#inside-a-sandbox)).
+
+The agent of your 1:1 knows the agents you make, and may ask them. `agent new` on your own computer (with or without `--here`) shares the agent at once with your own 1:1, the chat that computer serves, as the Agents page shares one: the agent of your 1:1 may ask it, on a message of yours, and its connector (its own sandbox on your computer) holds nothing you did not give it. If that share is refused, the agent stays made, the line says it is not yet askable and `atelier agent share <name>` shares it (exit 1). An agent made on another computer (a room's workspace) is shared with no chat: name one with `agent share`. `atelier agents` says `your 1:1` among where each one may be asked from.
+
+`agent share <name> [<chat>]` and `agent unshare <name> [<chat>]` say who may ask one of your agents: no chat is your own 1:1 (the one its own computer serves); a chat to share with is named as the host offers it, a chat you are in with an agent of its own, by its name or its id; a chat to unshare from is one `atelier agents` lists for it. Shared there already, or not shared there, nothing is asked. `agent rules <name> --prompt file` replaces the prompt the host holds; `agent rm <name>` deletes the agent. The agent is named as `atelier agents` lists it. A folder of it on this machine stays as it is: its definition keeps the prompt it was laid out with. All four are not in a sandbox ([Inside a sandbox](../README.md#inside-a-sandbox)).
+
+```
+$ atelier agent new reviewer --prompt reviewer.md --here --description "Reads pull requests and says what breaks"
+remote: agent alex/main/reviewer · made · held by the fleet · it answers the chat once `agent primary reviewer` names it
+agent reviewer · shared with your 1:1: your agent there may ask it
+folder ./reviewer/ · .claude/agents/reviewer.md defines it · start it: cd reviewer && claude · or there: claude --agent reviewer
+$ atelier agent share reviewer Tesis
+agent reviewer · shared with Tesis: the agent there may ask it, on a message of yours
+$ atelier agents
+  Alex's Bayard   primary of your 1:1 · asked from nowhere
+  reviewer        asked from your 1:1, Tesis · folder ./reviewer/
+```
+
+### Files
+
+`atelier files push <folder> <computer>:/<path>` copies a folder to a computer's drive, `files pull <computer>:/<path> <folder>` back; only what differs moves, several files at once (each file's pieces in order), and an interrupted copy picks up where it stopped; the first refusal stops the copy and is its error. `files sync <folder> <computer>:/<path> --up | --down | --both` keeps them in step; with `--both` a file changed on both sides keeps the newer one and the other beside it, `notes (agent, 7 Oct 08.31).md`. Push needs files write on that computer, pull files read. Nothing is deleted on either side; there is no `--watch` (run sync from a timer).
+
+```
+$ atelier files push ./research alex:/research
+comparing … 412 files, 1.8 GB to send
+done · 412 files · 6 min 12 s
+```
