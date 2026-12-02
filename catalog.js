@@ -13,7 +13,8 @@
  *   journal        waits for an operator · 9c04e1f · 2026-12-01
  *
  * The label, first, is the word install takes. Where your copy stands: not installed, installing, installed (version N)
- * and the newer version beside it, or failed with the host's why. An offer names its app by the label it carries, as the
+ * and the newer version beside it or what happened to an update of it that did not finish, or an install that did not
+ * finish, what happened in the host's Catalog page's words (catalog-host.js FAILURE_SAYS). An offer names its app by the label it carries, as the
  * app was when it was offered; an older host's carries none, and the app's id is shown.
  *
  *   atelier catalog add [-r remote] [--description <text>] [--note <text>] [commit]

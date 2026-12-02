@@ -123,6 +123,55 @@ test('atelier catalog prints a block per app: its label, name and who added it, 
   assert.equal(empty.out, '\n  the catalog is empty\n\n')
 })
 
+/* What the host's Catalog page says of each kind of failure, word for word (the core's catalog-offer.jsx FAILURE_SAYS). */
+const PAGE_SAYS = {
+  build: 'the app could not be built on your computer',
+  backup: "the app's data could not be backed up first",
+  pause: 'the app could not be paused for the change',
+  script: "the app's own setup step failed",
+  start: 'the app did not start on your computer',
+  cut: 'your computer restarted in the middle of it',
+  silent: 'your computer did not answer in time',
+  copy: 'the app could not be copied to your computer',
+}
+const TRY_AGAIN = 'Nothing was installed; you can try again.'
+
+test('atelier catalog says a failed install by its kind in the page\'s words and what holds now, an unknown kind or none as one that did not finish, and an older host\'s why as before', async () => {
+  const kinds = [...Object.keys(PAGE_SAYS), 'a kind not named yet', undefined]
+  const entries = kinds.map((k, i) => ({ id: `ce_k${i}`, label: `app-${i}`, name: `App ${i}`, description: 'An app.', by: 'Sam', versions: [version(1, '2026-11-10')] }))
+  const installs = kinds.map((k, i) => install(`ce_k${i}`, `app-${i}`, 'failed', '2026-11-29T12:00:00.000Z', k ? { failure: k } : {}))
+  const r = await against({ entries, reads: [installs] }, ['catalog'])
+  assert.equal(r.code, 0, r.err)
+  const said = r.out.split('\n').filter((l) => /did not finish|failed/.test(l)).map((l) => l.trim())
+  assert.deepEqual(said, kinds.map((k) => k in PAGE_SAYS
+    ? `The install did not finish: ${PAGE_SAYS[k]}. ${k === 'silent' ? 'It may still appear on your computer; if it does not, you can try again.' : TRY_AGAIN}`
+    : `The install did not finish. ${TRY_AGAIN}`))
+  const older = await against({ entries: entries.slice(0, 1), reads: [[install('ce_k0', 'app-0', 'failed', '2026-11-29T12:00:00.000Z', { why: 'the build stopped: npm install failed' })]] }, ['catalog'])
+  assert.match(older.out, /\n +failed: the build stopped: npm install failed\n/, 'an older host\'s why, as before')
+})
+
+test('atelier catalog says a failed update of a live copy on its line, the version it was to move to and what happened in the page\'s words, the copy\'s version first', async () => {
+  const entry = (id, label, n) => ({ id, label, name: label, description: 'An app.', by: 'Sam', versions: Array.from({ length: n }, (_, i) => version(i + 1, '2026-11-10')) })
+  const entries = [entry('ce_a', 'built', 2), entry('ce_b', 'unknown', 2), entry('ce_c', 'quiet', 2), entry('ce_d', 'older', 2), entry('ce_e', 'later', 3)]
+  const failedUpdate = (to, more) => ({ update: { version: to, commit: 'c0ffee2'.padEnd(40, '0'), state: 'failed', at: '2026-11-30T12:00:00.000Z', ...more } })
+  const installs = [
+    install('ce_a', 'built', 'live', '2026-11-20T12:00:00.000Z', failedUpdate(2, { failure: 'start' })),
+    install('ce_b', 'unknown', 'live', '2026-11-20T12:00:00.000Z', failedUpdate(2, { failure: 'a kind not named yet' })),
+    install('ce_c', 'quiet', 'live', '2026-11-20T12:00:00.000Z', failedUpdate(2, { failure: 'silent' })),
+    install('ce_d', 'older', 'live', '2026-11-20T12:00:00.000Z', failedUpdate(2, { why: 'build failed: backend.js does not parse' })),
+    install('ce_e', 'later', 'live', '2026-11-20T12:00:00.000Z', failedUpdate(2, { failure: 'build' })),
+  ]
+  const r = await against({ entries, reads: [installs] }, ['catalog'])
+  assert.equal(r.code, 0, r.err)
+  assert.deepEqual(r.out.split('\n').filter((l) => l.includes('installed (')).map((l) => l.trim()), [
+    'installed (version 1) · the update to version 2 did not finish: the app did not start on your computer',
+    'installed (version 1) · the update to version 2 did not finish',
+    'installed (version 1) · the update to version 2 did not finish: your computer did not answer in time · your copy runs version 1 unless the update still lands',
+    'installed (version 1) · the update to version 2 did not finish: build failed: backend.js does not parse',
+    'installed (version 1) · the update to version 2 did not finish: the app could not be built on your computer · version 3 available',
+  ])
+})
+
 test('install by label posts the entry\'s id, follows past the install that failed before until the new one is live, and says where it is', async () => {
   const live = install('ce_drafts', 'drafts', 'live', '2026-12-01T12:00:05.000Z')
   const started = Date.now()
@@ -135,7 +184,7 @@ test('install by label posts the entry\'s id, follows past the install that fail
   assert.match(r.err, /installing drafts · version 1 · onto the computer of your own 1:1/)
 })
 
-test('install by name, case ignored, when one entry has that name; an install that fails says the host\'s why and exits 1', async () => {
+test('install by name, case ignored, when one entry has that name; an install that fails says the page\'s sentence of its kind, an older host\'s why as before, and exits 1', async () => {
   const byName = await against({ reads: [INSTALLS, [...INSTALLS, install('ce_journal', 'journal', 'live', '2026-12-01T12:00:00.000Z')]] }, ['install', 'day BOOK'])
   assert.equal(byName.code, 0, byName.err)
   assert.deepEqual(byName.host.posts(), [{ entry: 'ce_journal' }])
@@ -146,8 +195,14 @@ test('install by name, case ignored, when one entry has that name; an install th
   const r = await against({ reads: [INSTALLS, [...INSTALLS, asked], [...INSTALLS, failed]] }, ['install', 'kanban'])
   assert.equal(r.code, 1, r.err)
   assert.deepEqual(r.host.posts(), [{ entry: 'ce_kanban' }])
-  assert.match(r.err, /atelier install: the install of kanban failed: the build stopped/)
+  assert.match(r.err, /atelier install: the install of kanban failed: the build stopped/, 'an older host\'s why')
   assert.equal(r.out, '')
+
+  const kind = { ...asked, state: 'failed', failure: 'start', at: '2026-12-01T12:00:09.000Z' }
+  const plain = await against({ reads: [INSTALLS, [...INSTALLS, asked], [...INSTALLS, kind]] }, ['install', 'kanban'])
+  assert.equal(plain.code, 1, plain.err)
+  assert.equal(plain.err.trim().split('\n').at(-1), 'atelier install: The install did not finish: the app did not start on your computer. Nothing was installed; you can try again.')
+  assert.equal(plain.out, '')
 })
 
 test('install refuses an app the catalog does not hold, and a name two apps have, naming the labels it could be, with exit 1 and nothing posted', async () => {

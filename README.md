@@ -366,7 +366,7 @@ $ atelier catalog
   recipes        Recipes · by Kim
                  What we cook, by season.
                  version 1 · 2026-11-02
-                 failed: the build failed
+                 The install did not finish: the app could not be built on your computer. Nothing was installed; you can try again.
 
   your offers
   notes          waits for an operator · 3f9c2a1 · 2026-12-01
@@ -374,7 +374,7 @@ $ atelier catalog
 
 ```
 
-Each app is a block: its label first (the word `install` takes), its name and who offered it; what it is for; its newest version, that version's day and, when its offer gave one, `what is new:`; and where your copy stands: `not installed`, `installing` (an install runs on the host now), `installed (version N)` with `version M available` when a newer one is in, or `failed:` and the host's why. Under the apps, `your offers`: each app you offered that waits for an operator (with the commit offered and its day) or was declined (with the operator's sentence). An offer let in is an app in the list.
+Each app is a block: its label first (the word `install` takes), its name and who offered it; what it is for; its newest version, that version's day and, when its offer gave one, `what is new:`; and where your copy stands: `not installed`, `installing` (an install runs on the host now), `installed (version N)` with `version M available` when a newer one is in and, when an update of it did not finish, `the update to version M did not finish:` and what happened; or, for an install that did not finish, what happened and what holds now, in the words of the host's Catalog page (`failed:` and the host's why from an older host). Under the apps, `your offers`: each app you offered that waits for an operator (with the commit offered and its day) or was declined (with the operator's sentence). An offer let in is an app in the list.
 
 ### Install
 
@@ -386,7 +386,7 @@ installing journal · version 1 · onto the computer of your own 1:1 …
 journal is live · version 1 · in your sidebar on the portal
 ```
 
-A word that is neither is refused before anything is asked, with the labels it could be: `no app "notes-app" in the catalog · it could be: reading-list, journal, tally, recipes` (exit 1). A copy live already is said and nothing is asked; a copy installing already is followed; a copy whose install failed is installed again. `install` follows the install until the copy is live or failed, for five minutes at most; past that it says `the install of journal still runs · atelier catalog shows where it is` (exit 1) and the install goes on on the host. Exit 0 only when the copy is live; 1 also for an install that failed (`the install of journal failed: <why>`) and a host that keeps no catalog (`this host has no catalog`). The `installing …` line goes to stderr, the `is live` line to stdout.
+A word that is neither is refused before anything is asked, with the labels it could be: `no app "notes-app" in the catalog · it could be: reading-list, journal, tally, recipes` (exit 1). A copy live already is said and nothing is asked; a copy installing already is followed; a copy whose install failed is installed again. `install` follows the install until the copy is live or failed, for five minutes at most; past that it says `the install of journal still runs · atelier catalog shows where it is` (exit 1) and the install goes on on the host. Exit 0 only when the copy is live; 1 also for an install that failed (`The install did not finish: the app did not start on your computer. Nothing was installed; you can try again.`) and a host that keeps no catalog (`this host has no catalog`). The `installing …` line goes to stderr, the `is live` line to stdout.
 
 **Offer an app.** In the app's folder, `atelier catalog add [-r remote] [--description <text>] [--note <text>] [commit]` offers the app the remote (default `atelier`) names, at the commit named or else the one live as it is offered. Either way the commit must be one the host has on the app's main: an app never pushed is refused (`<label> has no commit on its main yet`), and so is a commit never pushed (`<commit> is not on <label>'s main`), as the host words them. `--description` is what the app is for, a sentence or two people read under its name; it is owed at an app's first offer. `--note` is what is new in this version; the catalog shows it on the version line as `what is new: …`. Only the person who looks after an app offers it.
 
