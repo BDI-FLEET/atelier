@@ -1,0 +1,192 @@
+// atelier catalog (catalog.js) and atelier install (install.js), with catalog-host.js — exercised through the real CLI
+// against a stand-in of a host's catalog routes on loopback (GET /api/catalog, POST /api/catalog/install), as the core's
+// portal answers them; the follow's ceiling in-process, its waits shortened.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import http from 'node:http'
+import os from 'node:os'
+import path from 'node:path'
+import { SECRET, homeAt } from './files-host.js'
+import { cli } from './adopt-host.js'
+import { followInstall } from '../catalog-host.js'
+import { CATALOG_ASK_MS } from '../limits.js'
+
+const NO_ROUTE = { error: 'no such route' }
+const NO_OWN = 'an app is installed onto the computer of your own 1:1, and you have none yet'
+const NOT_IN = 'that app is not in the catalog'
+
+const version = (n, day, note) => ({ n, commit: `c0ffee${n}`.padEnd(40, '0'), source: `5eed${n}`.padEnd(40, '0'), at: `${day}T12:00:00.000Z`, ...(note ? { note } : {}) })
+const ENTRIES = [
+  { id: 'ce_reading', label: 'reading-list', name: 'Reading List', description: 'A list of what to read,\nwith a note on each.', by: 'Alex',
+    versions: [version(1, '2026-11-02'), version(3, '2026-11-30', 'sorts by the day added'), version(2, '2026-11-20')] },
+  { id: 'ce_notes', label: 'notes', name: 'Notes', description: 'Notes kept per chat.', by: 'Sam', versions: [version(1, '2026-11-10')] },
+  { id: 'ce_drafts', label: 'drafts', name: 'Drafts', description: 'Drafts before they are sent.', by: 'Alex', versions: [version(1, '2026-11-12')] },
+  { id: 'ce_kanban', label: 'kanban', name: 'Board', description: 'Cards in columns.', by: 'Sam', versions: [version(1, '2026-11-14')] },
+  { id: 'ce_white', label: 'whiteboard', name: 'Board', icon: 'pen', description: 'One page to draw on.', by: 'Sam', versions: [version(1, '2026-11-15')] },
+  { id: 'ce_journal', label: 'journal', name: 'Day Book', description: 'A line a day.', by: 'Alex', versions: [version(1, '2026-11-16')] },
+]
+const install = (entry, label, state, at, more = {}) => ({ module: `module:${label}-${at.slice(8, 10)}`, entry, label, version: 1, commit: 'c0ffee1'.padEnd(40, '0'), computer: 'computer:9b3e', state, at, ...more })
+const INSTALLS = [
+  install('ce_reading', 'reading-list', 'failed', '2026-11-21T12:00:00.000Z', { why: 'an older try' }),
+  install('ce_reading', 'reading-list', 'live', '2026-11-20T12:00:00.000Z', { version: 2 }),
+  install('ce_notes', 'notes', 'asked', '2026-11-29T12:00:00.000Z'),
+  install('ce_drafts', 'drafts', 'failed', '2026-11-29T12:00:00.000Z', { why: 'the build stopped: npm install failed' }),
+  install('ce_white', 'whiteboard', 'live', '2026-11-28T12:00:00.000Z'),
+]
+
+/* The host's catalog: `reads[i]` the installs its i-th read answers (the last repeated); `refuse` { status, body } what it
+ * answers an install's post, else 202; `status` what it answers every route (a host with no catalog). It keeps every call
+ * in `calls`. */
+async function catalogHost({ entries = ENTRIES, reads = [INSTALLS], refuse, status } = {}) {
+  const calls = []
+  let read = 0
+  const server = http.createServer(async (req, res) => {
+    let raw = ''
+    for await (const c of req) raw += c
+    calls.push({ method: req.method, path: req.url, body: raw ? JSON.parse(raw) : undefined })
+    const send = (s, obj) => { res.writeHead(s, { 'content-type': 'application/json' }); res.end(JSON.stringify(obj)) }
+    if (req.headers.authorization !== `Session ${SECRET}`) return send(401, { refused: 'the session is not valid; sign in again' })
+    if (status) return send(status, NO_ROUTE)
+    if (req.method === 'GET' && req.url === '/api/catalog') return send(200, { entries, installs: reads[Math.min(read++, reads.length - 1)] })
+    if (req.method === 'POST' && req.url === '/api/catalog/install') return refuse ? send(refuse.status, refuse.body) : send(202, { entry: calls.at(-1).body.entry })
+    send(404, NO_ROUTE)
+  })
+  await new Promise((r) => server.listen(0, '127.0.0.1', r))
+  return { url: `http://127.0.0.1:${server.address().port}`, calls,
+    posts: () => calls.filter((c) => c.method === 'POST').map((c) => c.body),
+    reads: () => calls.filter((c) => c.method === 'GET').length,
+    close: () => new Promise((r) => { server.closeAllConnections(); server.close(r) }) }
+}
+
+/* One run against a fresh host: `host` its script, `args` the verb's. */
+async function against(script, args) {
+  const host = await catalogHost(script), home = homeAt(host.url)
+  try { return { ...(await cli(home, [...args, '--host', host.url])), host } }
+  finally { await host.close(); fs.rmSync(home, { recursive: true, force: true }) }
+}
+
+test('atelier catalog prints a block per app: its label, name and who added it, its description, its newest version with the day and what is new, and where your own copy stands', async () => {
+  const r = await against({}, ['catalog'])
+  assert.equal(r.code, 0, r.err)
+  const pad = ' '.repeat(17)
+  assert.equal(r.out, [
+    '',
+    '  reading-list   Reading List · by Alex', `${pad}A list of what to read,`, `${pad}with a note on each.`,
+    `${pad}version 3 · 2026-11-30 · what is new: sorts by the day added`, `${pad}installed (version 2) · version 3 available`, '',
+    '  notes          Notes · by Sam', `${pad}Notes kept per chat.`, `${pad}version 1 · 2026-11-10`, `${pad}installing`, '',
+    '  drafts         Drafts · by Alex', `${pad}Drafts before they are sent.`, `${pad}version 1 · 2026-11-12`, `${pad}failed: the build stopped: npm install failed`, '',
+    '  kanban         Board · by Sam', `${pad}Cards in columns.`, `${pad}version 1 · 2026-11-14`, `${pad}not installed`, '',
+    '  whiteboard     Board · by Sam', `${pad}One page to draw on.`, `${pad}version 1 · 2026-11-15`, `${pad}installed (version 1)`, '',
+    '  journal        Day Book · by Alex', `${pad}A line a day.`, `${pad}version 1 · 2026-11-16`, `${pad}not installed`, '',
+    '',
+  ].join('\n'))
+  assert.deepEqual(r.host.calls.map((c) => [c.method, c.path]), [['GET', '/api/catalog']])
+
+  const empty = await against({ entries: [], reads: [[]] }, ['catalog'])
+  assert.equal(empty.code, 0, empty.err)
+  assert.equal(empty.out, '\n  the catalog is empty\n\n')
+})
+
+test('install by label posts the entry\'s id, follows past the install that failed before until the new one is live, and says where it is', async () => {
+  const live = install('ce_drafts', 'drafts', 'live', '2026-12-01T12:00:05.000Z')
+  const started = Date.now()
+  const r = await against({ reads: [INSTALLS, INSTALLS, [...INSTALLS, live]] }, ['install', 'drafts'])
+  assert.equal(r.code, 0, r.err)
+  assert.deepEqual(r.host.posts(), [{ entry: 'ce_drafts' }])
+  assert.equal(r.host.reads(), 3, 'one read before the post, two after: the failed install of before ended nothing')
+  assert.ok(Date.now() - started >= CATALOG_ASK_MS, 'the second ask waited its turn')
+  assert.equal(r.out, 'drafts is live · version 1 · in your sidebar on the portal\n')
+  assert.match(r.err, /installing drafts · version 1 · onto the computer of your own 1:1/)
+})
+
+test('install by name, case ignored, when one entry has that name; an install that fails says the host\'s why and exits 1', async () => {
+  const byName = await against({ reads: [INSTALLS, [...INSTALLS, install('ce_journal', 'journal', 'live', '2026-12-01T12:00:00.000Z')]] }, ['install', 'day BOOK'])
+  assert.equal(byName.code, 0, byName.err)
+  assert.deepEqual(byName.host.posts(), [{ entry: 'ce_journal' }])
+  assert.equal(byName.out, 'journal is live · version 1 · in your sidebar on the portal\n')
+
+  const asked = install('ce_kanban', 'kanban', 'asked', '2026-12-01T12:00:00.000Z')
+  const failed = { ...asked, state: 'failed', why: 'the build stopped', at: '2026-12-01T12:00:09.000Z' }
+  const r = await against({ reads: [INSTALLS, [...INSTALLS, asked], [...INSTALLS, failed]] }, ['install', 'kanban'])
+  assert.equal(r.code, 1, r.err)
+  assert.deepEqual(r.host.posts(), [{ entry: 'ce_kanban' }])
+  assert.match(r.err, /atelier install: the install of kanban failed: the build stopped/)
+  assert.equal(r.out, '')
+})
+
+test('install refuses an app the catalog does not hold, and a name two apps have, naming the labels it could be, with exit 1 and nothing posted', async () => {
+  const unknown = await against({}, ['install', 'ledger'])
+  assert.equal(unknown.code, 1, unknown.err)
+  assert.match(unknown.err, /no app "ledger" in the catalog · it could be: reading-list, notes, drafts, kanban, whiteboard, journal/)
+  assert.deepEqual(unknown.host.posts(), [])
+
+  const two = await against({}, ['install', 'board'])
+  assert.equal(two.code, 1, two.err)
+  assert.match(two.err, /"board" names more than one app of the catalog: kanban, whiteboard · name one by its label/)
+  assert.deepEqual(two.host.posts(), [])
+
+  const none = await against({ entries: [], reads: [[]] }, ['install', 'ledger'])
+  assert.equal(none.code, 1, none.err)
+  assert.match(none.err, /no app "ledger" in the catalog: it is empty/)
+})
+
+test('install of an app live on your computer already says so and posts nothing; one installing already is followed, not posted again', async () => {
+  const there = await against({}, ['install', 'reading-list'])
+  assert.equal(there.code, 0, there.err)
+  assert.equal(there.out, 'reading-list is installed already (version 2) · version 3 available\n')
+  assert.deepEqual(there.host.posts(), [])
+  assert.equal(there.host.reads(), 1)
+
+  const settled = INSTALLS.map((i) => (i.entry === 'ce_notes' ? { ...i, state: 'live', at: '2026-12-01T12:00:00.000Z' } : i))
+  const notes = await against({ reads: [INSTALLS, settled] }, ['install', 'notes'])
+  assert.equal(notes.code, 0, notes.err)
+  assert.deepEqual(notes.host.posts(), [])
+  assert.equal(notes.host.reads(), 2)
+  assert.match(notes.err, /notes is installing already/)
+  assert.equal(notes.out, 'notes is live · version 1 · in your sidebar on the portal\n')
+})
+
+test('the host\'s refusal of an install is its sentence, with the exit of its status: 403 is 4, 404 is 1', async () => {
+  const own = await against({ refuse: { status: 403, body: { refused: NO_OWN } } }, ['install', 'kanban'])
+  assert.equal(own.code, 4, own.err)
+  assert.match(own.err, new RegExp(`atelier install: ${NO_OWN}`))
+  const gone = await against({ refuse: { status: 404, body: { refused: NOT_IN } } }, ['install', 'kanban'])
+  assert.equal(gone.code, 1, gone.err)
+  assert.match(gone.err, new RegExp(`atelier install: ${NOT_IN}`))
+  assert.doesNotMatch(gone.err, /no catalog/)
+})
+
+test('a host with no catalog is said in one line, exit 1, whatever its 404 says; not signed in is exit 3 with nothing asked; inside a sandbox both are a machine\'s', async () => {
+  for (const args of [['catalog'], ['install', 'notes']]) {
+    const r = await against({ status: 404 }, args)
+    assert.equal(r.code, 1, r.err)
+    assert.match(r.err, /this host has no catalog/)
+    assert.doesNotMatch(r.err, /no such route/)
+    assert.deepEqual(r.host.posts(), [])
+  }
+  const host = await catalogHost(), bare = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-catalog-bare-'))
+  try {
+    for (const args of [['catalog'], ['install', 'notes']]) {
+      const r = await cli(bare, [...args, '--host', host.url])
+      assert.equal(r.code, 3, r.err)
+      assert.match(r.err, /not signed in at .* · atelier login --host/)
+      const sb = await cli(bare, [...args, '--host', host.url], { env: { ATELIER_SOCKET: `${bare}/nowhere.sock`, ATELIER_SANDBOX: 'sandbox:3d9f04' } })
+      assert.equal(sb.code, 1, sb.err)
+      assert.match(sb.err, /inside a sandbox there is no session: the catalog is a machine's/)
+    }
+    assert.deepEqual(host.calls, [])
+  } finally { await host.close(); fs.rmSync(bare, { recursive: true, force: true }) }
+})
+
+test('the follow lets go at its ceiling while the install still runs, having asked again at each turn', async () => {
+  const asked = install('ce_kanban', 'kanban', 'asked', '2026-12-01T12:00:00.000Z')
+  const host = await catalogHost({ reads: [[...INSTALLS, asked]] })
+  try {
+    const started = Date.now()
+    const ended = await followInstall({ host: host.url, session: SECRET, entry: ENTRIES[3], held: null, fail: (msg) => { throw new Error(msg) }, everyMs: 20, untilMs: 200 })
+    assert.equal(ended, null, 'nothing settled: the install still runs')
+    assert.ok(Date.now() - started >= 200 && Date.now() - started < 2000, `${Date.now() - started} ms`)
+    assert.ok(host.reads() >= 5, `${host.reads()} reads`)
+  } finally { await host.close() }
+})

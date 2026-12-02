@@ -44,6 +44,13 @@ export const LOGIN_ASK_MS = 2000;
 /* How long login waits for an approval when the host does not say when its code expires. */
 export const LOGIN_CODE_MS = 10 * 60_000;
 
+/* How often install asks the host's catalog where its install stands. */
+export const CATALOG_ASK_MS = 2000;
+
+/* How long install follows an install before it says the install still runs: an install is a first push, its build
+ * and its start on the computer. */
+export const CATALOG_INSTALL_MS = 5 * 60_000;
+
 /* One frame of the spinner while login waits. */
 export const SPINNER_MS = 100;
 
