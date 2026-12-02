@@ -1,13 +1,14 @@
 #!/usr/bin/env node
-/* atelier create — makes a new project in your own space, named as the
- * folder's module.json names it, else after the folder, unless you give a
- * name, and sets this module's atelier remote to it.
+/* atelier create — makes an app folder here (or takes this folder), named as
+ * the folder's module.json names it, else after the folder, unless you give a
+ * name, and sets its atelier remote to your own computer. Nothing is made on
+ * the host: the app is made there by its first push (docs/CLI.md).
  * If the folder is not a git repository yet, it becomes one, with data/ and
  * node_modules/ ignored. Nothing is pushed.
  *
  *   atelier create [name] [--host <url>]
  *
- *   project reading-list · in your space · remote "atelier" set
+ *   app folder reading-list/ made · remote atelier → alex at http://127.0.0.1:4350 · nothing is on alex yet: cd reading-list && atelier push makes it live
  *
  * With a name: a new folder <name>/ holding the hello module (module.json,
  * frontend.jsx, backend.js), a .gitignore, a repository and its first commit
@@ -88,14 +89,15 @@ if (paths.length) {
   if (c.code !== 0) fail(`git commit failed: ${c.err}`, 1);
 }
 
-// the remote atelier, to your own computer, when signed in
+// what was made, then the remote atelier, to your own computer, when signed in; the next command is the push
+const made = given ? `app folder ${given}/ made` : `this folder is the app ${name}`;
 const entry = sessionFor(readCredentials(), host);
-const later = `project ${name} · ${notSignedIn(host)}, then atelier remote <computer>`;
+const later = `${made} · ${notSignedIn(host)}, then atelier remote <computer>`;
 if (!entry) { console.log(later); process.exit(0); }
 const r = await askHost(host, 'GET', COMPUTERS_PATH, { session: entry.session });
 if (r.status === 401) { console.log(later); process.exit(0); }
-if (r.status === 0) { console.log(`project ${name} · ${unreachable(host)} · atelier remote <computer> later`); process.exit(0); }
+if (r.status === 0) { console.log(`${made} · ${unreachable(host)} · atelier remote <computer> later`); process.exit(0); }
 const own = r.status === 200 && Array.isArray(r.body.computers) ? r.body.computers.find((c) => c && c.kind === 'own' && c.label) : null;
-if (!own) { console.log(`project ${name} · no computer of your own at ${host}: atelier remote <computer>`); process.exit(0); }
+if (!own) { console.log(`${made} · no computer of your own at ${host}: atelier remote <computer>`); process.exit(0); }
 setRemote(dir, DEFAULT_REMOTE, remoteUrl(host, own.label, label), fail);
-console.log(`project ${name} · in your space · remote "${DEFAULT_REMOTE}" set`);
+console.log(`${made} · remote ${DEFAULT_REMOTE} → ${own.label} at ${host} · nothing is on ${own.label} yet: ${given ? `cd ${given} && ` : ''}atelier push makes it live`);

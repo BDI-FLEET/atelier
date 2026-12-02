@@ -339,13 +339,14 @@ test('inside a sandbox a refusal on the socket exits by its status, never by its
   }
 })
 
-test('create makes a module repository with the remote atelier set to your own computer', async () => {
+test('create makes a module folder with its repository and the remote atelier set to your own computer, and says so: the folder made, where the remote points, that nothing is on the host before the push', async () => {
   const host = await fakeHost()
   try {
     const h = home(host.url)
     const r = await cli(h, h, ['create', 'reading-list'], host.url)
     assert.equal(r.code, 0, r.out)
-    assert.equal(r.stdout, 'project reading-list · in your space · remote "atelier" set\n')
+    assert.equal(r.stdout, `app folder reading-list/ made · remote atelier → alex at ${host.url} · nothing is on alex yet: cd reading-list && atelier push makes it live\n`)
+    assert.ok(!host.calls.some((c) => c.method !== 'GET'), 'nothing is made on the host')
     const dir = path.join(h, 'reading-list')
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'module.json'), 'utf8')), { name: 'reading-list' })
     assert.ok(fs.existsSync(path.join(dir, 'frontend.jsx')) && fs.existsSync(path.join(dir, 'backend.js')))
@@ -353,6 +354,12 @@ test('create makes a module repository with the remote atelier set to your own c
     assert.equal(g(dir, 'log', '--format=%s'), 'atelier create reading-list')
     assert.equal(g(dir, 'remote', 'get-url', 'atelier'), `${host.url}/git/alex/reading-list.git`)
     assert.equal((await cli(h, h, ['create', 'reading-list'], host.url)).code, 2, 'the folder exists')
+
+    // signed in nowhere: the folder is made all the same, and the line says how to point it later
+    const offline = home(null)
+    const o = await cli(offline, offline, ['create', 'notes'])
+    assert.equal(o.code, 0, o.out)
+    assert.equal(o.stdout, 'app folder notes/ made · not signed in at http://127.0.0.1:4350 · atelier login, then atelier remote <computer>\n')
   } finally { await host.close() }
 })
 
@@ -365,7 +372,7 @@ test('create in a folder whose module.json gives a name names the app as remote 
     fs.writeFileSync(path.join(dir, 'module.json'), '{ "name": "Reading List" }\n')
     const r = await cli(h, dir, ['create'], host.url)
     assert.equal(r.code, 0, r.out)
-    assert.equal(r.stdout, 'project Reading List · in your space · remote "atelier" set\n')
+    assert.equal(r.stdout, `this folder is the app Reading List · remote atelier → alex at ${host.url} · nothing is on alex yet: atelier push makes it live\n`)
     const url = `${host.url}/git/alex/reading-list.git`
     assert.equal(g(dir, 'remote', 'get-url', 'atelier'), url)
     const again = await cli(h, dir, ['remote', 'alex'], host.url)
