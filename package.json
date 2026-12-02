@@ -39,6 +39,7 @@
     "restart.js",
     "run.js",
     "config.js",
+    "value-in.js",
     "data.js",
     "files.js",
     "artifacts.js",

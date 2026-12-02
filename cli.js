@@ -56,7 +56,7 @@ const USAGE = `usage: atelier <verb> [args]
   atelier ps [-r remote]        the live commit, awake or resting since when, the last request
   atelier restart [-r remote]   stop and start the app from the same commit (recorded)
   atelier run [-r remote] -- cmd   a command beside the live app, in its code, with its data/ and config (recorded)
-  atelier config [set K=v… | unset K…] [-r remote]   the app's settings and secrets; values never shown
+  atelier config [set K=v… | set K | unset K…] [-r remote]   the app's settings and secrets; set K reads the value from your input; values never shown
   atelier data pull | push [-r remote]   the live data/ down into this folder, or this folder's up (recorded)
   atelier attach [c][/w]        a terminal into a workspace: its shell, through the host (--watch: see only)
   atelier agent [c][/w]         the agents in a workspace; agent new <name> [--prompt file] [--here --description line]; agent primary <name>
