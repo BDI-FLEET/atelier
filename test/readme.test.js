@@ -32,3 +32,21 @@ test('every command cli.js lists in its usage has its own row in the README\'s t
   const rowOf = (c) => new RegExp(`^\\| \`atelier ${c}(?=\`| [^a-z])`, 'm')
   assert.deepEqual(commands.filter((c) => !rowOf(c).test(TABLE)), [])
 })
+
+test('the README\'s column of what each command does inside a sandbox speaks only the words it defines: yes, machine only, not in a sandbox', () => {
+  const said = TABLE.split('\n').filter((l) => /^\| `atelier/.test(l)).map((l) => l.split(/(?<!\\)\|/).at(-2).trim())
+  assert.ok(said.length > 40)
+  const WORDS = /^(yes|machine only|not in a sandbox|not a host verb|not for a sandbox|list and `unset` yes)\b/
+  assert.deepEqual(said.filter((cell) => !WORDS.test(cell)), [])
+  const start = /\n## Start here\n([\s\S]*?)(?=\n## )/.exec(read('README.md'))[1]
+  assert.ok(start.includes('**machine only**') && start.includes('**not in a sandbox**'), 'Start here defines both')
+})
+
+test('every link of the README to a heading of its own lands on one', () => {
+  const readme = read('README.md')
+  const slug = (h) => h.trim().toLowerCase().replace(/[^\p{L}\p{N} _-]/gu, '').replace(/ /g, '-')
+  const headings = new Set([...readme.matchAll(/^#{1,6} (.+)$/gm)].map((m) => slug(m[1])))
+  const links = [...readme.matchAll(/\]\(#([^)]+)\)/g)].map((m) => m[1])
+  assert.ok(links.length > 10)
+  assert.deepEqual([...new Set(links.filter((l) => !headings.has(l)))], [])
+})

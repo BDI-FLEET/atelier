@@ -426,3 +426,20 @@ test('inside a sandbox, create that cannot learn its computer makes the folder a
   } finally { await unnamed.close() }
   for (const dir of ['notes', 'tally']) assert.ok(fs.existsSync(path.join(h, dir, 'module.json')))
 })
+
+test('push and releases act on the host their remote names: ATELIER_HOST naming another changes nothing, and they take no --host', async () => {
+  const host = await fakeHost()
+  try {
+    const h = home(host.url)
+    const dir = moduleFolder(h, `${host.url}/git/alex/reading-list.git`)
+    const short = g(dir, 'rev-parse', '--short=7', 'HEAD')
+    const elsewhere = 'http://127.0.0.1:9'
+    const dry = await cli(h, dir, ['push', '--dry-run'], elsewhere)
+    assert.equal(dry.code, 0, dry.out)
+    assert.equal(dry.stdout, `reading-list @ ${short} → alex at ${host.url}\n`)
+    const releases = await cli(h, dir, ['releases'], elsewhere)
+    assert.equal(releases.code, 0, releases.out)
+    assert.equal((await cli(h, dir, ['push', '--host', elsewhere])).code, 2, 'push takes no --host')
+    assert.equal((await cli(h, dir, ['releases', '--host', elsewhere])).code, 2, 'releases takes no --host')
+  } finally { await host.close() }
+})
