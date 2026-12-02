@@ -12,6 +12,8 @@ host. A verb that reads the app from the module folder's remote (`push`, `releas
 remote names; every other verb asks the host one rule picks (session.js `resolveHost`): `--host`, else `ATELIER_HOST`,
 else the host the module folder's remote `atelier` names, else the host of the one login the machine holds; with logins at
 several hosts and none chosen it names them and exits 2 before anything is asked; with none, `http://127.0.0.1:4350`.
+`atelier catalog` and `atelier install` skip the module folder's remote, and with logins at several hosts and none chosen
+they end on a program error instead of that sentence: a fault of the CLI, open.
 
 ## The contract
 
@@ -67,8 +69,9 @@ succeeded without the live line the CLI says so in one line. `in your sidebar on
 unless the receiver printed that line itself.
 
 **The exit codes, every verb:** 0 done · 1 the host refused or the work failed, the host
-cannot be reached · 2 written wrongly, outside a module folder, no such remote · 3 not signed in at that host (before
-anything is asked of the host) · 4 signed in, the grant is missing (the host's sentence; `atelier remote` to a computer
+cannot be reached · 2 written wrongly, no such remote, outside a module folder for a verb that names its remote (`push`,
+`releases`, `remote`, `catalog add`, and any verb given `-r`; the maintain verbs given no `-r` exit 1 there, below) · 3 not
+signed in at that host (before anything is asked of the host) · 4 signed in, the grant is missing (the host's sentence; `atelier remote` to a computer
 not in `/api/computers` says `the grant is missing: maintain on <computer>`, the same for one that does not exist).
 
 **Inside a sandbox.** A program a computer started in a sandbox has `ATELIER_SOCKET` (the computer's
@@ -211,7 +214,7 @@ own maintain grant (as for a push) and does it, streaming `{ line, id }` and `{ 
 for a push). Only the apps of the sandbox's own computer; a run gets no input there; files, `atelier agents`, `agent new --here` and `agent share`, `unshare`, `rules` and `rm` are a machine's verbs.
 
 **Exit status** for all of them, as for every verb: 0 done · 1 the host refused or the work failed (a run whose command
-exited non-zero: its code is printed) · 2 written wrongly, outside a module folder, no such remote · 3 not signed in at
-that host · 4 the grant is missing (the host's sentence). Without `-r` the maintain verbs take the remote `atelier` of the
-module folder they run in, as `push` and `releases` do; outside a module folder they would act on your own instance, which
-the CLI does not do: they say so, and how to name an app, and exit 1.
+exited non-zero: its code is printed) · 2 written wrongly, no such remote, `-r` given outside a module folder · 3 not
+signed in at that host · 4 the grant is missing (the host's sentence). Without `-r` the maintain verbs take the remote
+`atelier` of the module folder they run in, as `push` and `releases` do; outside a module folder they would act on your
+own instance, which the CLI does not do: they say so, and how to name an app, and exit 1.
