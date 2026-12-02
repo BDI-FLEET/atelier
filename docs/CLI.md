@@ -100,7 +100,7 @@ makes the app. A hello refused, or a socket that does not answer: the folder is 
 says the computer's sentence (exit 0).
 
 **The clone: a maintainer gets an app's code from the host's git, never its data.** `atelier clone <app> [folder]
-[--computer <label>] [--host <url>]` finds the computer the app runs on in `/api/computers` (the computer whose `modules`
+[--computer <computer>] [--host <url>]` finds the computer the app runs on in `/api/computers` (the computer whose `modules`
 list holds the app's `label`; when two of yours run one, the one you maintain, else `--computer` names it; none: `the
 grant is missing: maintain on <app>`, exit 4, the same for an app that is not there and one that is not yours), asks
 `POST /api/clone/token` for it and runs `git -c credential.helper= clone -q -o atelier <url> <folder>` (the folder

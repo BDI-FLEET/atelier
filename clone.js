@@ -2,7 +2,7 @@
 /* atelier clone — a maintainer gets an app's code from the host's git, never
  * its data.
  *
- *   atelier clone <app> [folder] [--computer <label>] [--host <url>]
+ *   atelier clone <app> [folder] [--computer <computer>] [--host <url>]
  *
  *   cloned reading-list at 9c04e1f · remote atelier → alex-sam
  *
@@ -47,10 +47,10 @@ import { REMOTE_WORD_CHARS, SHORT_SHA_CHARS } from './limits.js';
 
 const LABEL = new RegExp(`^[A-Za-z0-9_.-]{1,${REMOTE_WORD_CHARS}}$`);
 const SPEC = {
-  usage: 'atelier clone <app> [folder] [--computer <label>] [--host <url>]',
+  usage: 'atelier clone <app> [folder] [--computer <computer>] [--host <url>]',
   words: [['<app>', 'an app you may push (atelier computers lists them)'], ['folder', "where its code goes (default: the app's name)"]],
   options: [
-    { flag: '--computer', value: 'label', help: 'the computer it runs on, when two of yours run an app of that name', check: (c) => LABEL.test(c) || `"${c}" isn't a computer's label` },
+    { flag: '--computer', value: 'computer', help: 'the computer it runs on, by the name atelier computers gives it, when two of yours run an app of that name', check: (c) => LABEL.test(c) || `"${c}" isn't a computer's name` },
     HOST,
   ],
   most: 2,
@@ -78,7 +78,7 @@ let found = (Array.isArray(listed.computers) ? listed.computers : []).filter((c)
 if (found.length > 1) {
   const yours = found.filter((c) => c.modules.some((m) => m && m.label === app && m.maintain === true));
   if (yours.length === 1) found = yours;
-  else fail(`${app} runs on more than one of your computers (${found.map((c) => c.label).join(', ')}): atelier clone ${app} --computer <label>`);
+  else fail(`${app} runs on more than one of your computers (${found.map((c) => c.label).join(', ')}): atelier clone ${app} --computer <computer>`);
 }
 // the same answer for an app that is not there and one that is not yours
 if (!found.length) fail(missing, 4);

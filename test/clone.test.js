@@ -164,7 +164,7 @@ test('clone exits 4 with the host\'s one sentence for an app the person may not 
     // 2 · notes runs on two of their computers and they maintain it on neither: name one; named, the host decides
     const two = await cli(h, ['clone', 'notes'], host.url)
     assert.equal(two.code, 2, two.out)
-    assert.match(two.stderr, /notes runs on more than one of your computers \(alex-sam, alex\): atelier clone notes --computer <label>/)
+    assert.match(two.stderr, /notes runs on more than one of your computers \(alex-sam, alex\): atelier clone notes --computer <computer>/)
     const named = await cli(h, ['clone', 'notes', '--computer', 'alex-sam'], host.url)
     assert.equal(named.code, 4, named.out)
     assert.deepEqual(host.calls.filter((c) => c.path === '/api/clone/token').at(-1).body, { computer: 'alex-sam', module: 'notes' })
