@@ -181,7 +181,7 @@ remote → alex-sam · workspaces: main
 
 ## The catalog
 
-A host may keep a catalog: apps it offers, each one installed as your own copy, with its own data, onto the computer of your own 1:1. `atelier catalog` lists them, with where your copy of each stands, and under them your offers that wait or were declined; `atelier install <app>` installs one and follows it until it is live; `atelier catalog add`, in an app's folder, offers that app to the catalog.
+A host may keep a catalog: apps it offers, each one installed as your own copy, with its own data, onto the computer of your own 1:1. An app goes into the catalog as its code alone: nothing of its owner's `data/` travels with it, and each copy installed starts with no data and fills with its person's own. `atelier catalog` lists them, with where your copy of each stands, and under them your offers that wait or were declined; `atelier install <app>` installs one and follows it until it is live; `atelier catalog add`, in an app's folder, offers that app to the catalog.
 
 ```
 $ atelier catalog
@@ -226,6 +226,8 @@ in your sidebar on the portal
 `create [name]` makes the folder `name/` (or, without a name, takes this folder, the app named as its module.json names it, else after the folder, as `atelier remote` names it) with a module.json, the hello module, a `.gitignore` for `data/` and `node_modules/`, a repository and its first commit. Signed in, it sets the remote `atelier` to your own computer; not signed in, it says so and the folder is made all the same. Nothing is made on the host: the app is made there by its first push.
 
 `push [remote] [commit]` takes the remote as a plain argument, as git push does, and uses the remote named `atelier` when none is given; the commit is HEAD unless named. Before anything goes it prints one line: the app and the commit, the computer and the host, and `· live now <commit>` when the host's record says what is live there. `--dry-run` prints that line and stops (exit 0): nothing is asked of the host but its record, nothing is pushed. The host gives the CLI a token for this one push, this one module, five minutes; git pushes with it, and the host builds, backs up the data, runs the release script and switches before it accepts. Everything it prints reaches your terminal as it happens, each line marked `remote:`. A refused push never touched the running app. Going back is a push of an older commit: `atelier push atelier 81d07e4`.
+
+**A push carries the app's code, never its data.** What the app stored while people used it lives in its `data/` folder, which `create` and `clone` keep out of the repository, so a new version runs over the data the app already has on its computer and going back to an older commit leaves that data as it is. Data moves only when you say so: `atelier data pull` copies the live `data/` down into this folder, `atelier data push` replaces the live one with this folder's (shown below). What an app needs in order to start (a template, a list of categories) is part of its code, in a folder of another name: a file kept in `data/` is not there on anyone else's computer.
 
 `releases [-r remote]` is what was live and when: `9c04e1f · 2026-10-06 14:05 · Alex · live`, newest first, with the restarts, config changes and data pushes between them.
 
