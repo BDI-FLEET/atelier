@@ -179,6 +179,33 @@ remote → alex-sam · workspaces: main
 
 `atelier remote <computer>` points this module at an app on that computer. The app's name is module.json's `name` (lower case, dashes), else the folder's. The remote is called `atelier` unless `--name` says otherwise, which is how a second environment is added. It is a plain git remote, `<host>/git/<computer>/<module>.git`: `git remote -v` shows where an app lives, `git remote remove` undoes it. Nothing is pushed.
 
+## The catalog
+
+A host may keep a catalog: apps it offers, each one installed as your own copy, with its own data, onto the computer of your own 1:1. `atelier catalog` lists them, with where your copy of each stands, and under them your offers that wait or were declined; `atelier install <app>` installs one and follows it until it is live; `atelier catalog add`, in an app's folder, offers that app to the catalog.
+
+```
+$ atelier catalog
+  reading-list   Reading List · by Alex
+                 A list of what to read, with a note on each.
+                 version 3 · 2026-11-30 · what is new: sorts by the day added
+                 installed (version 2) · version 3 available
+
+  journal        Day Book · by Alex
+                 A line a day.
+                 version 1 · 2026-11-16
+                 not installed
+
+  your offers
+  notes          waits for an operator · 3f9c2a1 · 2026-12-01
+$ atelier install journal
+installing journal · version 1 · onto the computer of your own 1:1 …
+journal is live · version 1 · in your sidebar on the portal
+$ cd notes && atelier catalog add --description "Notes kept per chat." --note "Sorted by day."
+notes is offered at 3f9c2a1 and waits for an operator · atelier catalog shows where it stands
+```
+
+`<app>` is the label the list shows first, or the app's name when only one app has it. A copy live already is said and nothing is asked; a copy whose install failed shows the host's why, and `install` tries again. `install` follows for five minutes at most (`CATALOG_INSTALL_MS`, limits.js); past that the install still runs on the host, and `atelier catalog` shows where it is. Exit 0 only when the copy is live; 1 for an app the catalog does not hold (the labels it could be are named), an install that failed or still runs, and a host that keeps no catalog (`this host has no catalog`). `catalog add [-r remote] [--description <text>] [--note <text>] [commit]` offers the app the remote (default `atelier`) names, at the commit named or else the one live as it is offered; what it is for is owed at its first offer, and only the person who looks after an app offers it. The host either puts it in the catalog at once (`notes is in the catalog at version 2 · 3f9c2a1`) or keeps it for an operator, who lets it in or declines it with a sentence that `atelier catalog` shows. No verb yet removes a copy or moves it to a newer version: no host answers those. The routes: [docs/CLI.md](docs/CLI.md).
+
 ## Deploying
 
 An app gets to its computer by `atelier push`, which is a git push whose answer is printed in your terminal. The first time, `atelier create` makes the module and points it at your own computer:

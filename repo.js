@@ -38,6 +38,15 @@ export function git(cwd, args, env) {
   return { code: r.status ?? 1, out: (r.stdout || '').trim(), err: (r.stderr || '').trim() };
 }
 
+/* The full hash of the commit `commit` names in the repository at `dir`, or null when it names none. */
+export function commitIn(dir, commit) {
+  const sha = git(dir, ['rev-parse', '--verify', '-q', `${commit}^{commit}`]).out;
+  return /^[0-9a-f]{40,64}$/.test(sha) ? sha : null;
+}
+
+/* A word that names no commit of the module's repository. */
+export const notACommit = (commit) => `"${commit}" isn't a commit of this repository`;
+
 /* module.json's `name` in a folder: '' when it gives none, null when the folder holds no module.json that reads. */
 function declaredName(dir) {
   let declared;

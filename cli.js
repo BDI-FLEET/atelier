@@ -19,6 +19,8 @@ const VERBS = new Map([
   ['remote', './remote.js'],
   ['clone', './clone.js'],
   ['computers', './computers.js'],
+  ['catalog', './catalog.js'],
+  ['install', './install.js'],
   ['push', './push.js'],
   ['releases', './releases.js'],
   ['logs', './logs.js'],
@@ -66,6 +68,9 @@ const USAGE = `usage: atelier <verb> [args]
   atelier artifacts adopt <c>:/path   the artifacts moved onto a computer's drive become its chat's
   atelier apps adopt <c>:/path  the apps moved onto a computer's drive become its apps, pushed as its agent would
   atelier memory adopt <c>:/path  what an agent kept between sessions, moved onto a computer's drive, becomes its agent's
+  atelier catalog               the host's catalog: the apps you may install, and where your own copy of each stands
+  atelier catalog add [-r remote]   offer this app to the catalog (--description, --note): in at once, or waits for an operator
+  atelier install <app>         an app of the catalog as your own copy on your own 1:1's computer, followed until live
   atelier add <git-url>         clone a module's repository into this instance
   atelier update [module]       pull it; every module with a remote when none is named
   atelier package <module>      cut a checked snapshot of a module into a collection
