@@ -46,15 +46,15 @@ The words this README uses for them:
 - An **app** is a module that lives on a host: the same folder, kept in a git repository with a `module.json` at its top (a *module folder*), pushed to a computer. The verbs that act on one app (`push`, `releases`, `ps`, `logs`, …) run in its module folder.
 - A **machine** is a laptop or a server where someone signed in with `atelier login`: it holds a session for that host. A **sandbox** is where a computer on a host runs an agent's programs: it holds no session, and the verbs that work there ask the computer instead.
 - Two words say what a verb does in a sandbox, and each means one thing:
-  - **machine only**: the verb needs a session. In a sandbox it asks nothing and answers `not signed in at <host> · atelier login` (exit 3); signing a sandbox in gives it nothing.
-  - **not in a sandbox**: the CLI refuses the verb in a sandbox at once, before anything is asked, with one sentence that says what to do instead (exit 1; `clone` exits 2).
+  - **machine only**: the verb needs a session, which a sandbox does not hold: there it asks nothing and answers `not signed in at <host> · atelier login` (exit 3).
+  - **not in a sandbox**: the CLI refuses the verb in a sandbox at once, before anything is asked, in one sentence (exit 1; `clone` exits 2); what to do instead is in [Inside a sandbox](#inside-a-sandbox).
 - Two addresses, two programs: `http://localhost:1844` is where an instance you run serves (`atelier start`, `atelier <module>`; `--port` or `PORT` changes it); `http://127.0.0.1:4350` is where the CLI looks for a host when none was chosen, a host run in development on this machine.
 
 ## A first session on a host
 
 **What you need:** Node 24 or newer, git, and `tar` (the `data` verbs use it); the host's address (below, `https://atelier.example`); and an account on its portal, the host's web page where a person signs in. An agent with no browser needs a person who has that account to approve its sign-in (step 2).
 
-**1 · Get the command.** `atelier` is the command this package installs (`package.json` `bin`: `cli.js`). From a checkout of this repository:
+**1 · Get the command.** `atelier` is the command this package installs. From a checkout of this repository:
 
 ```sh
 npm install              # in the checkout
@@ -62,7 +62,7 @@ npm install -g .         # puts atelier on your PATH; or run node <checkout>/cli
 atelier help             # every verb this copy knows
 ```
 
-The package on npm, `@pa1nd/atelier`, installs the same command (`npm install -g @pa1nd/atelier`). This checkout's `package.json` ships every verb's file; whether the copy on npm is as new as this README is not something this README can say, so after installing it, `atelier help` lists the verbs that copy has: the host verbs (`push`, `clone`, `catalog`, …) must be among them, else install from a checkout as above.
+The package on npm, `@pa1nd/atelier`, installs the same command, but whether its published copy carries the host verbs is not established here: a checkout is the sure way. Any copy's `atelier help` lists the verbs it has; the host verbs (`push`, `clone`, `catalog`, …) must be among them.
 
 **2 · Sign in at the host.** Name the host the first time; after that, while it is the only host this machine is signed in at, every verb acts there without being told (the rule: [Signing in to a host](#signing-in-to-a-host)):
 
@@ -101,7 +101,7 @@ $ atelier computers
 
 ```
 
-Each computer's name is the word `remote`, `attach` and `files` take; the words after it are the host's. Under it, each app on it you may see: its label (the word `clone` takes), the name people see, and `you look after it` where you hold the maintain grant (the one `push`, `clone` and the maintain verbs need). Your own computer (the host's `kind: own`, here `alex`) is where `create` points a new app and where `install` puts a catalog app.
+Each computer's name is the word `remote`, `attach` and `files` take; the words after it are the host's. Under it, each app on it you may see: its label (the word `clone` takes), the name people see, and `you look after it` where you hold the maintain grant (the one `push`, `clone` and the maintain verbs need). Your own computer (`your own` in the list, here `alex`) is where `create` points a new app and where `install` puts a catalog app.
 
 **4 · Make the app.**
 
@@ -190,7 +190,7 @@ npm run dev                            # http://localhost:1844 (override with PO
 
 Or add the shell to an existing folder — `npm install @pa1nd/atelier`, then `npx atelier`: the folder that owns `node_modules` is the instance. Install modules with `npx atelier add <source>` — a collection's git repo on GitHub, any git url, a served collection on your network, or a local folder/bundle ([docs](docs/INSTALL.md)). (Working from a checkout of this repo instead? The subfolder layout still works: the instance is the folder *containing* `atelier/`; run `npm install && npm run dev` inside `atelier/`.)
 
-The folder you run in **is** the instance. Its [`atelier.config.json`](docs/README.md#configuration--discovery) is the source of truth (which modules run, which chrome, port, auth, …); environment variables override it at startup. Want a second instance? Run a second folder — or the same folder with different startup config (e.g. a different `PORT` and `auth`).
+The folder you run in **is** the instance; run in a module's folder or a workspace's (`$<name>/`), the instance is the folder above it, so `atelier start` in an app's folder serves the folder that holds the app. Its [`atelier.config.json`](docs/README.md#configuration--discovery) is the source of truth (which modules run, which chrome, port, auth, …); environment variables override it at startup. Want a second instance? Run a second folder — or the same folder with different startup config (e.g. a different `PORT` and `auth`).
 
 You'll see an "add a chrome" screen until you install a chrome module — the shell ships no chrome and has no built-in theme. Write or install one (a global-workspace folder exporting `meta = { isChrome: true, hidden: true }` and a `chrome` function) and point your config's `defaultChrome` at it. See [Modules → the chrome](docs/MODULES.md#special-module-the-chrome).
 
@@ -234,13 +234,13 @@ A page file that starts `import { useState } from 'react'` does not build. The b
 line 1 imports "react", which a module's page cannot resolve: React is there as window.React · write const { useState } = React
 ```
 
-A local instance prints it (`! build failed for /modules/global/<module>/frontend.js: …`) and answers the file `500` with it, so the frame shows `global/<module> · failed to load` with the browser's error; `atelier package` and `atelier update` refuse the cut; a push of it to a host is refused at the build (a `remote:` line says `build failed:` with the sentence, exit 1) and what was live stays. An app live already whose page does not compile with the computer's Atelier (one moved from an older host, say) says the sentence when its process starts (`atelier logs` shows it) and serves no page, while its API keeps answering. Any other package (`import { format } from 'date-fns'`): copy what you need into the module's folder and import it by a relative path.
+A local instance prints it (`! build failed for /modules/global/<module>/frontend.js: …`) and answers the file `500` with it, so the frame shows `global/<module> · failed to load` with the browser's error; `atelier package` and `atelier update` refuse the cut; a push of it to a host is refused at the build (a `remote:` line says `build failed:` with the sentence, exit 1) and what was live stays. If a live app's page ever does not compile when its process starts, the process says the sentence (`atelier logs` shows it) and serves no page, while its API keeps answering. Any other package (`import { format } from 'date-fns'`): copy what you need into the module's folder and import it by a relative path.
 
 The full contract — `ctx`, the real-time WebSocket, `ctx.module(id)` slots, hot-reload teardown, the chrome slot, `@atelier/kit`, workspaces, and `atelier.config.json` — is in the [documentation](#documentation).
 
 ## Each module apart: a process, a frame, a declaration
 
-`atelier start` (or a bare `atelier`) runs the instance in this folder. For each module it starts the backend as its own node process, builds the frontend, and serves the chrome, which shows every module in a frame on its own origin. Saving a file rebuilds and reloads that module alone. A module that crashes or loops takes down its own process and nothing else.
+`atelier start` (or a bare `atelier`) runs the instance in this folder (run in a module's folder, the folder above it). For each module it starts the backend as its own node process, builds the frontend, and serves the chrome, which shows every module in a frame on its own origin. Saving a file rebuilds and reloads that module alone. A module that crashes or loops takes down its own process and nothing else.
 
 - **A process per backend.** Every `backend.js` runs in its own node process. A crash or a loop ends that process: one line in the log, the module's lane answers 500 with the error, a fresh process after 1 s, 2 s, 4 s … at most 30 s. The others keep running. Modules share no memory.
 - **A frame on its own origin.** Every module is shown in an iframe on `http://<id>.localhost:<port>`, where the shell serves that module and nothing of itself. The module cannot read the page, the sidebar or another module. A small bridge carries the route, the title, the theme, ⌘K, Esc and "dim for a modal".
@@ -520,7 +520,7 @@ One line per command: what it does, and whether it works inside a sandbox, in th
 
 | Command | What it does | Inside a sandbox |
 |---|---|---|
-| `atelier` / `atelier start [--port n]` | runs the instance in this folder (port 1844 unless told) | not a host verb |
+| `atelier` / `atelier start [--port n]` | runs the instance in this folder, or the folder above a module's or a workspace's ([Quickstart](#quickstart)); port 1844 unless told | not a host verb |
 | `atelier <module> [--port n]` | runs one module of this folder alone (`<workspace>/<module>` for a workspace's) | not a host verb |
 | `atelier login [--host <url>] [--no-browser] [--plain]` | signs this machine in to a host: approve the code on `<host>/activate` | not for a sandbox: the verbs that work there never read a login |
 | `atelier whoami [--grants] [--sessions] [--host <url>]` | who this machine acts as, on which host | machine only (exit 3) |
@@ -570,7 +570,7 @@ A computer on a host runs an agent's programs in a sandbox, with `ATELIER_SOCKET
 
 - **Through the computer, on the sandbox's grant:** `push` (its first line has no `· live now`: there is no session to read the record with; the `remote:` lines and the exit codes are as on a machine); `logs`, `ps`, `restart`; `run` (the command gets no input and no terminal); `config` and `config unset`; `data pull` and `data push` (the snapshot passes as a file in your folder); `agent`, `agent new <name>` and `agent primary <name>` on the workspace the sandbox is in (naming another is refused, exit 2), and `agent new` there shares the agent with no chat. The computer answers them only for the apps it runs itself ([docs/CLI.md](docs/CLI.md#the-maintain-verbs-the-agents-and-the-files)). A refusal on the socket exits by its status, as the host's does.
 - **Which host.** The computer reads the remote's two words, `<computer>/<app>`, and pushes to the host it runs under, never the address the remote names; the computer word must be its own (another: `from a sandbox, only the apps of this computer (<token>) for now`, exit 1). So a push's first line says `→ k1 at http://atelier`: that address is the form `create` and the clone tool write, and nothing reads it.
-- **Machine only:** `whoami`, `computers`, `remote`, `releases`, `attach` and `agent attach` answer `not signed in at <host> · atelier login` (exit 3); `logout` says `not signed in at <host>` (exit 0). In place of `releases`: `git log` in the app's folder lists the commits to go back to, `atelier ps` says which one is live, and going back is `atelier push atelier <commit>`. In place of `computers` and `remote`: `create` finds the computer itself.
+- **Machine only:** `whoami`, `computers`, `remote`, `releases`, `attach` and `agent attach` answer `not signed in at <host> · atelier login` (exit 3); `logout` says `not signed in at <host>` (exit 0). The verbs that work in a sandbox never read a login there, so signing a sandbox in gives them nothing. In place of `releases`: `git log` in the app's folder lists the commits to go back to, `atelier ps` says which one is live, and going back is `atelier push atelier <commit>`. In place of `computers` and `remote`: `create` finds the computer itself.
 - **Not in a sandbox, refused at once with nothing asked, and what instead:**
   - `clone` (exit 2: `inside a sandbox the clone tool clones an app: the computer holds the token`): the agent's clone tool, `mcp__atelier__clone`, called with the app's label, `{ "module": "reading-list" }`, puts the app's code at `~/files/apps/reading-list`, at the commit live now, with its remote `atelier` set. It clones an app of this computer that is in the chat's sidebar, or one the sandbox looks after, and only the chat's primary agent calls it. To push it after, the sandbox must look after the app: the `maintain` tool, `mcp__atelier__maintain`, on the word of a person's message in the chat.
   - `catalog`, `catalog add` and `install` (exit 1: `inside a sandbox there is no session: the catalog is a machine's`): a person signed in on a machine does these.
@@ -585,7 +585,7 @@ $ cd ~/files/apps
 $ atelier create tally
 app folder tally/ made · remote atelier → k1, this computer · nothing is on k1 yet: cd tally && atelier push makes it live
 $ cd tally
-$ atelier start --port 4410                    # try it: http://tally.localhost:4410/global/tally, Ctrl-C to stop
+$ $EDITOR frontend.jsx backend.js              # the app itself; create committed the hello module
 $ git add . && git commit -q -m "who brought what"
 $ atelier push
 tally @ 4c1d2e3 → k1 at http://atelier
@@ -595,7 +595,7 @@ remote: -----> live: tally @ 4c1d2e3
 in your sidebar on the portal
 ```
 
-`atelier start` in the app's own folder serves the folder that holds it, so the app is at `/global/tally`. The first push is the computer's to accept, and it accepts only: from the primary agent of the chat the computer serves (any other: `only a chat's primary agent pushes`); from a git repository under the sandbox's home (`~/files/apps/<app>` is where the computer looks for one by its name); for an app whose label is a new app's, lower-case letters, digits and dashes, at most 40, not the name of a page of the portal. Once live, the sandbox looks after the app and it is in the sidebar of the chat the computer serves. A `create` that cannot ask the computer makes the folder and says why no remote is set (exit 0).
+To try it before the push, `atelier start --port 4410` in the app's folder serves the folder that holds it, so the app is at `http://tally.localhost:4410/global/tally` and its routes under `http://127.0.0.1:4410/api/global/tally/`; it runs until it is stopped (Ctrl-C, or its process ended), so an agent starts it in the background and stops it after. The first push is the computer's to accept, and it accepts only: from the primary agent of the chat the computer serves (any other: `only a chat's primary agent pushes`); from a git repository under the sandbox's home (`~/files/apps/<app>` is where the computer looks for one by its name); for an app whose label is a new app's, lower-case letters, digits and dashes, at most 40, not the name of a page of the portal. Once live, the sandbox looks after the app and it is in the sidebar of the chat the computer serves. A `create` that cannot ask the computer makes the folder and says why no remote is set (exit 0).
 
 ## Exit codes and where each line prints
 
