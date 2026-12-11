@@ -1,0 +1,132 @@
+// A host's shell hands a person signed in at it the host's own copy of this package, and the copy's version and commit,
+// from the folder the setting cliPackage names; nobody gets the refusal every path of the shell's own gives, never the
+// file; a host that holds no copy answers 404 with one sentence and runs as it did. Run against the real shell.
+import { test, after } from 'node:test'
+import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { startServer } from './helpers.js'
+import { read } from './ours.js'
+import { CLI_PATH, CLI_PACKAGE_FILE, CLI_PACKAGE_PATH, CLI_VERSION_PATH, CLI_FACTS_FILE, NO_COPY } from '../cli-package.js'
+import { MODULE_ID } from '../router.js'
+import { isSpecialDir, isWorkspaceDir } from '../discovery.js'
+
+const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-cli-package-'))
+const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-cli-package-root-'))
+const PACKAGE = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-cli-package-copy-'))
+const put = (base) => (rel, body) => { fs.mkdirSync(path.dirname(path.join(base, rel)), { recursive: true }); fs.writeFileSync(path.join(base, rel), body); return path.join(base, rel) }
+const host = put(DIR), root = put(ROOT), copy = put(PACKAGE)
+
+const FIRST_WORD = CLI_PATH.split('/')[1]
+host('pages/home.jsx', 'export default () => null\n')
+host('pages/signin.jsx', 'export default () => null\n')
+const FILE = host('host.js', `export function person(req) {
+  const said = /who=alex/.test(req.headers.cookie || '') || req.headers.authorization === 'Session alex-session'
+  return said ? { person: 'alex', name: 'Alex' } : null
+}
+export function sidebar() { return [{ workspace: '${FIRST_WORD}', name: 'Taken' }, { id: '${FIRST_WORD}', name: 'Taken', origin: 'http://x.localhost' }, { workspace: 'cli', name: 'Cli' }] }
+export const pages = { '/': { title: 'Home', file: './pages/home.jsx' }, signIn: { title: 'Sign in', file: './pages/signin.jsx' } }\n`)
+root('skin/frontend.jsx', `export const meta = { name: 'Skin', isChrome: true }\nexport function chrome() { return null }\n`)
+root(`${FIRST_WORD}/frontend.jsx`, 'export default function M() { return null }\n')
+root(`$${FIRST_WORD}/cli/frontend.jsx`, 'export default function M() { return null }\n')
+
+const BYTES = crypto.randomBytes(3 * 1024 * 1024)
+const FACTS = { version: '0.22.0', commit: '0123456789abcdef0123456789abcdef01234567' }
+const TGZ = copy(CLI_PACKAGE_FILE, BYTES)
+const FACTS_AT = copy(CLI_FACTS_FILE, JSON.stringify(FACTS))
+
+const served = await startServer(ROOT, { ATELIER_HOSTED: FILE, ATELIER_CLI_PACKAGE: PACKAGE })
+const bare = await startServer(ROOT, { ATELIER_HOSTED: FILE })
+after(async () => { await served.stop(); await bare.stop(); for (const d of [DIR, ROOT, PACKAGE]) fs.rmSync(d, { recursive: true, force: true }) })
+
+const BROWSER = { cookie: 'who=alex', accept: 'text/html', 'accept-encoding': 'gzip' }
+const CLI = { authorization: 'Session alex-session' }
+const ask = (server, p, headers = {}, method = 'GET') => fetch(server.base + p, { method, headers })
+const answer = async (r) => ({ status: r.status, type: r.headers.get('content-type'), body: await r.text() })
+
+test('a person signed in by the browser gets the host\'s package file as application/gzip saved as atelier.tgz, byte for byte, its length said, never compressed again', async () => {
+  const r = await ask(served, CLI_PACKAGE_PATH, BROWSER)
+  assert.equal(r.status, 200)
+  assert.equal(r.headers.get('content-type'), 'application/gzip')
+  assert.equal(r.headers.get('content-disposition'), `attachment; filename="${CLI_PACKAGE_FILE}"`)
+  assert.equal(r.headers.get('content-length'), String(BYTES.length))
+  assert.equal(r.headers.get('content-encoding'), null)
+  assert.equal(r.headers.get('cache-control'), 'no-store')
+  assert.ok(Buffer.from(await r.arrayBuffer()).equals(BYTES))
+})
+
+test('a person signed in by the CLI\'s session header gets the same file, and a HEAD its headers alone', async () => {
+  const r = await ask(served, CLI_PACKAGE_PATH, CLI)
+  assert.equal(r.status, 200)
+  assert.ok(Buffer.from(await r.arrayBuffer()).equals(BYTES))
+  const head = await ask(served, CLI_PACKAGE_PATH, CLI, 'HEAD')
+  assert.equal(head.status, 200)
+  assert.equal(head.headers.get('content-length'), String(BYTES.length))
+  assert.equal((await head.arrayBuffer()).byteLength, 0)
+})
+
+test('a person signed in gets the copy\'s version and commit, and nothing more, at the version path', async () => {
+  for (const headers of [BROWSER, CLI]) {
+    const r = await ask(served, CLI_VERSION_PATH, headers)
+    assert.equal(r.status, 200)
+    assert.match(r.headers.get('content-type'), /^application\/json\b/)
+    assert.deepEqual(await r.json(), FACTS)
+  }
+})
+
+test('nobody gets the answer every path of the shell\'s own gives nobody, never the file nor its version, with or without a copy on the host', async () => {
+  for (const server of [served, bare]) {
+    const refusal = await answer(await ask(server, '/_atelier/whoami'))
+    assert.equal(refusal.status, 401)
+    for (const p of [CLI_PACKAGE_PATH, CLI_VERSION_PATH]) {
+      for (const headers of [{}, { accept: 'text/html' }, { cookie: 'who=sam' }, { authorization: 'Session sam-session' }]) {
+        assert.deepEqual(await answer(await ask(server, p, headers)), refusal, `${p} ${JSON.stringify(headers)}`)
+      }
+    }
+  }
+})
+
+test('a host whose shell names no copy answers both paths 404 with one sentence, and its pages as before', async () => {
+  for (const p of [CLI_PACKAGE_PATH, CLI_VERSION_PATH]) {
+    for (const headers of [BROWSER, CLI]) assert.deepEqual(await answer(await ask(bare, p, headers)), { status: 404, type: 'text/plain; charset=utf-8', body: NO_COPY })
+  }
+  assert.equal((await ask(bare, '/global/', BROWSER)).status, 200)
+  assert.equal((await ask(bare, '/global/', { accept: 'text/html' })).status, 401)
+})
+
+test('a copy is the package file and its facts read at each request: either gone or the facts unreadable, both paths answer the 404 sentence', async () => {
+  try {
+    fs.rmSync(TGZ)
+    for (const p of [CLI_PACKAGE_PATH, CLI_VERSION_PATH]) assert.deepEqual(await answer(await ask(served, p, CLI)), { status: 404, type: 'text/plain; charset=utf-8', body: NO_COPY })
+    fs.writeFileSync(TGZ, BYTES)
+    for (const facts of ['{ "version": "0.22.0" }', 'not json']) {
+      fs.writeFileSync(FACTS_AT, facts)
+      for (const p of [CLI_PACKAGE_PATH, CLI_VERSION_PATH]) assert.deepEqual(await answer(await ask(served, p, CLI)), { status: 404, type: 'text/plain; charset=utf-8', body: NO_COPY })
+    }
+  } finally {
+    fs.writeFileSync(TGZ, BYTES)
+    fs.writeFileSync(FACTS_AT, JSON.stringify(FACTS))
+  }
+  assert.equal((await ask(served, CLI_PACKAGE_PATH, CLI)).status, 200)
+})
+
+test('the copy\'s first word is no name a workspace or an app can take: the shell\'s name rule refuses it, and a host\'s or a folder\'s by that name does not hide the file', async () => {
+  assert.equal(CLI_PACKAGE_PATH, '/_atelier/cli/atelier.tgz')
+  assert.equal(CLI_VERSION_PATH, '/_atelier/cli/version')
+  assert.equal(MODULE_ID.test(FIRST_WORD), false)
+  assert.equal(isSpecialDir(FIRST_WORD), true)
+  assert.equal(isWorkspaceDir(`$${FIRST_WORD}`), false)
+  const doc = await (await ask(served, '/global/', BROWSER)).text()
+  const { user } = JSON.parse(/window\.__ATELIER__ = (\{.*?\});<\/script>/.exec(doc)[1])
+  const names = user.workspaces.flatMap((w) => [w.id, ...w.modules.map((m) => m.id)])
+  assert.ok(names.includes('cli'))
+  assert.equal(names.includes(FIRST_WORD), false)
+  assert.equal((await ask(served, CLI_PACKAGE_PATH, BROWSER)).status, 200)
+})
+
+test('docs/CLI.md names the two paths as cli-package.js says them, and the 404 sentence', () => {
+  const doc = read('docs/CLI.md')
+  for (const said of [`GET ${CLI_PACKAGE_PATH}`, `GET ${CLI_VERSION_PATH}`, `404 ${NO_COPY}`]) assert.ok(doc.includes(said), said)
+})

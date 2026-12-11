@@ -65,6 +65,7 @@
     "frame.jsx",
     "frames.js",
     "hosted.js",
+    "cli-package.js",
     "ws-bridge.js",
     "module-json.js",
     "build.js",

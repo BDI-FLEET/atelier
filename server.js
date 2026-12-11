@@ -53,6 +53,7 @@ import { resolveModuleChrome, missingChrome } from './chrome-resolve.js';
 import { declaredMeta } from './module-json.js';
 import { createFrames } from './frames.js';
 import { loadHost } from './hosted.js';
+import { serveCliPackage } from './cli-package.js';
 import { createBackendProcs } from './backend-procs.js';
 import { createRouter, bodyOf } from './router.js';
 import {
@@ -122,6 +123,8 @@ const REVALIDATE_MS = Number(envOr('ATELIER_REVALIDATE_MS', 'revalidateMs', 3000
 const FRAME_DOMAIN = envOr('ATELIER_FRAME_DOMAIN', 'frameDomain', null);
 // The host switch: a JS file the host names (hosted.js); unset: a plain instance.
 const HOSTED = envOr('ATELIER_HOSTED', 'hosted', null);
+// The host's own copy of this package, handed to a person signed in (cli-package.js): a folder; unset, no copy.
+const CLI_PACKAGE = resolvePathEntry(envOr('ATELIER_CLI_PACKAGE', 'cliPackage', null), ROOT);
 
 // Publish the resolved port/host/baseUrl so modules (and processes they spawn)
 // read the same values. HOST lets a module's sidecar listener follow the
@@ -2299,6 +2302,8 @@ const server = http.createServer(async (req, res) => {
     }));
     return;
   }
+
+  if (await serveCliPackage(req, res, url.pathname, CLI_PACKAGE)) return;
 
   // Client-error ingest (observe only) — the browser reporter in client.jsx
   // POSTs uncaught errors / unhandled rejections here; the shell stores
