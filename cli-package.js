@@ -5,7 +5,8 @@
  *
  * The copy is a folder the shell's setting `cliPackage` (ATELIER_CLI_PACKAGE) names, holding CLI_PACKAGE_FILE beside
  * CLI_FACTS_FILE, both read at each request. A folder that holds no whole copy, or no setting, is no copy: both
- * addresses answer 404 with NO_COPY. server.js answers them behind its gate, so nobody gets its refusal, never the file.
+ * addresses answer 404 with NO_COPY. server.js answers them behind its gate, so nobody gets its refusal; and only to a
+ * person a gate named, so a shell no gate signs anyone in to, and a guest, get 401 and never the file.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -40,14 +41,19 @@ async function copyIn(dir) {
 }
 
 /**
- * A GET or a HEAD of either address, answered from the copy in `dir`: the package file streamed, or its { version,
- * commit }, or NO_COPY. → true when it answered; any other request is not the copy's.
+ * A GET or a HEAD of either address, answered from the copy in `dir` to a person `signedIn`: the package file streamed,
+ * or its { version, commit }, or NO_COPY; to anyone else 401. → true when it answered; any other request is not the copy's.
  */
-export async function serveCliPackage(req, res, pathname, dir) {
+export async function serveCliPackage(req, res, pathname, { dir, signedIn }) {
   if (pathname !== CLI_PACKAGE_PATH && pathname !== CLI_VERSION_PATH) return false;
   if (req.method !== 'GET' && req.method !== 'HEAD') return false;
-  const copy = await copyIn(dir);
   const headers = { 'Cache-Control': 'no-store' };
+  if (!signedIn) {
+    res.writeHead(401, { ...headers, 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('not signed in');
+    return true;
+  }
+  const copy = await copyIn(dir);
   if (!copy) {
     res.writeHead(404, { ...headers, 'Content-Type': 'text/plain; charset=utf-8' });
     res.end(NO_COPY);

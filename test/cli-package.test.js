@@ -37,9 +37,19 @@ const FACTS = { version: '0.22.0', commit: '0123456789abcdef0123456789abcdef0123
 const TGZ = copy(CLI_PACKAGE_FILE, BYTES)
 const FACTS_AT = copy(CLI_FACTS_FILE, JSON.stringify(FACTS))
 
+const GATED = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-cli-package-gated-'))
+put(GATED)('gate/backend.js', `export default {
+  async authenticate(req) { return req.headers['x-test-user'] === 'alex' ? { id: 'alex', name: 'Alex', workspaces: [] } : { id: 'guest', anonymous: true, workspaces: [] } },
+  async handleUnauth(req, res) { res.writeHead(401); res.end() },
+  mountRoutes() {},
+}\n`)
+
 const served = await startServer(ROOT, { ATELIER_HOSTED: FILE, ATELIER_CLI_PACKAGE: PACKAGE })
 const bare = await startServer(ROOT, { ATELIER_HOSTED: FILE })
-after(async () => { await served.stop(); await bare.stop(); for (const d of [DIR, ROOT, PACKAGE]) fs.rmSync(d, { recursive: true, force: true }) })
+const ungated = await startServer(GATED, { ATELIER_CLI_PACKAGE: PACKAGE })
+const gated = await startServer(GATED, { ATELIER_CLI_PACKAGE: PACKAGE, ATELIER_AUTH: 'gate' })
+const SERVERS = [served, bare, ungated, gated]
+after(async () => { for (const s of SERVERS) await s.stop(); for (const d of [DIR, ROOT, PACKAGE, GATED]) fs.rmSync(d, { recursive: true, force: true }) })
 
 const BROWSER = { cookie: 'who=alex', accept: 'text/html', 'accept-encoding': 'gzip' }
 const CLI = { authorization: 'Session alex-session' }
@@ -86,6 +96,17 @@ test('nobody gets the answer every path of the shell\'s own gives nobody, never 
       }
     }
   }
+})
+
+test('no path is open: a shell no gate signs anyone in to, and an auth module\'s guest, get 401 not signed in and never the file, a person the auth module names gets it', async () => {
+  const refused = { status: 401, type: 'text/plain; charset=utf-8', body: 'not signed in' }
+  for (const p of [CLI_PACKAGE_PATH, CLI_VERSION_PATH]) {
+    assert.deepEqual(await answer(await ask(ungated, p)), refused, `ungated ${p}`)
+    assert.deepEqual(await answer(await ask(gated, p)), refused, `guest ${p}`)
+  }
+  const r = await ask(gated, CLI_PACKAGE_PATH, { 'x-test-user': 'alex' })
+  assert.equal(r.status, 200)
+  assert.ok(Buffer.from(await r.arrayBuffer()).equals(BYTES))
 })
 
 test('a host whose shell names no copy answers both paths 404 with one sentence, and its pages as before', async () => {

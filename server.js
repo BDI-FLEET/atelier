@@ -2303,7 +2303,10 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  if (await serveCliPackage(req, res, url.pathname, CLI_PACKAGE)) return;
+  // The host's own copy of this package, to a person a gate named: the host's person() or the auth module's, never the
+  // default of a shell no gate signs anyone in to, nor a guest.
+  const signedIn = Boolean((host?.person || findAuthModule()) && !apiUser.anonymous);
+  if (await serveCliPackage(req, res, url.pathname, { dir: CLI_PACKAGE, signedIn })) return;
 
   // Client-error ingest (observe only) — the browser reporter in client.jsx
   // POSTs uncaught errors / unhandled rejections here; the shell stores
