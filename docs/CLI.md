@@ -22,6 +22,7 @@ several hosts and none chosen it names them and exits 2 before anything is asked
 - `POST /api/push/token { computer, module }` (session header) → `201 { token, expires, url }` where `url` is the git remote URL to push to (e.g. `http://127.0.0.1:4350/git/<computer>/<module>.git`); the token is good for one push, one module, five minutes. `403 { error }` when the grant (maintain) is missing — the error names the grant. `401` not signed in. A module the computer does not run is made by its first push: the token is minted for a member of a chat that computer serves, the receiver creates the repository and reads the module's name from the pushed `module.json`, and once live the pusher maintains it and it is in the sidebar of the computer's chat; the CLI does nothing different (`atelier create` → `atelier push`).
 - The git push goes to `url` over HTTP with the token as the password (user `atelier`), passed WITHOUT touching the user's git credential store, by a one-off `GIT_ASKPASS` helper (below) that never writes the token to disk or to the shell history. The receiver's hook prints its lines on git's sideband; git shows them as `remote: …`; the CLI passes git's output through unchanged (so `remote: -----> …` appears as the receiver printed it) and maps the result to the exit codes: 0 when git succeeded AND the last remote line is `-----> live: <module> @ <commit>`; 1 otherwise (the receiver refuses by exiting non-zero in the hook, nothing half-done); the CLI adds one final line of its own: `in your sidebar on the portal` on success, or nothing.
 - `POST /api/clone/token { computer, module }` (session header) → `201 { token, expires, url }`, the push token's read side for `atelier clone`: the same `url`, read with git's `git-upload-pack` on the token as the password (user `atelier`); the token is good for one app, five minutes, as many requests as a clone or a fetch makes, and the receiver checks the grant again at each. Minted on the same grant as a push token (maintain); `403 { error }` names it, `401` not signed in. No first clone: an app the computer does not run is just missing.
+- `GET /_atelier/cli/atelier.tgz` (session header, or the portal's own cookie in a browser) → `200` the host's own copy of this package, packed from the Atelier its computers run: `application/gzip`, saved as `atelier.tgz`, which `npm install -g` installs. `GET /_atelier/cli/version` (the same) → `200 { version, commit }`, that copy's version and the commit it was packed from: two copies can carry one version, never one commit. Both are answered by the shell behind the host, not by a route of the portal, under the shell's own first word `_atelier`, which no workspace, company or app can take (a label never begins with `_`). Not signed in: `401 not signed in`, as every path of the shell's own. A host that holds no copy answers both `404 this host holds no copy of the atelier command`.
 - `GET /api/releases?computer=&module=` (session header) → `{ releases: [{ commit, at, by, from, live, op?, what? }] }` for `atelier releases` (`from`: the machine or the computer/sandbox it was pushed from), and for the line `atelier push` says before it pushes: the push entry with `live: true` is the commit live now. A push reads it and goes on whatever it answers. An entry with `op` is not a push but a restart, a config change, a data push or a data restore from the host's record: `what` its words (`config 2 keys set`, `data restore <id> (48.0 MB)`), `commit` the one live then.
 
 ## What the CLI does with it, and what the receiver must know
@@ -258,6 +259,17 @@ own instance, which the CLI does not do: they say so, and how to name an app, an
 
 What a person does with these verbs, told here for the README, which keeps one line each in its table of every
 command. What each asks of a host is above.
+
+### Getting the command from the host
+
+The host hands out its own copy, the one that matches it: on the portal, Profile › Command line, Download. Then:
+
+```sh
+npm install -g ~/Downloads/atelier.tgz         # puts atelier on your PATH: Node 24 or newer, its dependencies from the npm registry
+atelier login --host https://atelier.example   # the portal's address
+```
+
+To update it, download it again and run the line on the file you just downloaded: a browser that still holds the first one names the second `atelier (1).tgz`. A host that holds no copy says `this host holds no copy of the atelier command`; the command then comes from a checkout of this repository, `npm install` and `npm install -g .` in it.
 
 ### Signing in: the page, and with a number in dev
 
