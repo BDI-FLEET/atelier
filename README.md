@@ -58,17 +58,23 @@ The words this README uses, each for one thing:
 
 ## A first session on a host
 
-**What you need:** Node 24 or newer, git, and `tar` (the `data` verbs use it); the host's address (below, `https://atelier.example`); and an account on its portal, the host's web page where a person signs in. An agent with no browser needs a person who has that account to approve its sign-in (step 2). The address of this repository comes from whoever gave you this README.
+**What you need:** Node 24 or newer, git, and `tar` (the `data` verbs use it); the host's address (below, `https://atelier.example`); and an account on its portal, the host's web page where a person signs in. An agent with no browser needs a person who has that account to approve its sign-in (step 2).
 
-**1 · Get the command.** `atelier` is the command this package installs. From a checkout of this repository:
+**1 · Get the command.** `atelier` is the command this package installs. The host hands out its own copy, the one that matches it: on its portal, Profile › Command line, Download. Then:
+
+```sh
+npm install -g ~/Downloads/atelier.tgz     # puts atelier on your PATH; its dependencies come from the npm registry
+atelier help                               # every verb this copy knows
+```
+
+To update it, download it again and install the file you just downloaded (a browser that still holds the first one names the second `atelier (1).tgz`). A host that holds no copy says `this host holds no copy of the atelier command` ([Getting the command from the host](docs/CLI.md#getting-the-command-from-the-host)); then from a checkout of this repository, whose address comes from whoever gave you this README:
 
 ```sh
 npm install              # in the checkout
 npm install -g .         # puts atelier on your PATH; or run node <checkout>/cli.js <verb> without it
-atelier help             # every verb this copy knows
 ```
 
-The package on npm, `@pa1nd/atelier`, installs the same command, but whether its published copy carries the host verbs is not established here: a checkout is the sure way. Any copy's `atelier help` lists the verbs it has; the host verbs (`push`, `clone`, `catalog`, …) must be among them.
+The package on npm, `@pa1nd/atelier`, installs the same command, but whether its published copy carries the host verbs is not established here. Any copy's `atelier help` lists the verbs it has; the host verbs (`push`, `clone`, `catalog`, …) must be among them.
 
 **2 · Sign in at the host.** Name the host the first time; which host each verb acts on after that is one rule, [Signing in to a host](#signing-in-to-a-host):
 
