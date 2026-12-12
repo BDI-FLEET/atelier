@@ -41,6 +41,7 @@ function world() {
   fs.symlinkSync(path.join(inv, 'a.pdf'), path.join(inv, 'link-file'))
   fs.symlinkSync(outside, path.join(inv, 'link-out'))
   fs.symlinkSync(path.join(home, 'Library', 'Mail'), path.join(home, 'Documents', 'mail'))
+  fs.symlinkSync(home, path.join(home, 'Documents', 'up'))
   return { top, home, inv, outside, config: path.join(top, 'config'), ctx: { system: 'darwin', home } }
 }
 
@@ -111,6 +112,7 @@ test('nothing is reached outside a folder allowed: another folder, a hidden name
     const mail = 'Documents/mail', neverMail = NEVER_SAID.apps(mail)
     assert.equal(askedFolder(mail, w.ctx).refused, neverMail, 'an ask for a folder whose real place is in Library is refused with the real home folder, said as asked')
     assert.equal(reach(mail, [mail], w.ctx).refused, neverMail, 'and a read of it, were it ever allowed')
+    assert.equal(reach('Documents/up/Documents', ['Documents/up'], w.ctx).refused, NEVER_SAID.wide('Documents/up/Documents'), 'a folder inside one whose real place is the home folder, too wide, were it ever allowed')
     assert.equal(askedFolder('Documents/none', w.ctx).refused, FOLDER_SAYS.notThere('Documents/none'))
     assert.equal(askedFolder(FOLDER, w.ctx).real, w.inv)
   } finally { fs.rmSync(w.top, { recursive: true, force: true }) }

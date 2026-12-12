@@ -1,12 +1,13 @@
 /* atelier connect · the one way the program on a machine reads a folder: only one she allowed, only to read.
  *
  * A folder is named in its one form (machine.js folderPath): from the home folder, from the root or from a disk. Every
- * read goes through `reach`: the path must lie in an allowed folder by its names; no name of it below that folder may
- * begin with a dot; the allowed folder is resolved (its links followed) and checked again against the places no press
- * allows, with the real home folder; every name below it is looked at without following it, and a link refuses the
- * whole path; the path resolved must still be inside the allowed folder resolved, and is checked once more. What a look,
- * a count or a copy lists leaves out a name beginning with a dot, a link (never followed), anything but a plain file or
- * folder, and a file of a kind never copied. A file is opened without following a link and must be the file looked at.
+ * read goes through `reach`: the path must lie in an allowed folder by its names; no name of it may begin with a dot (a
+ * hidden name is a place no press allows); the allowed folder is resolved (its links followed) and checked again
+ * against the places no press allows, with the real home folder; every name below it is looked at without following
+ * it, and a link refuses the whole path; the path resolved must still be inside the allowed folder resolved, and is
+ * checked once more. What a look, a count or a copy lists leaves out a name beginning with a dot, a link (never
+ * followed), anything but a plain file or folder, and a file of a kind never copied. A file is opened without following
+ * a link and must be the file looked at.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -74,7 +75,7 @@ export function reach(wanted, allowed, ctx) {
   const at = allowed.find((a) => { const an = namesIn(a); return an.length <= names.length && an.every((n, i) => n === names[i]); });
   if (at === undefined) return { refused: FOLDER_SAYS.notAllowed(form) };
   const rel = names.slice(namesIn(at).length);
-  const why = rel.some((n) => n.startsWith('.')) ? 'hidden' : neverAllowed(form, ctx.system, folderPath(ctx.home) ?? undefined);
+  const why = neverAllowed(form, ctx.system, folderPath(ctx.home) ?? undefined);
   if (why) return { refused: NEVER_SAID[why](form) };
   const root = realOrNull(diskPath(at, ctx.home));
   if (!root || !fs.statSync(root).isDirectory()) return { refused: FOLDER_SAYS.notThere(at) };
