@@ -136,22 +136,23 @@ test('a copy lists only plain files and gives bytes only of a file it listed, an
 })
 
 /* One run of the line against a stand-in host, in a home and a config folder of its own; the machine's id the fixture's. */
-async function line(w, { key = FIXTURE.publicKey, settings = {}, clock = { at: AT + 30_000 }, seedMachine = true, expires = '2027-01-11T10:00:00.000Z', signedOut = false } = {}) {
+async function line(w, { key = FIXTURE.publicKey, settings = {}, clock = { at: AT + 30_000 }, seedMachine = true, expires = '2027-01-11T10:00:00.000Z', signedOut = false, early = false, takeKey = false } = {}) {
   process.env.XDG_CONFIG_HOME = w.config
   const host = await machineHost({ key })
   if (seedMachine) {
     fs.mkdirSync(path.join(w.config, 'atelier'), { recursive: true })
     const file = path.join(w.config, 'atelier', 'machine.json')
     const kept = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {}
-    for (const h of Object.keys(kept)) kept[host.url] ??= kept[h]
+    if (w.lastHost) kept[host.url] = kept[w.lastHost]
     kept[host.url] = { ...kept[host.url], machine: MACHINE }
+    w.lastHost = host.url
     fs.writeFileSync(file, JSON.stringify(kept))
   }
   if (signedOut) host.signOut()
   const said = [], ac = new AbortController()
   const done = holdLine({ host: host.url, session: SESSION, expires, person: PERSON, name: 'Ana\'s MacBook', system: 'darwin', home: w.home,
-    say: (t) => said.push(t), signal: ac.signal, now: () => clock.at, settings: { retryFirstMs: 10, retryMaxMs: 40, watchMs: 20, ...settings } })
-  if (signedOut) return { host, said, done }
+    say: (t) => said.push(t), signal: ac.signal, now: () => clock.at, takeKey, settings: { retryFirstMs: 10, retryMaxMs: 40, watchMs: 20, ...settings } })
+  if (signedOut || early) return { host, said, done, abort: () => ac.abort() }
   await host.open()
   host.join()
   const joined = await host.send({ joined: { agent: 'Bayard', pageEntries: 50, folderEntries: 1000 } })
@@ -272,7 +273,7 @@ test('a line the host refuses for a session that ended stops by itself before an
   const idle = await line(w, { signedOut: true })
   try {
     assert.deepEqual(await within(idle.done, 'the end of the line'), { code: 3, why: LINE_SAYS.signedOut(idle.host.url) })
-  } finally { await idle.host.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
+  } finally { idle.abort(); await idle.done; await idle.host.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
 test('a line closed because another of the same sign-in opened ends this run and is not opened again, so two runs never knock each other off', async () => {
@@ -314,7 +315,7 @@ test('a session the host no longer takes ends the line by itself, saying to sign
   } finally { await l.host.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
-test('with no key from the host the machine reads nothing and stops, a session ended at the key stops it, and a new sign-in given another key is said', async () => {
+test('with no key from the host the machine reads nothing and stops, and a session ended at the key stops it', async () => {
   const w = world()
   process.env.XDG_CONFIG_HOME = path.join(w.top, 'config-of-the-stops')
   const run = (host) => holdLine({ host: host.url, session: SESSION, expires: '2027-01-11T10:00:00.000Z', person: PERSON, name: 'Ana\'s MacBook', system: 'darwin', home: w.home,
@@ -324,14 +325,35 @@ test('with no key from the host the machine reads nothing and stops, a session e
   const out = await machineHost({ key: FIXTURE.publicKey })
   out.signOut()
   try { assert.deepEqual(await run(out), { code: 3, why: LINE_SAYS.signedOut(out.url) }) } finally { await out.close() }
-  const first = await line(w)
-  await first.stop()
-  const next = await line(w, { key: OURS_PEM, expires: '2027-01-12T10:00:00.000Z' })
+  fs.rmSync(w.top, { recursive: true, force: true })
+})
+
+test('a key other than the one kept serves nothing and obeys no word until her act on this machine, which takes it and leaves no folder allowed', async () => {
+  const w = world()
+  const always = orderOf({ args: allow({ kind: 'always' }), person: PERSON, privateKey: OURS, at: FIXTURE.order.at })
+  const first = await line(w, { key: OURS_PEM })
   try {
-    assert.equal(next.said[0], LINE_SAYS.keyChanged)
-    await asked(next.host)
-    assert.equal((await next.host.send({ word: FIXTURE.order })).refused, WORD_SAYS.unsigned, 'checked with the key of this sign-in')
-  } finally { await next.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+    await asked(first.host)
+    assert.deepEqual(await first.host.send({ word: always }), { n: 3, ok: true })
+  } finally { await first.stop() }
+  const changed = await line(w, { expires: '2027-01-12T10:00:00.000Z', early: true })
+  try {
+    assert.deepEqual(await within(changed.done, 'the end of the run'), { code: 1, why: LINE_SAYS.keyChanged })
+    assert.equal(changed.host.opened(), 0, 'no line is held, so nothing is read and no word is obeyed')
+    assert.deepEqual(changed.said, [])
+  } finally { changed.abort(); await changed.done; await changed.host.close() }
+  const again = await line(w, { expires: '2027-01-12T10:00:00.000Z', takeKey: true })
+  try {
+    assert.deepEqual(again.said.slice(0, 3), [LINE_SAYS.keyTaken, LINE_SAYS.waiting, 'Connected to Bayard. Nothing is allowed yet.'])
+    assert.equal((await again.host.send({ look: FOLDER })).refused, FOLDER_SAYS.notAllowed(FOLDER), 'an allowance under the old key is not carried over')
+    await asked(again.host)
+    assert.deepEqual(await again.host.send({ word: FIXTURE.order }), { n: 4, ok: true }, 'her answers are checked with the key she took')
+  } finally { await again.stop() }
+  const later = await line(w, { expires: '2027-01-12T10:00:00.000Z' })
+  try {
+    assert.equal(later.said.includes(LINE_SAYS.keyTaken), false, 'the key taken is kept')
+    assert.equal((await later.host.send({ look: FOLDER })).refused, FOLDER_SAYS.notAllowed(FOLDER))
+  } finally { await later.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
 test('atelier connect holds the line as the person signed in, atelier connect status says so, and atelier connect off ends it', { skip: !MACHINE_SYSTEMS.includes(process.platform) }, async () => {

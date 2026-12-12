@@ -48,6 +48,7 @@ const USAGE = `usage: atelier <verb> [args]
   atelier whoami                who this machine acts as, on which host (--sessions, --grants)
   atelier logout                sign out of a host
   atelier connect               this machine connected to your own 1:1's computer as you: your agent may ask to read a folder, you answer on your Profile page
+  atelier connect again         when the system's key changed: this computer connected again, nothing left allowed
   atelier connect status|off    connected or not, what is allowed, the last things done · off: the line ends
   atelier connect forget <folder>   a folder allowed here is allowed no more
   atelier computers             the computers you hold a grant on, and each one's apps by the label clone takes

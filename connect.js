@@ -2,6 +2,8 @@
 /* atelier connect — this machine, connected to the computer of your own 1:1, as you, signed in.
  *
  *   atelier connect [--host <url>]                  hold the quiet line here until Ctrl-C or atelier connect off
+ *   atelier connect again [--host <url>]            the same, taking the system's key the host gives now in place of
+ *                                                   the one kept: every folder allowed here is allowed no more
  *   atelier connect status [--host <url>]           connected or not, what is allowed, the last things done
  *   atelier connect off [--host <url>]              end the line a running atelier connect holds
  *   atelier connect forget <folder> [--host <url>]  a folder allowed is allowed no more
@@ -20,9 +22,9 @@ import { readState, changeEntry, allowedNow, lately, logLine, alive } from './co
 import { folderPath, notAFolder } from './machine.js';
 import { MACHINE_STATUS_LINES, MACHINE_OFF_WAIT_MS, MACHINE_WATCH_MS } from './limits.js';
 
-const SUBS = ['status', 'off', 'forget'];
+const SUBS = ['again', 'status', 'off', 'forget'];
 const SPEC = {
-  usage: 'atelier connect [--host <url>]\n       atelier connect status | off [--host <url>]\n       atelier connect forget <folder> [--host <url>]',
+  usage: 'atelier connect [again] [--host <url>]\n       atelier connect status | off [--host <url>]\n       atelier connect forget <folder> [--host <url>]',
   words: [['<folder>', 'as it is shown, from your home folder: Documents/invoices']],
   options: [HOST],
 };
@@ -84,7 +86,7 @@ const ac = new AbortController();
 for (const sig of ['SIGINT', 'SIGTERM']) process.once(sig, () => ac.abort());
 const result = await holdLine({
   host, session: entry.session, expires: entry.expires, person: entry.person?.id, name: machineName().replace(/\.local$/, ''),
-  system: process.platform, home: fs.realpathSync(os.userInfo().homedir), say, signal: ac.signal,
+  system: process.platform, home: fs.realpathSync(os.userInfo().homedir), say, signal: ac.signal, takeKey: sub === 'again',
 });
 if (result.why) fail(result.why, result.code);
 say(LINE_SAYS.disconnected);

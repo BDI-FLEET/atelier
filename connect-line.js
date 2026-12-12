@@ -55,7 +55,8 @@ export const LINE_SAYS = Object.freeze({
   unknown: 'this machine does not know that frame',
   aFile: (folder) => `${folder} is a file: a look takes a folder`,
   unreadable: (folder) => `this machine could not read ${folder}`,
-  keyChanged: 'The host gave this sign-in another key than the one this machine kept: it checks her answers with the new one from now on.',
+  keyChanged: 'The system\'s key changed since this computer was connected: nothing is read here and no answer of yours is obeyed. If you expect this, connect this computer again: atelier connect again',
+  keyTaken: 'This computer is connected again with the system\'s new key. Nothing is allowed yet.',
   noKey: (host) => `the host at ${host} gave no key to check her answers with`,
   noRoute: (host) => `the host at ${host} does not take a connected machine: it runs an older version`,
   noAnswerWhy: 'an ask says why in one line',
@@ -69,7 +70,7 @@ const iso = (ms) => new Date(ms).toISOString();
 
 /**
  * Hold the line until it is ended: `o` = { host, session, expires, person, name, system, home, say(text), signal?,
- * settings?, now? }. `home` is the real home folder, `person` the id the host signed this machine in as, `expires` its
+ * settings?, now?, takeKey? }, `takeKey` her act that takes the host's key in place of the one kept. `home` is the real home folder, `person` the id the host signed this machine in as, `expires` its
  * session's. Answers { code, why? } once the line ends for good: 0 ended here (off, or `signal`), 1 the host cannot hold
  * one, 3 signed out.
  */
@@ -101,11 +102,13 @@ export async function holdLine(o) {
   const allowed = () => allowedNow(host, person, now());
   const running = (change) => changeEntry(host, (e) => { if (e.running?.pid === process.pid) Object.assign(e.running, change); });
 
-  /* The kernel's key for this sign-in: the one kept, else the host's, kept from then on. → the key, 'dropped' when the
-   * host cannot be asked now, or the end it met. */
+  /* The kernel's key for this sign-in: the one kept, else the host's. The first key is kept as the host gives it; one
+   * other than the key kept ends the run before anything is read, and is taken only on her act on this machine
+   * (`takeKey`, atelier connect again), which leaves no folder allowed. → the key, 'dropped' when the host cannot be
+   * asked now, or the end it met. */
   async function kernelKey() {
     const kept = readState()[host] ?? {}, keyFor = `${person} ${o.expires}`;
-    let pem = kept.key && kept.keyFor === keyFor ? kept.key : null;
+    let pem = !o.takeKey && kept.key && kept.keyFor === keyFor ? kept.key : null;
     if (!pem) {
       const r = await askHost(host, 'GET', `${MACHINES_PATH}/key`, { session });
       if (r.status === 401) return end({ code: 3, why: LINE_SAYS.signedOut(host) });
@@ -116,10 +119,11 @@ export async function holdLine(o) {
     }
     let k;
     try { k = crypto.createPublicKey(pem); } catch { return end({ code: 1, why: LINE_SAYS.noKey(host) }); }
-    if (pem !== kept.key) {
-      if (kept.key) o.say(LINE_SAYS.keyChanged);
-      changeEntry(host, (e) => { e.key = pem; e.keyFor = keyFor; });
-    } else if (kept.keyFor !== keyFor) changeEntry(host, (e) => { e.keyFor = keyFor; });
+    let same = !kept.key;
+    try { same ||= crypto.createPublicKey(kept.key).equals(k); } catch {}
+    if (!same && !o.takeKey) return end({ code: 1, why: LINE_SAYS.keyChanged });
+    changeEntry(host, (e) => { e.key = pem; e.keyFor = keyFor; if (o.takeKey) e.allowed = []; });
+    if (o.takeKey) o.say(LINE_SAYS.keyTaken);
     return k;
   }
 
