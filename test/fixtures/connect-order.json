@@ -1,0 +1,29 @@
+{
+  "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAxdM2acWVtm7tTac9qllsgoIOxz5Vv1p/Pk008RS/sZ4=\n-----END PUBLIC KEY-----\n",
+  "person": "person:7a1c3e5f9b2d4c6e",
+  "machine": "mc-3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+  "ask": "fa-5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c",
+  "folder": "Documents/invoices",
+  "order": {
+    "id": "op-0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a",
+    "kind": "op",
+    "body": "{\"op\":\"op-0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a\",\"args\":{\"verb\":\"machine-allow\",\"machine\":\"mc-3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f\",\"ask\":\"fa-5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c\",\"kind\":\"once\",\"folderDigest\":\"1a80f93db00be3b4b275b6d41fe4827f5f9580c38c9fc6760f92b980e67e56ca\"},\"person\":\"person:7a1c3e5f9b2d4c6e\",\"name\":\"Ana\",\"from\":\"portal\",\"sandbox\":\"sandbox:9e8d7c6b5a4f3e2d\",\"line\":\"computer:1a2b3c4d5e6f7a8b#owner@person:7a1c3e5f9b2d4c6e\"}",
+    "at": "2026-12-12T10:00:00.000Z",
+    "stamp": {
+      "who": "person:7a1c3e5f9b2d4c6e",
+      "from": "service:portal",
+      "in": "sandbox:9e8d7c6b5a4f3e2d",
+      "as": "persona:bayard",
+      "word": "person:7a1c3e5f9b2d4c6e",
+      "target": "computer:1a2b3c4d5e6f7a8b",
+      "at": "2026-12-12T10:00:00.000Z",
+      "expires": "2026-12-12T10:01:00.000Z",
+      "kind": "op",
+      "id": "op-0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a",
+      "parent": null,
+      "body": "a9c55e2b262c05b78e61c200e46d40cab4cf5221d236679592a0f5cb04ad948e",
+      "marks": "129f6ac2f6abaae82fd3a291890ea53471aa49051c49c092804497e269579502",
+      "sig": "27yX4oavSZSddgJ7juTuw9WqR+U0CYJJNcXQhQefhNEdAXser5Jo3WfkMDNX9XhuAYFTeqVXg7WUBYsASfmdDQ=="
+    }
+  }
+}

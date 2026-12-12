@@ -1,0 +1,96 @@
+// machine.js is the CLI's copy of the core's contract for a connected machine (contract/machine.ts and the stamp of
+// contract/stamp.ts): every value below is the contract's own, taken from its test or made by its own code, so a copy
+// that drifts from the contract is red here.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import {
+  folderPath, folderDigest, neverAllowed, neverCopied, folderRefused, notAFolder, NEVER_ALLOWED, NEVER_SAID, NEVER_COPIED_KINDS,
+  MACHINE_SYSTEMS, MACHINE_ID, FOLDER_ASK_ID, ALLOW_KINDS, MACHINE_DIDS, newMachineId, stampBytes, marksOf, signedByKernel,
+} from '../machine.js'
+import { PIECE } from '../limits.js'
+
+const FIXTURE = JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'connect-order.json'), 'utf8'))
+
+test('a folder\'s path has the contract\'s one form, and its digest is the contract\'s for the five values the core\'s test pins', () => {
+  for (const [given, form] of [['Documents/invoices', 'Documents/invoices'], ['Documents/invoices/', 'Documents/invoices'], ['./Documents//invoices', 'Documents/invoices'],
+    ['Documents/./invoices', 'Documents/invoices'], ['~/Documents/invoices', 'Documents/invoices'], ['Documents\\invoices', 'Documents/invoices'], ['Documents/Invoices', 'Documents/Invoices'],
+    ['~', '~'], ['~/', '~'], ['/', '/'], ['/Volumes/Photos/', '/Volumes/Photos'], ['C:', 'C:/'], ['C:\\Projects\\2025', 'C:/Projects/2025'], ['Documents/~', 'Documents/~'],
+    ['Cafe\u0301', 'Café'], ['Documents/.git', 'Documents/.git']]) {
+    assert.equal(folderPath(given), form, given)
+    assert.equal(folderPath(form), form, `${form} is its own form`)
+  }
+  for (const none of ['', '  ', 'Documents/../.ssh', '..', '//server/share', '\\\\server\\share', 'Documents/in\u202evoices', 'Docu\u200bments', 'Docu\u00adments', 'a\u2028b', 'a\nb', './~/Documents', './C:/x', 7])
+    assert.equal(folderPath(none), null, JSON.stringify(none))
+  const pinned = {
+    'Documents/invoices': '1a80f93db00be3b4b275b6d41fe4827f5f9580c38c9fc6760f92b980e67e56ca',
+    'Documents/Invoices': 'ee504d4a400113b801406674edfc935f725d434ee171bc55f516bbd99d191f8c',
+    '~': 'abb2e1b33ce860f67b7261f4cab7213e1ccc885a5cd25f01780aba8d2acf9bd3',
+    'C:/Photos': '2b803fb3816326594b0cf5a43f92054718fd4c58fa9f59dd32777d1a250295c2',
+    '/Volumes/Photos': 'bccdc4fdd68d9593965a688b61725e6223538166b6bf0ba6b4114ccdf8685a98',
+  }
+  for (const [folder, digest] of Object.entries(pinned)) assert.equal(folderDigest(folder), digest, folder)
+  for (const same of ['Documents/invoices/', '~/Documents/invoices', './Documents//invoices', 'Documents/./invoices', 'Documents\\invoices'])
+    assert.equal(folderDigest(same), pinned['Documents/invoices'], same)
+  assert.equal(folderDigest('Documents/../invoices'), null)
+})
+
+test('the places no press allows, the kinds never copied and the sentences of a refusal are the contract\'s, on darwin and on win32, with and without the home folder', () => {
+  assert.deepEqual(NEVER_ALLOWED, { darwin: { wide: ['/', '/Users', '/Volumes/*', '~'], apps: ['~/Library'] }, win32: { wide: ['*:/', '*:/Users', '~'], apps: ['~/AppData'] } })
+  assert.deepEqual([...MACHINE_SYSTEMS], ['darwin', 'win32'])
+  const refused = {
+    darwin: [['/', 'wide'], ['/Users', 'wide'], ['/Volumes', 'wide'], ['/Volumes/Backup', 'wide'], ['~', 'wide'], ['~/', 'wide'],
+      ['Library', 'apps'], ['library', 'apps'], ['Library/Keychains', 'apps'], ['Library/Application Support/Google/Chrome/Default', 'apps'], ['Library/Safari', 'apps'],
+      ['Library/Cookies', 'apps'], ['Library/Mail', 'apps'], ['Library/Messages', 'apps'], ['Library/Group Containers', 'apps'], ['Library/Containers', 'apps'],
+      ['Library/Application Support/1Password', 'apps'], ['.ssh', 'hidden'], ['.gnupg', 'hidden'], ['.aws', 'hidden'], ['.config', 'hidden'], ['.config/atelier', 'hidden'], ['Documents/.git', 'hidden']],
+    win32: [['C:/', 'wide'], ['D:', 'wide'], ['c:/users', 'wide'], ['~', 'wide'], ['AppData', 'apps'], ['AppData/Roaming/Mozilla/Firefox', 'apps'], ['AppData/Local/Microsoft/Credentials', 'apps'],
+      ['AppData/Local/Google/Chrome/User Data', 'apps'], ['.ssh', 'hidden']],
+  }
+  for (const [system, rows] of Object.entries(refused)) for (const [folder, why] of rows) assert.equal(neverAllowed(folder, system), why, `${system}: ${folder}`)
+  for (const folder of ['Documents', 'Documents/invoices', 'Desktop', 'Downloads/2025', 'Pictures', '/Volumes/Backup/Photos', 'Documents/Library']) assert.equal(neverAllowed(folder, 'darwin'), null, folder)
+  for (const folder of ['Documents', 'C:/Projects', 'D:/Photos/2025']) assert.equal(neverAllowed(folder, 'win32'), null, folder)
+  const users = ['', 'Users'].join('/'), home = `${users}/ana`, disk = `C:${users}/ana`
+  assert.equal(neverAllowed(home, 'darwin', home), 'wide')
+  assert.equal(neverAllowed(`${home}/Library/Mail`, 'darwin', home), 'apps')
+  assert.equal(neverAllowed(`${home}/library`.toUpperCase(), 'darwin', home), 'apps')
+  assert.equal(neverAllowed(`${home}/Documents/invoices`, 'darwin', home), null)
+  assert.equal(neverAllowed(`${home}/Library/Mail`, 'darwin'), null)
+  assert.equal(neverAllowed(`${disk}/AppData/Roaming`, 'win32', disk), 'apps')
+  assert.equal(neverAllowed('/srv', 'darwin', '/srv/ana'), 'wide')
+  assert.equal(folderRefused('Library/Mail', 'darwin'), NEVER_SAID.apps('Library/Mail'))
+  assert.equal(folderRefused('~/.ssh/', 'darwin'), NEVER_SAID.hidden('.ssh'))
+  assert.equal(folderRefused('/', 'darwin'), NEVER_SAID.wide('/'))
+  assert.equal(folderRefused('Documents/../.ssh', 'darwin'), notAFolder('Documents/../.ssh'))
+  assert.equal(folderRefused('Documents/invoices/', 'darwin'), null)
+  assert.equal(NEVER_SAID.apps('Library'), 'Library is never allowed: apps keep sign-ins, browsers, mail, messages and passwords there')
+  for (const name of ['Passwords.kdbx', 'export.1PUX', 'archive.pst', 'Outlook.ost']) assert.equal(neverCopied(name), true, name)
+  for (const name of ['invoice.pdf', 'kdbx-notes.txt', 'post.ost.txt']) assert.equal(neverCopied(name), false, name)
+  assert.deepEqual([...NEVER_COPIED_KINDS].sort(), ['.1pux', '.kdbx', '.ost', '.pst'])
+})
+
+test('the stamp\'s signed bytes, the digest of an order\'s marks, the shapes of the ids and the words of a connection are the contract\'s', () => {
+  const fields = { who: 'pe-11111111', from: 'pe-11111111', in: 'sb-22222222', as: 'pa-33333333', word: 'pe-11111111', target: 'cp-44444444', at: '2026-12-12T10:00:00.000Z',
+    expires: '2026-12-12T10:01:00.000Z', kind: 'op', id: 'op-55555555', parent: null, body: 'a'.repeat(64), marks: 'b'.repeat(64) }
+  assert.equal(crypto.createHash('sha256').update(stampBytes(fields)).digest('hex'), 'c16e54d805936783c9d1a535d20b757860e385a82986f16291aa02a59317d5c6')
+  assert.equal(crypto.createHash('sha256').update(marksOf({ at: '2026-12-12T10:00:00.000Z' })).digest('hex'), '129f6ac2f6abaae82fd3a291890ea53471aa49051c49c092804497e269579502')
+  for (const id of [`mc-${'ab'.repeat(16)}`, 'mc-abababab']) assert.match(id, MACHINE_ID)
+  for (const id of ['mc-ABABABAB', `mc-${'ab'.repeat(12)}`, 'fa-abababab', 'a laptop']) assert.doesNotMatch(id, MACHINE_ID)
+  for (const id of [`fa-${'cd'.repeat(16)}`, 'fa-cdcdcdcd']) assert.match(id, FOLDER_ASK_ID)
+  assert.doesNotMatch('op-12345678', FOLDER_ASK_ID)
+  const made = newMachineId()
+  assert.match(made, /^mc-[0-9a-f]{32}$/, 'made with 32 hex, the long form of the shape')
+  assert.notEqual(newMachineId(), made, 'made at random')
+  assert.deepEqual([...ALLOW_KINDS], ['once', 'always'])
+  assert.deepEqual([...MACHINE_DIDS], ['asked', 'allowed', 'declined', 'removed', 'looked', 'copied', 'refused'])
+  assert.equal(PIECE, 262144, 'a piece of a copy is at most the contract\'s BRIDGE_PIECE')
+})
+
+test('an order the core\'s own code signed checks with the copy, and the same order with one byte changed does not', () => {
+  const key = crypto.createPublicKey(FIXTURE.publicKey), { order } = FIXTURE
+  assert.equal(signedByKernel(order.stamp, key), true)
+  assert.equal(signedByKernel({ ...order.stamp, expires: '2026-12-12T10:01:00.001Z' }, key), false)
+  assert.equal(order.stamp.marks, crypto.createHash('sha256').update(marksOf({ at: order.at })).digest('hex'))
+})

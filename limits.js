@@ -152,3 +152,60 @@ export const ISO_MINUTE_CHARS = 16;
 
 /* The characters of a session's token shown to name it: enough to tell two apart, never enough to use one. */
 export const TOKEN_SHOWN_CHARS = 8;
+
+/* The random bytes of the id a connected machine makes for itself once: 32 hex after `mc-`, the long form of the contract's machine id. */
+export const MACHINE_ID_BYTES = 16;
+
+/* The longest a folder allowed once stays allowed, whatever its computer says: the computer ends it when the agent answered the message it asked on, and this machine never lets it last longer. */
+export const MACHINE_ONCE_MS = 60 * 60_000;
+
+/* The most asks of an agent a connected machine takes in MACHINE_ASKS_WINDOW_MS: a second wall behind its computer's own count, which is lower. */
+export const MACHINE_ASKS_PER_HOUR = 20;
+
+/* The window MACHINE_ASKS_PER_HOUR counts in: an hour. */
+export const MACHINE_ASKS_WINDOW_MS = 60 * 60_000;
+
+/* How long an ask waits on a connected machine for her answer before it is dropped, when its computer never said it was over: past its computer's own wait. */
+export const MACHINE_ASK_WAIT_MS = 10 * 60_000;
+
+/* How far a connected machine's clock may be behind the kernel's when it reads whether her allowance expired: no more is allowed. */
+export const MACHINE_CLOCK_MARGIN_MS = 2 * 60_000;
+
+/* The most names of one folder a look shows at once, whatever its computer asks for: a computer asks for fewer. */
+export const MACHINE_PAGE_ENTRIES = 100;
+
+/* The most names of one folder a look or a count reads, whatever its computer asks for: one holding more is said to. */
+export const MACHINE_FOLDER_ENTRIES = 10_000;
+
+/* The most files one copy from a connected machine takes: a folder holding more is refused, and a folder inside it can be asked for. */
+export const MACHINE_COPY_FILES = 10_000;
+
+/* The first wait before a connected machine opens its line again after it dropped; it doubles with each try. */
+export const MACHINE_RETRY_FIRST_MS = 1000;
+
+/* The longest wait before a connected machine tries its line again. */
+export const MACHINE_RETRY_MAX_MS = 60_000;
+
+/* The least time between two notices that the agent read the same folder of a connected machine. */
+export const MACHINE_NOTICE_EVERY_MS = 60_000;
+
+/* How many lines of what was done lately a connected machine reports for its row on her page. */
+export const MACHINE_LATELY = 20;
+
+/* How many lines of what was done lately atelier connect status shows. */
+export const MACHINE_STATUS_LINES = 10;
+
+/* How large a connected machine's own log grows before it starts a new one, the last kept beside it. */
+export const MACHINE_LOG_BYTES = 1_000_000;
+
+/* How often a running atelier connect looks at its file for a folder forgotten or an off from another terminal. */
+export const MACHINE_WATCH_MS = 1000;
+
+/* How long a lock on a connected machine's file is held at most before it counts as left behind by a process that ended. */
+export const MACHINE_LOCK_STALE_MS = 10_000;
+
+/* How long a process waits before it tries again for a connected machine's file another one holds. */
+export const MACHINE_LOCK_TRY_MS = 20;
+
+/* How long atelier connect off waits for the running one to end before it says it did not. */
+export const MACHINE_OFF_WAIT_MS = 10_000;
