@@ -8,6 +8,15 @@ import { stampBytes, marksOf } from '../machine.js'
 
 export const SESSION = 'sess_test_4d2a9c7e1b5f3a8d6c0e2f4a6b8c0d1e'
 
+/* How long a test waits for the machine to open its line or answer a frame before it fails, rather than hang. */
+export const WAIT_MS = 5000
+
+/* `promise`, or a failure saying what never came once WAIT_MS passed. */
+export const within = (promise, what) => new Promise((ok, no) => {
+  const t = setTimeout(() => no(new Error(`${what} did not come within ${WAIT_MS} ms`)), WAIT_MS)
+  promise.then((v) => { clearTimeout(t); ok(v) }, (e) => { clearTimeout(t); no(e) })
+})
+
 export async function machineHost({ key }) {
   const ups = [], reports = [], waiting = new Map(), watchers = new Set()
   let line = null, opened = 0, signedOut = false, onOpen = null
@@ -46,13 +55,13 @@ export async function machineHost({ key }) {
     ups, reports,
     opened: () => opened,
     /* Resolves once the line is open (now, or the next time it opens after `after` openings). */
-    open: (after = 0) => new Promise((r) => { if (line && opened > after) r(); else onOpen = () => { if (opened > after) { onOpen = null; r() } } }),
+    open: (after = 0) => within(new Promise((r) => { if (line && opened > after) r(); else onOpen = () => { if (opened > after) { onOpen = null; r() } } }), 'the line'),
     /* A frame down the line; resolves with the machine's answer to it. */
     send: (frame) => {
       const at = ++n
       const answered = new Promise((r) => waiting.set(at, r))
       line.write(JSON.stringify({ n: at, ...frame }) + '\n')
-      return answered
+      return within(answered, `the answer to ${Object.keys(frame)[0]}`)
     },
     drop: () => { const l = line; line = null; l?.destroy() },
     signOut: () => { signedOut = true; line?.end() },

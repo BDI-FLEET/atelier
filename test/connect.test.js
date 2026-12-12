@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url'
 import { checkWord, folderDigest, WORD_SAYS, NEVER_SAID, MACHINE_SYSTEMS } from '../machine.js'
 import { askedFolder, reach, look, copyList, pieceOf, FOLDER_SAYS } from '../connect-folders.js'
 import { holdLine, LINE_SAYS } from '../connect-line.js'
-import { machineHost, orderOf, SESSION } from './connect-host.js'
+import { machineHost, orderOf, SESSION, within } from './connect-host.js'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const CLI = path.resolve(HERE, '..', 'cli.js')
@@ -136,7 +136,7 @@ test('a copy lists only plain files and gives bytes only of a file it listed, an
 })
 
 /* One run of the line against a stand-in host, in a home and a config folder of its own; the machine's id the fixture's. */
-async function line(w, { key = FIXTURE.publicKey, settings = {}, clock = { at: AT + 30_000 }, seedMachine = true, expires = '2027-01-11T10:00:00.000Z' } = {}) {
+async function line(w, { key = FIXTURE.publicKey, settings = {}, clock = { at: AT + 30_000 }, seedMachine = true, expires = '2027-01-11T10:00:00.000Z', signedOut = false } = {}) {
   process.env.XDG_CONFIG_HOME = w.config
   const host = await machineHost({ key })
   if (seedMachine) {
@@ -147,9 +147,11 @@ async function line(w, { key = FIXTURE.publicKey, settings = {}, clock = { at: A
     kept[host.url] = { ...kept[host.url], machine: MACHINE }
     fs.writeFileSync(file, JSON.stringify(kept))
   }
+  if (signedOut) host.signOut()
   const said = [], ac = new AbortController()
   const done = holdLine({ host: host.url, session: SESSION, expires, person: PERSON, name: 'Ana\'s MacBook', system: 'darwin', home: w.home,
     say: (t) => said.push(t), signal: ac.signal, now: () => clock.at, settings: { retryFirstMs: 10, retryMaxMs: 40, watchMs: 20, ...settings } })
+  if (signedOut) return { host, said, done }
   await host.open()
   const joined = await host.send({ joined: { agent: 'Bayard', pageEntries: 50, folderEntries: 1000 } })
   return { host, said, done, joined, clock, stop: async () => { ac.abort(); const r = await done; await host.close(); return r } }
@@ -237,6 +239,37 @@ test('a folder always allowed stays allowed in the next run, and a forget from h
     assert.match(forgot.stdout, /Documents\/invoices is no longer allowed\./)
     assert.equal((await next.host.send({ look: FOLDER })).refused, FOLDER_SAYS.notAllowed(FOLDER), 'a running line reads the folder no more')
   } finally { await next.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('a copy over the line is refused before her allowance, gives only files it listed, and is refused once its computer says the ask is over', async () => {
+  const w = world()
+  const l = await line(w)
+  try {
+    await asked(l.host)
+    assert.equal((await l.host.send({ copy: FOLDER, list: true })).refused, FOLDER_SAYS.notAllowed(FOLDER))
+    await l.host.send({ word: FIXTURE.order })
+    const listed = await l.host.send({ copy: FOLDER, list: true })
+    assert.deepEqual(listed.files.map((f) => f.path), ['a.pdf', 'b.pdf', 'sub/c.pdf'])
+    assert.equal(listed.more, false)
+    const piece = await l.host.send({ copy: FOLDER, get: 'b.pdf', at: 0 })
+    assert.deepEqual({ data: Buffer.from(piece.data, 'base64').toString(), at: piece.at, size: piece.size }, { data: 'bbbbb', at: 0, size: 5 })
+    assert.equal((await l.host.send({ copy: FOLDER, get: 'Passwords.kdbx', at: 0 })).refused, 'Passwords.kdbx is not a file of this copy')
+    assert.equal((await l.host.send({ copy: FOLDER, end: true })).ok, true)
+    assert.equal((await l.host.send({ copy: FOLDER, get: 'b.pdf', at: 0 })).refused, 'b.pdf is not a file of this copy', 'a copy ended gives nothing more')
+    await l.host.send({ copy: FOLDER, list: true })
+    await l.host.send({ over: ASK })
+    assert.equal((await l.host.send({ copy: FOLDER, get: 'b.pdf', at: 0 })).refused, FOLDER_SAYS.notAllowed(FOLDER))
+  } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('a line the host refuses for a session that ended stops by itself before anything was said, with the kernel\'s key kept', async () => {
+  const w = world()
+  const first = await line(w)
+  await first.stop()
+  const idle = await line(w, { signedOut: true })
+  try {
+    assert.deepEqual(await within(idle.done, 'the end of the line'), { code: 3, why: LINE_SAYS.signedOut(idle.host.url) })
+  } finally { await idle.host.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
 test('past the machine\'s own count of asks in an hour, its computer\'s asks are refused and she is told once', async () => {
