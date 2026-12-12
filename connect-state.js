@@ -3,7 +3,8 @@
  *
  *   machine.json   per host: { machine, key, keyFor, person, allowed: [{ folder, kind, at, ask?, until? }],
  *                  seen: { <order id>: <ms> }, running?: { pid, since, connected, agent, off? } }
- *   connect.log    one JSON line for each thing done: { at, host, did, folder, why? }; past MACHINE_LOG_BYTES it is
+ *   connect.log    one JSON line for each thing done: { at, host, did, folder, why? }, a line whose folder is null left
+ *                  out of what is reported; past MACHINE_LOG_BYTES it is
  *                  moved to connect.log.1 and a new one starts
  *
  * `machine` is made once at random and kept; `key` is the kernel's public key the host gave this sign-in (`keyFor`);
@@ -67,7 +68,7 @@ export function allowedNow(host, person, now) {
   return e.allowed.filter((a) => a && typeof a.folder === 'string' && (a.kind === 'always' || (a.kind === 'once' && a.until > now)));
 }
 
-/* One line of the log: what was done, on which folder, and why when it was refused. */
+/* One line of the log: what was done, on which folder (null: what was refused named none), and why when it was refused. */
 export function logLine(host, did, folder, at, why) {
   const file = logPath();
   fs.mkdirSync(credentialsDir(), { recursive: true, mode: 0o700 });
@@ -82,7 +83,7 @@ export function lately(host, most) {
     let text = '';
     try { text = fs.readFileSync(file, 'utf8'); } catch { continue; }
     for (const l of text.split('\n')) {
-      try { const x = JSON.parse(l); if (x && x.host === host) lines.push({ at: x.at, did: x.did, folder: x.folder }); } catch {}
+      try { const x = JSON.parse(l); if (x && x.host === host && typeof x.folder === 'string') lines.push({ at: x.at, did: x.did, folder: x.folder }); } catch {}
     }
   }
   return lines.slice(-most).reverse();

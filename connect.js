@@ -56,8 +56,9 @@ if (sub === 'forget') {
 if (sub === 'status') {
   const r = runningHere(), e = readState()[host] ?? {};
   const allowed = allowedNow(host, e.person, Date.now());
-  const lines = [r ? (r.connected ? `Connected to ${r.agent ?? 'your agent'} · since ${localTime(r.since)}` : 'Running, not connected now: the line is opened again by itself')
-    : 'Not connected: atelier connect is not running here'];
+  const lines = [!r ? 'Not connected: atelier connect is not running here'
+    : r.connected && r.joined ? `Connected to ${r.agent ?? 'your agent'} · since ${localTime(r.since)}`
+      : r.connected ? 'The line is open: your computer joins it once it is awake' : 'Running, not connected now: the line is opened again by itself'];
   lines.push(allowed.length ? 'Allowed:' : 'Nothing is allowed.');
   for (const a of allowed) lines.push(`  ${a.folder} · ${a.kind === 'always' ? `always allowed, since ${localTime(a.at)}` : `allowed once, until ${localTime(a.until)}`}`);
   const done = lately(host, MACHINE_STATUS_LINES);

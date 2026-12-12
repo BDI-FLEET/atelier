@@ -153,6 +153,7 @@ async function line(w, { key = FIXTURE.publicKey, settings = {}, clock = { at: A
     say: (t) => said.push(t), signal: ac.signal, now: () => clock.at, settings: { retryFirstMs: 10, retryMaxMs: 40, watchMs: 20, ...settings } })
   if (signedOut) return { host, said, done }
   await host.open()
+  host.join()
   const joined = await host.send({ joined: { agent: 'Bayard', pageEntries: 50, folderEntries: 1000 } })
   return { host, said, done, joined, clock, stop: async () => { ac.abort(); const r = await done; await host.close(); return r } }
 }
@@ -164,14 +165,16 @@ test('connected, the machine says once that it is connected and nothing is allow
   const l = await line(w)
   try {
     assert.deepEqual(l.joined, { n: 1, hello: { name: 'Ana\'s MacBook', system: 'darwin' } })
-    assert.deepEqual(l.said, ['Connected to Bayard. Nothing is allowed yet.'])
+    assert.deepEqual(l.said, [LINE_SAYS.waiting, 'Connected to Bayard. Nothing is allowed yet.'])
+    assert.deepEqual(l.host.lines, [{ machine: MACHINE, name: 'Ana\'s MacBook' }], 'the line names the machine by its id and its own name, nothing more')
     const r = l.host.lastReport()
     assert.deepEqual({ machine: r.machine, name: r.name, system: r.system, allowed: r.allowed, asks: r.asks }, { machine: MACHINE, name: 'Ana\'s MacBook', system: 'darwin', allowed: [], asks: [] })
     l.host.drop()
     await l.host.open(1)
     assert.equal(l.host.opened(), 2, 'the line opened again')
+    l.host.join()
     await l.host.send({ joined: { agent: 'Bayard', pageEntries: 50, folderEntries: 1000 } })
-    assert.deepEqual(l.said, ['Connected to Bayard. Nothing is allowed yet.'], 'said once')
+    assert.deepEqual(l.said, [LINE_SAYS.waiting, 'Connected to Bayard. Nothing is allowed yet.'], 'said once')
   } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
@@ -226,7 +229,7 @@ test('a folder always allowed stays allowed in the next run, and a forget from h
   } finally { await l.stop() }
   const next = await line(w, { key: OURS_PEM })
   try {
-    assert.deepEqual(next.said, ['Connected to Bayard. Allowed: Documents/invoices.'])
+    assert.deepEqual(next.said, [LINE_SAYS.waiting, 'Connected to Bayard. Allowed: Documents/invoices.'])
     assert.ok((await next.host.send({ look: FOLDER })).entries)
     const forget = orderOf({ args: { verb: 'machine-forget', machine: MACHINE, folderDigest: folderDigest(FOLDER) }, person: PERSON, privateKey: OURS })
     assert.deepEqual(await next.host.send({ word: forget }), { n: 3, ok: true })
@@ -270,6 +273,16 @@ test('a line the host refuses for a session that ended stops by itself before an
   try {
     assert.deepEqual(await within(idle.done, 'the end of the line'), { code: 3, why: LINE_SAYS.signedOut(idle.host.url) })
   } finally { await idle.host.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('a line closed because another of the same sign-in opened ends this run and is not opened again, so two runs never knock each other off', async () => {
+  const w = world()
+  const l = await line(w)
+  try {
+    l.host.replace()
+    assert.deepEqual(await within(l.done, 'the end of the line'), { code: 1, why: LINE_SAYS.replaced })
+    assert.equal(l.host.opened(), 1)
+  } finally { await l.host.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
 test('past the machine\'s own count of asks in an hour, its computer\'s asks are refused and she is told once', async () => {
@@ -333,6 +346,7 @@ test('atelier connect holds the line as the person signed in, atelier connect st
   const ended = new Promise((r) => run.on('exit', (code) => r(code)))
   try {
     await host.open()
+    host.join()
     assert.deepEqual((await host.send({ joined: { agent: 'Bayard', pageEntries: 50, folderEntries: 1000 } })).hello.system, process.platform)
     const status = () => spawnSync(process.execPath, [CLI, 'connect', 'status', '--host', host.url], { env, encoding: 'utf8' }).stdout
     for (let i = 0; !/Connected to Bayard/.test(status()) && i < 50; i++) await new Promise((r) => setTimeout(r, 20))

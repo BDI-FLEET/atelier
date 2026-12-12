@@ -1,11 +1,13 @@
 /* atelier connect · the quiet line a connected machine holds to its host, as the person it is signed in as.
  *
  * The line (docs/CLI.md, A machine connected to her own computer): GET <MACHINES_PATH>/key once for a sign-in, the
- * kernel's public key, kept; then GET <MACHINES_PATH>/<machine>/line, JSON lines down, each a frame of the computer the
- * host passes on unread (machine.ts MachineDown) or { alive }; each answer goes up as POST <MACHINES_PATH>/<machine>/up,
- * and what the machine says of itself (MachineReport) as POST <MACHINES_PATH>/<machine>/report whenever it changes. A
- * line that drops is opened again by itself, each wait twice the one before up to a ceiling; a session the host no
- * longer takes ends it (`signedOut`).
+ * kernel's public key, kept; then POST <MACHINES_PATH>/line { machine, name }, JSON lines down while it is open:
+ * { computer: 'apart' | 'joined' }, whether the host has joined it to her computer now (only while that computer is
+ * awake for another reason); { down }, a frame of the computer passed on unread (machine.ts MachineDown); { alive };
+ * { closed } last, with why. Each answer goes up as POST <MACHINES_PATH>/up, and what the machine says of itself
+ * (MachineReport) as POST <MACHINES_PATH>/report whenever it changes. A line that drops is opened again by itself, each
+ * wait twice the one before up to a ceiling; a session the host no longer takes ends it (`signedOut`), and so does
+ * another line of the same sign-in opened (LINE_REPLACED): two runs never knock each other off in turn.
  *
  * What the computer sends is obeyed only as machine.js and connect-folders.js allow: an ask is counted here and goes to
  * her page alone; an allowance only after checkWord; a look and a copy only through `reach`. Her answers, the agent's
@@ -13,7 +15,7 @@
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import { askHost, MACHINES_PATH } from './session.js';
+import { askHost, hostAnswered, MACHINES_PATH } from './session.js';
 import { FOLDER_ASK_ID, checkWord, argsOf, folderDigest, folderPath, shown, MACHINE_SYSTEMS, WORD_SAYS } from './machine.js';
 import { askedFolder, reach, look, count, copyList, pieceOf } from './connect-folders.js';
 import { changeEntry, machineAt, allowedNow, logLine, lately, readState, statePath } from './connect-state.js';
@@ -30,8 +32,13 @@ export const LINE_SETTINGS = Object.freeze({
   watchMs: MACHINE_WATCH_MS, piece: PIECE,
 });
 
+/* The host's word, in its { closed }, when another line of the same sign-in opened in place of this one. */
+export const LINE_REPLACED = 'another line of this sign-in opened';
+
 /* What the machine says, in the terminal where it runs and in its answers. */
 export const LINE_SAYS = Object.freeze({
+  waiting: 'The line is open. Your computer joins it once it is awake: it sleeps, or it is starting.',
+  replaced: 'another atelier connect signed in as you opened its line in place of this one: this one ends',
   connected: (agent, allowed) => `Connected to ${agent}. ${allowed.length ? `Allowed: ${allowed.map((a) => a.folder).join(', ')}.` : 'Nothing is allowed yet.'}`,
   asked: (agent, folder) => `${agent} asks to read the folder ${folder}. Your answer waits on your Profile page, under Connected devices.`,
   allowedOnce: (agent, folder) => `${agent} may read ${folder} once, until it has answered you.`,
@@ -51,6 +58,7 @@ export const LINE_SAYS = Object.freeze({
   keyChanged: 'The host gave this sign-in another key than the one this machine kept: it checks her answers with the new one from now on.',
   noKey: (host) => `the host at ${host} gave no key to check her answers with`,
   noRoute: (host) => `the host at ${host} does not take a connected machine: it runs an older version`,
+  noAnswerWhy: 'an ask says why in one line',
   signedOut: (host) => `your sign-in at ${host} ended: atelier login --host ${host}, then atelier connect again`,
   disconnected: 'Disconnected: nothing of this machine can be read now.',
   system: 'atelier connect runs on macOS and Windows: no other system has its list of the places no press allows',
@@ -68,7 +76,7 @@ const iso = (ms) => new Date(ms).toISOString();
 export async function holdLine(o) {
   const S = { ...LINE_SETTINGS, ...o.settings }, now = o.now ?? Date.now, { host, session, person, system, home } = o;
   if (!MACHINE_SYSTEMS.includes(system)) return { code: 1, why: LINE_SAYS.system };
-  const machine = machineAt(host), base = `${MACHINES_PATH}/${machine}`, ctx = { system, home };
+  const machine = machineAt(host), ctx = { system, home };
   const stop = new AbortController();
   o.signal?.addEventListener('abort', () => stop.abort(), { once: true });
   let ended = null, watched = null, wait = S.retryFirstMs;
@@ -126,12 +134,12 @@ export async function holdLine(o) {
     const said = JSON.stringify(r);
     if (!force && said === lastReport) return;
     lastReport = said;
-    const a = await askHost(host, 'POST', `${base}/report`, { session, body: r });
+    const a = await askHost(host, 'POST', `${MACHINES_PATH}/report`, { session, body: r });
     if (a.status === 401) end({ code: 3, why: LINE_SAYS.signedOut(host) });
   }
 
   const up = async (n, body) => {
-    const a = await askHost(host, 'POST', `${base}/up`, { session, body: { n, ...body } });
+    const a = await askHost(host, 'POST', `${MACHINES_PATH}/up`, { session, body: { n, ...body } });
     if (a.status === 401) end({ code: 3, why: LINE_SAYS.signedOut(host) });
   };
 
@@ -148,12 +156,13 @@ export async function holdLine(o) {
     while (askTimes.length && now() - askTimes[0] >= S.asksWindowMs) askTimes.shift();
     if (askTimes.length >= S.asksPerHour) {
       if (now() - toldPast >= S.asksWindowMs) { toldPast = now(); o.say(LINE_SAYS.tooManyAsks(agent, S.asksPerHour)); }
-      did('refused', folderPath(a.folder) ?? '?', LINE_SAYS.asksPast(S.asksPerHour));
+      did('refused', folderPath(a.folder), LINE_SAYS.asksPast(S.asksPerHour));
       return { refused: LINE_SAYS.asksPast(S.asksPerHour) };
     }
     askTimes.push(now());
+    if (!shown(a.why)) return { refused: LINE_SAYS.noAnswerWhy };
     const f = askedFolder(a.folder, ctx);
-    if (f.refused) { did('refused', folderPath(a.folder) ?? '?', f.refused); return { refused: f.refused }; }
+    if (f.refused) { did('refused', folderPath(a.folder), f.refused); return { refused: f.refused }; }
     const counted = count(f.real, sizes.folderEntries);
     asks.set(a.id, { id: a.id, folder: f.folder, ...counted, agent, why: shown(a.why), at: iso(now()) });
     did('asked', f.folder);
@@ -182,7 +191,7 @@ export async function holdLine(o) {
     });
     if (checked.why) {
       const ask = isObject(args) && typeof args.ask === 'string' ? asks.get(args.ask) : undefined;
-      did('refused', ask?.folder ?? '?', checked.why);
+      did('refused', ask?.folder ?? null, checked.why);
       return { refused: checked.why };
     }
     const { args: a, ask, until } = checked, at = now();
@@ -210,7 +219,7 @@ export async function holdLine(o) {
 
   function onLook(f) {
     const r = reached(f.look);
-    const form = folderPath(f.look) ?? '?';
+    const form = folderPath(f.look);
     if (r.refused) { did('refused', form, r.refused); return { refused: r.refused }; }
     if (!r.stat.isDirectory()) return { refused: LINE_SAYS.aFile(form) };
     const listed = look(r.real, { after: f.after, ...sizes });
@@ -220,7 +229,7 @@ export async function holdLine(o) {
   }
 
   async function onCopy(f) {
-    const form = folderPath(f.copy) ?? '?';
+    const form = folderPath(f.copy);
     const r = reached(f.copy);
     if (r.refused) { copies.delete(form); did('refused', form, r.refused); return { refused: r.refused }; }
     if (f.list === true) {
@@ -274,6 +283,13 @@ export async function holdLine(o) {
     if (!('copy' in f) || f.end === true) await report();
   }
 
+  /* Whether the host has joined the line to her computer now: said once while it waits for the first joining. */
+  let saidWaiting = false;
+  function onStanding(standing) {
+    running({ joined: standing === 'joined' });
+    if (standing === 'apart' && !saidConnected && !saidWaiting) { saidWaiting = true; o.say(LINE_SAYS.waiting); }
+  }
+
   /* One line, open until it drops: → 'dropped', or the end it met. */
   async function oneLine() {
     if (!key) {
@@ -282,10 +298,17 @@ export async function holdLine(o) {
       key = k;
     }
     let res;
-    try { res = await fetch(`${host}${base}/line`, { headers: { authorization: `Session ${session}`, accept: 'application/x-ndjson' }, signal: stop.signal }); }
-    catch { return 'dropped'; }
+    try {
+      res = await fetch(`${host}${MACHINES_PATH}/line`, { method: 'POST', signal: stop.signal,
+        headers: { authorization: `Session ${session}`, accept: 'application/x-ndjson', 'content-type': 'application/json' }, body: JSON.stringify({ machine, name: o.name }) });
+    } catch { return 'dropped'; }
     if (res.status === 401) return end({ code: 3, why: LINE_SAYS.signedOut(host) });
     if (res.status === 404) return end({ code: 1, why: LINE_SAYS.noRoute(host) });
+    if (res.status === 400 || res.status === 403) {
+      let said = {};
+      try { said = await res.json(); } catch {}
+      return end({ code: 1, why: shown(said.refused ?? said.error ?? hostAnswered(host, res.status)) });
+    }
     if (res.status !== 200) { try { await res.body?.cancel(); } catch {} return 'dropped'; }
     running({ connected: true });
     wait = S.retryFirstMs;
@@ -299,11 +322,13 @@ export async function holdLine(o) {
           let f = null;
           try { f = JSON.parse(buf.slice(0, nl)); } catch {}
           buf = buf.slice(nl + 1);
-          if (f) void onFrame(f);
+          if (isObject(f?.down)) void onFrame(f.down);
+          else if (f?.computer === 'joined' || f?.computer === 'apart') onStanding(f.computer);
+          else if (typeof f?.closed === 'string' && f.closed === LINE_REPLACED) end({ code: 1, why: LINE_SAYS.replaced });
         }
       }
     } catch {}
-    running({ connected: false });
+    running({ connected: false, joined: false });
     return 'dropped';
   }
 
