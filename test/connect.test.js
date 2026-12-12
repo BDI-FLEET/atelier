@@ -268,7 +268,7 @@ test('a session the host no longer takes ends the line by itself, saying to sign
 
 test('with no key from the host the machine reads nothing and stops, a session ended at the key stops it, and a new sign-in given another key is said', async () => {
   const w = world()
-  process.env.XDG_CONFIG_HOME = w.config
+  process.env.XDG_CONFIG_HOME = path.join(w.top, 'config-of-the-stops')
   const run = (host) => holdLine({ host: host.url, session: SESSION, expires: '2027-01-11T10:00:00.000Z', person: PERSON, name: 'Ana\'s MacBook', system: 'darwin', home: w.home,
     say: () => {}, settings: { retryFirstMs: 10, retryMaxMs: 40, watchMs: 20 } })
   const keyless = await machineHost({ key: null })
