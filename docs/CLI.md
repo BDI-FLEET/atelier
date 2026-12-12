@@ -265,7 +265,7 @@ command. What each asks of a host is above.
 The host hands out its own copy, the one that matches it: on the portal, Profile › Command line, step 1 is one line to copy, the portal's address in it with a ticket the portal made for one install:
 
 ```sh
-npm install -g 'https://atelier.example/_atelier/cli/atelier.tgz?ticket=…'   # the line as Copy gives it: Node 24 or newer, its dependencies from the npm registry
+npm install -g "https://atelier.example/_atelier/cli/atelier.tgz?ticket=…"   # the line as Copy gives it: Node 24 or newer, its dependencies from the npm registry
 atelier login --host https://atelier.example                                # the portal's address
 ```
 

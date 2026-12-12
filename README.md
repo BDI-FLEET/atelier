@@ -63,7 +63,7 @@ The words this README uses, each for one thing:
 **1 · Get the command.** `atelier` is the command this package installs. The host hands out its own copy, the one that matches it: on its portal, Profile › Command line, step 1 is one line to copy into your terminal, the host's address in it with a ticket the portal made for that one install:
 
 ```sh
-npm install -g 'https://atelier.example/_atelier/cli/atelier.tgz?ticket=…'   # the line as Copy gives it; puts atelier on your PATH, its dependencies from the npm registry
+npm install -g "https://atelier.example/_atelier/cli/atelier.tgz?ticket=…"   # the line as Copy gives it; puts atelier on your PATH, its dependencies from the npm registry
 atelier help                                                                # every verb this copy knows
 ```
 
