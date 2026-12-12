@@ -33,11 +33,12 @@ export function diskPath(folder, home) {
   return path.join(home, ...namesIn(folder));
 }
 
-/* The never-allowed check on a path of this disk, read in its one form with the real home folder: why not, or null. */
-const neverOnDisk = (abs, { system, home }) => {
-  const form = folderPath(abs);
-  if (form === null) return notAFolder(abs);
-  const why = neverAllowed(form, system, folderPath(home) ?? undefined);
+/* The never-allowed check on a path of this disk, read in its one form with the real home folder: why not, said with
+ * `form` as it was asked (the path on the disk, the home folder's name or a link's target, is never said), or null. */
+const neverOnDisk = (abs, form, { system, home }) => {
+  const real = folderPath(abs);
+  if (real === null) return FOLDER_SAYS.outside(form);
+  const why = neverAllowed(real, system, folderPath(home) ?? undefined);
   return why ? NEVER_SAID[why](form) : null;
 };
 
@@ -57,7 +58,7 @@ export function askedFolder(asked, ctx) {
   if (why) return { refused: NEVER_SAID[why](folder) };
   const real = realOrNull(diskPath(folder, ctx.home));
   if (!real || !fs.statSync(real).isDirectory()) return { refused: FOLDER_SAYS.notThere(folder) };
-  const again = neverOnDisk(real, ctx);
+  const again = neverOnDisk(real, folder, ctx);
   return again ? { refused: again } : { folder, real };
 }
 
@@ -77,7 +78,7 @@ export function reach(wanted, allowed, ctx) {
   if (why) return { refused: NEVER_SAID[why](form) };
   const root = realOrNull(diskPath(at, ctx.home));
   if (!root || !fs.statSync(root).isDirectory()) return { refused: FOLDER_SAYS.notThere(at) };
-  const rootNever = neverOnDisk(root, ctx);
+  const rootNever = neverOnDisk(root, form, ctx);
   if (rootNever) return { refused: rootNever };
   let here = root, stat = fs.lstatSync(root);
   for (const name of rel) {
@@ -88,7 +89,7 @@ export function reach(wanted, allowed, ctx) {
   }
   const real = realOrNull(here);
   if (!real || real !== here || !insideOf(root, real)) return { refused: FOLDER_SAYS.outside(form) };
-  const again = neverOnDisk(real, ctx);
+  const again = neverOnDisk(real, form, ctx);
   if (again) return { refused: again };
   return { root, real, rel, stat };
 }

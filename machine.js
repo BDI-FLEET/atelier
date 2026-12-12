@@ -8,7 +8,7 @@
  * Kept free of packages (node builtins and limits.js).
  */
 import crypto from 'node:crypto';
-import { MACHINE_ID_BYTES } from './limits.js';
+import { MACHINE_ID_BYTES, MACHINE_SAID_CHARS } from './limits.js';
 
 /* A machine by its id, made once at random by the program on it: `mc-` and hex, the contract's idShape('mc'). */
 export const MACHINE_ID = /^mc-[0-9a-f]{8}(?:[0-9a-f]{24})?$/;
@@ -91,7 +91,9 @@ export const NEVER_SAID = Object.freeze({
   apps: (folder) => `${folder} is never allowed: apps keep sign-ins, browsers, mail, messages and passwords there`,
   hidden: (folder) => `${folder} is never allowed: a name beginning with a dot is hidden, where keys and sign-ins are kept`,
 });
-export const notAFolder = (path) => `"${shown(path)}" is not a folder's path: name it from the home folder, like Documents/invoices`;
+/* A path as one line, as the contract's cutToLine makes it, every character a screen hides first made a space. */
+const cutToLine = (words) => { const one = shown(words).replace(/\s+/g, ' ').trim(); return one.length > MACHINE_SAID_CHARS ? `${one.slice(0, MACHINE_SAID_CHARS - 3)}…` : one; };
+export const notAFolder = (path) => `"${cutToLine(path)}" is not a folder's path: name it from the home folder, like Documents/invoices`;
 export function folderRefused(path, system, home) {
   const folder = folderPath(path);
   if (folder === null) return notAFolder(String(path));

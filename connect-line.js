@@ -80,10 +80,7 @@ export async function holdLine(o) {
     e.running = { pid: process.pid, since: iso(now()), connected: false, agent: null };
   });
 
-  const key = await kernelKey();
-  if (!key) return finish(ended ?? { code: 1, why: LINE_SAYS.noKey(host) });
-
-  let agent = null, sizes = { pageEntries: S.pageEntries, folderEntries: S.folderEntries }, saidConnected = false;
+  let key = null, agent = null, sizes = { pageEntries: S.pageEntries, folderEntries: S.folderEntries }, saidConnected = false;
   const asks = new Map(), askTimes = [], copies = new Map(), noticed = new Map(), timers = new Set();
   let toldPast = 0;
 
@@ -96,18 +93,26 @@ export async function holdLine(o) {
   const allowed = () => allowedNow(host, person, now());
   const running = (change) => changeEntry(host, (e) => { if (e.running?.pid === process.pid) Object.assign(e.running, change); });
 
+  /* The kernel's key for this sign-in: the one kept, else the host's, kept from then on. → the key, 'dropped' when the
+   * host cannot be asked now, or the end it met. */
   async function kernelKey() {
     const kept = readState()[host] ?? {}, keyFor = `${person} ${o.expires}`;
     let pem = kept.key && kept.keyFor === keyFor ? kept.key : null;
     if (!pem) {
       const r = await askHost(host, 'GET', `${MACHINES_PATH}/key`, { session });
-      if (r.status === 401) { ended = { code: 3, why: LINE_SAYS.signedOut(host) }; return null; }
-      if (r.status !== 200 || typeof r.body.key !== 'string') return null;
+      if (r.status === 401) return end({ code: 3, why: LINE_SAYS.signedOut(host) });
+      if (r.status === 404) return end({ code: 1, why: LINE_SAYS.noRoute(host) });
+      if (r.status === 0 || r.status >= 500) return 'dropped';
+      if (r.status !== 200 || typeof r.body.key !== 'string') return end({ code: 1, why: LINE_SAYS.noKey(host) });
       pem = r.body.key;
-      if (kept.key && kept.key !== pem) { o.say(LINE_SAYS.keyChanged); did('refused', '~', LINE_SAYS.keyChanged); }
-      changeEntry(host, (e) => { e.key = pem; e.keyFor = keyFor; });
     }
-    try { return crypto.createPublicKey(pem); } catch { return null; }
+    let k;
+    try { k = crypto.createPublicKey(pem); } catch { return end({ code: 1, why: LINE_SAYS.noKey(host) }); }
+    if (pem !== kept.key) {
+      if (kept.key) o.say(LINE_SAYS.keyChanged);
+      changeEntry(host, (e) => { e.key = pem; e.keyFor = keyFor; });
+    } else if (kept.keyFor !== keyFor) changeEntry(host, (e) => { e.keyFor = keyFor; });
+    return k;
   }
 
   let lastReport = null;
@@ -271,6 +276,11 @@ export async function holdLine(o) {
 
   /* One line, open until it drops: → 'dropped', or the end it met. */
   async function oneLine() {
+    if (!key) {
+      const k = await kernelKey();
+      if (!(k instanceof crypto.KeyObject)) return 'dropped';
+      key = k;
+    }
     let res;
     try { res = await fetch(`${host}${base}/line`, { headers: { authorization: `Session ${session}`, accept: 'application/x-ndjson' }, signal: stop.signal }); }
     catch { return 'dropped'; }

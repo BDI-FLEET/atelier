@@ -47,7 +47,7 @@ function world() {
 const ctxOf = (o = {}) => ({ key: FIXTURE_KEY, person: PERSON, machine: MACHINE, asks: new Map([[ASK, { folder: FOLDER }]]), now: AT + 30_000, marginMs: MARGIN,
   system: 'darwin', home: '/Users/ana', seen: () => false, ...o })
 const allow = (o = {}) => ({ verb: 'machine-allow', machine: MACHINE, ask: ASK, kind: 'once', folderDigest: folderDigest(FOLDER), ...o })
-const ours = (o = {}) => orderOf({ args: allow(o.args), person: PERSON, privateKey: OURS, ...o })
+const ours = ({ args, ...o } = {}) => orderOf({ args: allow(args), person: PERSON, privateKey: OURS, ...o })
 const withOurs = { key: OURS_PUBLIC }
 
 test('an allowance the kernel signed is obeyed, and one signed by another key, or whose body, time, id or kind changed after signing, is refused', () => {
@@ -108,9 +108,8 @@ test('nothing is reached outside a folder allowed: another folder, a hidden name
     assert.equal(reach(`${FOLDER}/link-out`, [FOLDER], w.ctx).refused, FOLDER_SAYS.link(`${FOLDER}/link-out`))
     assert.equal(reach(`${FOLDER}/link-file`, [FOLDER], w.ctx).refused, FOLDER_SAYS.link(`${FOLDER}/link-file`))
     assert.equal(reach(`${FOLDER}/../../outside`, [FOLDER], w.ctx).refused, `"${FOLDER}/../../outside" is not a folder's path: name it from the home folder, like Documents/invoices`)
-    const mail = 'Documents/mail', mailReal = path.join(w.home, 'Library', 'Mail')
-    const neverMail = NEVER_SAID.apps(mailReal)
-    assert.equal(askedFolder(mail, w.ctx).refused, neverMail, 'an ask for a folder whose real place is in Library is refused with the real home folder')
+    const mail = 'Documents/mail', neverMail = NEVER_SAID.apps(mail)
+    assert.equal(askedFolder(mail, w.ctx).refused, neverMail, 'an ask for a folder whose real place is in Library is refused with the real home folder, said as asked')
     assert.equal(reach(mail, [mail], w.ctx).refused, neverMail, 'and a read of it, were it ever allowed')
     assert.equal(askedFolder('Documents/none', w.ctx).refused, FOLDER_SAYS.notThere('Documents/none'))
     assert.equal(askedFolder(FOLDER, w.ctx).real, w.inv)
@@ -135,7 +134,7 @@ test('a copy lists only plain files and gives bytes only of a file it listed, an
 })
 
 /* One run of the line against a stand-in host, in a home and a config folder of its own; the machine's id the fixture's. */
-async function line(w, { key = FIXTURE.publicKey, settings = {}, clock = { at: AT + 30_000 }, seedMachine = true } = {}) {
+async function line(w, { key = FIXTURE.publicKey, settings = {}, clock = { at: AT + 30_000 }, seedMachine = true, expires = '2027-01-11T10:00:00.000Z' } = {}) {
   process.env.XDG_CONFIG_HOME = w.config
   const host = await machineHost({ key })
   if (seedMachine) {
@@ -147,7 +146,7 @@ async function line(w, { key = FIXTURE.publicKey, settings = {}, clock = { at: A
     fs.writeFileSync(file, JSON.stringify(kept))
   }
   const said = [], ac = new AbortController()
-  const done = holdLine({ host: host.url, session: SESSION, expires: '2027-01-11T10:00:00.000Z', person: PERSON, name: 'Ana\'s MacBook', system: 'darwin', home: w.home,
+  const done = holdLine({ host: host.url, session: SESSION, expires, person: PERSON, name: 'Ana\'s MacBook', system: 'darwin', home: w.home,
     say: (t) => said.push(t), signal: ac.signal, now: () => clock.at, settings: { retryFirstMs: 10, retryMaxMs: 40, watchMs: 20, ...settings } })
   await host.open()
   const joined = await host.send({ joined: { agent: 'Bayard', pageEntries: 50, folderEntries: 1000 } })
@@ -265,6 +264,26 @@ test('a session the host no longer takes ends the line by itself, saying to sign
     assert.deepEqual(kept.allowed, [])
     assert.equal(kept.running, undefined)
   } finally { await l.host.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('with no key from the host the machine reads nothing and stops, a session ended at the key stops it, and a new sign-in given another key is said', async () => {
+  const w = world()
+  process.env.XDG_CONFIG_HOME = w.config
+  const run = (host) => holdLine({ host: host.url, session: SESSION, expires: '2027-01-11T10:00:00.000Z', person: PERSON, name: 'Ana\'s MacBook', system: 'darwin', home: w.home,
+    say: () => {}, settings: { retryFirstMs: 10, retryMaxMs: 40, watchMs: 20 } })
+  const keyless = await machineHost({ key: null })
+  try { assert.deepEqual(await run(keyless), { code: 1, why: LINE_SAYS.noKey(keyless.url) }) } finally { await keyless.close() }
+  const out = await machineHost({ key: FIXTURE.publicKey })
+  out.signOut()
+  try { assert.deepEqual(await run(out), { code: 3, why: LINE_SAYS.signedOut(out.url) }) } finally { await out.close() }
+  const first = await line(w)
+  await first.stop()
+  const next = await line(w, { key: OURS_PEM, expires: '2027-01-12T10:00:00.000Z' })
+  try {
+    assert.equal(next.said[0], LINE_SAYS.keyChanged)
+    await asked(next.host)
+    assert.equal((await next.host.send({ word: FIXTURE.order })).refused, WORD_SAYS.unsigned, 'checked with the key of this sign-in')
+  } finally { await next.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
 test('atelier connect holds the line as the person signed in, atelier connect status says so, and atelier connect off ends it', { skip: !MACHINE_SYSTEMS.includes(process.platform) }, async () => {

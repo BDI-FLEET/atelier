@@ -153,6 +153,9 @@ export const ISO_MINUTE_CHARS = 16;
 /* The characters of a session's token shown to name it: enough to tell two apart, never enough to use one. */
 export const TOKEN_SHOWN_CHARS = 8;
 
+/* The longest a path is repeated in a connected machine's refusal, as the contract cuts a value to one line: past it, cut with an ellipsis. */
+export const MACHINE_SAID_CHARS = 160;
+
 /* The random bytes of the id a connected machine makes for itself once: 32 hex after `mc-`, the long form of the contract's machine id. */
 export const MACHINE_ID_BYTES = 16;
 
