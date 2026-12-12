@@ -41,6 +41,9 @@ export const AGENTS_PATH = '/api/agents';
 /* The host's record of what was live on an app and when: GET <path>?computer=&module=. */
 export const RELEASES_PATH = '/api/releases';
 
+/* The host's routes for a connected machine: the kernel's key, then per machine its quiet line, its answers and its report. */
+export const MACHINES_PATH = '/api/machines';
+
 const home = () => process.env.HOME || os.homedir();
 const configHome = () => (path.isAbsolute(process.env.XDG_CONFIG_HOME || '') ? process.env.XDG_CONFIG_HOME : path.join(home(), '.config'));
 export const credentialsDir = () => path.join(configHome(), 'atelier');

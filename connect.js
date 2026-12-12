@@ -1,0 +1,90 @@
+#!/usr/bin/env node
+/* atelier connect — this machine, connected to the computer of your own 1:1, as you, signed in.
+ *
+ *   atelier connect [--host <url>]                  hold the quiet line here until Ctrl-C or atelier connect off
+ *   atelier connect status [--host <url>]           connected or not, what is allowed, the last things done
+ *   atelier connect off [--host <url>]              end the line a running atelier connect holds
+ *   atelier connect forget <folder> [--host <url>]  a folder allowed is allowed no more
+ *
+ * Connecting allows nothing: your agent may ask to read one folder, and you answer on your Profile page, under
+ * Connected devices. Only a folder you allowed is read, only to read; nothing on this machine is changed. The line,
+ * its checks and what is kept are connect-line.js, connect-folders.js and connect-state.js.
+ */
+import fs from 'node:fs';
+import os from 'node:os';
+import { failer, hostOf, sessionAt, machineName, inSandbox } from './ops.js';
+import { NO_LOGIN_IN_SANDBOX, localTime } from './session.js';
+import { readArgs, helpOf, HOST } from './args.js';
+import { holdLine, LINE_SAYS } from './connect-line.js';
+import { readState, changeEntry, allowedNow, lately, logLine, alive } from './connect-state.js';
+import { folderPath, notAFolder } from './machine.js';
+import { MACHINE_STATUS_LINES, MACHINE_OFF_WAIT_MS, MACHINE_WATCH_MS } from './limits.js';
+
+const SUBS = ['status', 'off', 'forget'];
+const SPEC = {
+  usage: 'atelier connect [--host <url>]\n       atelier connect status | off [--host <url>]\n       atelier connect forget <folder> [--host <url>]',
+  words: [['<folder>', 'as it is shown, from your home folder: Documents/invoices']],
+  options: [HOST],
+};
+const fail = failer('connect');
+const argv = process.argv.slice(2);
+const sub = SUBS.includes(argv[0]) ? argv.shift() : null;
+const { opts, words } = readArgs(argv, { ...SPEC, sub, most: sub === 'forget' ? 1 : 0 }, fail);
+if (inSandbox()) fail(NO_LOGIN_IN_SANDBOX, 1);
+const host = hostOf(opts.host, fail);
+
+/* What the machine says where it runs: the time, then the words. */
+const say = (text) => console.log(`  ${localTime(new Date().toISOString())} · ${text}`);
+
+/* The run holding the line here for this host, or null. */
+const runningHere = () => { const r = readState()[host]?.running; return r && alive(r.pid) ? r : null; };
+
+if (sub === 'forget') {
+  if (words.length !== 1) fail(`forget takes the folder\n\n${helpOf(SPEC)}`);
+  const folder = folderPath(words[0]);
+  if (folder === null) fail(notAFolder(words[0]));
+  const gone = changeEntry(host, (e) => {
+    const was = (e.allowed ?? []).some((a) => a.folder === folder);
+    e.allowed = (e.allowed ?? []).filter((a) => a.folder !== folder);
+    return was;
+  });
+  if (gone) logLine(host, 'removed', folder, new Date().toISOString());
+  console.log(`\n  ${gone ? LINE_SAYS.removed(folder) : `${folder} was not allowed.`}\n`);
+  process.exit(0);
+}
+
+if (sub === 'status') {
+  const r = runningHere(), e = readState()[host] ?? {};
+  const allowed = allowedNow(host, e.person, Date.now());
+  const lines = [r ? (r.connected ? `Connected to ${r.agent ?? 'your agent'} · since ${localTime(r.since)}` : 'Running, not connected now: the line is opened again by itself')
+    : 'Not connected: atelier connect is not running here'];
+  lines.push(allowed.length ? 'Allowed:' : 'Nothing is allowed.');
+  for (const a of allowed) lines.push(`  ${a.folder} · ${a.kind === 'always' ? `always allowed, since ${localTime(a.at)}` : `allowed once, until ${localTime(a.until)}`}`);
+  const done = lately(host, MACHINE_STATUS_LINES);
+  if (done.length) lines.push('Lately:', ...done.map((d) => `  ${localTime(d.at)} · ${d.did} · ${d.folder}`));
+  console.log(`\n  ${lines.join('\n  ')}\n`);
+  process.exit(0);
+}
+
+if (sub === 'off') {
+  const r = runningHere();
+  if (!r) { console.log('\n  atelier connect is not running here.\n'); process.exit(0); }
+  changeEntry(host, (e) => { if (e.running?.pid === r.pid) e.running.off = r.pid; });
+  for (const until = Date.now() + MACHINE_OFF_WAIT_MS; Date.now() < until;) {
+    if (!runningHere()) { console.log(`\n  ${LINE_SAYS.disconnected}\n`); process.exit(0); }
+    await new Promise((done) => setTimeout(done, MACHINE_WATCH_MS));
+  }
+  fail('the running atelier connect did not end: stop it with Ctrl-C in its terminal', 1);
+}
+
+const entry = sessionAt(host, fail);
+if (runningHere()) fail(`atelier connect runs already here for ${host}`, 1);
+const ac = new AbortController();
+for (const sig of ['SIGINT', 'SIGTERM']) process.once(sig, () => ac.abort());
+const result = await holdLine({
+  host, session: entry.session, expires: entry.expires, person: entry.person?.id, name: machineName().replace(/\.local$/, ''),
+  system: process.platform, home: fs.realpathSync(os.userInfo().homedir), say, signal: ac.signal,
+});
+if (result.why) fail(result.why, result.code);
+say(LINE_SAYS.disconnected);
+process.exit(0);

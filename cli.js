@@ -34,6 +34,7 @@ const VERBS = new Map([
   ['apps', './apps.js'],
   ['memory', './memory.js'],
   ['agents', './agents.js'],
+  ['connect', './connect.js'],
 ]);
 // `atelier agent attach` is its own client; share, unshare, rules and rm are agent-manage.js; `agent`, `agent new`,
 // `agent primary` are agent.js
@@ -46,6 +47,9 @@ const USAGE = `usage: atelier <verb> [args]
   atelier login                 sign in to a host: approve the code on <host>/activate (--host <url>)
   atelier whoami                who this machine acts as, on which host (--sessions, --grants)
   atelier logout                sign out of a host
+  atelier connect               this machine connected to your own 1:1's computer as you: your agent may ask to read a folder, you answer on your Profile page
+  atelier connect status|off    connected or not, what is allowed, the last things done · off: the line ends
+  atelier connect forget <folder>   a folder allowed here is allowed no more
   atelier computers             the computers you hold a grant on, and each one's apps by the label clone takes
   atelier create [name]         an app folder with its repository; the remote atelier to your own computer, in a sandbox to its computer (the push makes the app)
   atelier remote <computer>     point this module at a computer (--name <remote>: a second environment)

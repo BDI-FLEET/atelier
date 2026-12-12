@@ -489,6 +489,10 @@ One line per command: what it does, and in the last column one of the four words
 | `atelier login [--host <url>] [--no-browser] [--plain]` | signs this machine in to a host: approve the code on `<host>/activate` | machine only · a sandbox signed in changes nothing for the verbs marked yes |
 | `atelier whoami [--grants] [--sessions] [--host <url>]` | who this machine acts as, on which host | machine only |
 | `atelier logout [--host <url>]` | ends the session on the host and forgets it here | machine only · there it says so and exits 0 |
+| `atelier connect [--host <url>]` | holds a quiet line to the host as you, connecting this machine to your own 1:1's computer: your agent may ask to read one folder, you answer on your Profile page, and only a folder you allowed is read, only to read ([docs/CLI.md](docs/CLI.md#a-machine-connected-to-her-own-computer)) | machine only |
+| `atelier connect status [--host <url>]` | connected or not, the folders allowed, the last things done here | machine only |
+| `atelier connect off [--host <url>]` | ends the line a running `atelier connect` holds | machine only |
+| `atelier connect forget <folder> [--host <url>]` | a folder allowed here is allowed no more, at once, also for a running `atelier connect` | machine only |
 | `atelier computers [--host <url>]` | the computers you hold a grant on, and under each its apps: label, name, whether you look after it | machine only |
 | `atelier create [name] [--host <url>]` | an app folder with its repository and first commit; the remote `atelier` to your own computer | yes · the remote to the computer it runs on |
 | `atelier remote <computer> [--name <remote>] [--host <url>]` | points this module folder at an app on that computer (a git remote) | machine only |

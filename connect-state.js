@@ -1,0 +1,94 @@
+/* atelier connect · what a connected machine keeps, beside its sign-in (session.js credentialsDir), readable by its
+ * user alone:
+ *
+ *   machine.json   per host: { machine, key, keyFor, person, allowed: [{ folder, kind, at, ask?, until? }],
+ *                  seen: { <order id>: <ms> }, running?: { pid, since, connected, agent, off? } }
+ *   connect.log    one JSON line for each thing done: { at, host, did, folder, why? }; past MACHINE_LOG_BYTES it is
+ *                  moved to connect.log.1 and a new one starts
+ *
+ * `machine` is made once at random and kept; `key` is the kernel's public key the host gave this sign-in (`keyFor`);
+ * `allowed` are the folders she allowed: always until removed, once until `until` or until its computer says the ask
+ * is over, never past the run that obeyed it. machine.json is written whole through a temp file renamed into place,
+ * under a lock every writer takes, so a folder forgotten in one terminal is never lost to a write in another.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { credentialsDir } from './session.js';
+import { newMachineId } from './machine.js';
+import { MACHINE_LOG_BYTES, MACHINE_LOCK_STALE_MS, MACHINE_LOCK_TRY_MS } from './limits.js';
+
+export const statePath = () => path.join(credentialsDir(), 'machine.json');
+export const logPath = () => path.join(credentialsDir(), 'connect.log');
+const lockPath = () => `${statePath()}.lock`;
+
+export function readState() {
+  try {
+    const s = JSON.parse(fs.readFileSync(statePath(), 'utf8'));
+    return s && typeof s === 'object' && !Array.isArray(s) ? s : {};
+  } catch { return {}; }
+}
+
+const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+/* The lock: a folder made beside the file, which only one process can make; one older than MACHINE_LOCK_STALE_MS was
+ * left by a process that ended, and is taken over. */
+function lock() {
+  fs.mkdirSync(credentialsDir(), { recursive: true, mode: 0o700 });
+  for (;;) {
+    try { fs.mkdirSync(lockPath()); return; } catch (e) { if (e.code !== 'EEXIST') throw e; }
+    try { if (Date.now() - fs.statSync(lockPath()).mtimeMs > MACHINE_LOCK_STALE_MS) fs.rmSync(lockPath(), { recursive: true, force: true }); } catch {}
+    pause(MACHINE_LOCK_TRY_MS);
+  }
+}
+const unlock = () => fs.rmSync(lockPath(), { recursive: true, force: true });
+
+/* `change(entry, state)` on the host's entry, under the lock, then the file written whole; answers what `change` answered. */
+export function changeEntry(host, change) {
+  lock();
+  try {
+    const state = readState();
+    const entry = state[host] && typeof state[host] === 'object' ? state[host] : (state[host] = {});
+    const answer = change(entry, state);
+    const file = statePath(), tmp = `${file}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(state, null, 2) + '\n', { mode: 0o600 });
+    fs.chmodSync(tmp, 0o600);
+    fs.renameSync(tmp, file);
+    return answer;
+  } finally { unlock(); }
+}
+
+/* This machine's id at a host, made the first time it is asked for. */
+export const machineAt = (host) => changeEntry(host, (e) => (e.machine ??= newMachineId()));
+
+/* The folders allowed now at a host for `person`: each always one, and each once one whose time has not run out. */
+export function allowedNow(host, person, now) {
+  const e = readState()[host];
+  if (!e || e.person !== person || !Array.isArray(e.allowed)) return [];
+  return e.allowed.filter((a) => a && typeof a.folder === 'string' && (a.kind === 'always' || (a.kind === 'once' && a.until > now)));
+}
+
+/* One line of the log: what was done, on which folder, and why when it was refused. */
+export function logLine(host, did, folder, at, why) {
+  const file = logPath();
+  fs.mkdirSync(credentialsDir(), { recursive: true, mode: 0o700 });
+  try { if (fs.statSync(file).size > MACHINE_LOG_BYTES) fs.renameSync(file, `${file}.1`); } catch {}
+  fs.appendFileSync(file, JSON.stringify({ at, host, did, folder, ...(why ? { why } : {}) }) + '\n', { mode: 0o600 });
+}
+
+/* What was done lately at a host, newest first, at most `most` lines. */
+export function lately(host, most) {
+  const lines = [];
+  for (const file of [`${logPath()}.1`, logPath()]) {
+    let text = '';
+    try { text = fs.readFileSync(file, 'utf8'); } catch { continue; }
+    for (const l of text.split('\n')) {
+      try { const x = JSON.parse(l); if (x && x.host === host) lines.push({ at: x.at, did: x.did, folder: x.folder }); } catch {}
+    }
+  }
+  return lines.slice(-most).reverse();
+}
+
+/* Whether a process still runs by that pid: signal 0 sends nothing, it only asks. */
+export function alive(pid) {
+  try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
+}

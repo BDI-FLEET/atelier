@@ -1,0 +1,299 @@
+// atelier connect (connect.js, connect-line.js, connect-folders.js, connect-state.js): a machine connected to its
+// person's computer obeys her allowance only once it checked it itself, reads only a folder she allowed and only to read,
+// and holds its own limits behind its computer's. Against a stand-in host (connect-host.js) and a home folder made here.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { spawn, spawnSync } from 'node:child_process'
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { checkWord, folderDigest, WORD_SAYS, NEVER_SAID, MACHINE_SYSTEMS } from '../machine.js'
+import { askedFolder, reach, look, copyList, pieceOf, FOLDER_SAYS } from '../connect-folders.js'
+import { holdLine, LINE_SAYS } from '../connect-line.js'
+import { machineHost, orderOf, SESSION } from './connect-host.js'
+
+const HERE = path.dirname(fileURLToPath(import.meta.url))
+const CLI = path.resolve(HERE, '..', 'cli.js')
+const FIXTURE = JSON.parse(fs.readFileSync(path.join(HERE, 'fixtures', 'connect-order.json'), 'utf8'))
+const { person: PERSON, machine: MACHINE, ask: ASK, folder: FOLDER } = FIXTURE
+const FIXTURE_KEY = crypto.createPublicKey(FIXTURE.publicKey)
+const AT = Date.parse(FIXTURE.order.at)
+const MARGIN = 120_000
+const { privateKey: OURS, publicKey: OURS_PUBLIC } = crypto.generateKeyPairSync('ed25519')
+const OURS_PEM = OURS_PUBLIC.export({ type: 'spki', format: 'pem' }).toString()
+
+/* A home folder: Documents/invoices with two invoices, a folder inside, a hidden file, a password store, a link to a
+ * file beside and one to a folder outside; Documents/mail a link into Library/Mail; a folder outside the home folder. */
+function world() {
+  const top = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-connect-')))
+  const home = path.join(top, 'home'), inv = path.join(home, 'Documents', 'invoices'), outside = path.join(top, 'outside')
+  for (const d of [path.join(inv, 'sub'), path.join(inv, '.git'), path.join(home, 'Library', 'Mail'), outside, path.join(top, 'config')]) fs.mkdirSync(d, { recursive: true })
+  fs.writeFileSync(path.join(inv, 'a.pdf'), 'aaa')
+  fs.writeFileSync(path.join(inv, 'b.pdf'), 'bbbbb')
+  fs.writeFileSync(path.join(inv, 'sub', 'c.pdf'), 'c')
+  fs.writeFileSync(path.join(inv, '.secret'), 'hidden')
+  fs.writeFileSync(path.join(inv, '.git', 'config'), 'hidden')
+  fs.writeFileSync(path.join(inv, 'Passwords.kdbx'), 'store')
+  fs.writeFileSync(path.join(home, 'Library', 'Mail', 'm.eml'), 'mail')
+  fs.writeFileSync(path.join(outside, 'x.txt'), 'outside')
+  fs.symlinkSync(path.join(inv, 'a.pdf'), path.join(inv, 'link-file'))
+  fs.symlinkSync(outside, path.join(inv, 'link-out'))
+  fs.symlinkSync(path.join(home, 'Library', 'Mail'), path.join(home, 'Documents', 'mail'))
+  return { top, home, inv, outside, config: path.join(top, 'config'), ctx: { system: 'darwin', home } }
+}
+
+const ctxOf = (o = {}) => ({ key: FIXTURE_KEY, person: PERSON, machine: MACHINE, asks: new Map([[ASK, { folder: FOLDER }]]), now: AT + 30_000, marginMs: MARGIN,
+  system: 'darwin', home: '/Users/ana', seen: () => false, ...o })
+const allow = (o = {}) => ({ verb: 'machine-allow', machine: MACHINE, ask: ASK, kind: 'once', folderDigest: folderDigest(FOLDER), ...o })
+const ours = (o = {}) => orderOf({ args: allow(o.args), person: PERSON, privateKey: OURS, ...o })
+const withOurs = { key: OURS_PUBLIC }
+
+test('an allowance the kernel signed is obeyed, and one signed by another key, or whose body, time, id or kind changed after signing, is refused', () => {
+  assert.deepEqual(checkWord(FIXTURE.order, ctxOf()).args, JSON.parse(FIXTURE.order.body).args, 'the order the core signed passes')
+  assert.equal(checkWord(FIXTURE.order, ctxOf(withOurs)).why, WORD_SAYS.unsigned, 'a key other than the one kept')
+  const o = FIXTURE.order
+  const changedBody = o.body.replace('"once"', '"always"')
+  assert.equal(checkWord({ ...o, body: changedBody }, ctxOf()).why, WORD_SAYS.otherBody, 'the body changed after signing')
+  assert.equal(checkWord({ ...o, at: '2026-12-12T10:00:30.000Z' }, ctxOf()).why, WORD_SAYS.otherBody, 'the time changed after signing')
+  assert.equal(checkWord({ ...o, id: 'op-0000000000000000000000000000000a' }, ctxOf()).why, WORD_SAYS.otherBody, 'another id')
+  assert.equal(checkWord(ours({ stamp: { kind: 'ask' } }), ctxOf(withOurs)).why, WORD_SAYS.otherBody, 'a stamp of another kind')
+  assert.equal(checkWord({ ...o, extra: 1 }, ctxOf()).why, WORD_SAYS.notAnOrder, 'an order carrying what its stamp does not cover')
+})
+
+test('an allowance asked by another person, of another verb, or for another machine is refused even when the kernel signed it', () => {
+  assert.equal(checkWord(FIXTURE.order, ctxOf({ person: 'person:0000000000000000' })).why, WORD_SAYS.otherPerson, 'signed in as someone else')
+  assert.equal(checkWord(ours({ stamp: { word: 'person:0000000000000000' } }), ctxOf(withOurs)).why, WORD_SAYS.otherPerson, 'on another person\'s word')
+  assert.equal(checkWord(ours({ bodyExtra: { person: 'person:0000000000000000' } }), ctxOf(withOurs)).why, WORD_SAYS.otherPerson, 'the body names another person')
+  assert.equal(checkWord(ours({ args: { verb: 'machine-join' } }), ctxOf(withOurs)).why, WORD_SAYS.notAnAllow)
+  assert.equal(checkWord(ours({ args: { kind: 'forever' } }), ctxOf(withOurs)).why, WORD_SAYS.notAnAllow)
+  assert.equal(checkWord(FIXTURE.order, ctxOf({ machine: `mc-${'0'.repeat(32)}` })).why, WORD_SAYS.otherMachine)
+})
+
+test('an allowance for a request this machine does not hold, for another folder than the one it showed, or for a place no press allows is refused', () => {
+  assert.equal(checkWord(FIXTURE.order, ctxOf({ asks: new Map() })).why, WORD_SAYS.noAsk)
+  assert.equal(checkWord(FIXTURE.order, ctxOf({ asks: new Map([[ASK, { folder: 'Documents/Invoices' }]]) })).why, WORD_SAYS.otherFolder, 'another case is another folder')
+  const lib = 'Library/Mail'
+  const toLib = ours({ args: { folderDigest: folderDigest(lib) } })
+  assert.equal(checkWord(toLib, ctxOf({ ...withOurs, asks: new Map([[ASK, { folder: lib }]]) })).why, NEVER_SAID.apps(lib))
+})
+
+test('an allowance past its expiry by more than this clock\'s margin is refused, within the margin taken, and an order obeyed once is never obeyed again', () => {
+  const expires = Date.parse(FIXTURE.order.stamp.expires)
+  assert.equal(checkWord(FIXTURE.order, ctxOf({ now: expires + MARGIN - 1 })).why, undefined, 'within the margin')
+  assert.equal(checkWord(FIXTURE.order, ctxOf({ now: expires + MARGIN })).why, WORD_SAYS.expired)
+  assert.equal(checkWord(FIXTURE.order, ctxOf({ seen: (id) => id === FIXTURE.order.id })).why, WORD_SAYS.seen)
+})
+
+test('a look into an allowed folder lists only its plain files and folders, never a hidden name, a link or a password store, folders first', () => {
+  const w = world()
+  try {
+    const r = reach(FOLDER, [FOLDER], w.ctx)
+    assert.equal(r.refused, undefined)
+    const listed = look(r.real, { pageEntries: 10, folderEntries: 100 })
+    assert.deepEqual(listed.entries.map((e) => e.name).sort(), ['a.pdf', 'b.pdf', 'sub'])
+    assert.equal(listed.entries[0].name, 'sub')
+    assert.equal(listed.entries[0].folder, true)
+    assert.equal(listed.of, 3)
+  } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('nothing is reached outside a folder allowed: another folder, a hidden name, a link inside it, or a folder whose real place no press allows', () => {
+  const w = world()
+  try {
+    assert.equal(reach('Documents', [FOLDER], w.ctx).refused, FOLDER_SAYS.notAllowed('Documents'))
+    assert.equal(reach(path.join(w.outside), [FOLDER], w.ctx).refused, FOLDER_SAYS.notAllowed(w.outside))
+    assert.equal(reach(`${FOLDER}/.git`, [FOLDER], w.ctx).refused, NEVER_SAID.hidden(`${FOLDER}/.git`))
+    assert.equal(reach(`${FOLDER}/link-out`, [FOLDER], w.ctx).refused, FOLDER_SAYS.link(`${FOLDER}/link-out`))
+    assert.equal(reach(`${FOLDER}/link-file`, [FOLDER], w.ctx).refused, FOLDER_SAYS.link(`${FOLDER}/link-file`))
+    assert.equal(reach(`${FOLDER}/../../outside`, [FOLDER], w.ctx).refused, `"${FOLDER}/../../outside" is not a folder's path: name it from the home folder, like Documents/invoices`)
+    const mail = 'Documents/mail', mailReal = path.join(w.home, 'Library', 'Mail')
+    const neverMail = NEVER_SAID.apps(mailReal)
+    assert.equal(askedFolder(mail, w.ctx).refused, neverMail, 'an ask for a folder whose real place is in Library is refused with the real home folder')
+    assert.equal(reach(mail, [mail], w.ctx).refused, neverMail, 'and a read of it, were it ever allowed')
+    assert.equal(askedFolder('Documents/none', w.ctx).refused, FOLDER_SAYS.notThere('Documents/none'))
+    assert.equal(askedFolder(FOLDER, w.ctx).real, w.inv)
+  } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('a copy lists only plain files and gives bytes only of a file it listed, and a file turned into a link after the list is refused', async () => {
+  const w = world()
+  try {
+    const r = reach(FOLDER, [FOLDER], w.ctx)
+    const listed = await copyList(r, FOLDER, 100)
+    assert.deepEqual(listed.files.map((f) => f.path), ['a.pdf', 'b.pdf', 'sub/c.pdf'])
+    assert.equal(listed.files[0].sha256, crypto.createHash('sha256').update('aaa').digest('hex'))
+    assert.deepEqual(pieceOf(r, 'b.pdf', 1, 2), { data: Buffer.from('bb').toString('base64'), at: 1, size: 5 })
+    assert.equal(pieceOf(r, '.secret', 0, 10).refused, FOLDER_SAYS.notListed('.secret'))
+    assert.equal(pieceOf(r, 'Passwords.kdbx', 0, 10).refused, FOLDER_SAYS.notListed('Passwords.kdbx'))
+    fs.rmSync(path.join(w.inv, 'a.pdf'))
+    fs.symlinkSync(path.join(w.outside, 'x.txt'), path.join(w.inv, 'a.pdf'))
+    assert.equal(pieceOf(r, 'a.pdf', 0, 10).refused, FOLDER_SAYS.link('a.pdf'))
+    assert.equal((await copyList(r, FOLDER, 1)).refused, FOLDER_SAYS.tooMany(FOLDER, 1))
+  } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+/* One run of the line against a stand-in host, in a home and a config folder of its own; the machine's id the fixture's. */
+async function line(w, { key = FIXTURE.publicKey, settings = {}, clock = { at: AT + 30_000 }, seedMachine = true } = {}) {
+  process.env.XDG_CONFIG_HOME = w.config
+  const host = await machineHost({ key })
+  if (seedMachine) {
+    fs.mkdirSync(path.join(w.config, 'atelier'), { recursive: true })
+    const file = path.join(w.config, 'atelier', 'machine.json')
+    const kept = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {}
+    for (const h of Object.keys(kept)) kept[host.url] ??= kept[h]
+    kept[host.url] = { ...kept[host.url], machine: MACHINE }
+    fs.writeFileSync(file, JSON.stringify(kept))
+  }
+  const said = [], ac = new AbortController()
+  const done = holdLine({ host: host.url, session: SESSION, expires: '2027-01-11T10:00:00.000Z', person: PERSON, name: 'Ana\'s MacBook', system: 'darwin', home: w.home,
+    say: (t) => said.push(t), signal: ac.signal, now: () => clock.at, settings: { retryFirstMs: 10, retryMaxMs: 40, watchMs: 20, ...settings } })
+  await host.open()
+  const joined = await host.send({ joined: { agent: 'Bayard', pageEntries: 50, folderEntries: 1000 } })
+  return { host, said, done, joined, clock, stop: async () => { ac.abort(); const r = await done; await host.close(); return r } }
+}
+
+const asked = (h, folder = FOLDER, id = ASK) => h.send({ ask: { id, folder, why: 'to copy your invoices into the project Halden' } })
+
+test('connected, the machine says once that it is connected and nothing is allowed, tells its computer only its name and system, and opens its line again by itself', async () => {
+  const w = world()
+  const l = await line(w)
+  try {
+    assert.deepEqual(l.joined, { n: 1, hello: { name: 'Ana\'s MacBook', system: 'darwin' } })
+    assert.deepEqual(l.said, ['Connected to Bayard. Nothing is allowed yet.'])
+    const r = l.host.lastReport()
+    assert.deepEqual({ machine: r.machine, name: r.name, system: r.system, allowed: r.allowed, asks: r.asks }, { machine: MACHINE, name: 'Ana\'s MacBook', system: 'darwin', allowed: [], asks: [] })
+    l.host.drop()
+    await l.host.open(1)
+    assert.equal(l.host.opened(), 2, 'the line opened again')
+    await l.host.send({ joined: { agent: 'Bayard', pageEntries: 50, folderEntries: 1000 } })
+    assert.deepEqual(l.said, ['Connected to Bayard. Nothing is allowed yet.'], 'said once')
+  } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('an ask is counted on the machine and its count goes to the person\'s page alone, while its computer is answered only that it was taken', async () => {
+  const w = world()
+  const l = await line(w)
+  try {
+    assert.deepEqual(await asked(l.host), { n: 2, ok: true })
+    const card = (await l.host.reportWhere((r) => r.asks.length === 1)).asks[0]
+    assert.deepEqual({ ...card, at: undefined }, { id: ASK, folder: FOLDER, files: 3, bytes: 9, more: false, agent: 'Bayard', why: 'to copy your invoices into the project Halden', at: undefined })
+    assert.equal(l.said.at(-1), LINE_SAYS.asked('Bayard', FOLDER))
+    assert.equal(l.host.ups.some((u) => 'files' in u || 'bytes' in u), false)
+    assert.deepEqual(await asked(l.host, 'Library/Mail', `fa-${'1'.repeat(32)}`), { n: 3, refused: NEVER_SAID.apps('Library/Mail') })
+  } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('nothing is read before her allowance, a folder allowed once is read until its computer says the ask is over, and never past the machine\'s own limit', async () => {
+  const w = world()
+  const l = await line(w, { settings: { onceMs: 60_000 } })
+  try {
+    await asked(l.host)
+    assert.equal((await l.host.send({ look: FOLDER })).refused, FOLDER_SAYS.notAllowed(FOLDER), 'nothing allowed yet')
+    assert.deepEqual(await l.host.send({ word: FIXTURE.order }), { n: 4, ok: true })
+    assert.deepEqual((await l.host.reportWhere((r) => r.allowed.length === 1)).allowed.map((a) => [a.folder, a.kind]), [[FOLDER, 'once']])
+    assert.deepEqual((await l.host.send({ look: FOLDER })).entries.map((e) => e.name).sort(), ['a.pdf', 'b.pdf', 'sub'])
+    assert.equal((await l.host.send({ word: FIXTURE.order })).refused, WORD_SAYS.noAsk, 'the same order again: its request is no longer waiting')
+    await l.host.send({ over: ASK })
+    assert.equal((await l.host.send({ look: FOLDER })).refused, FOLDER_SAYS.notAllowed(FOLDER), 'over: no longer read')
+  } finally { await l.stop() }
+  const again = await line(w, { settings: { onceMs: 60_000 } })
+  try {
+    await asked(again.host)
+    assert.equal((await again.host.send({ word: FIXTURE.order })).refused, WORD_SAYS.seen, 'an order obeyed in an earlier run is never obeyed again')
+  } finally { await again.stop() }
+  fs.rmSync(path.join(w.config, 'atelier'), { recursive: true, force: true })
+  const third = await line(w, { settings: { onceMs: 60_000 } })
+  try {
+    await asked(third.host)
+    await third.host.send({ word: FIXTURE.order })
+    third.clock.at += 60_000
+    assert.equal((await third.host.send({ look: FOLDER })).refused, FOLDER_SAYS.notAllowed(FOLDER), 'past the machine\'s own limit, with no word from its computer')
+  } finally { await third.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('a folder always allowed stays allowed in the next run, and a forget from her page or from atelier connect forget ends it at once', async () => {
+  const w = world()
+  const always = orderOf({ args: allow({ kind: 'always' }), person: PERSON, privateKey: OURS, at: FIXTURE.order.at })
+  const l = await line(w, { key: OURS_PEM })
+  try {
+    await asked(l.host)
+    assert.deepEqual(await l.host.send({ word: always }), { n: 3, ok: true })
+  } finally { await l.stop() }
+  const next = await line(w, { key: OURS_PEM })
+  try {
+    assert.deepEqual(next.said, ['Connected to Bayard. Allowed: Documents/invoices.'])
+    assert.ok((await next.host.send({ look: FOLDER })).entries)
+    const forget = orderOf({ args: { verb: 'machine-forget', machine: MACHINE, folderDigest: folderDigest(FOLDER) }, person: PERSON, privateKey: OURS })
+    assert.deepEqual(await next.host.send({ word: forget }), { n: 3, ok: true })
+    assert.equal((await next.host.send({ look: FOLDER })).refused, FOLDER_SAYS.notAllowed(FOLDER))
+    await asked(next.host, FOLDER, `fa-${'3'.repeat(32)}`)
+    await next.host.send({ word: orderOf({ args: allow({ kind: 'always', ask: `fa-${'3'.repeat(32)}` }), person: PERSON, privateKey: OURS, at: FIXTURE.order.at }) })
+    assert.ok((await next.host.send({ look: FOLDER })).entries)
+    const forgot = spawnSync(process.execPath, [CLI, 'connect', 'forget', FOLDER, '--host', next.host.url], { env: { ...process.env, XDG_CONFIG_HOME: w.config, ATELIER_HOST: '' }, encoding: 'utf8' })
+    assert.equal(forgot.status, 0, forgot.stderr)
+    assert.match(forgot.stdout, /Documents\/invoices is no longer allowed\./)
+    assert.equal((await next.host.send({ look: FOLDER })).refused, FOLDER_SAYS.notAllowed(FOLDER), 'a running line reads the folder no more')
+  } finally { await next.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('past the machine\'s own count of asks in an hour, its computer\'s asks are refused and she is told once', async () => {
+  const w = world()
+  const l = await line(w, { settings: { asksPerHour: 2 } })
+  try {
+    assert.equal((await asked(l.host, FOLDER, `fa-${'4'.repeat(32)}`)).ok, true)
+    assert.equal((await asked(l.host, FOLDER, `fa-${'5'.repeat(32)}`)).ok, true)
+    assert.equal((await asked(l.host, FOLDER, `fa-${'6'.repeat(32)}`)).refused, LINE_SAYS.asksPast(2))
+    assert.equal((await asked(l.host, FOLDER, `fa-${'7'.repeat(32)}`)).refused, LINE_SAYS.asksPast(2))
+    assert.equal(l.said.filter((s) => s === LINE_SAYS.tooManyAsks('Bayard', 2)).length, 1)
+    l.clock.at += 3_600_000
+    assert.equal((await asked(l.host, FOLDER, `fa-${'8'.repeat(32)}`)).ok, true, 'an hour later it takes asks again')
+  } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('a session the host no longer takes ends the line by itself, saying to sign in again, and nothing allowed once outlives the run', async () => {
+  const w = world()
+  const l = await line(w, { settings: { onceMs: 60_000 } })
+  try {
+    await asked(l.host)
+    await l.host.send({ word: FIXTURE.order })
+    l.host.signOut()
+    const r = await l.done
+    assert.deepEqual(r, { code: 3, why: LINE_SAYS.signedOut(l.host.url) })
+    const kept = JSON.parse(fs.readFileSync(path.join(w.config, 'atelier', 'machine.json'), 'utf8'))[l.host.url]
+    assert.deepEqual(kept.allowed, [])
+    assert.equal(kept.running, undefined)
+  } finally { await l.host.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('atelier connect holds the line as the person signed in, atelier connect status says so, and atelier connect off ends it', { skip: !MACHINE_SYSTEMS.includes(process.platform) }, async () => {
+  const w = world()
+  const host = await machineHost({ key: FIXTURE.publicKey })
+  const env = { ...process.env, XDG_CONFIG_HOME: w.config, ATELIER_HOST: '' }
+  fs.mkdirSync(path.join(w.config, 'atelier'), { recursive: true })
+  fs.writeFileSync(path.join(w.config, 'atelier', 'credentials'), JSON.stringify({ [host.url]: { session: SESSION, expires: '2027-01-11T10:00:00.000Z', person: { id: PERSON, name: 'Ana' } } }), { mode: 0o600 })
+  const run = spawn(process.execPath, [CLI, 'connect', '--host', host.url], { env, stdio: ['ignore', 'pipe', 'pipe'] })
+  let out = ''
+  run.stdout.on('data', (d) => { out += d })
+  const ended = new Promise((r) => run.on('exit', (code) => r(code)))
+  try {
+    await host.open()
+    assert.deepEqual((await host.send({ joined: { agent: 'Bayard', pageEntries: 50, folderEntries: 1000 } })).hello.system, process.platform)
+    const status = () => spawnSync(process.execPath, [CLI, 'connect', 'status', '--host', host.url], { env, encoding: 'utf8' }).stdout
+    for (let i = 0; !/Connected to Bayard/.test(status()) && i < 50; i++) await new Promise((r) => setTimeout(r, 20))
+    assert.match(status(), /Connected to Bayard · since/)
+    assert.match(status(), /Nothing is allowed\./)
+    const off = spawnSync(process.execPath, [CLI, 'connect', 'off', '--host', host.url], { env, encoding: 'utf8' })
+    assert.equal(off.status, 0, off.stderr)
+    assert.match(off.stdout, /Disconnected: nothing of this machine can be read now\./)
+    assert.equal(await ended, 0)
+    assert.match(out, /Connected to Bayard\. Nothing is allowed yet\./)
+    assert.match(status(), /Not connected: atelier connect is not running here/)
+    assert.equal(out.includes(SESSION), false, 'the session is never printed')
+  } finally {
+    if (run.exitCode === null) run.kill()
+    await host.close()
+    fs.rmSync(w.top, { recursive: true, force: true })
+  }
+})

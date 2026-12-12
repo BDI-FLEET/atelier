@@ -1,0 +1,325 @@
+/* atelier connect · the quiet line a connected machine holds to its host, as the person it is signed in as.
+ *
+ * The line (docs/CLI.md, A machine connected to her own computer): GET <MACHINES_PATH>/key once for a sign-in, the
+ * kernel's public key, kept; then GET <MACHINES_PATH>/<machine>/line, JSON lines down, each a frame of the computer the
+ * host passes on unread (machine.ts MachineDown) or { alive }; each answer goes up as POST <MACHINES_PATH>/<machine>/up,
+ * and what the machine says of itself (MachineReport) as POST <MACHINES_PATH>/<machine>/report whenever it changes. A
+ * line that drops is opened again by itself, each wait twice the one before up to a ceiling; a session the host no
+ * longer takes ends it (`signedOut`).
+ *
+ * What the computer sends is obeyed only as machine.js and connect-folders.js allow: an ask is counted here and goes to
+ * her page alone; an allowance only after checkWord; a look and a copy only through `reach`. Her answers, the agent's
+ * reads and every refusal are lines of the machine's own log, and a notice where she can see it.
+ */
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import { askHost, MACHINES_PATH } from './session.js';
+import { FOLDER_ASK_ID, checkWord, argsOf, folderDigest, folderPath, shown, MACHINE_SYSTEMS, WORD_SAYS } from './machine.js';
+import { askedFolder, reach, look, count, copyList, pieceOf } from './connect-folders.js';
+import { changeEntry, machineAt, allowedNow, logLine, lately, readState, statePath } from './connect-state.js';
+import {
+  PIECE, MACHINE_ONCE_MS, MACHINE_ASKS_PER_HOUR, MACHINE_ASKS_WINDOW_MS, MACHINE_ASK_WAIT_MS, MACHINE_CLOCK_MARGIN_MS, MACHINE_PAGE_ENTRIES,
+  MACHINE_FOLDER_ENTRIES, MACHINE_COPY_FILES, MACHINE_RETRY_FIRST_MS, MACHINE_RETRY_MAX_MS, MACHINE_NOTICE_EVERY_MS, MACHINE_LATELY, MACHINE_WATCH_MS,
+} from './limits.js';
+
+/* The settings a line holds to, each named in limits.js. */
+export const LINE_SETTINGS = Object.freeze({
+  onceMs: MACHINE_ONCE_MS, asksPerHour: MACHINE_ASKS_PER_HOUR, asksWindowMs: MACHINE_ASKS_WINDOW_MS, askWaitMs: MACHINE_ASK_WAIT_MS,
+  clockMarginMs: MACHINE_CLOCK_MARGIN_MS, pageEntries: MACHINE_PAGE_ENTRIES, folderEntries: MACHINE_FOLDER_ENTRIES, copyFiles: MACHINE_COPY_FILES,
+  retryFirstMs: MACHINE_RETRY_FIRST_MS, retryMaxMs: MACHINE_RETRY_MAX_MS, noticeEveryMs: MACHINE_NOTICE_EVERY_MS, lately: MACHINE_LATELY,
+  watchMs: MACHINE_WATCH_MS, piece: PIECE,
+});
+
+/* What the machine says, in the terminal where it runs and in its answers. */
+export const LINE_SAYS = Object.freeze({
+  connected: (agent, allowed) => `Connected to ${agent}. ${allowed.length ? `Allowed: ${allowed.map((a) => a.folder).join(', ')}.` : 'Nothing is allowed yet.'}`,
+  asked: (agent, folder) => `${agent} asks to read the folder ${folder}. Your answer waits on your Profile page, under Connected devices.`,
+  allowedOnce: (agent, folder) => `${agent} may read ${folder} once, until it has answered you.`,
+  allowedAlways: (agent, folder) => `${agent} may read ${folder} until you remove it.`,
+  declined: (folder) => `You did not allow ${folder}.`,
+  removed: (folder) => `${folder} is no longer allowed.`,
+  looked: (agent, folder) => `${agent} looked into ${folder}.`,
+  copied: (agent, folder) => `${agent} copied from ${folder}. Nothing on this machine was changed.`,
+  tooManyAsks: (agent, most) => `${agent} asked for more than ${most} folders within an hour: this machine refuses its asks for now.`,
+  asksPast: (most) => `more than ${most} asks within an hour: this machine refuses more for now`,
+  notJoined: 'this machine is not joined to its computer yet',
+  askAgain: 'that request is waiting already',
+  notAnAsk: 'that is not a request of this computer',
+  unknown: 'this machine does not know that frame',
+  aFile: (folder) => `${folder} is a file: a look takes a folder`,
+  unreadable: (folder) => `this machine could not read ${folder}`,
+  keyChanged: 'The host gave this sign-in another key than the one this machine kept: it checks her answers with the new one from now on.',
+  noKey: (host) => `the host at ${host} gave no key to check her answers with`,
+  noRoute: (host) => `the host at ${host} does not take a connected machine: it runs an older version`,
+  signedOut: (host) => `your sign-in at ${host} ended: atelier login --host ${host}, then atelier connect again`,
+  disconnected: 'Disconnected: nothing of this machine can be read now.',
+  system: 'atelier connect runs on macOS and Windows: no other system has its list of the places no press allows',
+});
+
+const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+const iso = (ms) => new Date(ms).toISOString();
+
+/**
+ * Hold the line until it is ended: `o` = { host, session, expires, person, name, system, home, say(text), signal?,
+ * settings?, now? }. `home` is the real home folder, `person` the id the host signed this machine in as, `expires` its
+ * session's. Answers { code, why? } once the line ends for good: 0 ended here (off, or `signal`), 1 the host cannot hold
+ * one, 3 signed out.
+ */
+export async function holdLine(o) {
+  const S = { ...LINE_SETTINGS, ...o.settings }, now = o.now ?? Date.now, { host, session, person, system, home } = o;
+  if (!MACHINE_SYSTEMS.includes(system)) return { code: 1, why: LINE_SAYS.system };
+  const machine = machineAt(host), base = `${MACHINES_PATH}/${machine}`, ctx = { system, home };
+  const stop = new AbortController();
+  o.signal?.addEventListener('abort', () => stop.abort(), { once: true });
+  let ended = null, watched = null, wait = S.retryFirstMs;
+  const end = (result) => { ended ??= result; stop.abort(); };
+
+  changeEntry(host, (e) => {
+    if (e.person !== person) { e.person = person; e.allowed = []; e.seen = {}; }
+    e.allowed = (e.allowed ?? []).filter((a) => a.kind === 'always');
+    e.running = { pid: process.pid, since: iso(now()), connected: false, agent: null };
+  });
+
+  const key = await kernelKey();
+  if (!key) return finish(ended ?? { code: 1, why: LINE_SAYS.noKey(host) });
+
+  let agent = null, sizes = { pageEntries: S.pageEntries, folderEntries: S.folderEntries }, saidConnected = false;
+  const asks = new Map(), askTimes = [], copies = new Map(), noticed = new Map(), timers = new Set();
+  let toldPast = 0;
+
+  const later = (ms, fn) => { const t = setTimeout(() => { timers.delete(t); fn(); }, ms); timers.add(t); };
+  const did = (what, folder, why) => logLine(host, what, folder, iso(now()), why);
+  const notice = (keyOf, text) => {
+    if (keyOf) { const last = noticed.get(keyOf); if (last !== undefined && now() - last < S.noticeEveryMs) return; noticed.set(keyOf, now()); }
+    o.say(text);
+  };
+  const allowed = () => allowedNow(host, person, now());
+  const running = (change) => changeEntry(host, (e) => { if (e.running?.pid === process.pid) Object.assign(e.running, change); });
+
+  async function kernelKey() {
+    const kept = readState()[host] ?? {}, keyFor = `${person} ${o.expires}`;
+    let pem = kept.key && kept.keyFor === keyFor ? kept.key : null;
+    if (!pem) {
+      const r = await askHost(host, 'GET', `${MACHINES_PATH}/key`, { session });
+      if (r.status === 401) { ended = { code: 3, why: LINE_SAYS.signedOut(host) }; return null; }
+      if (r.status !== 200 || typeof r.body.key !== 'string') return null;
+      pem = r.body.key;
+      if (kept.key && kept.key !== pem) { o.say(LINE_SAYS.keyChanged); did('refused', '~', LINE_SAYS.keyChanged); }
+      changeEntry(host, (e) => { e.key = pem; e.keyFor = keyFor; });
+    }
+    try { return crypto.createPublicKey(pem); } catch { return null; }
+  }
+
+  let lastReport = null;
+  async function report(force = false) {
+    const r = {
+      machine, name: o.name, system,
+      allowed: allowed().map(({ folder, kind, at }) => ({ folder, kind, at })),
+      asks: [...asks.values()].map(({ id, folder, files, bytes, more, agent: by, why, at }) => ({ id, folder, files, bytes, more, agent: by, why, at })),
+      lately: lately(host, S.lately),
+    };
+    const said = JSON.stringify(r);
+    if (!force && said === lastReport) return;
+    lastReport = said;
+    const a = await askHost(host, 'POST', `${base}/report`, { session, body: r });
+    if (a.status === 401) end({ code: 3, why: LINE_SAYS.signedOut(host) });
+  }
+
+  const up = async (n, body) => {
+    const a = await askHost(host, 'POST', `${base}/up`, { session, body: { n, ...body } });
+    if (a.status === 401) end({ code: 3, why: LINE_SAYS.signedOut(host) });
+  };
+
+  function dropAsk(id) {
+    const ask = asks.get(id);
+    if (ask) asks.delete(id);
+    return ask;
+  }
+
+  function onAsk(a) {
+    if (agent === null) return { refused: LINE_SAYS.notJoined };
+    if (!isObject(a) || typeof a.id !== 'string' || !FOLDER_ASK_ID.test(a.id)) return { refused: LINE_SAYS.notAnAsk };
+    if (asks.has(a.id)) return { refused: LINE_SAYS.askAgain };
+    while (askTimes.length && now() - askTimes[0] >= S.asksWindowMs) askTimes.shift();
+    if (askTimes.length >= S.asksPerHour) {
+      if (now() - toldPast >= S.asksWindowMs) { toldPast = now(); o.say(LINE_SAYS.tooManyAsks(agent, S.asksPerHour)); }
+      did('refused', folderPath(a.folder) ?? '?', LINE_SAYS.asksPast(S.asksPerHour));
+      return { refused: LINE_SAYS.asksPast(S.asksPerHour) };
+    }
+    askTimes.push(now());
+    const f = askedFolder(a.folder, ctx);
+    if (f.refused) { did('refused', folderPath(a.folder) ?? '?', f.refused); return { refused: f.refused }; }
+    const counted = count(f.real, sizes.folderEntries);
+    asks.set(a.id, { id: a.id, folder: f.folder, ...counted, agent, why: shown(a.why), at: iso(now()) });
+    did('asked', f.folder);
+    notice(null, LINE_SAYS.asked(agent, f.folder));
+    later(S.askWaitMs, () => { if (dropAsk(a.id)) void report(); });
+    return { ok: true };
+  }
+
+  function onWord(order) {
+    const args = isObject(order) ? argsOf(order) : null;
+    if (args?.verb === 'machine-forget') {
+      if (args.machine !== machine) return { refused: WORD_SAYS.otherMachine };
+      const declined = typeof args.ask === 'string' ? dropAsk(args.ask) : undefined;
+      if (declined) { did('declined', declined.folder); notice(null, LINE_SAYS.declined(declined.folder)); }
+      const gone = changeEntry(host, (e) => {
+        const out = (e.allowed ?? []).filter((x) => folderDigest(x.folder) === args.folderDigest);
+        e.allowed = (e.allowed ?? []).filter((x) => !out.includes(x));
+        return out;
+      });
+      for (const x of gone) { did('removed', x.folder); notice(null, LINE_SAYS.removed(x.folder)); }
+      return { ok: true };
+    }
+    const checked = checkWord(order, {
+      key, person, machine, asks, now: now(), marginMs: S.clockMarginMs, system, home,
+      seen: (id) => (readState()[host]?.seen?.[id] ?? 0) > now(),
+    });
+    if (checked.why) {
+      const ask = isObject(args) && typeof args.ask === 'string' ? asks.get(args.ask) : undefined;
+      did('refused', ask?.folder ?? '?', checked.why);
+      return { refused: checked.why };
+    }
+    const { args: a, ask, until } = checked, at = now();
+    changeEntry(host, (e) => {
+      e.seen = Object.fromEntries(Object.entries(e.seen ?? {}).filter(([, ms]) => ms > at));
+      e.seen[order.id] = until;
+      e.allowed = (e.allowed ?? []).filter((x) => x.folder !== ask.folder);
+      e.allowed.push({ folder: ask.folder, kind: a.kind, at: iso(at), ...(a.kind === 'once' ? { ask: ask.id, until: at + S.onceMs } : {}) });
+    });
+    dropAsk(ask.id);
+    did('allowed', ask.folder);
+    notice(null, (a.kind === 'once' ? LINE_SAYS.allowedOnce : LINE_SAYS.allowedAlways)(agent ?? ask.agent, ask.folder));
+    if (a.kind === 'once') later(S.onceMs, () => void report());
+    return { ok: true };
+  }
+
+  function onOver(id) {
+    if (typeof id !== 'string') return { refused: LINE_SAYS.notAnAsk };
+    dropAsk(id);
+    changeEntry(host, (e) => { e.allowed = (e.allowed ?? []).filter((x) => !(x.kind === 'once' && x.ask === id)); });
+    return { ok: true };
+  }
+
+  const reached = (wanted) => reach(wanted, allowed().map((a) => a.folder), ctx);
+
+  function onLook(f) {
+    const r = reached(f.look);
+    const form = folderPath(f.look) ?? '?';
+    if (r.refused) { did('refused', form, r.refused); return { refused: r.refused }; }
+    if (!r.stat.isDirectory()) return { refused: LINE_SAYS.aFile(form) };
+    const listed = look(r.real, { after: f.after, ...sizes });
+    did('looked', form);
+    notice(`looked ${form}`, LINE_SAYS.looked(agent, form));
+    return listed;
+  }
+
+  async function onCopy(f) {
+    const form = folderPath(f.copy) ?? '?';
+    const r = reached(f.copy);
+    if (r.refused) { copies.delete(form); did('refused', form, r.refused); return { refused: r.refused }; }
+    if (f.list === true) {
+      let c = copies.get(form);
+      if (!c || !f.after) {
+        const listed = await copyList(r, form, S.copyFiles);
+        if (listed.refused) { did('refused', form, listed.refused); return { refused: listed.refused }; }
+        c = { ...listed, paths: new Set(listed.files.map((x) => x.path)) };
+        copies.set(form, c);
+      }
+      const from = Number.isInteger(f.after) && f.after > 0 ? f.after : 0;
+      return { files: c.files.slice(from, from + sizes.pageEntries), more: from + sizes.pageEntries < c.files.length, ...(c.file ? { file: true } : {}) };
+    }
+    if (typeof f.get === 'string') {
+      if (!copies.get(form)?.paths.has(f.get)) return { refused: `${f.get} is not a file of this copy` };
+      return pieceOf(r, f.get, f.at, S.piece);
+    }
+    if (f.end === true) {
+      copies.delete(form);
+      did('copied', form);
+      notice(`copied ${form}`, LINE_SAYS.copied(agent, form));
+      return { ok: true };
+    }
+    return { refused: LINE_SAYS.unknown };
+  }
+
+  async function onFrame(f) {
+    if (!isObject(f) || !Number.isInteger(f.n)) return;
+    let answer;
+    try {
+      if (isObject(f.joined)) {
+        agent = shown(f.joined.agent) || '?';
+        sizes = {
+          pageEntries: Math.min(S.pageEntries, Number.isInteger(f.joined.pageEntries) && f.joined.pageEntries > 0 ? f.joined.pageEntries : S.pageEntries),
+          folderEntries: Math.min(S.folderEntries, Number.isInteger(f.joined.folderEntries) && f.joined.folderEntries > 0 ? f.joined.folderEntries : S.folderEntries),
+        };
+        running({ agent });
+        if (!saidConnected) { saidConnected = true; o.say(LINE_SAYS.connected(agent, allowed())); }
+        answer = { hello: { name: o.name, system } };
+      } else if ('ask' in f) answer = onAsk(f.ask);
+      else if ('word' in f) answer = onWord(f.word);
+      else if ('over' in f) answer = onOver(f.over);
+      else if ('look' in f) answer = onLook(f);
+      else if ('copy' in f) answer = await onCopy(f);
+      else answer = { refused: LINE_SAYS.unknown };
+    } catch {
+      const named = folderPath(f.look ?? f.copy ?? f.ask?.folder ?? '') ?? 'that folder';
+      answer = { refused: LINE_SAYS.unreadable(named) };
+    }
+    await up(f.n, answer);
+    if (!('copy' in f) || f.end === true) await report();
+  }
+
+  /* One line, open until it drops: → 'dropped', or the end it met. */
+  async function oneLine() {
+    let res;
+    try { res = await fetch(`${host}${base}/line`, { headers: { authorization: `Session ${session}`, accept: 'application/x-ndjson' }, signal: stop.signal }); }
+    catch { return 'dropped'; }
+    if (res.status === 401) return end({ code: 3, why: LINE_SAYS.signedOut(host) });
+    if (res.status === 404) return end({ code: 1, why: LINE_SAYS.noRoute(host) });
+    if (res.status !== 200) { try { await res.body?.cancel(); } catch {} return 'dropped'; }
+    running({ connected: true });
+    wait = S.retryFirstMs;
+    await report(true);
+    const dec = new TextDecoder();
+    let buf = '';
+    try {
+      for await (const chunk of res.body) {
+        buf += dec.decode(chunk, { stream: true });
+        for (let nl = buf.indexOf('\n'); nl >= 0; nl = buf.indexOf('\n')) {
+          let f = null;
+          try { f = JSON.parse(buf.slice(0, nl)); } catch {}
+          buf = buf.slice(nl + 1);
+          if (f) void onFrame(f);
+        }
+      }
+    } catch {}
+    running({ connected: false });
+    return 'dropped';
+  }
+
+  /* Another terminal's word, read from the file: an off for this run ends it; a folder forgotten is reported. */
+  watched = () => {
+    const e = readState()[host];
+    if (e?.running?.off === process.pid) end({ code: 0 });
+    else void report();
+  };
+  fs.watchFile(statePath(), { interval: S.watchMs }, watched);
+
+  while (!stop.signal.aborted) {
+    await oneLine();
+    if (stop.signal.aborted) break;
+    await new Promise((done) => { const t = setTimeout(done, wait); stop.signal.addEventListener('abort', () => { clearTimeout(t); done(); }, { once: true }); });
+    wait = Math.min(wait * 2, S.retryMaxMs);
+  }
+  return finish(ended ?? { code: 0 });
+
+  function finish(result) {
+    if (watched) fs.unwatchFile(statePath(), watched);
+    for (const t of timers) clearTimeout(t);
+    changeEntry(host, (e) => {
+      e.allowed = (e.allowed ?? []).filter((a) => a.kind === 'always');
+      if (e.running?.pid === process.pid) delete e.running;
+    });
+    return result;
+  }
+}

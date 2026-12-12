@@ -1,0 +1,208 @@
+/* atelier connect · the one way the program on a machine reads a folder: only one she allowed, only to read.
+ *
+ * A folder is named in its one form (machine.js folderPath): from the home folder, from the root or from a disk. Every
+ * read goes through `reach`: the path must lie in an allowed folder by its names; no name of it below that folder may
+ * begin with a dot; the allowed folder is resolved (its links followed) and checked again against the places no press
+ * allows, with the real home folder; every name below it is looked at without following it, and a link refuses the
+ * whole path; the path resolved must still be inside the allowed folder resolved, and is checked once more. What a look,
+ * a count or a copy lists leaves out a name beginning with a dot, a link (never followed), anything but a plain file or
+ * folder, and a file of a kind never copied. A file is opened without following a link and must be the file looked at.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { folderPath, neverAllowed, neverCopied, NEVER_SAID, notAFolder } from './machine.js';
+
+export const FOLDER_SAYS = Object.freeze({
+  notAllowed: (folder) => `${folder} is not a folder allowed on this machine`,
+  notThere: (folder) => `there is no folder ${folder} on this machine`,
+  link: (folder) => `${folder} passes through a link, and a link is never followed`,
+  outside: (folder) => `${folder} leads outside the folder allowed`,
+  notListed: (file) => `${file} is not a file of this copy`,
+  tooMany: (folder, most) => `${folder} holds more than ${most} files: ask for a folder inside it`,
+  notPlain: (file) => `${file} is not a plain file`,
+});
+
+const DISK_START = /^[A-Za-z]:\//;
+const namesIn = (folder) => folder.split('/');
+
+/* Where a folder in its one form is on this machine's disk: the home folder's names from `home`, the others as written. */
+export function diskPath(folder, home) {
+  if (folder === '~') return home;
+  if (folder.startsWith('/') || DISK_START.test(folder)) return path.normalize(folder);
+  return path.join(home, ...namesIn(folder));
+}
+
+/* The never-allowed check on a path of this disk, read in its one form with the real home folder: why not, or null. */
+const neverOnDisk = (abs, { system, home }) => {
+  const form = folderPath(abs);
+  if (form === null) return notAFolder(abs);
+  const why = neverAllowed(form, system, folderPath(home) ?? undefined);
+  return why ? NEVER_SAID[why](form) : null;
+};
+
+const lstatOrNull = (p) => { try { return fs.lstatSync(p); } catch { return null; } };
+const realOrNull = (p) => { try { return fs.realpathSync(p); } catch { return null; } };
+const insideOf = (root, p) => p === root || p.startsWith(root.endsWith(path.sep) ? root : root + path.sep);
+
+/**
+ * A folder of this machine, as an ask names it, resolved and checked before anything of it is counted: its one form,
+ * never a place no press allows (as written, then resolved with the real home folder), and a folder on the disk.
+ * `ctx` = { system, home }, `home` the real home folder. → { folder, real } or { refused }.
+ */
+export function askedFolder(asked, ctx) {
+  const folder = folderPath(asked);
+  if (folder === null) return { refused: notAFolder(String(asked)) };
+  const why = neverAllowed(folder, ctx.system, folderPath(ctx.home) ?? undefined);
+  if (why) return { refused: NEVER_SAID[why](folder) };
+  const real = realOrNull(diskPath(folder, ctx.home));
+  if (!real || !fs.statSync(real).isDirectory()) return { refused: FOLDER_SAYS.notThere(folder) };
+  const again = neverOnDisk(real, ctx);
+  return again ? { refused: again } : { folder, real };
+}
+
+/**
+ * The one gate of every read: `wanted` (a folder or a file in its one form) inside one of `allowed` (forms of the folders
+ * allowed now), as the comment above says. `ctx` = { system, home }. → { root, real, rel, stat } (`rel` its names below
+ * the allowed folder, `stat` the lstat of what it names) or { refused }.
+ */
+export function reach(wanted, allowed, ctx) {
+  const form = folderPath(wanted);
+  if (form === null) return { refused: notAFolder(String(wanted)) };
+  const names = namesIn(form);
+  const at = allowed.find((a) => { const an = namesIn(a); return an.length <= names.length && an.every((n, i) => n === names[i]); });
+  if (at === undefined) return { refused: FOLDER_SAYS.notAllowed(form) };
+  const rel = names.slice(namesIn(at).length);
+  const why = rel.some((n) => n.startsWith('.')) ? 'hidden' : neverAllowed(form, ctx.system, folderPath(ctx.home) ?? undefined);
+  if (why) return { refused: NEVER_SAID[why](form) };
+  const root = realOrNull(diskPath(at, ctx.home));
+  if (!root || !fs.statSync(root).isDirectory()) return { refused: FOLDER_SAYS.notThere(at) };
+  const rootNever = neverOnDisk(root, ctx);
+  if (rootNever) return { refused: rootNever };
+  let here = root, stat = fs.lstatSync(root);
+  for (const name of rel) {
+    here = path.join(here, name);
+    stat = lstatOrNull(here);
+    if (!stat) return { refused: FOLDER_SAYS.notThere(form) };
+    if (stat.isSymbolicLink()) return { refused: FOLDER_SAYS.link(form) };
+  }
+  const real = realOrNull(here);
+  if (!real || real !== here || !insideOf(root, real)) return { refused: FOLDER_SAYS.outside(form) };
+  const again = neverOnDisk(real, ctx);
+  if (again) return { refused: again };
+  return { root, real, rel, stat };
+}
+
+/* A name a look, a count or a copy shows: never one beginning with a dot, never a link nor anything but a plain file or
+ * folder, never a file of a kind never copied. */
+const shownEntry = (e) => !e.name.startsWith('.') && !e.isSymbolicLink() && (e.isDirectory() || (e.isFile() && !neverCopied(e.name)));
+
+/* The names of a folder, read one by one, at most `most`: → { entries (Dirents shown), read, more }. */
+function namesOf(dir, most) {
+  const d = fs.opendirSync(dir), entries = [];
+  let read = 0, more = false;
+  try {
+    for (let e = d.readSync(); e; e = d.readSync()) {
+      if (read >= most) { more = true; break; }
+      read++;
+      if (shownEntry(e)) entries.push(e);
+    }
+  } finally { d.closeSync(); }
+  return { entries, read, more };
+}
+
+/* A look into a folder: its names as a folder of Storage lists them (FilesListed), folders first, each kind newest
+ * first, at most `pageEntries` from `after`, of at most `folderEntries` read. */
+export function look(dir, { after = 0, pageEntries, folderEntries }) {
+  const { entries, more } = namesOf(dir, folderEntries);
+  const listed = entries.map((e) => {
+    const st = fs.lstatSync(path.join(dir, e.name));
+    return { name: e.name, ...(e.isDirectory() ? { folder: true } : {}), bytes: e.isDirectory() ? 0 : st.size, at: new Date(st.mtimeMs).toISOString(), ms: st.mtimeMs };
+  }).sort((a, b) => (a.folder ? 0 : 1) - (b.folder ? 0 : 1) || b.ms - a.ms);
+  const from = Number.isInteger(after) && after > 0 ? after : 0;
+  return { entries: listed.slice(from, from + pageEntries).map(({ ms, ...e }) => e), of: listed.length, more };
+}
+
+/* What a folder holds, as her request card says it: its plain files and their bytes, folders inside it included, at
+ * most `folderEntries` names read in all (`more`: it holds more). */
+export function count(dir, folderEntries) {
+  let files = 0, bytes = 0, read = 0, more = false;
+  for (const queue = [dir]; queue.length && !more;) {
+    const at = queue.shift(), left = folderEntries - read;
+    const n = namesOf(at, left);
+    read += n.read;
+    more = n.more;
+    for (const e of n.entries) {
+      const p = path.join(at, e.name);
+      if (e.isDirectory()) queue.push(p);
+      else { files++; bytes += fs.lstatSync(p).size; }
+    }
+  }
+  return { files, bytes, more };
+}
+
+/* A file's sha256, read in pieces. */
+const shaOf = (file) => new Promise((ok, no) => {
+  const h = crypto.createHash('sha256');
+  fs.createReadStream(file).on('data', (d) => h.update(d)).on('error', no).on('end', () => ok(h.digest('hex')));
+});
+
+/* The plain files a copy takes, each by its path from what was reached (`/` between names), its bytes, when it changed
+ * (ms) and its sha256; one file alone when a file was reached (`file`); refused past `most` files. */
+export async function copyList(reached, form, most) {
+  if (reached.stat.isFile()) {
+    if (neverCopied(path.basename(reached.real))) return { refused: FOLDER_SAYS.notPlain(form) };
+    return { files: [{ path: path.basename(reached.real), size: reached.stat.size, mtime: reached.stat.mtimeMs, sha256: await shaOf(reached.real) }], file: true };
+  }
+  if (!reached.stat.isDirectory()) return { refused: FOLDER_SAYS.notPlain(form) };
+  const found = [];
+  for (const queue = [reached.real]; queue.length;) {
+    const at = queue.shift(), d = fs.opendirSync(at);
+    try {
+      for (let e = d.readSync(); e; e = d.readSync()) {
+        if (!shownEntry(e)) continue;
+        const p = path.join(at, e.name);
+        if (e.isDirectory()) { queue.push(p); continue; }
+        if (found.length >= most) return { refused: FOLDER_SAYS.tooMany(form, most) };
+        found.push(p);
+      }
+    } finally { d.closeSync(); }
+  }
+  const files = [];
+  for (const p of found.sort()) {
+    const st = fs.lstatSync(p);
+    files.push({ path: path.relative(reached.real, p).split(path.sep).join('/'), size: st.size, mtime: st.mtimeMs, sha256: await shaOf(p) });
+  }
+  return { files };
+}
+
+const NO_FOLLOW = fs.constants.O_NOFOLLOW ?? 0;
+
+/* A piece of one file a copy listed, at most `piece` bytes from `at`: every name of it below what was reached looked at
+ * without following it, the file opened without following a link and held to be the file looked at. → { data, at, size }
+ * or { refused }. */
+export function pieceOf(reached, file, at, piece) {
+  const names = file.split('/');
+  if (names.some((n) => !n || n === '.' || n === '..' || n.startsWith('.')) || neverCopied(names.at(-1))) return { refused: FOLDER_SAYS.notListed(file) };
+  let p = reached.real, st = reached.stat;
+  if (reached.stat.isFile()) {
+    if (file !== path.basename(reached.real)) return { refused: FOLDER_SAYS.notListed(file) };
+  } else {
+    for (const name of names) {
+      p = path.join(p, name);
+      st = lstatOrNull(p);
+      if (!st) return { refused: FOLDER_SAYS.notListed(file) };
+      if (st.isSymbolicLink()) return { refused: FOLDER_SAYS.link(file) };
+    }
+  }
+  if (!st.isFile()) return { refused: FOLDER_SAYS.notPlain(file) };
+  const fd = fs.openSync(p, fs.constants.O_RDONLY | NO_FOLLOW);
+  try {
+    const held = fs.fstatSync(fd);
+    if (held.ino !== st.ino || held.dev !== st.dev || !held.isFile()) return { refused: FOLDER_SAYS.notPlain(file) };
+    const from = Number.isInteger(at) && at > 0 ? Math.min(at, held.size) : 0;
+    const buf = Buffer.alloc(Math.min(piece, held.size - from));
+    const got = buf.length ? fs.readSync(fd, buf, 0, buf.length, from) : 0;
+    return { data: buf.subarray(0, got).toString('base64'), at: from, size: held.size };
+  } finally { fs.closeSync(fd); }
+}

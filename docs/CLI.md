@@ -353,3 +353,34 @@ $ atelier files push ./research alex:/research
 comparing … 412 files, 1.8 GB to send
 done · 412 files · 6 min 12 s
 ```
+
+### A machine connected to her own computer
+
+`atelier connect` connects the machine it runs on to the computer of the person's own 1:1, as her, signed in (`atelier login` first). Connecting allows nothing: her agent may ask to read one folder of the machine, and she answers on her Profile page, under Connected devices (allow once, always allow this folder, or don't allow), never in the chat. Only a folder she allowed is read, and only to read: nothing on the machine is changed. It runs in the terminal where she started it, until Ctrl-C or `atelier connect off`, and opens its line again by itself when it drops. It runs on macOS and Windows (the contract has no list of the places no press allows for another system); nothing of it was tried on Windows.
+
+```
+$ atelier connect
+  2026-12-12 10:02 · Connected to Bayard. Nothing is allowed yet.
+  2026-12-12 10:14 · Bayard asks to read the folder Documents/invoices. Your answer waits on your Profile page, under Connected devices.
+  2026-12-12 10:15 · Bayard may read Documents/invoices once, until it has answered you.
+  2026-12-12 10:15 · Bayard looked into Documents/invoices.
+  2026-12-12 10:16 · Bayard copied from Documents/invoices. Nothing on this machine was changed.
+$ atelier connect status          # connected or not, what is allowed, the last ten things done
+$ atelier connect forget Documents/invoices
+$ atelier connect off
+```
+
+**What the machine checks itself** (`machine.js`, its copy of the core's `contract/machine.ts`, held to the contract's values by `test/machine.test.js`). Her answer reaches the machine as the kernel's order of the op `machine-allow`, handed down unchanged. It is obeyed only once the machine checked: the kernel's signature, with the kernel's key it kept for this sign-in; that the stamp is an op's and covers this order's id, body and time; that the op is `machine-allow`, once or always; that it was asked by the person this machine is signed in as (the stamp's `who` and `word`, the body's `person`); that it names this machine; that its request is one the machine holds and its digest is that request's folder's (`folderDigest`); that it has not expired, with `MACHINE_CLOCK_MARGIN_MS` for this clock's error and no more; that its id was not obeyed before (kept on disk until then); and that the folder is not one no press allows (`NEVER_ALLOWED`). A `machine-forget` (her "Don't allow", or "Remove") is obeyed as it comes: it only closes.
+
+**What it reads** (`connect-folders.js`). A look and a copy go through one gate: the path lies in an allowed folder by its names; no name below it begins with a dot; the allowed folder is resolved (its links followed) and checked again against the places no press allows with the real home folder of the user (not `$HOME`); every name below it is looked at without following it, and a link refuses the path; the path resolved must still be inside the allowed folder resolved. A look and a copy leave out a name beginning with a dot, a link, anything but a plain file or folder, and a file of a password or mail store's kind (`.kdbx`, `.1pux`, `.pst`, `.ost`); a file is opened without following a link and must be the file looked at; a copy gives bytes only of a file it listed. A request's folder is counted on the machine (files, bytes, `more`), and the count goes to her page alone, in the machine's report, never to the computer.
+
+**Its own limits** (limits.js): allowed once lasts until the computer says the request is over, and never longer than `MACHINE_ONCE_MS`; nothing allowed once outlives the run that obeyed it. `MACHINE_ASKS_PER_HOUR` asks within `MACHINE_ASKS_WINDOW_MS`, a second wall behind the computer's own count (past it the asks are refused, and she is told once); a request waits at most `MACHINE_ASK_WAIT_MS`; a look shows at most `MACHINE_PAGE_ENTRIES` names of `MACHINE_FOLDER_ENTRIES` read, whatever the computer asks for; a copy takes at most `MACHINE_COPY_FILES` files.
+
+**What it keeps**, beside its sign-in in `~/.config/atelier/` (mode 0600): `machine.json`, per host its id (`mc-` and 32 hex, made once at random), the kernel's key for this sign-in, the person it was allowed by, the folders allowed (a new person signed in starts with none), the ids of orders obeyed until they expire, and while it runs its pid and whether it is connected; `connect.log`, one line for each thing done (asked, allowed, declined, removed, looked, copied, refused), moved aside past `MACHINE_LOG_BYTES`. `status`, `off` and `forget` read and write that file, under a lock, so a folder forgotten in one terminal is read no more by the running one at once; `off` asks the running one to end through it (never a signal).
+
+**The wire** (every call with the session header):
+
+- `GET /api/machines/key` → `200 { key }`: the kernel's public key (PEM, SPKI, Ed25519), asked once for each sign-in and kept. If a new sign-in is given another key than the one kept, the machine says so.
+- `GET /api/machines/<machine>/line` → `200`, JSON lines down while the line is open: each a frame of the computer the host passes on unread (`MachineDown` of the contract: `{ n, joined }`, `{ n, ask }`, `{ n, word }`, `{ n, over }`, `{ n, look, after? }`, `{ n, copy, list | get, at | end }`), or `{ alive }`, which is nothing to do. The host joins the line to the computer (the op `machine-join`) only while that computer is awake for another reason; a new `joined` is a new joining, its `n` from 1. `401`: the session ended, and the machine stops (exit 3), saying to sign in again; `404`: a host that does not take a connected machine (exit 1); anything else, or the line dropping, is tried again after `MACHINE_RETRY_FIRST_MS`, doubling up to `MACHINE_RETRY_MAX_MS`.
+- `POST /api/machines/<machine>/up` with each answer, the frame's `n` and one of `{ hello: { name, system } }`, `{ ok: true }`, `{ refused }`, `FilesListed` for a look, `PullListed` and `PulledPiece` for a copy → `200`.
+- `POST /api/machines/<machine>/report` with `MachineReport` (`machine`, `name`, `system`, `allowed`, `asks` as the machine counted them, `lately`), on the line's opening and whenever it changes → `200`. Her page draws the machine's row and its request cards from this alone.
