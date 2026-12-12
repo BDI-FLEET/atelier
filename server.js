@@ -53,7 +53,7 @@ import { resolveModuleChrome, missingChrome } from './chrome-resolve.js';
 import { declaredMeta } from './module-json.js';
 import { createFrames } from './frames.js';
 import { loadHost } from './hosted.js';
-import { serveCliPackage } from './cli-package.js';
+import { serveCliPackage, serveCliPackageByTicket } from './cli-package.js';
 import { createBackendProcs } from './backend-procs.js';
 import { createRouter, bodyOf } from './router.js';
 import {
@@ -2242,7 +2242,8 @@ const server = http.createServer(async (req, res) => {
     let bucket = routeBucket(req.url);
     if (!byRoute.has(bucket) && byRoute.size >= 300) bucket = 'other';
     byRoute.set(bucket, (byRoute.get(bucket) || 0) + 1);
-    const track = { method: req.method, url: req.url, t0: Date.now(), flagged: false };
+    // a request by its path alone: its query may hold a ticket, and this is logged and shown
+    const track = { method: req.method, url: req.url.split('?')[0], t0: Date.now(), flagged: false };
     inflight.set(res, track);
     // 'close' fires after 'finish' AND on client abort — exactly one removal per
     // request either way. `writableEnded` tells the two apart.
@@ -2276,6 +2277,9 @@ const server = http.createServer(async (req, res) => {
 
   // The host's pages, and what its sign-in page needs before any session.
   if (host && await host.serve(req, res, url)) return;
+
+  // The host's own copy of this package, to a GET its cliTicket() opens without a session: the file alone.
+  if (await serveCliPackageByTicket(req, res, url.pathname, { dir: CLI_PACKAGE, opens: host?.cliTicket })) return;
 
   // Everything below — module assets and API — is auth-gated. Auth-gating
   // `/modules/*` closes a module-enumeration disclosure: without this, an

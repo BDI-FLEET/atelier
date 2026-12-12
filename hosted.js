@@ -1,7 +1,9 @@
 /* atelier · the host switch: a JS file the host names (`hosted`, ATELIER_HOSTED). When set, the shell trusts the caller
  * header the host sets in front of it, and takes from the file, when it exports them, who the person is
- * (`person(req)`), the sidebar (`sidebar(req, person)`), the host's own pages (`pages`) and what a page gets up front
- * (`handed(req, person)`, the bootstrap's `handed`). Without it: a plain instance, and the caller header is ignored.
+ * (`person(req)`), the sidebar (`sidebar(req, person)`), the host's own pages (`pages`), what a page gets up front
+ * (`handed(req, person)`, the bootstrap's `handed`) and whether a GET of the host's copy of this package with no session
+ * is opened all the same (`cliTicket(req)`, a ticket the host made in its address: cli-package.js). Without it: a plain
+ * instance, and the caller header is ignored.
  *
  * The sidebar is a list of entries, each a module listed in the workspace it names (the global one when it names none):
  * `{ id, name?, icon?, group?, origin?, workspace? }`. An entry with an `origin` may be listed in any workspace, and in
@@ -78,21 +80,22 @@ function loadHostPages(pages, base) {
  */
 export async function loadHost(file, root, shell) {
   const at = resolvePathEntry(String(file), root);
-  let person = null, sidebar = null, pages = null, handed = null;
+  let person = null, sidebar = null, pages = null, handed = null, cliTicket = null;
   try {
     const hooks = await import(pathToFileURL(at).href);
     if (typeof hooks.person === 'function') person = hooks.person;
     if (typeof hooks.sidebar === 'function') sidebar = hooks.sidebar;
     if (typeof hooks.handed === 'function') handed = hooks.handed;
+    if (typeof hooks.cliTicket === 'function') cliTicket = hooks.cliTicket;
     if (hooks.pages && typeof hooks.pages === 'object') pages = loadHostPages(hooks.pages, path.dirname(at));
   } catch (err) {
     throw new Error(`could not load ${at}: ${err.message}`);
   }
-  console.log(`  hosted by ${at}: the caller from ${CALLER_HEADER}${person ? ', the person from person()' : ''}${sidebar ? ', the sidebar from sidebar()' : ''}${handed ? ', an answer up front from handed()' : ''}${pages ? `, its pages ${[...pages.paths.keys()].join(' ')}${pages.signIn ? ' and its sign-in' : ''}` : ''}`);
-  return createHost({ person, sidebar, pages, handed }, shell);
+  console.log(`  hosted by ${at}: the caller from ${CALLER_HEADER}${person ? ', the person from person()' : ''}${sidebar ? ', the sidebar from sidebar()' : ''}${handed ? ', an answer up front from handed()' : ''}${cliTicket ? ', the package by a ticket from cliTicket()' : ''}${pages ? `, its pages ${[...pages.paths.keys()].join(' ')}${pages.signIn ? ' and its sign-in' : ''}` : ''}`);
+  return createHost({ person, sidebar, pages, handed, cliTicket }, shell);
 }
 
-function createHost({ person, sidebar, pages, handed }, shell) {
+function createHost({ person, sidebar, pages, handed, cliTicket }, shell) {
   const signsIn = Boolean(person && pages?.signIn);
 
   // The host's sidebar list → the `user.workspaces` shape the chrome already draws. Each entry: { id, name?, icon?,
@@ -186,6 +189,16 @@ function createHost({ person, sidebar, pages, handed }, shell) {
       try { return (await handed(req, req.__hostPerson || null)) ?? null; }
       catch (err) { console.error(`  ! hosted handed() threw: ${err.message}`); return null; }
     },
+
+    /**
+     * Whether the host opens this GET of its copy of the package to a request with no session (its cliTicket(req), true
+     * alone counting); null when it exports none. What it threw is said without anything of the request: its address
+     * holds a ticket.
+     */
+    cliTicket: cliTicket && (async (req) => {
+      try { return (await cliTicket(req)) === true; }
+      catch { console.error('  ! hosted cliTicket() threw: the package is not opened by it'); return false; }
+    }),
 
     /** ctx.caller under a host: its header (base64url JSON, set after it verified the caller), else person()'s answer. */
     callerFor(req) {

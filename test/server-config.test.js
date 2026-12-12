@@ -114,6 +114,12 @@ describe('observe flag', () => {
       assert.equal(r.status, 204)
     })
 
+    test('a request is tracked by its path alone: the snapshot, and the log of a slow one, never hold its query, where a ticket may ride', async () => {
+      const said = await (await fetch(`${server.base}/_atelier/inflight?ticket=never-said-anywhere`)).text()
+      assert.ok(JSON.parse(said).inflight.some((r) => r.url === '/_atelier/inflight'), said)
+      assert.ok(!said.includes('never-said-anywhere'), said)
+    })
+
     test('byRoute buckets requests by module', async () => {
       await fetch(`${server.base}/api/global/epsilon/nope`)   // counted even though it 404s
       const j = await (await fetch(`${server.base}/_atelier/inflight`)).json()

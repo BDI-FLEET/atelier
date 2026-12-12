@@ -60,14 +60,14 @@ The words this README uses, each for one thing:
 
 **What you need:** Node 24 or newer, git, and `tar` (the `data` verbs use it); the host's address (below, `https://atelier.example`); and an account on its portal, the host's web page where a person signs in. An agent with no browser needs a person who has that account to approve its sign-in (step 2).
 
-**1 · Get the command.** `atelier` is the command this package installs. The host hands out its own copy, the one that matches it: on its portal, Profile › Command line, Download. Then:
+**1 · Get the command.** `atelier` is the command this package installs. The host hands out its own copy, the one that matches it: on its portal, Profile › Command line, step 1 is one line to copy into your terminal, the host's address in it with a ticket the portal made for that one install:
 
 ```sh
-npm install -g ~/Downloads/atelier.tgz     # puts atelier on your PATH; its dependencies come from the npm registry
-atelier help                               # every verb this copy knows
+npm install -g 'https://atelier.example/_atelier/cli/atelier.tgz?ticket=…'   # the line as Copy gives it; puts atelier on your PATH, its dependencies from the npm registry
+atelier help                                                                # every verb this copy knows
 ```
 
-To update it, download it again and install the file you just downloaded (a browser that still holds the first one names the second `atelier (1).tgz`). A host that holds no copy says `this host holds no copy of the atelier command` ([Getting the command from the host](docs/CLI.md#getting-the-command-from-the-host)); then from a checkout of this repository, whose address comes from whoever gave you this README:
+The ticket works for one install, for a few minutes; each Copy gives a new one. To update it, do step 1 again. A host that holds no copy says `this host holds no copy of the atelier command` ([Getting the command from the host](docs/CLI.md#getting-the-command-from-the-host)); then from a checkout of this repository, whose address comes from whoever gave you this README:
 
 ```sh
 npm install              # in the checkout

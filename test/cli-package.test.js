@@ -1,14 +1,18 @@
 // A host's shell hands a person signed in at it the host's own copy of this package, and the copy's version and commit,
 // from the folder the setting cliPackage names; nobody gets the refusal every path of the shell's own gives, never the
-// file; a host that holds no copy answers 404 with one sentence and runs as it did. Run against the real shell.
+// file; a host that holds no copy answers 404 with one sentence and runs as it did. A host's cliTicket(req) opens a GET
+// of the package file alone to a request with no session, and the file it opens is the gzip tarball npm installs. Run
+// against the real shell.
 import { test, after } from 'node:test'
+import { execFileSync } from 'node:child_process'
+import zlib from 'node:zlib'
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { startServer } from './helpers.js'
-import { read } from './ours.js'
+import { ROOT as CHECKOUT, read } from './ours.js'
 import { CLI_PATH, CLI_PACKAGE_FILE, CLI_PACKAGE_PATH, CLI_VERSION_PATH, CLI_FACTS_FILE, NO_COPY } from '../cli-package.js'
 import { MODULE_ID } from '../router.js'
 import { isSpecialDir, isWorkspaceDir } from '../discovery.js'
@@ -32,6 +36,19 @@ root('skin/frontend.jsx', `export const meta = { name: 'Skin', isChrome: true }\
 root(`${FIRST_WORD}/frontend.jsx`, 'export default function M() { return null }\n')
 root(`$${FIRST_WORD}/cli/frontend.jsx`, 'export default function M() { return null }\n')
 
+// A host that opens the package to a request whose address holds TICKET, and says so for any path it is asked about: the
+// shell asks it for a GET of the package file alone. Each question it was asked, by method and path.
+const TICKET = 'a-ticket-the-host-made-0123456789'
+const ASKED = host('asked.log', '')
+const TICKETED = host('ticketed.js', `import fs from 'node:fs'
+export * from './host.js'
+export function cliTicket(req) {
+  fs.appendFileSync(${JSON.stringify(ASKED)}, req.method + ' ' + req.url.split('?')[0] + '\\n')
+  return new URL(req.url, 'http://x').searchParams.get('ticket') === '${TICKET}'
+}
+`)
+const asked = () => fs.readFileSync(ASKED, 'utf8').split('\n').filter(Boolean)
+
 const BYTES = crypto.randomBytes(3 * 1024 * 1024)
 const FACTS = { version: '0.22.0', commit: '0123456789abcdef0123456789abcdef01234567' }
 const TGZ = copy(CLI_PACKAGE_FILE, BYTES)
@@ -46,9 +63,10 @@ put(GATED)('gate/backend.js', `export default {
 
 const served = await startServer(ROOT, { ATELIER_HOSTED: FILE, ATELIER_CLI_PACKAGE: PACKAGE })
 const bare = await startServer(ROOT, { ATELIER_HOSTED: FILE })
+const ticketed = await startServer(ROOT, { ATELIER_HOSTED: TICKETED, ATELIER_CLI_PACKAGE: PACKAGE })
 const ungated = await startServer(GATED, { ATELIER_CLI_PACKAGE: PACKAGE })
 const gated = await startServer(GATED, { ATELIER_CLI_PACKAGE: PACKAGE, ATELIER_AUTH: 'gate' })
-const SERVERS = [served, bare, ungated, gated]
+const SERVERS = [served, bare, ungated, gated, ticketed]
 after(async () => { for (const s of SERVERS) await s.stop(); for (const d of [DIR, ROOT, PACKAGE, GATED]) fs.rmSync(d, { recursive: true, force: true }) })
 
 const BROWSER = { cookie: 'who=alex', accept: 'text/html', 'accept-encoding': 'gzip' }
@@ -145,6 +163,79 @@ test('the copy\'s first word is no name a workspace or an app can take: the shel
   assert.ok(names.includes('cli'))
   assert.equal(names.includes(FIRST_WORD), false)
   assert.equal((await ask(served, CLI_PACKAGE_PATH, BROWSER)).status, 200)
+})
+
+const NOBODY = { status: 401, type: 'text/plain; charset=utf-8', body: 'not signed in' }
+const withTicket = (p, ticket = TICKET) => `${p}?ticket=${ticket}`
+
+test('a GET of the package file with no session gets the file, byte for byte and never kept, when the host\'s cliTicket says yes, and a no is the 401 nobody gets', async () => {
+  const r = await ask(ticketed, withTicket(CLI_PACKAGE_PATH))
+  assert.equal(r.status, 200)
+  assert.equal(r.headers.get('content-type'), 'application/gzip')
+  assert.equal(r.headers.get('content-length'), String(BYTES.length))
+  assert.equal(r.headers.get('cache-control'), 'no-store')
+  assert.ok(Buffer.from(await r.arrayBuffer()).equals(BYTES))
+  const refusal = await answer(await ask(ticketed, '/_atelier/whoami'))
+  for (const p of [withTicket(CLI_PACKAGE_PATH, 'another-ticket'), CLI_PACKAGE_PATH]) assert.deepEqual(await answer(await ask(ticketed, p)), refusal, p)
+  assert.deepEqual(refusal, NOBODY)
+})
+
+test('a ticket the host says yes to opens nothing but a GET of the package file: the version, a HEAD, a page and the API stay closed, the host never asked about them', async () => {
+  fs.writeFileSync(ASKED, '')
+  for (const [p, method] of [[CLI_VERSION_PATH, 'GET'], [CLI_PACKAGE_PATH, 'HEAD'], ['/global/', 'GET'], ['/_atelier/whoami', 'GET'], ['/api/global/x/y', 'GET']]) {
+    const r = await ask(ticketed, withTicket(p), {}, method)
+    assert.equal(r.status, 401, `${method} ${p}`)
+    assert.notEqual(r.headers.get('content-type'), 'application/gzip', `${method} ${p}`)
+    await r.arrayBuffer()
+  }
+  assert.deepEqual(asked(), [])
+  assert.equal((await ask(ticketed, withTicket(CLI_PACKAGE_PATH))).status, 200)
+  assert.deepEqual(asked(), [`GET ${CLI_PACKAGE_PATH}`], 'asked about the GET of the package file alone')
+})
+
+test('a session opens the package as before beside a host\'s cliTicket, and a host file that exports none opens nothing to a ticket', async () => {
+  assert.ok(Buffer.from(await (await ask(ticketed, CLI_PACKAGE_PATH, CLI)).arrayBuffer()).equals(BYTES))
+  assert.deepEqual(await answer(await ask(served, withTicket(CLI_PACKAGE_PATH))), NOBODY)
+})
+
+/** The entries of a tar archive, by name, each its bytes. */
+function untar(tar) {
+  const out = new Map()
+  for (let at = 0; at + 512 <= tar.length;) {
+    const head = tar.subarray(at, at + 512)
+    if (head.every((b) => b === 0)) break
+    const field = (from, to) => head.subarray(from, to).toString('utf8').replace(/\0.*$/s, '')
+    const name = [field(345, 500), field(0, 100)].filter(Boolean).join('/'), size = parseInt(field(124, 136).trim() || '0', 8)
+    if ('0\0'.includes(String.fromCharCode(head[156]))) out.set(name, tar.subarray(at + 512, at + 512 + size))
+    at += 512 + Math.ceil(size / 512) * 512
+  }
+  return out
+}
+
+test('the file a ticket opens is the gzip tarball npm installs: application/gzip, its length said, the same bytes at each GET, and package/package.json naming this package and its command', async () => {
+  const packed = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-cli-package-packed-'))
+  try {
+    execFileSync('npm', ['pack', '--ignore-scripts', '--cache', path.join(packed, 'cache'), '--pack-destination', packed], { cwd: CHECKOUT, stdio: 'ignore' })
+    const made = fs.readdirSync(packed).find((f) => f.endsWith('.tgz'))
+    fs.copyFileSync(path.join(packed, made), TGZ)
+    const takes = []
+    for (let i = 0; i < 2; i++) {
+      const r = await ask(ticketed, withTicket(CLI_PACKAGE_PATH))
+      assert.equal(r.status, 200)
+      assert.equal(r.headers.get('content-type'), 'application/gzip')
+      const bytes = Buffer.from(await r.arrayBuffer())
+      assert.equal(r.headers.get('content-length'), String(bytes.length))
+      takes.push(bytes)
+    }
+    assert.ok(takes[0].equals(takes[1]) && takes[0].equals(fs.readFileSync(path.join(packed, made))), 'one tarball, byte for byte, at each GET npm makes')
+    const entries = untar(zlib.gunzipSync(takes[0]))
+    const ours = JSON.parse(read('package.json')), theirs = JSON.parse(entries.get('package/package.json').toString('utf8'))
+    assert.deepEqual([theirs.name, theirs.version, theirs.bin], [ours.name, ours.version, ours.bin])
+    assert.ok(entries.has(`package/${ours.bin.atelier.replace(/^\.\//, '')}`), 'the command itself')
+  } finally {
+    fs.writeFileSync(TGZ, BYTES)
+    fs.rmSync(packed, { recursive: true, force: true })
+  }
 })
 
 test('docs/CLI.md names the two paths as cli-package.js says them, and the 404 sentence', () => {
