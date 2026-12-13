@@ -8,10 +8,11 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { PassThrough } from 'node:stream'
 import { fileURLToPath } from 'node:url'
 import { checkWord, folderDigest, WORD_SAYS, NEVER_SAID, MACHINE_SYSTEMS } from '../machine.js'
 import { askedFolder, reach, look, copyList, pieceOf, FOLDER_SAYS } from '../connect-folders.js'
-import { holdLine, LINE_SAYS } from '../connect-line.js'
+import { holdLine, keyConfirmedAt, LINE_SAYS } from '../connect-line.js'
 import { machineHost, orderOf, SESSION, within } from './connect-host.js'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -136,7 +137,7 @@ test('a copy lists only plain files and gives bytes only of a file it listed, an
 })
 
 /* One run of the line against a stand-in host, in a home and a config folder of its own; the machine's id the fixture's. */
-async function line(w, { key = FIXTURE.publicKey, settings = {}, clock = { at: AT + 30_000 }, seedMachine = true, expires = '2027-01-11T10:00:00.000Z', signedOut = false, early = false, takeKey = false } = {}) {
+async function line(w, { key = FIXTURE.publicKey, settings = {}, clock = { at: AT + 30_000 }, seedMachine = true, expires = '2027-01-11T10:00:00.000Z', signedOut = false, early = false, confirmKey } = {}) {
   process.env.XDG_CONFIG_HOME = w.config
   const host = await machineHost({ key })
   if (seedMachine) {
@@ -151,7 +152,7 @@ async function line(w, { key = FIXTURE.publicKey, settings = {}, clock = { at: A
   if (signedOut) host.signOut()
   const said = [], ac = new AbortController()
   const done = holdLine({ host: host.url, session: SESSION, expires, person: PERSON, name: 'Ana\'s MacBook', system: 'darwin', home: w.home,
-    say: (t) => said.push(t), signal: ac.signal, now: () => clock.at, takeKey, settings: { retryFirstMs: 10, retryMaxMs: 40, watchMs: 20, ...settings } })
+    say: (t) => said.push(t), signal: ac.signal, now: () => clock.at, confirmKey, settings: { retryFirstMs: 10, retryMaxMs: 40, watchMs: 20, ...settings } })
   if (signedOut || early) return { host, said, done, abort: () => ac.abort() }
   await host.open()
   host.join()
@@ -328,7 +329,43 @@ test('with no key from the host the machine reads nothing and stops, and a sessi
   fs.rmSync(w.top, { recursive: true, force: true })
 })
 
-test('a key other than the one kept serves nothing and obeys no word until her act on this machine, which takes it and leaves no folder allowed', async () => {
+/* A terminal a person types at, its input and screen both TTYs unless `tty` is false: `lines` typed after the question,
+ * then the input ended when `end`. */
+function terminal(lines = [], { end = false, tty = true, screenTty = tty } = {}) {
+  const input = Object.assign(new PassThrough(), { isTTY: tty }), screen = Object.assign(new PassThrough(), { isTTY: screenTty })
+  let shown = ''
+  screen.on('data', (d) => { shown += d })
+  return { input, screen, shown: () => shown, type: () => { for (const l of lines) input.write(`${l}\n`); if (end) input.end() } }
+}
+/* Her act asked at `t`, as atelier connect again asks it at its own terminal. */
+const confirmedAt = (t) => (host, signal) => { const asked = keyConfirmedAt(t.input, t.screen)(host, signal); t.type(); return asked }
+const keptAt = (w, url) => JSON.parse(fs.readFileSync(path.join(w.config, 'atelier', 'machine.json'), 'utf8'))[url]
+const nameOf = (url) => new URL(url).host
+
+test('a new key is taken only on the host\'s name typed at a terminal, and another word, an empty line, the end of input, Ctrl-C or no terminal take nothing', async () => {
+  const url = 'https://portal.example.com', name = 'portal.example.com'
+  const right = terminal([name])
+  assert.deepEqual(await confirmedAt(right)(url), { taken: true })
+  assert.equal(right.shown(), LINE_SAYS.keyQuestion(name), 'what is about to happen is said before the word is asked')
+  assert.deepEqual(await confirmedAt(terminal(['  Portal.Example.COM ']))(url), { taken: true }, 'a host\'s name in other letters is the same name')
+  for (const word of ['yes', 'y', 'again', 'portal.example.co'])
+    assert.deepEqual(await confirmedAt(terminal([word]))(url), { why: LINE_SAYS.keyOtherWord(name) }, word)
+  assert.deepEqual(await confirmedAt(terminal(['']))(url), { why: LINE_SAYS.keyNotConfirmed }, 'an empty line')
+  assert.deepEqual(await confirmedAt(terminal([], { end: true }))(url), { why: LINE_SAYS.keyNotConfirmed }, 'the end of input')
+  const ac = new AbortController(), waiting = terminal()
+  const stopped = confirmedAt(waiting)(url, ac.signal)
+  ac.abort()
+  assert.deepEqual(await within(stopped, 'the question ended by Ctrl-C'), { why: LINE_SAYS.keyNotConfirmed }, 'Ctrl-C')
+  for (const t of [terminal([name], { tty: false }), terminal([name], { screenTty: false })]) {
+    assert.deepEqual(await confirmedAt(t)(url), { why: LINE_SAYS.keyNotConfirmed }, 'no terminal on its input or its output')
+    assert.equal(t.shown(), '', 'and nothing is asked')
+  }
+  const q = LINE_SAYS.keyQuestion(name)
+  for (const words of [name, 'not the one this computer kept', 'every folder allowed on this computer', 'only if you know why the key changed', 'the system was moved', `type ${name}`])
+    assert.ok(q.includes(words), words)
+})
+
+test('a key other than the one kept serves nothing and obeys no word until she confirms it at a terminal, which takes it and leaves no folder allowed', async () => {
   const w = world()
   const always = orderOf({ args: allow({ kind: 'always' }), person: PERSON, privateKey: OURS, at: FIXTURE.order.at })
   const first = await line(w, { key: OURS_PEM })
@@ -336,13 +373,29 @@ test('a key other than the one kept serves nothing and obeys no word until her a
     await asked(first.host)
     assert.deepEqual(await first.host.send({ word: always }), { n: 3, ok: true })
   } finally { await first.stop() }
+  const kept = keptAt(w, first.host.url)
   const changed = await line(w, { expires: '2027-01-12T10:00:00.000Z', early: true })
   try {
     assert.deepEqual(await within(changed.done, 'the end of the run'), { code: 1, why: LINE_SAYS.keyChanged })
     assert.equal(changed.host.opened(), 0, 'no line is held, so nothing is read and no word is obeyed')
     assert.deepEqual(changed.said, [])
   } finally { changed.abort(); await changed.done; await changed.host.close() }
-  const again = await line(w, { expires: '2027-01-12T10:00:00.000Z', takeKey: true })
+  const declined = await line(w, { expires: '2027-01-12T10:00:00.000Z', early: true, confirmKey: confirmedAt(terminal(['yes'])) })
+  try {
+    assert.deepEqual(await within(declined.done, 'the end of the run'), { code: 1, why: LINE_SAYS.keyOtherWord(nameOf(declined.host.url)) })
+    assert.equal(declined.host.opened(), 0)
+    const after = keptAt(w, declined.host.url)
+    assert.deepEqual([after.key, after.allowed], [kept.key, kept.allowed], 'the kept key and the folders allowed are as they were')
+  } finally { declined.abort(); await declined.done; await declined.host.close() }
+  const waiting = terminal()
+  const stopped = await line(w, { expires: '2027-01-12T10:00:00.000Z', early: true, confirmKey: confirmedAt(waiting) })
+  try {
+    for (let i = 0; !waiting.shown() && i < 250; i++) await new Promise((r) => setTimeout(r, 20))
+    stopped.abort()
+    assert.deepEqual(await within(stopped.done, 'the end of the run'), { code: 1, why: LINE_SAYS.keyNotConfirmed }, 'Ctrl-C at the question ends the run unconfirmed')
+    assert.deepEqual(keptAt(w, stopped.host.url).allowed, kept.allowed)
+  } finally { stopped.abort(); await stopped.done; await stopped.host.close() }
+  const again = await line(w, { expires: '2027-01-12T10:00:00.000Z', confirmKey: (host, signal) => confirmedAt(terminal([nameOf(host)]))(host, signal) })
   try {
     assert.deepEqual(again.said.slice(0, 3), [LINE_SAYS.keyTaken, LINE_SAYS.waiting, 'Connected to Bayard. Nothing is allowed yet.'])
     assert.equal((await again.host.send({ look: FOLDER })).refused, FOLDER_SAYS.notAllowed(FOLDER), 'an allowance under the old key is not carried over')
@@ -354,6 +407,63 @@ test('a key other than the one kept serves nothing and obeys no word until her a
     assert.equal(later.said.includes(LINE_SAYS.keyTaken), false, 'the key taken is kept')
     assert.equal((await later.host.send({ look: FOLDER })).refused, FOLDER_SAYS.notAllowed(FOLDER))
   } finally { await later.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('atelier connect again with the key this computer kept asks nothing and leaves every folder allowed as it was', async () => {
+  const w = world()
+  const always = orderOf({ args: allow({ kind: 'always' }), person: PERSON, privateKey: OURS, at: FIXTURE.order.at })
+  const first = await line(w, { key: OURS_PEM })
+  try {
+    await asked(first.host)
+    assert.deepEqual(await first.host.send({ word: always }), { n: 3, ok: true })
+  } finally { await first.stop() }
+  let questioned = false
+  const again = await line(w, { key: OURS_PEM, expires: '2027-01-12T10:00:00.000Z', confirmKey: () => { questioned = true; return { taken: true } } })
+  try {
+    assert.equal(questioned, false)
+    assert.deepEqual(again.said.slice(0, 3), [LINE_SAYS.keySame(nameOf(again.host.url)), LINE_SAYS.waiting, `Connected to Bayard. Allowed: ${FOLDER}.`])
+    assert.equal((await again.host.send({ look: FOLDER })).refused, undefined, 'the folder allowed is read as before')
+  } finally { await again.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('the sentence that stops a changed key says nothing was read and leaves taking the new key to her at a terminal, never as a step to run', () => {
+  const s = LINE_SAYS.keyChanged
+  assert.match(s, /^The system's key changed since this computer was connected, so nothing was read here and no answer of yours was obeyed\./)
+  assert.match(s, /yours to decide, at a terminal on this computer, with atelier connect again, which asks you to confirm\.$/)
+  assert.doesNotMatch(s, /If you expect this|connect this computer again|: atelier connect again/)
+  assert.doesNotMatch(LINE_SAYS.signedOut('https://portal.example.com'), /connect again/, 'signing in again never points at taking a key')
+})
+
+/* atelier with `args`, its input `input` and nothing else of a terminal: its code and what it wrote. */
+function atelier(args, env, input = '') {
+  const run = spawn(process.execPath, [CLI, ...args], { env, stdio: ['pipe', 'pipe', 'pipe'] })
+  let out = '', err = ''
+  run.stdout.on('data', (d) => { out += d })
+  run.stderr.on('data', (d) => { err += d })
+  run.stdin.end(input)
+  const ended = within(new Promise((r) => run.on('exit', (code) => r({ code, out, err }))), `atelier ${args.join(' ')}`)
+  ended.catch(() => run.kill())
+  return ended
+}
+
+test('atelier connect again with no terminal takes nothing and changes nothing, and no option or typed input skips the person at a terminal', async () => {
+  const w = world()
+  const host = await machineHost({ key: OURS_PEM })
+  const env = { ...process.env, XDG_CONFIG_HOME: w.config, ATELIER_HOST: '' }
+  const dir = path.join(w.config, 'atelier'), file = path.join(dir, 'machine.json')
+  fs.mkdirSync(dir, { recursive: true })
+  fs.writeFileSync(path.join(dir, 'credentials'), JSON.stringify({ [host.url]: { session: SESSION, expires: '2027-01-11T10:00:00.000Z', person: { id: PERSON, name: 'Ana' } } }), { mode: 0o600 })
+  fs.writeFileSync(file, JSON.stringify({ [host.url]: { machine: MACHINE, key: FIXTURE.publicKey, keyFor: `${PERSON} 2027-01-11T10:00:00.000Z`, person: PERSON,
+    allowed: [{ folder: FOLDER, kind: 'always', at: FIXTURE.order.at }], seen: {} } }))
+  const before = fs.readFileSync(file)
+  try {
+    const r = await atelier(['connect', 'again', '--host', host.url], env, `${nameOf(host.url)}\n`)
+    assert.equal(r.code, 1, r.err)
+    assert.equal(r.err.trim(), `atelier connect: ${LINE_SAYS.keyAtTerminal}`)
+    for (const skip of ['--yes', '--force']) assert.notEqual((await atelier(['connect', 'again', skip, '--host', host.url], env, `${nameOf(host.url)}\n`)).code, 0, skip)
+    assert.deepEqual(fs.readFileSync(file), before, 'the kept key and the folders allowed are untouched')
+    assert.equal(host.opened(), 0)
+  } finally { await host.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
 test('atelier connect holds the line as the person signed in, atelier connect status says so, and atelier connect off ends it', { skip: !MACHINE_SYSTEMS.includes(process.platform) }, async () => {

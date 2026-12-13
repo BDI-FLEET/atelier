@@ -16,6 +16,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { askHost, hostAnswered, MACHINES_PATH } from './session.js';
+import { lineTyped } from './value-in.js';
 import { FOLDER_ASK_ID, checkWord, argsOf, folderDigest, folderPath, shown, MACHINE_SYSTEMS, WORD_SAYS } from './machine.js';
 import { askedFolder, reach, look, count, copyList, pieceOf } from './connect-folders.js';
 import { changeEntry, machineAt, allowedNow, logLine, lately, readState, statePath } from './connect-state.js';
@@ -55,12 +56,22 @@ export const LINE_SAYS = Object.freeze({
   unknown: 'this machine does not know that frame',
   aFile: (folder) => `${folder} is a file: a look takes a folder`,
   unreadable: (folder) => `this machine could not read ${folder}`,
-  keyChanged: 'The system\'s key changed since this computer was connected: nothing is read here and no answer of yours is obeyed. If you expect this, connect this computer again: atelier connect again',
+  keyChanged: 'The system\'s key changed since this computer was connected, so nothing was read here and no answer of yours was obeyed. Whether to take the new key is yours to decide, at a terminal on this computer, with atelier connect again, which asks you to confirm.',
+  keyAtTerminal: 'The system\'s new key is taken only by a person at a terminal on this computer, so nothing was taken and nothing changed: to take it yourself, open a terminal on this computer and type atelier connect again there.',
+  keyQuestion: (name) => [
+    `The system's key at ${name} is not the one this computer kept when it was first connected.`,
+    'Taking the new key means every folder allowed on this computer is allowed no more, once or always.',
+    'Take it only if you know why the key changed, for example you were told the system was moved.',
+    `To take it, type ${name} and press Enter: `,
+  ].map((line) => `  ${line}`).join('\n'),
+  keyNotConfirmed: 'Not confirmed: the new key was not taken and nothing changed on this computer.',
+  keyOtherWord: (name) => `That is not ${name}: the new key was not taken and nothing changed on this computer.`,
+  keySame: (name) => `The system's key at ${name} is the one this computer kept: there is nothing to take, and the folders allowed here stay allowed.`,
   keyTaken: 'This computer is connected again with the system\'s new key. Nothing is allowed yet.',
   noKey: (host) => `the host at ${host} gave no key to check her answers with`,
   noRoute: (host) => `the host at ${host} does not take a connected machine: it runs an older version`,
   noAnswerWhy: 'an ask says why in one line',
-  signedOut: (host) => `your sign-in at ${host} ended: atelier login --host ${host}, then atelier connect again`,
+  signedOut: (host) => `your sign-in at ${host} ended: atelier login --host ${host}, then atelier connect`,
   disconnected: 'Disconnected: nothing of this machine can be read now.',
   system: 'atelier connect runs on macOS and Windows: no other system has its list of the places no press allows',
 });
@@ -68,11 +79,25 @@ export const LINE_SAYS = Object.freeze({
 const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const iso = (ms) => new Date(ms).toISOString();
 
+/* A host as a person reads it and types it: its name, and its port when it has one. */
+const hostName = (host) => shown(new URL(host).host);
+
+/* Her act at a terminal that takes a system's key other than the one kept: what is about to happen said on `screen`,
+ * then the host's name typed on `input`, in any letters. → { taken: true }, or { why } when nothing is taken. */
+export const keyConfirmedAt = (input, screen) => async (host, signal) => {
+  const name = hostName(host);
+  const typed = await lineTyped(LINE_SAYS.keyQuestion(name), input, screen, signal);
+  if (!typed) return { why: LINE_SAYS.keyNotConfirmed };
+  return typed.toLowerCase() === name.toLowerCase() ? { taken: true } : { why: LINE_SAYS.keyOtherWord(name) };
+};
+
 /**
  * Hold the line until it is ended: `o` = { host, session, expires, person, name, system, home, say(text), signal?,
- * settings?, now?, takeKey? }, `takeKey` her act that takes the host's key in place of the one kept. `home` is the real home folder, `person` the id the host signed this machine in as, `expires` its
- * session's. Answers { code, why? } once the line ends for good: 0 ended here (off, or `signal`), 1 the host cannot hold
- * one, 3 signed out.
+ * settings?, now?, confirmKey? }. `confirmKey(host, signal)`, given by atelier connect again, asks the host for its key
+ * whatever is kept and is her act on a key other than the one kept (keyConfirmedAt): { taken: true } takes it, { why }
+ * ends the run with nothing changed. `home` is the real home folder, `person` the id the host signed this machine in as,
+ * `expires` its session's. Answers { code, why? } once the line ends for good: 0 ended here (off, or `signal`), 1 the
+ * host cannot hold one, 3 signed out.
  */
 export async function holdLine(o) {
   const S = { ...LINE_SETTINGS, ...o.settings }, now = o.now ?? Date.now, { host, session, person, system, home } = o;
@@ -103,12 +128,12 @@ export async function holdLine(o) {
   const running = (change) => changeEntry(host, (e) => { if (e.running?.pid === process.pid) Object.assign(e.running, change); });
 
   /* The kernel's key for this sign-in: the one kept, else the host's. The first key is kept as the host gives it; one
-   * other than the key kept ends the run before anything is read, and is taken only on her act on this machine
-   * (`takeKey`, atelier connect again), which leaves no folder allowed. → the key, 'dropped' when the host cannot be
-   * asked now, or the end it met. */
+   * other than the key kept ends the run before anything is read, and is taken only once she confirmed it at a terminal
+   * (`confirmKey`), which leaves no folder allowed. → the key, 'dropped' when the host cannot be asked now, or the end
+   * it met. */
   async function kernelKey() {
-    const kept = readState()[host] ?? {}, keyFor = `${person} ${o.expires}`;
-    let pem = !o.takeKey && kept.key && kept.keyFor === keyFor ? kept.key : null;
+    const kept = readState()[host] ?? {}, keyFor = `${person} ${o.expires}`, again = !!o.confirmKey;
+    let pem = !again && kept.key && kept.keyFor === keyFor ? kept.key : null;
     if (!pem) {
       const r = await askHost(host, 'GET', `${MACHINES_PATH}/key`, { session });
       if (r.status === 401) return end({ code: 3, why: LINE_SAYS.signedOut(host) });
@@ -121,9 +146,14 @@ export async function holdLine(o) {
     try { k = crypto.createPublicKey(pem); } catch { return end({ code: 1, why: LINE_SAYS.noKey(host) }); }
     let same = !kept.key;
     try { same ||= crypto.createPublicKey(kept.key).equals(k); } catch {}
-    if (!same && !o.takeKey) return end({ code: 1, why: LINE_SAYS.keyChanged });
-    changeEntry(host, (e) => { e.key = pem; e.keyFor = keyFor; if (o.takeKey) e.allowed = []; });
-    if (o.takeKey) o.say(LINE_SAYS.keyTaken);
+    if (!same) {
+      if (!again) return end({ code: 1, why: LINE_SAYS.keyChanged });
+      const act = await o.confirmKey(host, stop.signal);
+      if (act?.taken !== true) return end({ code: 1, why: act?.why ?? LINE_SAYS.keyNotConfirmed });
+    }
+    changeEntry(host, (e) => { e.key = pem; e.keyFor = keyFor; if (!same) e.allowed = []; });
+    if (!same) o.say(LINE_SAYS.keyTaken);
+    else if (again && kept.key) o.say(LINE_SAYS.keySame(hostName(host)));
     return k;
   }
 

@@ -2,8 +2,10 @@
 /* atelier connect — this machine, connected to the computer of your own 1:1, as you, signed in.
  *
  *   atelier connect [--host <url>]                  hold the quiet line here until Ctrl-C or atelier connect off
- *   atelier connect again [--host <url>]            the same, taking the system's key the host gives now in place of
- *                                                   the one kept: every folder allowed here is allowed no more
+ *   atelier connect again [--host <url>]            the same, after asking the host for its key: one other than the key
+ *                                                   kept is taken only once a person at a terminal here typed the host's
+ *                                                   name, and then every folder allowed here is allowed no more; with no
+ *                                                   terminal it takes nothing
  *   atelier connect status [--host <url>]           connected or not, what is allowed, the last things done
  *   atelier connect off [--host <url>]              end the line a running atelier connect holds
  *   atelier connect forget <folder> [--host <url>]  a folder allowed is allowed no more
@@ -17,7 +19,8 @@ import os from 'node:os';
 import { failer, hostOf, sessionAt, machineName, inSandbox } from './ops.js';
 import { NO_LOGIN_IN_SANDBOX, localTime } from './session.js';
 import { readArgs, helpOf, HOST } from './args.js';
-import { holdLine, LINE_SAYS } from './connect-line.js';
+import { holdLine, keyConfirmedAt, LINE_SAYS } from './connect-line.js';
+import { atTerminal } from './value-in.js';
 import { readState, changeEntry, allowedNow, lately, logLine, alive } from './connect-state.js';
 import { folderPath, notAFolder } from './machine.js';
 import { MACHINE_STATUS_LINES, MACHINE_OFF_WAIT_MS, MACHINE_WATCH_MS } from './limits.js';
@@ -34,6 +37,7 @@ const sub = SUBS.includes(argv[0]) ? argv.shift() : null;
 const { opts, words } = readArgs(argv, { ...SPEC, sub, most: sub === 'forget' ? 1 : 0 }, fail);
 if (inSandbox()) fail(NO_LOGIN_IN_SANDBOX, 1);
 const host = hostOf(opts.host, fail);
+if (sub === 'again' && !atTerminal(process.stdin, process.stdout)) fail(LINE_SAYS.keyAtTerminal, 1);
 
 /* What the machine says where it runs: the time, then the words. */
 const say = (text) => console.log(`  ${localTime(new Date().toISOString())} · ${text}`);
@@ -86,7 +90,8 @@ const ac = new AbortController();
 for (const sig of ['SIGINT', 'SIGTERM']) process.once(sig, () => ac.abort());
 const result = await holdLine({
   host, session: entry.session, expires: entry.expires, person: entry.person?.id, name: machineName().replace(/\.local$/, ''),
-  system: process.platform, home: fs.realpathSync(os.userInfo().homedir), say, signal: ac.signal, takeKey: sub === 'again',
+  system: process.platform, home: fs.realpathSync(os.userInfo().homedir), say, signal: ac.signal,
+  confirmKey: sub === 'again' ? keyConfirmedAt(process.stdin, process.stdout) : undefined,
 });
 if (result.why) fail(result.why, result.code);
 say(LINE_SAYS.disconnected);

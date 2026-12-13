@@ -1,6 +1,7 @@
 /* atelier · a value read from your input rather than the command line, for a secret: piped in (`… | atelier config set
  * KEY`), or typed at a terminal with nothing shown. The value is never written anywhere by this file. And the app's
- * label, typed to go on with a verb that replaces its live data.
+ * label, typed to go on with a verb that replaces its live data. And a line typed by a person at a terminal, which no
+ * pipe and no file can answer.
  *
  * Kept free of packages (node builtins only); nothing here runs on import.
  */
@@ -66,4 +67,31 @@ export async function labelTyped(given, input = process.stdin, screen = process.
   if (!input.isTTY) return null;
   const rl = readline.createInterface({ input, output: screen });
   try { return (await rl.question('Type the app\'s name to continue: ')).trim(); } finally { rl.close(); }
+}
+
+/* Whether a person can be asked here: a terminal on `input` and on `screen` alike. */
+export const atTerminal = (input, screen) => !!input.isTTY && !!screen.isTTY;
+
+/* A line typed at a terminal after `question` is written on `screen`, trimmed. null, with nothing asked, when `input`
+ * or `screen` is not a terminal; null when the input ends, Ctrl-C is pressed or `signal` aborts before Enter. */
+export function lineTyped(question, input, screen, signal) {
+  if (!atTerminal(input, screen) || signal?.aborted) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const rl = readline.createInterface({ input, terminal: false });
+    let done = false;
+    const end = (typed) => {
+      if (done) return;
+      done = true;
+      signal?.removeEventListener('abort', stopped);
+      rl.close();
+      if (typed === null) screen.write('\n');
+      resolve(typed);
+    };
+    const stopped = () => end(null);
+    rl.once('line', (line) => end(line.trim()));
+    rl.once('close', stopped);
+    rl.once('SIGINT', stopped);
+    signal?.addEventListener('abort', stopped, { once: true });
+    screen.write(question);
+  });
 }
