@@ -79,8 +79,8 @@ export const LINE_SAYS = Object.freeze({
 const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const iso = (ms) => new Date(ms).toISOString();
 
-/* A host as a person reads it and types it: its name, and its port when it has one. */
-const hostName = (host) => shown(new URL(host).host);
+/* A host as a person reads it and types it: its name, and its port when it has one; as it was given when it is no URL. */
+const hostName = (host) => { try { return shown(new URL(host).host) || shown(host); } catch { return shown(host); } };
 
 /* Her act at a terminal that takes a system's key other than the one kept: what is about to happen said on `screen`,
  * then the host's name typed on `input`, in any letters. → { taken: true }, or { why } when nothing is taken. */

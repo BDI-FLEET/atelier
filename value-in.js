@@ -90,7 +90,6 @@ export function lineTyped(question, input, screen, signal) {
     const stopped = () => end(null);
     rl.once('line', (line) => end(line.trim()));
     rl.once('close', stopped);
-    rl.once('SIGINT', stopped);
     signal?.addEventListener('abort', stopped, { once: true });
     screen.write(question);
   });
