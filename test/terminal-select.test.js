@@ -4,7 +4,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { terminalUi } from '../terminal-select.js'
-import { fakeTerminal, KEYS } from './terminal-screen.js'
+import { fakeTerminal, rowCells, KEYS } from './terminal-screen.js'
 
 const uiOf = (t, o = {}) => terminalUi(t.input, t.screen, { env: {}, settleMs: 0, ...o })
 const ANSWERS = ["Don't allow", 'Allow once', 'Always allow this folder']
@@ -65,7 +65,7 @@ test('a question withdrawn by its signal answers nothing and leaves no trace of 
 })
 
 test('a line printed while a question is open goes above it, and the question is drawn whole again under it', async () => {
-  const t = fakeTerminal(), ui = uiOf(t)
+  const t = fakeTerminal({ columns: 120 }), ui = uiOf(t)
   const chosen = ui.one({ title: 'Bayard asks to read the folder Documents/invoices', lines: ['3 files, 9 B'], choices: ANSWERS })
   await t.shows('Always allow this folder')
   ui.print('  10:02 · Bayard looked into Documents/reports.')
@@ -78,12 +78,56 @@ test('a line printed while a question is open goes above it, and the question is
   assert.equal(await chosen, 0)
 })
 
-test('a narrow terminal gets every row of a question within its width, so drawing it again never leaves a broken row', async () => {
-  const t = fakeTerminal({ columns: 30 }), ui = uiOf(t)
-  const chosen = ui.one({ title: 'Bayard asks to read the folder Documents/invoices/2026/december', lines: ['to copy your invoices into the project Halden'], choices: ANSWERS })
-  await t.shows('Always allow')
-  ui.print('a line')
-  for (const row of t.text().split('\n')) assert.ok([...row].length < 30, row)
+/* Each of `words` drawn exactly once among `rows`, as a row of its own: a choice, with or without the pointer. */
+const onceEach = (rows, words) => { for (const w of words) assert.equal(rows.filter((r) => r.replace(/^❯ /, '').trim() === w).length, 1, `${w} drawn once: ${rows.join(' | ')}`) }
+
+test('a narrow terminal, in words of another script and in wide characters, gets a question drawn whole and drawn again in place, never a second copy', async () => {
+  for (const [columns, title, line] of [[30, 'Bayard asks to read the folder Documents/invoices/2026/december', 'to copy your invoices into the project Halden'],
+    [28, 'Bayard pide leer la carpeta Documentos/facturación/año', 'para copiar las facturas del año pasado al proyecto Halden'],
+    [40, '小林 asks to read the folder Documents/請求書/二〇二六年', '請把這些發票複製到專案裡面去'.repeat(4)]]) {
+    const t = fakeTerminal({ columns }), ui = uiOf(t)
+    const chosen = ui.one({ title, lines: [line], choices: ANSWERS })
+    await t.shows('Always allow')
+    t.press(KEYS.down, KEYS.down, KEYS.up)
+    await t.shows('❯ Allow once')
+    ui.print('a line')
+    const rows = t.rows()
+    assert.equal(rows.filter((r) => r.startsWith('? ')).length, 1, `one title at ${columns} columns: ${rows.join(' | ')}`)
+    onceEach(rows, ANSWERS)
+    for (const row of rows) assert.ok(rowCells(row) <= columns, row)
+    t.press(KEYS.enter)
+    assert.equal(await chosen, 1)
+  }
+})
+
+test('a question taller than the terminal is drawn within its rows, the choice moved shown, and drawn again in place, never a second copy', async () => {
+  const t = fakeTerminal({ rows: 12 }), ui = uiOf(t)
+  const choices = Array.from({ length: 40 }, (_, i) => ({ label: `Documents/folder ${i + 1}`, ticked: false }))
+  const ticks = ui.many({ title: 'Folders your agent may read', choices }, undefined)
+  await t.shows('Documents/folder 1')
+  t.press(...Array(30).fill(KEYS.down), KEYS.space)
+  await t.shows('◉ Documents/folder 31')
+  const seen = t.visible()
+  assert.ok(seen.length <= 12, seen.join(' | '))
+  assert.equal(seen.filter((r) => r.startsWith('? Folders your agent may read')).length, 1, 'its title on the screen')
+  assert.ok(seen.includes('❯ ◉ Documents/folder 31'), seen.join(' | '))
+  assert.ok(seen.some((r) => r.includes('Enter when done')), 'its keys said')
+  assert.equal(t.rows().filter((r) => r.startsWith('? Folders')).length, 1, 'never drawn twice')
+  t.press(KEYS.enter)
+  assert.equal((await ticks).filter(Boolean).length, 1)
+})
+
+test('a key typed before a question was shown for its settle time answers nothing, and a key after it answers, on the clock the terminal is given', async () => {
+  const t = fakeTerminal(), clock = { at: 1000 }
+  const ui = terminalUi(t.input, t.screen, { env: {}, settleMs: 300, now: () => clock.at })
+  const chosen = ui.one({ title: 'Keep it as it is?', choices: ['Keep it as it is', 'Change what this computer gives'] })
+  await t.shows('❯ Keep it as it is')
+  await new Promise((r) => setTimeout(r, 350))
+  clock.at += 299
+  t.press(KEYS.down, KEYS.enter)
+  await new Promise((r) => setTimeout(r, 30))
+  assert.ok(t.text().includes('❯ Keep it as it is'), 'nothing taken within the settle time, however long the wall clock ran')
+  clock.at += 1
   t.press(KEYS.enter)
   assert.equal(await chosen, 0)
 })

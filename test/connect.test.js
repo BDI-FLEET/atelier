@@ -469,6 +469,24 @@ test('atelier connect holds the line as the person signed in, atelier connect st
   }
 })
 
+test('atelier connect status says each thing done lately in one bounded line, whatever folder the agent named', async () => {
+  const w = world(), url = 'http://127.0.0.1:1'
+  const dir = path.join(w.config, 'atelier')
+  fs.mkdirSync(dir, { recursive: true })
+  const named = `Documents/x${' '.repeat(90)}Allowed:${'z'.repeat(1000)}\x1b[2J`
+  fs.writeFileSync(path.join(dir, 'connect.log'), JSON.stringify({ at: FIXTURE.order.at, host: url, did: 'refused', folder: named, why: 'no' }) + '\n')
+  try {
+    const r = await atelier(['connect', 'status', '--host', url], { ...process.env, XDG_CONFIG_HOME: w.config, ATELIER_HOST: '' })
+    assert.equal(r.code, 0, r.err)
+    const row = r.out.split('\n').find((l) => l.includes('refused'))
+    assert.ok(row, r.out)
+    assert.doesNotMatch(row, /\S {2,}\S/)
+    assert.ok(row.length < 600, row)
+    assert.equal(r.out.includes('\x1b'), false)
+    assert.equal(r.out.split('\n').some((l) => l.trim().startsWith('Allowed:')), false, 'no false line of what is allowed')
+  } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
 const chatsOn = (o = {}) => orderOf({ args: { verb: 'machine-chats', machine: MACHINE, on: true }, person: PERSON, privateKey: OURS, ...o })
 const chatsOff = () => orderOf({ args: { verb: 'machine-chats', machine: MACHINE, on: false }, person: PERSON, privateKey: OURS })
 const fakeRuns = (w) => (fs.existsSync(w.record) ? fs.readFileSync(w.record, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((r) => !r.version) : [])

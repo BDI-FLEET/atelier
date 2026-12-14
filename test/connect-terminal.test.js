@@ -12,12 +12,14 @@ import { FOLDER_SAYS, givenFolder, privacyRefused } from '../connect-folders.js'
 import { LINE_SAYS, givingAt } from '../connect-line.js'
 import { STAY_SAYS } from '../connect-stay.js'
 import { setupAt, terminalAsker, TERMINAL_SAYS } from '../connect-terminal.js'
+import { dialogWords } from '../connect-dialog.js'
+import { opDone } from '../ops.js'
 import { terminalUi } from '../terminal-select.js'
 import { machineHost, orderOf, SESSION, within } from './connect-host.js'
 import { CLI, PERSON, MACHINE, FOLDER, OURS, OURS_PEM, world, line, asked, keptAt } from './connect-world.js'
 import { fakeTerminal, KEYS } from './terminal-screen.js'
 
-const { down, space, enter, ctrlC } = KEYS
+const { up, down, space, enter, ctrlC } = KEYS
 const idOf = (c) => `fa-${c.repeat(32)}`
 const NAME = 'Ana\'s MacBook'
 
@@ -99,10 +101,11 @@ test('Enter alone at a request is Don\'t allow, and asked as typed numbers any o
   }
 })
 
-test('her press on the Profile page while the question waits withdraws it with one line, and a key pressed after it sends nothing', async () => {
-  const w = world(), t = fakeTerminal()
-  const { run } = atTerminal(w, t, { give: false })
-  const l = await run
+test('her press on the Profile page while the question waits withdraws it with one line, and keys pressed after it answer nothing, not even the next question', async () => {
+  const w = world(), t = fakeTerminal(), clock = { at: 0 }
+  fs.mkdirSync(path.join(w.home, 'Documents', 'reports'))
+  const ui = terminalUi(t.input, t.screen, { env: {}, settleMs: 300, now: () => clock.at })
+  const l = await line(w, { key: OURS_PEM, held: { asker: terminalAsker(ui) }, heard: (s) => ui.print(s) })
   const portal = portalOf(l)
   try {
     await asked(l.host, FOLDER, idOf('e'))
@@ -111,8 +114,11 @@ test('her press on the Profile page while the question waits withdraws it with o
     await t.shows(LINE_SAYS.answeredThere('Bayard', FOLDER))
     assert.equal(t.text().includes(TERMINAL_SAYS.alsoThere), false, 'the question is gone')
     t.press(down, down, enter)
+    await asked(l.host, 'Documents/reports', idOf('8'))
+    await t.shows(TERMINAL_SAYS.request('Bayard', 'Documents/reports'))
     await new Promise((r) => setTimeout(r, 50))
-    assert.deepEqual(l.host.ops, [], 'no press went up')
+    assert.deepEqual(l.host.ops, [], 'no press went up, for the first or the next')
+    assert.ok(t.text().includes('❯ Don\'t allow'), 'the next question waits, untouched by the keys typed before it')
     assert.deepEqual(allowedOf(l.host.lastReport()), [[FOLDER, 'once']], 'her press on the page is the answer')
   } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
@@ -130,6 +136,107 @@ test('an answer typed once her press on the Profile page reached her computer ch
     await t.shows(LINE_SAYS.notTaken('that request is no longer waiting'))
     assert.deepEqual(l.host.lastReport().allowed, [], 'nothing allowed by the answer typed')
     assert.deepEqual(shownAsks(l), [idOf('f')], 'the request still waits on her page for the press her computer took')
+  } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+/* Her agent's request asked at `t` by the terminal's asker alone, as the line hands it over: → its answer. */
+function askedHere(t, ask, signal) {
+  const ui = terminalUi(t.input, t.screen, { env: {}, settleMs: 0 })
+  return terminalAsker(ui).folder({ agent: 'Bayard', folder: FOLDER, files: 3, bytes: 9, more: false, ...ask }, signal)
+}
+const ANSWER_ROWS = TERMINAL_SAYS.answers
+/* Each answer drawn exactly once as a row of its own, the title once, and every row of the agent's words marked apart. */
+function drawnApart(rows, words) {
+  assert.equal(rows.filter((r) => /^\s*\?/.test(r)).length, 1, `one question: ${rows.join(' | ')}`)
+  for (const a of ANSWER_ROWS) assert.equal(rows.filter((r) => r.replace(/^❯ /, '').trim() === a).length, 1, `${a} once: ${rows.join(' | ')}`)
+  for (const r of rows.filter((x) => words.some((w) => x.includes(w)))) assert.match(r, /^\s*│/, `a row of the agent's words is marked apart: ${r}`)
+}
+
+test('an agent\'s why that runs spaces as wide as the terminal draws no second question and no false answer row: its words are one line, marked apart from the answers', async () => {
+  const t = fakeTerminal({ columns: 60 })
+  const why = `to copy your invoices${' '.repeat(60)}? Bayard asks to read the folder Library/Mail${' '.repeat(60)}Always allow this folder`
+  const pick = askedHere(t, { why })
+  await t.shows('Enter to answer')
+  drawnApart(t.visible(), ['to copy', 'Library/Mail'])
+  t.press(enter)
+  assert.equal(await pick, 'no')
+})
+
+test('a why of 6000 characters is cut to its bound, so the folder, the three answers and the keys stay on the screen and each key draws it again in place', async () => {
+  const t = fakeTerminal({ columns: 60, rows: 24 })
+  const pick = askedHere(t, { why: 'word '.repeat(1200) })
+  await t.shows('Enter to answer')
+  const seen = t.visible()
+  assert.ok(seen.some((r) => r.startsWith(`? ${TERMINAL_SAYS.request('Bayard', FOLDER)}`)), seen.join(' | '))
+  assert.ok(seen.some((r) => r.endsWith('…')), 'the cut is said with an ellipsis')
+  t.press(down, down, up)
+  await t.shows('❯ Allow once')
+  drawnApart(t.rows(), ['word'])
+  t.press(enter)
+  assert.equal(await pick, 'once')
+})
+
+test('a why in wide characters at a narrow terminal is drawn within its width and drawn again in place', async () => {
+  const t = fakeTerminal({ columns: 40 })
+  const pick = askedHere(t, { agent: '小林', why: '請把這些發票複製到專案裡面去'.repeat(6) })
+  await t.shows('Enter to answer')
+  t.press(down, up)
+  await new Promise((r) => setTimeout(r, 50))
+  drawnApart(t.rows(), ['請把'])
+  t.press(enter)
+  assert.equal(await pick, 'no')
+})
+
+test('a folder that cannot be shown whole on one line is not asked at the terminal, so her page stays the place, and the system\'s dialog does the same', async () => {
+  for (const folder of ['Documents/a  b', `Documents/${'x'.repeat(400)}`]) {
+    const t = fakeTerminal()
+    assert.equal(await askedHere(t, { folder, why: 'to read it' }, AbortSignal.timeout(200)), null, folder)
+    assert.equal(t.text(), '', 'nothing drawn')
+    assert.equal(dialogWords({ agent: 'Bayard', folder, why: 'to read it' }), null, `the dialog: ${folder}`)
+  }
+})
+
+test('an agent\'s name with control characters, runs of spaces and no end is one bounded line in the question\'s title', async () => {
+  const t = fakeTerminal({ columns: 200 })
+  const pick = askedHere(t, { agent: `Bayard\x1b[2J${' '.repeat(80)}${'x'.repeat(500)}`, why: 'to read it' }, AbortSignal.timeout(300))
+  await t.shows('Enter to answer')
+  const title = t.text().split('\n').find((r) => r.startsWith('? '))
+  assert.equal(t.written.includes('\x1b[2J'), false)
+  assert.doesNotMatch(title, /\S {2,}\S/)
+  assert.ok(title.length < 200, title)
+  await pick
+})
+
+test('the computer\'s sentence from an op\'s stream reaches the terminal as one bounded line, never its escapes or line breaks', async () => {
+  const w = world(), t = fakeTerminal({ columns: 120 })
+  const host = await machineHost({ key: OURS_PEM })
+  host.onOp = () => ({ code: 1, line: `\x1b[31mred\x1b[0m\n✔ Documents · always allowed${' '.repeat(100)}${'y'.repeat(2000)}` })
+  try {
+    const ui = terminalUi(t.input, t.screen, { env: {}, settleMs: 0 })
+    const chats = { on: () => false, open: () => opDone(host.url, SESSION, { verb: 'machine-chats', machine: MACHINE, on: true }, { machine: NAME }) }
+    const gave = setupAt(ui, { cwd: w.inv })({ ...givingAt({ host: host.url, person: PERSON, ctx: w.ctx }), chats })
+    await t.answer([[TERMINAL_SAYS.another, enter], [TERMINAL_SAYS.chats, down, enter]])
+    assert.equal(await gave, true)
+    assert.equal(t.written.includes('\x1b[31m'), false, 'no escape of the stream is written')
+    const said = t.text().split('\n').filter((r) => r.includes('were not opened'))
+    assert.equal(said.length, 1)
+    assert.doesNotMatch(said[0], /\S {2,}\S/)
+    assert.ok(said[0].length < 600, said[0])
+    assert.equal(t.text().split('\n').some((r) => r.trim() === '✔ Documents · always allowed'), false, 'no false line of what is given')
+  } finally { await host.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('an agent\'s name taken from the line is one bounded line in everything the machine says', async () => {
+  const w = world()
+  const l = await line(w, { key: OURS_PEM })
+  try {
+    l.host.join()
+    await l.host.send({ joined: { agent: `Bayard\n${' '.repeat(80)}${'x'.repeat(500)}`, pageEntries: 50, folderEntries: 1000 } })
+    await asked(l.host, FOLDER, idOf('5'))
+    const said = l.said.at(-1)
+    assert.match(said, /asks to read the folder/)
+    assert.doesNotMatch(said, /\S {2,}\S/)
+    assert.ok(said.length < 300, said)
   } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
