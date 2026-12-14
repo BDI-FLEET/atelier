@@ -16,7 +16,7 @@ import { folderDigest, MACHINE_SYSTEMS } from '../machine.js'
 import { LINE_SAYS, holdLine } from '../connect-line.js'
 import { dialogAsker } from '../connect-dialog.js'
 import { backgroundLog } from '../connect-stay.js'
-import { changeEntry } from '../connect-state.js'
+import { changeEntry, openDoor, answers } from '../connect-state.js'
 import { machineHost, orderOf, SESSION, within } from './connect-host.js'
 import { CLI, PERSON, MACHINE, FOLDER, OURS, OURS_PEM, world, line, asked, keptAt } from './connect-world.js'
 
@@ -199,6 +199,25 @@ test('who holds the line is read from the run itself: a live pid with no answeri
     heldBy(w, url, { pid: process.pid, since: new Date().toISOString(), connected: true, joined: true, agent: 'Bayard', token: 'f00d'.repeat(6), door: door.door })
     assert.match(await statusOf(w, url), /Not connected/, 'a door that answers another run\'s token')
   } finally { await door.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('a run\'s door is a socket in a folder of its own only its user may enter, its token in no name, also where the temporary folder is one anyone may write, and the folder goes with the run', { skip: process.platform === 'win32' }, async () => {
+  const shared = fs.mkdtempSync(path.join(os.tmpdir(), 'sh-')), was = process.env.TMPDIR
+  fs.chmodSync(shared, 0o777)
+  process.env.TMPDIR = shared
+  try {
+    const door = await openDoor(), folder = path.dirname(door.door), st = fs.lstatSync(folder)
+    try {
+      assert.ok(st.isDirectory() && !st.isSymbolicLink(), folder)
+      assert.deepEqual([st.mode & 0o777, st.uid], [0o700, process.getuid()], `a folder of its own, for its user alone: ${folder}`)
+      assert.equal(door.door.includes(door.token), false, 'the token is in no name')
+      assert.equal(await answers(door), true, 'and the door answers its token')
+    } finally { door.close() }
+    assert.equal(fs.existsSync(folder), false, 'gone with the run')
+  } finally {
+    if (was === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = was
+    fs.rmSync(shared, { recursive: true, force: true })
+  }
 })
 
 test('two starts at once cannot both take the line: one holds it and the other ends at once saying it runs already here', async () => {
