@@ -725,6 +725,19 @@ test('the last question offers to keep this computer connected, No first, macOS\
   } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
+test('on macOS the stay question says in one sentence that macOS may ask whether "node" may access a folder in Documents, Desktop or Downloads when one is first read, and that node is atelier\'s own program', async () => {
+  const w = world(), t = fakeTerminal({ columns: 80 }), stay = stayAt(false)
+  const { run } = atTerminal(w, t, { stay: { stay, system: 'darwin' } })
+  const answering = (async () => { await t.answer([[TERMINAL_SAYS.another, enter]]); await t.shows(TERMINAL_SAYS.stay); const seen = t.flowing(); t.press(enter); return seen })()
+  const l = await run
+  try {
+    const seen = await answering, line = TERMINAL_SAYS.stayMac
+    assert.ok(seen.includes(line), seen)
+    for (const words of [/"node"/, /atelier's own program/, /Documents, Desktop or Downloads/, /first time/]) assert.match(line, words)
+    assert.doesNotMatch(line.slice(0, -1), /[.;!?] /, 'one sentence')
+  } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
 test('where this computer stays connected already the short summary says so, and changing what is given offers to stop it, keeping it first', async () => {
   const w = world(), t = fakeTerminal({ columns: 200 }), stay = stayAt(true)
   const { run } = atTerminal(w, t, { stay: { stay, system: 'win32' } })
