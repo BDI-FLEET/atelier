@@ -32,7 +32,7 @@ export const TERMINAL_SAYS = Object.freeze({
   chats: 'Let your agent ask your Claude chats in the folders you give?',
   chatsWhat: 'It could see the list of your Claude chats whose project is in a folder you give here, and ask a copy of one a question. Your chats stay on this computer, and the copies use your own Claude.',
   chatsChoices: Object.freeze(['No', 'Yes, until atelier connect ends']),
-  chatsOpen: 'Your Claude chats in these folders, until atelier connect ends',
+  chatsOpen: 'Your Claude chats in the folders you give, until atelier connect ends',
   chatsClosed: 'Your Claude chats: closed',
   gives: 'This computer gives your agent:',
   givesNothing: 'Nothing for now. Your agent may still ask you for a folder, here or on your Profile page.',
