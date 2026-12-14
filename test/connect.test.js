@@ -112,6 +112,14 @@ test('a folder named through macOS\'s data volume, as asked, typed, offered, thr
     assert.equal(askedFolder(inv, w.ctx).real, w.inv, 'an ordinary folder so named is the folder it is')
     assert.equal(reach(`${inv}/a.pdf`, [inv], w.ctx).real, path.join(w.inv, 'a.pdf'))
     assert.equal(askedFolder(DATA_VOLUME, w.ctx).refused, FOLDER_SAYS.secondName(DATA_VOLUME), 'the data volume itself, which is no folder of its own name')
+    const varSpelled = mail.slice(DATA_VOLUME.length).replace(/^\/private\/var\//, '/var/')
+    if (varSpelled.startsWith('/var/')) assert.equal(askedFolder(varSpelled, w.ctx).refused, NEVER_SAID.apps(varSpelled), '/var, which the system links to /private/var')
+    const boot = fs.readdirSync('/Volumes').find((v) => { try { return fs.realpathSync(path.join('/Volumes', v)) === '/' } catch { return false } })
+    if (boot) {
+      const viaBoot = path.join('/Volumes', boot, w.home, 'Library', 'Mail')
+      assert.equal(askedFolder(viaBoot, w.ctx).refused, NEVER_SAID.apps(viaBoot), 'the boot volume named under /Volumes')
+    }
+    for (const hidden of [`/.vol/1/2/Library`, `/.nofollow${w.home}/Library/Mail`, `/.resolve/1/2`]) assert.equal(askedFolder(hidden, w.ctx).refused, NEVER_SAID.hidden(hidden), hidden)
   } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 

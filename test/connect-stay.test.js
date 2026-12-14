@@ -129,6 +129,10 @@ test('staying on over a setup that runs waits until macOS has unloaded it before
     assert.equal(fs.readFileSync(plist, 'utf8'), kept, 'what was set up before is there again, never nothing')
     assert.equal(failed.said().filter((c) => c[1] === 'bootstrap').length, 2, 'and loaded again')
     assert.notEqual(before, kept)
+    const neither = runner((cmd, args) => (args[0] === 'print' ? 113 : args[0] === 'bootstrap' ? 5 : 0))
+    const back = (await stayOn(mac(w, { cli: broken }), { ...neither, pause: async () => {} })).why
+    assert.equal(fs.readFileSync(plist, 'utf8'), kept, 'what was set up before is back in its place')
+    assert.match(back, /next time you log in/, `a setup put back that did not load again is not said loaded: ${back}`)
   } finally { w.done() }
 })
 
