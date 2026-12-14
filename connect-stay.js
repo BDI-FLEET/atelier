@@ -12,12 +12,10 @@
  * LAUNCHER_VARIABLE and that launcherOf takes, `<launcher> connect background --host <host>` instead, so an update that
  * puts the program elsewhere and the launcher over the one before keeps it. On macOS the PATH she had, her own state
  * folder (XDG_CONFIG_HOME) and her Claude Code folder (CLAUDE_CONFIG_DIR) when they name whole paths, and the machine's
- * name when she set one, go with it; nothing else of her environment does. Windows keeps node and cli.js, which its
- * installer keeps in one place across updates, and a launcher there is a script whose window a task at logon would show.
+ * name when she set one, go with it; nothing else of her environment does. On Windows the task starts node and cli.js.
  *
  * A program that cannot start, gone or moved, is said by stayState (STAY_SAYS.gone), which atelier connect status and
- * the setup at a terminal read. launchd has no key for a bounded file of what a program that never started said, and
- * its StandardErrorPath grows without end, so none is set: the background's own log is its only file.
+ * the setup at a terminal read.
  *
  * Which ends start it again. The line opens itself again after every drop (connect-line.js), so every end it meets is one
  * only the person mends: off or Disconnect, signed out, the system's key changed, another line of her sign-in, a host
@@ -193,16 +191,18 @@ const onlyTheirs = (st, uid) => !!st && (st.uid === uid || st.uid === 0) && (st.
  * no one but it or the administrator may change up to the root, and whose text names this very copy's `cli` (the same
  * file) as one whole word of sh. Whoever could set the variable runs as her already; what this rules out is a launcher
  * of another copy whose variable passed on to this one, and one another user could change after it was taken. → its
- * path, or null.
+ * path, its folder where it really is, so the path started is the one checked; or null.
  */
 export function launcherOf({ env, cli, uid }) {
-  const at = env?.[LAUNCHER_VARIABLE];
-  if (typeof at !== 'string' || !path.isAbsolute(at) || !Number.isInteger(uid)) return null;
-  const st = statOrNull(at, fs.lstatSync);
+  const named = env?.[LAUNCHER_VARIABLE];
+  if (typeof named !== 'string' || !path.isAbsolute(named) || !Number.isInteger(uid)) return null;
+  const folder = statOrNull(path.dirname(named), fs.realpathSync);
+  if (!folder) return null;
+  const at = path.join(folder, path.basename(named)), st = statOrNull(at, fs.lstatSync);
   if (!st?.isFile() || st.uid !== uid || !onlyTheirs(st, uid)) return null;
   try { fs.accessSync(at, fs.constants.X_OK); } catch { return null; }
-  for (let dir = statOrNull(path.dirname(at), fs.realpathSync); ; dir = path.dirname(dir)) {
-    if (!dir || !onlyTheirs(statOrNull(dir), uid)) return null;
+  for (let dir = folder; ; dir = path.dirname(dir)) {
+    if (!onlyTheirs(statOrNull(dir), uid)) return null;
     if (path.dirname(dir) === dir) break;
   }
   const own = statOrNull(cli), text = statOrNull(at, (p) => fs.readFileSync(p, 'utf8'));
