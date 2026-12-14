@@ -3,9 +3,10 @@
  * The CLI cannot import the core, so this file carries its copy of what the core's contract/machine.ts and
  * contract/stamp.ts say a machine reads: a folder's one form and its digest, the places no press allows, the kinds of
  * file never copied, the shapes of the ids, the stamp's signed bytes, what a machine can do beyond folders, the shape of
- * a Claude Code chat's id, and the shapes of a secret hidden from what leaves it. test/machine.test.js holds each copy to
- * the contract's values. Then the checks a machine makes on her word before it obeys it: an allowance (checkWord), and
- * her switch for her Claude chats (checkChats).
+ * a Claude Code chat's id, the door to her running sessions (a session's key, a question's id and checks, the door's
+ * sentences and her words for it), and the shapes of a secret hidden from what leaves it. test/machine.test.js holds each
+ * copy to the contract's values. Then the checks a machine makes on her word before it obeys it: an allowance
+ * (checkWord), and her switch for her Claude chats (checkChats).
  *
  * Kept free of packages (node builtins and limits.js).
  */
@@ -20,9 +21,10 @@ export const newMachineId = () => `mc-${crypto.randomBytes(MACHINE_ID_BYTES).toS
 
 export const ALLOW_KINDS = Object.freeze(['once', 'always']);
 export const MACHINE_SYSTEMS = Object.freeze(['darwin', 'win32']);
-export const MACHINE_DIDS = Object.freeze(['asked', 'allowed', 'declined', 'removed', 'looked', 'copied', 'refused', 'chats-listed', 'chat-asked']);
-/* What a machine can do beyond folders, said in its hello: list her Claude Code chats in the folders she gave and ask one a question. */
-export const MACHINE_CANS = Object.freeze(['chats']);
+export const MACHINE_DIDS = Object.freeze(['asked', 'allowed', 'declined', 'removed', 'looked', 'copied', 'refused', 'chats-listed', 'chat-asked', 'door-sent', 'door-unsent', 'door-answered']);
+/* What a machine can do beyond folders, said in its hello: list her Claude Code chats in the folders she gave and ask one a
+ * question; list her Claude Code sessions running there and send one a question of her agent once she pressed Send. */
+export const MACHINE_CANS = Object.freeze(['chats', 'door']);
 /* A Claude Code chat by its session id: a UUID, as Claude Code writes it. */
 export const CHAT_SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -43,6 +45,39 @@ export const CHATS_SAYS = Object.freeze({
 });
 /* The one lately line of a machine that names no folder: the agent looked at the list of her chats. */
 export const DID_WITHOUT_FOLDER = 'chats-listed';
+
+/* A Claude Code session running now, by the key the machine gives it at random the first time it lists it in one run. */
+export const RUNNING_KEY = /^rs-[0-9a-f]{8}$/;
+/* A question of the agent to a running session, by the id its computer's supervisor gives it: idShape('dq'). */
+export const DOOR_ASK_ID = /^dq-[0-9a-f]{8}(?:[0-9a-f]{24})?$/;
+/* What a running session is doing as Claude Code lists it: waiting for her next message, or anything else. */
+export const RUNNING_STATES = Object.freeze(['idle', 'busy']);
+/* What came of a question to a running session. */
+export const DOOR_OUTCOMES = Object.freeze(['answered', 'unanswered', 'undelivered', 'unsent']);
+/* What a machine says to her agent when it refuses a question to a running session before her press, one sentence each. */
+export const DOOR_SAYS = Object.freeze({
+  off: 'the door to her running Claude Code sessions on that computer is off: she switches it on only there, as atelier connect starts; tell her so, with no link',
+  notListed: 'that session is not running now in the folders she gave there: list her running sessions again and name one by its key',
+  sharedName: 'two of her running sessions there share that name: she renames one there with /rename, then you list them again',
+  busy: 'a question to one of her chats or sessions on that computer still waits for her or its answer: wait for it, then ask the next',
+  noQuestion: 'a question to a session needs words',
+  tooLong: (most) => `a question to a session is at most ${most} characters: ask a shorter one`,
+  unseen: 'that question holds characters a screen hides, so she could not read it as it would be sent: ask it in plain words',
+  tooMany: (most) => `${most} questions to her sessions in the last hour already: no more until an hour has passed since the first of them`,
+  notHeld: 'that computer holds no such question now: nothing more will come of it',
+});
+/* Her words for the door at her machine: the setup's question, what it means and its answers, No first; the question
+ * before each question of the agent is sent, what sending means and its buttons, Don't send first; the notice when
+ * nothing was sent. */
+export const DOOR_HERS = Object.freeze({
+  setup: (agent) => `Let ${agent} send questions to your Claude Code sessions running on this computer, in the folders you gave?`,
+  setupMeans: 'You see each question here first, whole, with the session it goes to, and nothing is sent unless you press Send. That session has its tools: it is asked to answer in words, but it may read your files or act on it, as its own settings allow, and one that runs without asking you does so without asking you.',
+  setupAnswers: Object.freeze(['No', 'Yes, until atelier connect ends']),
+  press: (agent, name, project) => `${agent} asks to send this question to your Claude Code session ${name} in ${project}:`,
+  pressMeans: 'That session has its tools and may act on this, as its own settings allow. Nothing is sent unless you press Send.',
+  pressButtons: Object.freeze(["Don't send", 'Send']),
+  notSent: (agent, name) => `${agent}'s question to ${name} was not sent`,
+});
 
 /* The shapes of a secret in words that leave the machine, each a regular expression's source, matched with SECRET_FLAGS:
  * a private key's block, prefixed keys and tokens, a JSON web token's three parts, a name holding KEY, TOKEN, SECRET or
@@ -80,6 +115,14 @@ export function hideSecrets(text) {
 const UNSEEN = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/u;
 const UNSEEN_ALL = new RegExp(UNSEEN.source, 'gu');
 const DISK = /^[A-Za-z]:$/;
+
+/* Why a question to a running session is refused before anything is asked of her, or null: no words, past `most`
+ * characters, or a character a screen hides or reorders, a tab among them; a line break allowed. */
+export function questionRefused(question, most) {
+  if (typeof question !== 'string' || !question.trim()) return DOOR_SAYS.noQuestion;
+  if (question.length > most) return DOOR_SAYS.tooLong(most);
+  return UNSEEN.test(question.replaceAll('\n', ' ')) ? DOOR_SAYS.unseen : null;
+}
 
 /* Words of another part made safe to show in a terminal: every character a screen hides or reorders becomes a space. */
 export const shown = (words) => String(words ?? '').replace(UNSEEN_ALL, ' ').trim();
@@ -176,6 +219,7 @@ export const WORD_SAYS = Object.freeze({
   otherBody: 'the stamp is for another order',
   notAnAllow: 'that order is not an allowance',
   notChats: 'that order does not switch her Claude chats on',
+  doorOnlyOff: 'that order does not close the door to her running sessions, and the door is opened only on this computer',
   otherPerson: 'that order was asked by someone other than the person this machine is signed in as',
   otherMachine: 'that order is for another machine',
   noAsk: 'that request is not waiting on this machine',

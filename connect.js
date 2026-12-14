@@ -15,12 +15,14 @@
  *   atelier connect background [--host <url>]       the run the system starts for that, its lines in its own log
  *
  * Connecting allows nothing by itself. At a terminal it first says what this computer gives your agent and lets you
- * change it: folders to read, your Claude chats for this run, and whether it stays connected (connect-terminal.js).
+ * change it: folders to read, your Claude chats for this run, questions of your agent to your Claude Code sessions
+ * running here (where your computer offers it, each sent only once you press Send), and whether it stays connected
+ * (connect-terminal.js).
  * Your agent may also ask to read one folder: at a terminal you answer there, in the background in the system's own
  * dialog (connect-dialog.js), and on your Profile page, under Connected devices, whichever comes first; with neither,
  * only there, and nothing typed is read. Only a folder you allowed is read, only to read; nothing on this machine is
  * changed. The line, its checks and what is kept are connect-line.js, connect-folders.js, connect-chats.js,
- * connect-state.js and connect-stay.js.
+ * connect-door.js, connect-state.js and connect-stay.js.
  */
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -218,7 +220,8 @@ if (held) {
   const opened = { verb: 'machine-chats', machine: machineAt(host), on: true };
   const chats = CHATS_SYSTEMS.includes(process.platform)
     ? { on: () => chatsAt(host, person).on, open: () => opDone(host, entry.session, opened, { machine: line.name, signal: ac.signal }), lasts: 'background' } : null;
-  const gave = await setupAt(ui, { cwd: process.cwd(), stay: await stayHere(), system: process.platform })(givingAt({ host, person, ctx: here, chats }), ac.signal);
+  const giving = givingAt({ host, person, ctx: here, chats, door: CHATS_SYSTEMS.includes(process.platform) });
+  const gave = await setupAt(ui, { cwd: process.cwd(), stay: await stayHere(), system: process.platform })(giving, ac.signal);
   if (!gave || await runningHere()) { if (gave) say(LINE_SAYS.backgroundHolds); process.exit(0); }
   given = true;
 }

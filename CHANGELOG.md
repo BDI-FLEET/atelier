@@ -2,6 +2,10 @@
 
 Still pre-1.0 — anything in the shell surface (URLs, ctx shape, config schema) can move between minor versions until 1.0. The pace will slow as real users land, but for now: assume any 0.x bump may break a module that hardcoded an internal.
 
+## Unreleased
+
+**Her agent's question can reach a Claude Code session running on her machine, only after her press.** Where her computer offers it, the setup at a terminal asks one more question after her chats, No first; opened there alone, never by a frame or an op, closed by her word `machine-door` with `on: false`, by her No and at every start. Her running sessions are listed by one run of `claude -p` with `/list-agents`, which takes no model turn, only those in the folders she gave, each by a key made at random. A question is shown to her whole, in the terminal or the system's own dialog, Don't send first; only after her Send is it listed again and carried by a helper run whose only tool is SendMessage, its reply going up with its secrets hidden once her computer waits for it, checked again as it leaves (`connect-door.js`, docs/CLI.md).
+
 ## 0.22.0
 
 **A connect-only package for a computer that has nothing installed.** `node connect-package.js <folder>` writes `atelier-connect.tgz`: `cli.js`, every file `atelier login`, `whoami`, `logout` and `connect` reach through their imports (followed at each pack), a package.json of its own and `ws` carried inside it, so a computer installs it by unpacking it beside a node of its own, with no npm and nothing fetched. A host whose copy folder holds it hands it out at `/_atelier/cli/atelier-connect.tgz` as it hands out the package file, to a person signed in and to a GET its `cliTicket(req)` opens. A copy that holds only some files lists only the verbs it holds, and any other word is `not in this copy of atelier` (exit 2) ([docs/CLI.md](./docs/CLI.md#getting-the-command-from-the-host)).

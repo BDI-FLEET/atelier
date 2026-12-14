@@ -315,7 +315,7 @@ test('the helper\'s run read: a reply is answered with secrets hidden and cut, a
   ]
   for (const [plan, want] of cases) {
     fakeClaude(w, { list: listed(['idle', 'halden', at(w, 'code', 'halden-site')]), ...plan })
-    const l = await doorLine(w, { asker: askerOf('send'), bounds: { ...BOUNDS, answerChars: 40, runMs: 400 }, settings: { door: { stopGraceMs: 200 } } })
+    const l = await doorLine(w, { asker: askerOf('send'), bounds: { ...BOUNDS, answerChars: 60, runMs: 400 }, settings: { door: { stopGraceMs: 200 } } })
     try {
       const key = await keyOf(l, 'halden')
       const id = `dq-${'e'.repeat(32)}`
@@ -324,7 +324,7 @@ test('the helper\'s run read: a reply is answered with secrets hidden and cut, a
       assert.equal(over.outcome, want.outcome, JSON.stringify(plan))
       if (want.outcome === 'answered') {
         assert.equal(over.hidden, 1)
-        assert.equal(over.answer.length, 40)
+        assert.equal(over.answer.length, 60)
         assert.ok(over.answer.startsWith(`The key is ${M.SECRET_HIDDEN} and `))
       } else assert.equal('answer' in over, false, JSON.stringify(plan))
     } finally { await l.stop() }

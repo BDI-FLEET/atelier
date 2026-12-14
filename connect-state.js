@@ -2,7 +2,7 @@
  * user alone:
  *
  *   machine.json   per host: { machine, key, keyFor, person, allowed: [{ folder, kind, at, ask?, until? }],
- *                  seen: { <order id>: <ms> }, chats?: { on, at }, running?: { token, door, pid, since, connected, agent,
+ *                  seen: { <order id>: <ms> }, chats?: { on, at }, door?: { on, at }, doorOffer?: { agent }, running?: { token, door, pid, since, connected, agent,
  *                  off?, background? }, waiting?: { token, door, pid, since }, a background waiting to take the line,
  *                  offAt?, when an off last ended it }
  *   connect.log    one JSON line for each thing done: { at, host, did, folder, why? }, a line whose folder is null left
@@ -13,7 +13,9 @@
  * `allowed` are the folders she allowed: always until removed, once until `until` or until its computer says the ask
  * is over, never past the run that obeyed it. `chats` is her switch for her Claude chats: on only once she switched it
  * on and the line checked it, or she opened them at the terminal as the run started, for the person signed in, never
- * past the run that obeyed it; `at` when it last changed.
+ * past the run that obeyed it; `at` when it last changed. `door` is her switch for the door to her running Claude Code
+ * sessions, the same, but opened only by her at a terminal here; `doorOffer` says her computer offered the door at its
+ * last joining, and the agent's name then, which the setup at a terminal asks by before the line opens.
  * machine.json is written whole through a temp file renamed into place, under a lock every writer takes, so a folder
  * forgotten or her chats closed in one terminal is never lost to a write in another.
  *
@@ -136,21 +138,32 @@ export function allowedOut(entry, out, ctx) {
   return gone;
 }
 
-/* Her Claude chats at a host for `person`: { on, at }, closed for anyone else and when nothing is kept. */
-export function chatsAt(host, person) {
-  const e = readState()[host];
-  return e && e.person === person && e.chats?.on === true ? { on: true, at: e.chats.at ?? null } : { on: false, at: e?.chats?.at ?? null };
+/* Her switch `which` ('chats' or 'door') at a host for `person`: { on, at }, closed for anyone else and when nothing is kept. */
+function switchAt(host, person, which) {
+  const e = readState()[host], s = e?.[which];
+  return e && e.person === person && s?.on === true ? { on: true, at: s.at ?? null } : { on: false, at: s?.at ?? null };
 }
-
-/* Her Claude chats closed in `entry` at `at`, said whether they were open. */
-export function chatsClosed(entry, at) {
-  const was = entry.chats?.on === true;
-  if (was || !entry.chats) entry.chats = { on: false, at: was ? at : null };
+/* Her switch `which` closed in `entry` at `at`, said whether it was open. */
+function switchClosed(entry, which, at) {
+  const was = entry[which]?.on === true;
+  if (was || !entry[which]) entry[which] = { on: false, at: was ? at : null };
   return was;
 }
 
-/* Her Claude chats opened in `entry` at `at`. */
+/* Her Claude chats at a host for `person`, closed in `entry`, opened in `entry`. */
+export const chatsAt = (host, person) => switchAt(host, person, 'chats');
+export const chatsClosed = (entry, at) => switchClosed(entry, 'chats', at);
 export const chatsOpened = (entry, at) => { entry.chats = { on: true, at }; };
+
+/* The door to her running Claude Code sessions at a host for `person`, closed in `entry`, opened in `entry`. */
+export const doorAt = (host, person) => switchAt(host, person, 'door');
+export const doorClosed = (entry, at) => switchClosed(entry, 'door', at);
+export const doorOpened = (entry, at) => { entry.door = { on: true, at }; };
+/* What her computer said of the door at its last joining with `person`: { agent } where it offered it, else null. */
+export function doorOffered(host, person) {
+  const e = readState()[host], offer = e?.doorOffer;
+  return e?.person === person && offer && typeof offer.agent === 'string' ? { agent: offer.agent } : null;
+}
 
 /* One line of the log: what was done, on which folder (null: what was refused named none; none for DID_WITHOUT_FOLDER), and
  * why when it was refused; the folder and the why, which may hold what the agent named, each one bounded line

@@ -11,10 +11,15 @@
  * Yes sets it up as `atelier connect stay on` does, and the system starts the background at once; it finds this run
  * holding the line and takes it over once this window is closed, so nothing changes under her eyes.
  *
+ * The door to her running Claude Code sessions is a row of its own after her chats, only where her computer offered it
+ * at its last joining, opened only here, on her own entry, and closed here by her No.
+ *
  * While the line is held: her agent's request for a folder asked here (terminalAsker), the asker connect-line.js asks
- * one at a time, Don't allow first; what she picks goes up as her press, the very op the portal's buttons send.
+ * one at a time, Don't allow first; what she picks goes up as her press, the very op the portal's buttons send. And her
+ * press on a question of her agent to one of her running sessions, shown whole or not asked here, Don't send first.
  */
-import { outsideLine, wholeLine } from './terminal-select.js';
+import { outsideLine, wholeLine, linesWhole } from './terminal-select.js';
+import { DOOR_HERS } from './machine.js';
 import { SAID_NAME_CHARS, SAID_WHY_CHARS, SAID_PATH_CHARS } from './limits.js';
 
 /* The usual places of a person's computer, offered to tick where each is there and may be given. */
@@ -39,6 +44,11 @@ export const TERMINAL_SAYS = Object.freeze({
   chatsOpen: (lasts) => `Your Claude chats in the folders you give, ${CHATS_LAST[lasts]}`,
   chatsClosed: 'Your Claude chats: closed. They close each time this computer connects again.',
   chatsOnceAFolder: 'Your Claude chats can be given once a folder is.',
+  doorOpen: (agent) => `Questions from ${outsideLine(agent, SAID_NAME_CHARS)} to your Claude Code sessions running here, in the folders you give, each sent only once you press Send, until atelier connect ends`,
+  doorClosed: 'Questions to your Claude Code sessions: closed. They close each time this computer connects again.',
+  doorOnceAFolder: 'Questions to your Claude Code sessions can be let through once a folder is given.',
+  doorNotOpened: 'Questions to your Claude Code sessions were not let through: this computer\'s line is signed in as another person.',
+  pressed: (agent, name, button) => `${agent}'s question to your session ${name} · ${button}`,
   gives: 'This computer gives your agent:',
   givesNothing: 'No folder is given. Your agent may still ask you for one, here or on your Profile page.',
   request: (agent, folder) => `${agent} asks to read the folder ${folder}`,
@@ -62,6 +72,8 @@ const CHATS_LAST = Object.freeze({ window: 'until atelier connect ends', backgro
 
 /* Her three answers to a request, in the order they are offered, as an asker answers them: the portal's three buttons. */
 export const ASKER_ANSWERS = Object.freeze(['no', 'once', 'always']);
+/* Her two answers to a question to a running session, in the order DOOR_HERS.pressButtons offers them. */
+export const PRESS_ANSWERS = Object.freeze(['no', 'send']);
 
 const FOLDERS = {
   gives: (g) => g.folders().length > 0,
@@ -119,6 +131,21 @@ const CHATS = {
   },
 };
 
+const DOOR = {
+  gives: (g) => !!g.door?.on(),
+  lines: (g) => (!g.door ? [] : [g.door.on() ? TERMINAL_SAYS.doorOpen(g.door.agent) : TERMINAL_SAYS.doorClosed]),
+  async ask(ui, g, signal, { folders }) {
+    if (!g.door) return false;
+    if (!folders.length) { ui.note(g.door.on() ? TERMINAL_SAYS.doorOpen(g.door.agent) : TERMINAL_SAYS.doorOnceAFolder); return g.door.on(); }
+    const yes = await ui.one({ title: DOOR_HERS.setup(g.door.agent), lines: [DOOR_HERS.setupMeans], choices: DOOR_HERS.setupAnswers }, signal);
+    return yes === null ? null : yes === 1;
+  },
+  apply(g, open) {
+    if (!g.door || open === g.door.on()) return [];
+    return (open ? g.door.open() : g.door.close()) ? [] : [TERMINAL_SAYS.doorNotOpened];
+  },
+};
+
 const STAY = {
   gives: (g) => g.stay?.on === true,
   lines: (g) => (!g.stay?.on ? [] : [g.stay.well ? TERMINAL_SAYS.stays : TERMINAL_SAYS.stayMend]),
@@ -141,12 +168,13 @@ const STAY = {
  * which answers the lines it has to say; `after(choice)`, where a row has it, what its choice means for the rows asked
  * after it, read in their `at`; `none`, where a row has it, the line the closing summary says when it gives nothing. One
  * more kind is one more row; the setup that reads them does not change. */
-export const GIVEN_ROWS = Object.freeze([FOLDERS, CHATS, STAY]);
+export const GIVEN_ROWS = Object.freeze([FOLDERS, CHATS, DOOR, STAY]);
 
 /**
  * The setup at the terminal, as holdLine's `give(g, signal)`: `g` is what the run gives with, { folders() the folders
  * allowed now, check(path) → { folder } or { refused }, offered(path) the same but for opening it, give(folder),
- * take(folder), chats: { on(), open(), lasts? } or null } (connect-line.js givingAt), `lasts` 'background' where the
+ * take(folder), chats: { on(), open(), lasts? } or null, door: { agent, on(), open(), close() } or null } (connect-line.js
+ * givingAt), `lasts` 'background' where the
  * background's line keeps them, else the window's run. `cwd` is the folder atelier connect was
  * started in, offered beside the usual places; `stay` = { on, well, set(want) → { said } or { why } } where this computer
  * can stay connected, else none, `well` whether what is set up would start as it is; `system` the machine's. → true once applied, null when she stopped and nothing changed.
@@ -196,5 +224,18 @@ export const terminalAsker = (ui) => ({
     const pick = await ui.one({ title, outside: true, whole: true, pending: true, quoted: why ? [why] : [],
       choices: TERMINAL_SAYS.answers, help: TERMINAL_SAYS.alsoThere, said: (i) => TERMINAL_SAYS.sent(title, TERMINAL_SAYS.answers[i]) }, signal);
     return pick === null ? null : ASKER_ANSWERS[pick];
+  },
+  /* Her press on a question of her agent to one of her running sessions: the agent, the session's name and project, the
+   * question whole, each of its lines drawn apart as words from outside, what sending means, then Don't send first. A
+   * question of a line that is not one plain line, or that cannot be drawn whole on the screen, is not asked here.
+   * → 'no', 'send', or null when nothing was picked here. */
+  async session(ask, signal) {
+    const agent = outsideLine(ask.agent, SAID_NAME_CHARS) || '?', name = outsideLine(ask.name, SAID_NAME_CHARS), project = wholeLine(ask.project, SAID_PATH_CHARS);
+    const lines = linesWhole(ask.question);
+    if (!name || !project || !lines) return null;
+    const buttons = DOOR_HERS.pressButtons;
+    const pick = await ui.one({ title: DOOR_HERS.press(agent, name, project), outside: true, whole: true, wholeQuoted: true, quoted: lines, after: [DOOR_HERS.pressMeans],
+      choices: buttons, said: (i) => TERMINAL_SAYS.pressed(agent, name, buttons[i]) }, signal);
+    return pick === null ? null : PRESS_ANSWERS[pick];
   },
 });

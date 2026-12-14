@@ -300,6 +300,42 @@ export const DIALOG_GRACE_MS = 5000;
 /* The most bytes of a dialog's answer read: its two words of allowing are far shorter, and anything longer is no answer. */
 export const DIALOG_ANSWER_BYTES = 64;
 
+/* The most characters a dialog asking her press on a question to a running session shows: a question whose words would pass it is not asked in a dialog. Not measured against what macOS's or Windows's dialog draws whole: chosen above the longest question with its program's words around it. */
+export const DIALOG_SESSION_CHARS = 2600;
+
+/* The most of her running Claude Code sessions one list gives, whatever her computer asks for: her computer asks for fewer. */
+export const DOOR_PAGE_ENTRIES = 50;
+
+/* The longest question to a running session the machine takes, whatever her computer asks for. */
+export const DOOR_QUESTION_CHARS = 2000;
+
+/* The longest answer of a running session that leaves the machine, its secrets hidden first, whatever her computer asks for. */
+export const DOOR_ANSWER_CHARS = 4000;
+
+/* The longest name of a running session in a list, whatever her computer asks for: one line in the agent's list. */
+export const DOOR_NAME_CHARS = 80;
+
+/* How long her press on one question to a running session is waited for at the machine, from when it was taken, whatever her computer asks for: with no press of Send nothing is sent. */
+export const DOOR_PRESS_WAIT_MS = 5 * 60_000;
+
+/* How long a question she sent may take to be answered before the machine stops the run that carries it and says no answer came, whatever her computer asks for. */
+export const DOOR_RUN_MS = 5 * 60_000;
+
+/* How long the run that lists her running sessions may take before it is stopped: it takes no model turn, and was seen to end in tens of milliseconds. */
+export const DOOR_LIST_MS = 30_000;
+
+/* The turns the run that lists her running sessions is bound to, as seen working: the list is a slash command and takes none. */
+export const DOOR_LIST_MAX_TURNS = 1;
+
+/* The turns the run that carries a question is bound to, as seen working (it took one): a lower bound is untried with the real program. */
+export const DOOR_HELPER_MAX_TURNS = 4;
+
+/* The bytes of randomness in a running session's key: rs- and 8 hex, as the contract's RUNNING_KEY writes it. */
+export const DOOR_KEY_BYTES = 4;
+
+/* The bytes of randomness in the name of the folder a run of the door is in (the name Claude Code lists that run by) and in the marks around the text a question carries. */
+export const DOOR_MARK_BYTES = 8;
+
 /* The most bytes the log of a machine that stays connected holds before it is moved aside and a new one starts. */
 export const STAY_LOG_BYTES = 1_000_000;
 

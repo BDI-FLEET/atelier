@@ -13,15 +13,23 @@
  * shown whole or not at all (wholeLine). Don't allow is the first press and the default, as on her page. Only the script's own word for a press,
  * printed alone with a clean end, is an answer: closing it, its wait running out, an error, no screen to show it on, a
  * request ended first, or a second request while one dialog shows answer null.
+ *
+ * Its second kind, `session(ask, signal?)` with `ask` = { agent, name, project, question, waitMs? }, is her press on a
+ * question of her agent to one of her running Claude Code sessions: the same rules, its own constant script, two
+ * presses, Don't send first and the default, answering 'send' or 'no', or null; it gives up within `waitMs`, the wait
+ * left for her press, and a question it cannot show whole (a line that is not one plain line, or more than
+ * DIALOG_SESSION_CHARS with its words around it) is not asked.
  */
 import { spawn as childSpawn } from 'node:child_process';
 import path from 'node:path';
-import { outsideLine, wholeLine } from './terminal-select.js';
-import { DIALOG_WAIT_MS, DIALOG_GRACE_MS, SAID_NAME_CHARS, SAID_WHY_CHARS, SAID_PATH_CHARS, DIALOG_ANSWER_BYTES } from './limits.js';
+import { outsideLine, wholeLine, linesWhole } from './terminal-select.js';
+import { DOOR_HERS } from './machine.js';
+import { DIALOG_WAIT_MS, DIALOG_GRACE_MS, SAID_NAME_CHARS, SAID_WHY_CHARS, SAID_PATH_CHARS, DIALOG_ANSWER_BYTES, DIALOG_SESSION_CHARS } from './limits.js';
 
 /* The settings a dialog holds to, each named in limits.js. */
 export const DIALOG_SETTINGS = Object.freeze({
   waitMs: DIALOG_WAIT_MS, graceMs: DIALOG_GRACE_MS, nameChars: SAID_NAME_CHARS, whyChars: SAID_WHY_CHARS, folderChars: SAID_PATH_CHARS, answerBytes: DIALOG_ANSWER_BYTES,
+  sessionChars: DIALOG_SESSION_CHARS,
 });
 
 /* What the dialog says: the press words her page's request card says. */
@@ -30,13 +38,12 @@ export const DIALOG_SAYS = Object.freeze({
   asks: (agent, folder, why) => `${agent} asks to read the folder ${folder} on this computer.\n\nWhy: ${why}\n\n`
     + 'Only this folder is read, and only to read: nothing on this computer is changed. You can also answer on your Profile page, under Connected devices.',
   no: 'Don\'t allow', once: 'Allow once', always: 'Always allow this folder',
+  session: (agent, name, project, question) => `${DOOR_HERS.press(agent, name, project)}\n\n${question}\n\n${DOOR_HERS.pressMeans}`,
 });
 
 /* The systems whose own dialog this file knows. */
 export const DIALOG_SYSTEMS = Object.freeze(['darwin', 'win32']);
 
-/* The answers a dialog's script prints, each alone on its line. */
-const ANSWERS = new Set(['once', 'always', 'no']);
 
 const OSASCRIPT = '/usr/bin/osascript';
 
@@ -59,14 +66,33 @@ export const MAC_SCRIPT = Object.freeze([
   'end run',
 ]);
 
+/* macOS, her press on a question to a running session: argv is the title, the text, the two presses and the seconds to
+ * wait. Don't send is the cancel button, so Escape presses it; giving up and every other error print nothing. */
+export const MAC_SESSION_SCRIPT = Object.freeze([
+  'on run argv',
+  'set {theTitle, theText, saidNo, saidSend, theWait} to argv',
+  'try',
+  'activate',
+  'set pressed to display dialog theText with title theTitle buttons {saidNo, saidSend} default button 1 cancel button 1 giving up after (theWait as integer) with icon caution',
+  'on error number n',
+  'if n is -128 then return "no"',
+  'return ""',
+  'end try',
+  'if gave up of pressed then return ""',
+  'if button returned of pressed is saidSend then return "send"',
+  'return ""',
+  'end run',
+]);
+
 /* The environment variables a Windows dialog reads its words from. */
 export const DIALOG_ENV = Object.freeze({
-  title: 'ATELIER_ASK_TITLE', text: 'ATELIER_ASK_TEXT', no: 'ATELIER_ASK_NO', once: 'ATELIER_ASK_ONCE', always: 'ATELIER_ASK_ALWAYS', ms: 'ATELIER_ASK_MS',
+  title: 'ATELIER_ASK_TITLE', text: 'ATELIER_ASK_TEXT', no: 'ATELIER_ASK_NO', once: 'ATELIER_ASK_ONCE', always: 'ATELIER_ASK_ALWAYS', send: 'ATELIER_ASK_SEND', ms: 'ATELIER_ASK_MS',
 });
 
-/* Windows: a form of its own, since the system's message box cannot name its buttons. Escape and Enter press Don't allow;
- * closing it, its timer and any error print nothing. */
-export const WINDOWS_SCRIPT = `$ErrorActionPreference = 'Stop'
+/* Windows: a form of its own, since the system's message box cannot name its buttons, with one button for each of
+ * `presses`, the first Don't allow or Don't send: Escape and Enter press it; closing the form, its timer and any error
+ * print nothing. Made once from the program's own words, never from a word of the agent's. */
+const windowsForm = (presses) => `$ErrorActionPreference = 'Stop'
 try {
   Add-Type -AssemblyName System.Windows.Forms
   Add-Type -AssemblyName System.Drawing
@@ -93,30 +119,34 @@ try {
   $row = New-Object System.Windows.Forms.FlowLayoutPanel
   $row.AutoSize = $true
   $press = { $f.Tag = $this.Tag; $f.Close() }
-  $no = New-Object System.Windows.Forms.Button
-  $no.Text = $env:${DIALOG_ENV.no}
-  $no.Tag = 'no'
-  $once = New-Object System.Windows.Forms.Button
-  $once.Text = $env:${DIALOG_ENV.once}
-  $once.Tag = 'once'
-  $always = New-Object System.Windows.Forms.Button
-  $always.Text = $env:${DIALOG_ENV.always}
-  $always.Tag = 'always'
-  foreach ($b in @($no, $once, $always)) { $b.UseMnemonic = $false; $b.AutoSize = $true; $b.Add_Click($press); $row.Controls.Add($b) }
+${presses.map((p) => `  $${p} = New-Object System.Windows.Forms.Button
+  $${p}.Text = $env:${DIALOG_ENV[p]}
+  $${p}.Tag = '${p}'
+`).join('')}  foreach ($b in @(${presses.map((p) => `$${p}`).join(', ')})) { $b.UseMnemonic = $false; $b.AutoSize = $true; $b.Add_Click($press); $row.Controls.Add($b) }
   $box.Controls.Add($row)
   $f.Controls.Add($box)
-  $f.AcceptButton = $no
-  $f.CancelButton = $no
+  $f.AcceptButton = $${presses[0]}
+  $f.CancelButton = $${presses[0]}
   $t = New-Object System.Windows.Forms.Timer
   $t.Interval = [int]$env:${DIALOG_ENV.ms}
   $t.Add_Tick({ $t.Stop(); $f.Tag = ''; $f.Close() })
-  $f.Add_Shown({ $f.Activate(); $no.Focus(); $t.Start() })
+  $f.Add_Shown({ $f.Activate(); $${presses[0]}.Focus(); $t.Start() })
   [void]$f.ShowDialog()
   [Console]::Out.Write([string]$f.Tag)
 } catch {
   [Console]::Out.Write('')
 }
 `;
+
+/* The two kinds of question a dialog asks: each its scripts and its presses in the order shown, the first the one that
+ * allows or sends nothing; a press is the one word its script prints. */
+const KINDS = Object.freeze({
+  folder: Object.freeze({ mac: MAC_SCRIPT, presses: Object.freeze(['no', 'once', 'always']) }),
+  session: Object.freeze({ mac: MAC_SESSION_SCRIPT, presses: Object.freeze(['no', 'send']) }),
+});
+export const WINDOWS_SCRIPT = windowsForm(KINDS.folder.presses);
+export const WINDOWS_SESSION_SCRIPT = windowsForm(KINDS.session.presses);
+const WINDOWS = Object.freeze({ folder: WINDOWS_SCRIPT, session: WINDOWS_SESSION_SCRIPT });
 
 /* The words a dialog shows for `ask`, or null when it is not to be asked here: a folder that cannot be shown whole on
  * one line (terminal-select.js wholeLine), or no agent, folder or line why to show. */
@@ -127,25 +157,37 @@ export function dialogWords({ agent, folder, why } = {}, settings = {}) {
   return { title: DIALOG_SAYS.title, text: DIALOG_SAYS.asks(name, place, because), no: DIALOG_SAYS.no, once: DIALOG_SAYS.once, always: DIALOG_SAYS.always };
 }
 
-/* How the system's dialog is run for `words`: → { cmd, args, env } for spawn with no shell, or null on a system this
- * file does not know, or a Windows that does not say where it is (no PowerShell is looked for on PATH). */
-export function dialogCall(system, words, { env = {}, settings = {} } = {}) {
+/* The words a dialog shows for her press on a question to a running session, or null when it is not to be asked here:
+ * no agent, name or project to show whole, a line of the question that is not one plain line, or more words than
+ * `sessionChars` in all. */
+export function sessionWords({ agent, name, project, question } = {}, settings = {}) {
   const S = { ...DIALOG_SETTINGS, ...settings };
+  const by = outsideLine(agent, S.nameChars), who = outsideLine(name, S.nameChars), place = wholeLine(project, S.folderChars), lines = linesWhole(question);
+  if (!by || !who || !place || !lines) return null;
+  const text = DIALOG_SAYS.session(by, who, place, lines.join('\n'));
+  return text.length > S.sessionChars ? null : { title: DIALOG_SAYS.title, text, no: DOOR_HERS.pressButtons[0], send: DOOR_HERS.pressButtons[1] };
+}
+
+/* How the system's dialog of `kind` ('folder' or 'session') is run for `words`: → { cmd, args, env } for spawn with no
+ * shell, or null on a system this file does not know, or a Windows that does not say where it is (no PowerShell is
+ * looked for on PATH). */
+export function dialogCall(system, words, { env = {}, settings = {}, kind = 'folder' } = {}) {
+  const S = { ...DIALOG_SETTINGS, ...settings }, k = KINDS[kind];
   if (system === 'darwin') {
-    return { cmd: OSASCRIPT, args: [...MAC_SCRIPT.flatMap((line) => ['-e', line]), words.title, words.text, words.no, words.once, words.always, String(Math.ceil(S.waitMs / 1000))], env };
+    return { cmd: OSASCRIPT, args: [...k.mac.flatMap((line) => ['-e', line]), words.title, words.text, ...k.presses.map((p) => words[p]), String(Math.ceil(S.waitMs / 1000))], env };
   }
   if (system === 'win32') {
     if (!path.win32.isAbsolute(env.SystemRoot ?? '')) return null;
     const cmd = path.win32.join(env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-    const args = ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-EncodedCommand', Buffer.from(WINDOWS_SCRIPT, 'utf16le').toString('base64')];
-    const own = { title: words.title, text: words.text, no: words.no, once: words.once, always: words.always, ms: String(S.waitMs) };
-    return { cmd, args, env: { ...env, ...Object.fromEntries(Object.entries(DIALOG_ENV).map(([k, name]) => [name, own[k]])) } };
+    const args = ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-EncodedCommand', Buffer.from(WINDOWS[kind], 'utf16le').toString('base64')];
+    const own = { title: words.title, text: words.text, ms: String(S.waitMs), ...Object.fromEntries(k.presses.map((p) => [p, words[p]])) };
+    return { cmd, args, env: { ...env, ...Object.fromEntries(Object.entries(own).map(([key, value]) => [DIALOG_ENV[key], value])) } };
   }
   return null;
 }
 
-/* One dialog run as a child of this process and read: its own word for a press, or null. */
-function shownOnce(call, signal, spawn, S) {
+/* One dialog run as a child of this process and read: its own word for a press, one of `answers`, or null. */
+function shownOnce(call, signal, spawn, S, answers) {
   return new Promise((resolve) => {
     let child, out = '', done = false, timer = null;
     const end = (answer) => {
@@ -166,26 +208,31 @@ function shownOnce(call, signal, spawn, S) {
     child.stdout?.on('data', (d) => { out += d; if (Buffer.byteLength(out) > S.answerBytes) stop(); });
     child.on('close', (code, sig) => {
       const said = out.replace(/\r?\n$/, '');
-      end(code === 0 && sig === null && ANSWERS.has(said) ? said : null);
+      end(code === 0 && sig === null && answers.includes(said) ? said : null);
     });
   });
 }
 
 /**
  * The asker of the system's own dialog: `o` = { system, env, spawn?, settings? }, `env` the environment the dialog runs
- * in, `spawn` node's own unless given. `folder(ask, signal?)` → 'once' | 'always' | 'no' | null, one dialog at a time.
+ * in, `spawn` node's own unless given. `folder(ask, signal?)` → 'once' | 'always' | 'no' | null; `session(ask, signal?)`
+ * → 'send' | 'no' | null; one dialog at a time, of either kind.
  */
 export function dialogAsker(o) {
   const S = { ...DIALOG_SETTINGS, ...o.settings }, spawn = o.spawn ?? childSpawn;
   let showing = false;
+  async function shown(kind, words, signal, settings) {
+    if (showing || signal?.aborted || !DIALOG_SYSTEMS.includes(o.system)) return null;
+    const call = words && dialogCall(o.system, words, { env: o.env, settings, kind });
+    if (!call) return null;
+    showing = true;
+    try { return await shownOnce(call, signal, spawn, settings, KINDS[kind].presses); } finally { showing = false; }
+  }
   return {
-    async folder(ask, signal) {
-      if (showing || signal?.aborted || !DIALOG_SYSTEMS.includes(o.system)) return null;
-      const words = dialogWords(ask, S);
-      const call = words && dialogCall(o.system, words, { env: o.env, settings: S });
-      if (!call) return null;
-      showing = true;
-      try { return await shownOnce(call, signal, spawn, S); } finally { showing = false; }
+    folder: (ask, signal) => shown('folder', dialogWords(ask, S), signal, S),
+    session: (ask, signal) => {
+      const left = Number.isInteger(ask?.waitMs) && ask.waitMs > 0 ? Math.min(S.waitMs, ask.waitMs) : S.waitMs;
+      return shown('session', sessionWords(ask, S), signal, { ...S, waitMs: left });
     },
   };
 }

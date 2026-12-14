@@ -47,6 +47,13 @@ export const outsideLine = (words, most) => cut(shown(words).replace(/\s+/g, ' '
 /* A path from outside as it is, when outsideLine leaves it whole within `most`; else null, and it is not shown at all. */
 export const wholeLine = (path, most) => { const p = String(path ?? ''); return p && outsideLine(p, most) === p ? p : null; };
 
+/* Words from outside of several lines, each as it is, when outsideLine leaves every line whole and one holds words; else
+ * null, and they are not shown at all. → their lines. */
+export const linesWhole = (words) => {
+  const lines = String(words ?? '').split('\n');
+  return lines.some((l) => l.trim()) && lines.every((l) => outsideLine(l, Infinity) === l) ? lines : null;
+};
+
 /* The drawing's own words: how a question is answered, with keys and typed. */
 export const SELECT_SAYS = Object.freeze({
   oneKeys: '↑↓ to choose · Enter to answer',
@@ -102,9 +109,10 @@ const plainKey = (k) => !k.startsWith(ESC) && k >= ' ' && !BACKSPACE.has(k);
  * `many` ticks of `choices` ({ label, ticked, opens? }) (→ each one's tick; Enter on a choice that `opens` ticks it as it
  * answers), `line` a line typed (→ it, trimmed; '' for Enter alone); each null when nothing was answered: Ctrl-C, the input ended, its `signal` aborted, or the run ended (`end`).
  * A question's `lines` are the program's own words under its title, its `quoted` words from outside (outsideLine already),
- * drawn apart and on at most TERMINAL_QUOTED_ROWS rows; `outside` says its title holds words from outside too, whose rows
- * past the first are led by the same mark; `whole` asks nothing (null) when its title and its choices cannot all be drawn
- * on the screen. A question's `said(answer)` is the line left in its place once answered, its title and what was chosen
+ * drawn apart and on at most TERMINAL_QUOTED_ROWS rows, or all of them when `wholeQuoted`, and its `after` the program's
+ * own words under those; `outside` says its title holds words from outside too, whose rows past the first are led by the
+ * same mark; `whole` asks nothing (null) when its title and its choices cannot all be drawn on the screen, and with
+ * `wholeQuoted` nothing when any row of the question cannot. A question's `said(answer)` is the line left in its place once answered, its title and what was chosen
  * unless given, marked chosen, or marked only as typed when the answer is `pending` (it counts only once its caller says so). `print` a line, `done` a line marked chosen, `note` a line of what happened. One question is open at a
  * time. A key typed within `settleMs` of a question shown, on the clock `now`, answers nothing.
  */
@@ -203,17 +211,18 @@ export function terminalUi(input, screen, { env = process.env, settleMs = TERMIN
   const help = (own, more) => ({ lead: '  ', text: [own, more].filter(Boolean).join(' · '), tone: tone.dim });
   const QUOTED = `  ${MARKS.quoted} `;
   const titled = (title, outside) => ({ lead: `${MARKS.ask} `, ...(outside ? { more: `${MARKS.quoted} ` } : {}), text: title, tone: tone.bold });
-  const under = (lines, quoted) => [...lines.map((text) => ({ lead: '  ', text })),
-    ...quoted.map((text) => ({ lead: QUOTED, more: QUOTED, text, tone: tone.dim, most: TERMINAL_QUOTED_ROWS }))];
-  const listed = (title, lines, quoted, items, more) =>
-    screen.write(`${[`${MARKS.ask} ${title}`, ...lines.map((l) => `  ${l}`), ...quoted.map((q) => `${QUOTED}${q}`), ...items, ...(more ? [`  ${more}`] : [])].join('\n')}\n`);
+  const under = (lines, quoted, after = [], wholeQuoted = false) => [...lines.map((text) => ({ lead: '  ', text })),
+    ...quoted.map((text) => ({ lead: QUOTED, more: QUOTED, text, tone: tone.dim, most: wholeQuoted ? Infinity : TERMINAL_QUOTED_ROWS })),
+    ...after.map((text) => ({ lead: '  ', text }))];
+  const listed = (title, lines, quoted, items, more, after = []) =>
+    screen.write(`${[`${MARKS.ask} ${title}`, ...lines.map((l) => `  ${l}`), ...quoted.map((q) => `${QUOTED}${q}`), ...after.map((l) => `  ${l}`), ...items, ...(more ? [`  ${more}`] : [])].join('\n')}\n`);
   const numberOf = (typed, most) => { const n = Number(typed); return Number.isInteger(n) && n >= 1 && n <= most ? n - 1 : null; };
 
-  async function one({ title, lines = [], quoted = [], outside = false, whole = false, pending = false, choices, help: more, said: saidOf }, signal) {
+  async function one({ title, lines = [], quoted = [], after = [], outside = false, whole = false, wholeQuoted = false, pending = false, choices, help: more, said: saidOf }, signal) {
     const said = (i) => (pending ? typed : chosen)(saidOf ? saidOf(i) : `${title} · ${choices[i]}`);
     if (!keys) {
       if (ended || signal?.aborted) return null;
-      listed(title, lines, quoted, choices.map((c, i) => `  ${i + 1}. ${c}`), more);
+      listed(title, lines, quoted, choices.map((c, i) => `  ${i + 1}. ${c}`), more, after);
       for (;;) {
         const typed = await typedLine(SELECT_SAYS.onePrompt(choices[0]), signal);
         if (typed === null) return null;
@@ -223,11 +232,11 @@ export function terminalUi(input, screen, { env = process.env, settleMs = TERMIN
       }
     }
     const rowOf = (text, i, at) => (i === at ? { lead: `${MARKS.pointer} `, text, tone: tone.accent } : { lead: '  ', text });
-    const fixed = [titled(title, outside), help(SELECT_SAYS.oneKeys, more), ...choices.map((text, i) => rowOf(text, i, 0))];
+    const fixed = [titled(title, outside), help(SELECT_SAYS.oneKeys, more), ...choices.map((text, i) => rowOf(text, i, 0)), ...(wholeQuoted ? under(lines, quoted, after, true) : [])];
     if (whole && count(fixed.map(rowsOfPart)) > height()) return null;
     let at = 0;
     return asked({
-      draw: () => ({ head: [titled(title, outside)], lines: under(lines, quoted), choices: choices.map((text, i) => rowOf(text, i, at)), at, foot: [help(SELECT_SAYS.oneKeys, more)] }),
+      draw: () => ({ head: [titled(title, outside)], lines: under(lines, quoted, after, wholeQuoted), choices: choices.map((text, i) => rowOf(text, i, at)), at, foot: [help(SELECT_SAYS.oneKeys, more)] }),
       key: (k) => {
         if (UP.has(k)) at = Math.max(0, at - 1);
         else if (DOWN.has(k)) at = Math.min(choices.length - 1, at + 1);
