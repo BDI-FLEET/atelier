@@ -419,7 +419,7 @@ The host's name, not `y` or Enter or a fixed word: typing it makes her read whic
   ```
   claude -p --resume <id> --fork-session --output-format json --tools "" --disallowedTools "*"
     --strict-mcp-config --mcp-config <a file of its own with no servers> --permission-mode dontAsk --permission-prompts none
-    --max-turns <CHATS_MAX_TURNS> --max-budget-usd <CHATS_MAX_BUDGET_USD> --append-system-prompt <its instructions> --system-prompt-snapshot off
+    --max-turns <CHATS_MAX_TURNS> --append-system-prompt <its instructions> --system-prompt-snapshot off
   ```
 
   The question goes in on standard input, never among the arguments, so no question is read as a flag; arguments without the fork, or with a flag that opens a wall (`bypassPermissions`, `--allowedTools`, `--bare`, `--allow-account-switch`), are refused before anything starts. The copy runs from an empty folder of the program's own, so the chat's project brings no settings, hooks, CLAUDE.md or servers (her own user settings still load). Claude Code is found on `PATH` once, and refused below `CLAUDE_VERSION_FLOOR` (the first three numbers `claude --version` prints). One question at a time: a second is refused, never queued; at most `CHATS_ASKS_PER_HOUR` an hour, a second wall behind her computer's. Past the lower of `CHATS_RUN_MS` and her computer's `runMs` the copy is sent SIGINT, then SIGTERM after `CHATS_STOP_GRACE_MS`, and the answer is `ranOut`.

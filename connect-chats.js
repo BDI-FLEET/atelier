@@ -20,7 +20,7 @@ import { CLAUDE_DIR } from './agent-folder.js';
 import { CHAT_SESSION_ID, CHATS_SAYS, folderPath, neverAllowed, hideSecrets, shown } from './machine.js';
 import { diskPath } from './connect-folders.js';
 import {
-  CHATS_FILES, CHATS_HEAD_BYTES, CHATS_TAIL_BYTES, CHATS_RUN_MS, CHATS_STOP_GRACE_MS, CHATS_MAX_TURNS, CHATS_MAX_BUDGET_USD, CHATS_OUTPUT_BYTES,
+  CHATS_FILES, CHATS_HEAD_BYTES, CHATS_TAIL_BYTES, CHATS_RUN_MS, CHATS_STOP_GRACE_MS, CHATS_MAX_TURNS, CHATS_OUTPUT_BYTES,
   CHATS_VERSION_MS, CLAUDE_VERSION_FLOOR, CHATS_ASKS_PER_HOUR, MACHINE_ASKS_WINDOW_MS, CHATS_NO_SESSION_PERSISTENCE, MACHINE_SAID_CHARS, CHATS_CHAT_BYTES,
 } from './limits.js';
 
@@ -45,7 +45,7 @@ export const DOOR_SAYS = Object.freeze({
 /* The settings the door holds to, each named in limits.js. */
 export const DOOR_SETTINGS = Object.freeze({
   files: CHATS_FILES, headBytes: CHATS_HEAD_BYTES, tailBytes: CHATS_TAIL_BYTES, runMs: CHATS_RUN_MS, stopGraceMs: CHATS_STOP_GRACE_MS,
-  maxTurns: CHATS_MAX_TURNS, maxBudgetUsd: CHATS_MAX_BUDGET_USD, outputBytes: CHATS_OUTPUT_BYTES, versionMs: CHATS_VERSION_MS,
+  maxTurns: CHATS_MAX_TURNS, outputBytes: CHATS_OUTPUT_BYTES, versionMs: CHATS_VERSION_MS,
   floor: CLAUDE_VERSION_FLOOR, asksPerHour: CHATS_ASKS_PER_HOUR, asksWindowMs: MACHINE_ASKS_WINDOW_MS, noSessionPersistence: CHATS_NO_SESSION_PERSISTENCE,
   chatBytes: CHATS_CHAT_BYTES,
 });
@@ -210,14 +210,15 @@ function pageOf(listed, { after, pageEntries, titleChars }) {
 export const listChats = (root, ctx, o) => pageOf(chatsOf(root, ctx, { ...DOOR_SETTINGS, ...o.settings }, null, o.within ?? []), o);
 
 /* The arguments a copy is asked with: the chat resumed and always forked, every tool and every server taken away,
- * nothing that would prompt, the bounds of limits.js, the door's instructions; never the question. */
+ * nothing that would prompt, the turns bound of limits.js, the door's instructions; never the question, and never a budget,
+ * which Claude Code counts the resumed chat's whole past cost against. */
 export function runArgs({ session, mcpConfig, agent, settings = {} }) {
   const S = { ...DOOR_SETTINGS, ...settings };
   return [
     '-p', '--resume', session, '--fork-session', '--output-format', 'json',
     '--tools', '', '--disallowedTools', '*', '--strict-mcp-config', '--mcp-config', mcpConfig,
     '--permission-mode', 'dontAsk', '--permission-prompts', 'none',
-    '--max-turns', String(S.maxTurns), '--max-budget-usd', String(S.maxBudgetUsd),
+    '--max-turns', String(S.maxTurns),
     '--append-system-prompt', CHATS_INSTRUCTIONS(agent), '--system-prompt-snapshot', 'off',
     ...(S.noSessionPersistence ? ['--no-session-persistence'] : []),
   ];
@@ -228,10 +229,10 @@ const OPENERS = new Set(['bypassPermissions', '--allowedTools', '--allowed-tools
 const once = (args, flag, value) => { const i = args.indexOf(flag); return i >= 0 && i === args.lastIndexOf(flag) && (value === undefined || args[i + 1] === value); };
 
 /* Whether arguments hold every wall for the chat `session`: it resumed and forked, first; no tool and no server; nothing
- * that would prompt; both bounds; and no flag that opens a wall. */
+ * that would prompt; the turns bound; and no flag that opens a wall. */
 export const walled = (args, session) => Array.isArray(args) && args[0] === '-p' && args[1] === '--resume' && args[2] === session && args[3] === '--fork-session'
   && once(args, '--tools', '') && once(args, '--disallowedTools', '*') && once(args, '--strict-mcp-config') && once(args, '--mcp-config')
-  && once(args, '--permission-mode', 'dontAsk') && once(args, '--permission-prompts', 'none') && once(args, '--max-turns') && once(args, '--max-budget-usd')
+  && once(args, '--permission-mode', 'dontAsk') && once(args, '--permission-prompts', 'none') && once(args, '--max-turns')
   && !args.some((a) => OPENERS.has(a));
 
 /* How a question reaches the copy: on its standard input, which print mode reads, never among its arguments. */

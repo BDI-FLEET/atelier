@@ -249,9 +249,6 @@ export const CHATS_STOP_GRACE_MS = 5000;
 /* The most turns a copy of a chat takes: with no tool, one answer is one turn. */
 export const CHATS_MAX_TURNS = 2;
 
-/* The most a copy of a chat may cost, in US dollars, as Claude Code estimates it (it can overshoot). */
-export const CHATS_MAX_BUDGET_USD = 1;
-
 /* The most bytes a copy's output is read: past them the copy is stopped and its answer refused. */
 export const CHATS_OUTPUT_BYTES = 1024 * 1024;
 
