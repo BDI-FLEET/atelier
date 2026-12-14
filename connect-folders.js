@@ -73,6 +73,8 @@ export function onDisk(p, system) {
   try { return { real: fs.realpathSync.native(plain) }; } catch { return { why: 'none' }; }
 }
 const insideOf = (root, p) => p === root || p.startsWith(root.endsWith(path.sep) ? root : root + path.sep);
+/* A path in one Unicode form, as folderPath names folders: the disk may keep a name in another form of the same letters. */
+const formed = (p) => p.normalize('NFC');
 
 /**
  * A folder of this machine, as an ask names it, resolved and checked before anything of it is counted: its one form,
@@ -134,7 +136,7 @@ export function reach(wanted, allowed, ctx) {
     if (stat.isSymbolicLink()) return { refused: FOLDER_SAYS.link(form) };
   }
   const real = onDisk(here, ctx.system).real;
-  if (!real || real !== here || !insideOf(root, real)) return { refused: FOLDER_SAYS.outside(form) };
+  if (!real || formed(real) !== formed(here) || !insideOf(formed(root), formed(real))) return { refused: FOLDER_SAYS.outside(form) };
   const again = neverOnDisk(real, form, ctx);
   if (again) return { refused: again };
   return { root, real, rel, stat };
