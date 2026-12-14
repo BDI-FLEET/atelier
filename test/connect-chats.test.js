@@ -202,6 +202,23 @@ test('an ask by id of a chat outside the folders given is refused before anythin
   } finally { clean(w) }
 })
 
+test('an answer leaves only while its chat is still in a folder allowed: one taken back while the copy runs drops the answer with the sentence for a chat not in the list', async () => {
+  const w = world()
+  try {
+    const gate = path.join(w.top, 'answer-now')
+    fakeClaude(w, { waitFor: gate })
+    let given = GIVEN
+    const asking = doorOf(w, {}, () => given).ask(IDS.halden, 'what did we decide?', SIZES)
+    for (let i = 0; runs(w).length === 0 && i < 250; i++) await new Promise((r) => setTimeout(r, 20))
+    assert.equal(runs(w).length, 1, 'the copy runs')
+    given = ['notes']
+    fs.writeFileSync(gate, '')
+    const r = await asking
+    assert.equal(r.answer, undefined, 'no answer leaves')
+    assert.equal(r.refused, CHATS_SAYS.notListed)
+  } finally { clean(w) }
+})
+
 test('a chat larger than chatBytes is refused before anything runs, and the refusal counts toward no hour', async () => {
   const w = world()
   try {

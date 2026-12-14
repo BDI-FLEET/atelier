@@ -4,7 +4,8 @@
 // `w.root`'s projects as a real run might, by the folder it runs in, and none when asked with --no-session-persistence
 // unless the plan says it writes one anyway (`writesAnyway`); and answers as the plan says: the session id it
 // reports (`same`: the chat's own; null: none), an error, words on stderr, an exit code, or no answer at all until it is
-// stopped (`slow`), each signal it gets written to `w.signals`. `w.plan` is the file the plan is written to.
+// stopped (`slow`), each signal it gets written to `w.signals`, or only once the file `waitFor` is there. `w.plan` is the
+// file the plan is written to.
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -30,15 +31,19 @@ process.stdin.on('end', () => {
     setInterval(() => {}, 1000)
     return
   }
-  const sid = plan.sid === 'same' ? args[args.indexOf('--resume') + 1] : plan.sid
-  if (plan.writeFork && sid && (!args.includes('--no-session-persistence') || plan.writesAnyway)) {
-    const dir = path.join(plan.root, 'projects', fs.realpathSync(process.cwd()).replace(/[^A-Za-z0-9]/g, '-'))
-    fs.mkdirSync(dir, { recursive: true })
-    fs.writeFileSync(path.join(dir, sid + '.jsonl'), JSON.stringify({ type: 'user', cwd: process.cwd(), message: { content: stdin } }) + '\\n')
+  const answer = () => {
+    const sid = plan.sid === 'same' ? args[args.indexOf('--resume') + 1] : plan.sid
+    if (plan.writeFork && sid && (!args.includes('--no-session-persistence') || plan.writesAnyway)) {
+      const dir = path.join(plan.root, 'projects', fs.realpathSync(process.cwd()).replace(/[^A-Za-z0-9]/g, '-'))
+      fs.mkdirSync(dir, { recursive: true })
+      fs.writeFileSync(path.join(dir, sid + '.jsonl'), JSON.stringify({ type: 'user', cwd: process.cwd(), message: { content: stdin } }) + '\\n')
+    }
+    if (plan.stderr) process.stderr.write(plan.stderr)
+    process.stdout.write(JSON.stringify({ type: 'result', subtype: plan.subtype ?? 'success', is_error: !!plan.isError, result: plan.result, ...(sid ? { session_id: sid } : {}) }))
+    process.exit(plan.code ?? 0)
   }
-  if (plan.stderr) process.stderr.write(plan.stderr)
-  process.stdout.write(JSON.stringify({ type: 'result', subtype: plan.subtype ?? 'success', is_error: !!plan.isError, result: plan.result, ...(sid ? { session_id: sid } : {}) }))
-  process.exit(plan.code ?? 0)
+  if (!plan.waitFor) return answer()
+  const look = setInterval(() => { if (fs.existsSync(plan.waitFor)) { clearInterval(look); answer() } }, 10)
 })
 `, { mode: 0o755 })
   return file
