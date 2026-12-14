@@ -187,7 +187,7 @@ test('a background waiting for a run in a window is ended with it by off, so off
 
 const statusOf = async (w, url) => (await atelier(['connect', 'status', '--host', url], envOf(w))).out
 
-test('who holds the line is read from the run itself, never from a pid alone nor the clock alone: a live pid with no answering run holds nothing, and a run that answers holds it whatever time it says it started', { skip: !MACHINE_SYSTEMS.includes(process.platform) }, async () => {
+test('who holds the line is read from the run itself: a live pid with no answering run holds nothing, and a run that answers holds it whatever time it says it started', { skip: !MACHINE_SYSTEMS.includes(process.platform) }, async () => {
   const w = world(), url = 'http://127.0.0.1:1'
   process.env.XDG_CONFIG_HOME = w.config
   const door = await doorOf('5e7a'.repeat(6))
