@@ -28,6 +28,8 @@ export const TERMINAL_SAYS = Object.freeze({
   keepChoices: Object.freeze(['Keep it as it is', 'Change what this computer gives']),
   folders: 'Folders your agent may read',
   another: 'Another folder…',
+  anotherKeys: 'Enter on Another folder… to type one',
+  none: 'none',
   typed: 'Another folder, from your home folder, like Documents/invoices',
   givenAlready: (folder) => `${outsideLine(folder, SAID_PATH_CHARS)} is given already, by that name: nothing changed.`,
   folderGiven: ({ folder, kind }) => `${outsideLine(folder, SAID_PATH_CHARS)} · ${kind === 'once' ? 'allowed once' : 'always allowed'}`,
@@ -35,9 +37,10 @@ export const TERMINAL_SAYS = Object.freeze({
   chatsWhat: 'It could see the list of your Claude chats whose project is in a folder you give here, and ask a copy of one a question. Your chat files stay on this computer: only their titles, folders, dates and sizes and the copies\' answers reach your agent. The copies use your own Claude.',
   chatsChoices: (lasts) => ['No', `Yes, ${CHATS_LAST[lasts]}`],
   chatsOpen: (lasts) => `Your Claude chats in the folders you give, ${CHATS_LAST[lasts]}`,
-  chatsClosed: 'Your Claude chats: closed',
+  chatsClosed: 'Your Claude chats: closed. They close each time this computer connects again.',
+  chatsOnceAFolder: 'Your Claude chats can be given once a folder is.',
   gives: 'This computer gives your agent:',
-  givesNothing: 'Nothing for now. Your agent may still ask you for a folder, here or on your Profile page.',
+  givesNothing: 'No folder is given. Your agent may still ask you for one, here or on your Profile page.',
   request: (agent, folder) => `${agent} asks to read the folder ${folder}`,
   answers: Object.freeze(["Don't allow", 'Allow once', 'Always allow this folder']),
   sent: (request, answer) => `${request} · ${answer}: sent, and it counts once your computer hands it back here`,
@@ -70,8 +73,9 @@ const FOLDERS = {
       if (!f.refused && wholeLine(f.folder, SAID_PATH_CHARS) && !allowed.includes(f.folder) && !offered.includes(f.folder)) offered.push(f.folder);
     }
     const choices = [...given.map((a) => ({ label: TERMINAL_SAYS.folderGiven(a), ticked: true })), ...offered.map((label) => ({ label, ticked: false }))];
-    const ticks = await ui.many({ title: TERMINAL_SAYS.folders, choices: [...choices, { label: TERMINAL_SAYS.another, ticked: false }],
-      said: (t) => [TERMINAL_SAYS.folders, choices.filter((_, i) => t[i]).map((c) => c.label).join(', ')].filter(Boolean).join(' · ') }, signal);
+    const named = (t) => choices.filter((_, i) => t[i]).map((c) => c.label).join(', ') || (t.at(-1) ? '' : TERMINAL_SAYS.none);
+    const ticks = await ui.many({ title: TERMINAL_SAYS.folders, choices: [...choices, { label: TERMINAL_SAYS.another, ticked: false, opens: true }],
+      help: ui.keys ? TERMINAL_SAYS.anotherKeys : undefined, said: (t) => [TERMINAL_SAYS.folders, named(t)].filter(Boolean).join(' · ') }, signal);
     if (ticks === null) return null;
     const add = [];
     for (const place of offered.filter((_, i) => ticks[allowed.length + i])) {
@@ -91,16 +95,20 @@ const FOLDERS = {
         ui.done(f.folder);
       }
     }
-    return { take: allowed.filter((_, i) => !ticks[i]), add };
+    const take = allowed.filter((_, i) => !ticks[i]);
+    return { take, add, given: [...allowed.filter((f) => !take.includes(f)), ...add] };
   },
+  after: (choice) => ({ folders: choice.given }),
+  none: TERMINAL_SAYS.givesNothing,
   apply(g, { take, add }) { for (const f of take) g.take(f); return add.filter((f) => g.give(f) === false).map(TERMINAL_SAYS.notGiven); },
 };
 
 const CHATS = {
   gives: (g) => !!g.chats?.on(),
   lines: (g) => (!g.chats ? [] : [g.chats.on() ? TERMINAL_SAYS.chatsOpen(g.chats.lasts ?? 'window') : TERMINAL_SAYS.chatsClosed]),
-  async ask(ui, g, signal) {
+  async ask(ui, g, signal, { folders }) {
     if (!g.chats) return false;
+    if (!folders.length) { ui.note(g.chats.on() ? TERMINAL_SAYS.chatsOpen(g.chats.lasts ?? 'window') : TERMINAL_SAYS.chatsOnceAFolder); return false; }
     const yes = await ui.one({ title: TERMINAL_SAYS.chats, lines: [TERMINAL_SAYS.chatsWhat], choices: TERMINAL_SAYS.chatsChoices(g.chats.lasts ?? 'window') }, signal);
     return yes === null ? null : yes === 1;
   },
@@ -130,7 +138,9 @@ const STAY = {
 
 /* The kinds of thing this computer gives her agent, each a row: `gives(g)` whether it gives something now, `lines(g)`
  * what it gives, a line each, `ask(ui, g, signal, at)` her choice for it, null when she stopped, and `apply(g, choice)`,
- * which answers the lines it has to say. One more kind is one more row; the setup that reads them does not change. */
+ * which answers the lines it has to say; `after(choice)`, where a row has it, what its choice means for the rows asked
+ * after it, read in their `at`; `none`, where a row has it, the line the closing summary says when it gives nothing. One
+ * more kind is one more row; the setup that reads them does not change. */
 export const GIVEN_ROWS = Object.freeze([FOLDERS, CHATS, STAY]);
 
 /**
@@ -153,19 +163,21 @@ export const setupAt = (ui, { cwd, stay = null, system = process.platform, rows 
     if (keep === 0) { ui.print(''); return true; }
   } else ui.note(TERMINAL_SAYS.nothingYet);
   const choices = [];
+  let at = { cwd, system, folders: g.folders().map((a) => a.folder) };
   for (const r of rows) {
-    const c = await r.ask(ui, g, signal, { cwd, system });
+    const c = await r.ask(ui, g, signal, at);
     if (c === null || signal?.aborted) return null;
     choices.push(c);
+    if (r.after) at = { ...at, ...r.after(c) };
   }
   const said = [];
   for (const [i, r] of rows.entries()) said.push(...await r.apply(g, choices[i]));
   for (const l of said) ui.note(l);
-  const given = rows.filter((r) => r.gives(g)).flatMap((r) => r.lines(g));
+  const given = rows.filter((r) => r.gives(g)).flatMap((r) => r.lines(g)), none = rows.filter((r) => r.none && !r.gives(g)).map((r) => r.none);
   ui.print('');
   ui.heading(TERMINAL_SAYS.gives);
-  if (given.length) for (const l of given) ui.done(l);
-  else ui.note(TERMINAL_SAYS.givesNothing);
+  for (const l of given) ui.done(l);
+  for (const l of none) ui.note(l);
   ui.print('');
   return true;
 };

@@ -250,7 +250,7 @@ test('the computer\'s sentence from an op\'s stream reaches the terminal as one 
     const ui = terminalUi(t.input, t.screen, { env: {}, settleMs: 0 })
     const chats = { on: () => false, open: () => opDone(host.url, SESSION, { verb: 'machine-chats', machine: MACHINE, on: true }, { machine: NAME }) }
     const gave = setupAt(ui, { cwd: w.inv })({ ...givingAt({ host: host.url, person: PERSON, ctx: w.ctx }), chats })
-    await t.answer([[TERMINAL_SAYS.another, enter], [TERMINAL_SAYS.chats, down, enter]])
+    await t.answer([[TERMINAL_SAYS.another, down, space, enter], [TERMINAL_SAYS.chats, down, enter]])
     assert.equal(await gave, true)
     assert.equal(t.written.includes('\x1b[31m'), false, 'no escape of the stream is written')
     const said = t.text().split('\n').filter((r) => r.includes('were not opened'))
@@ -509,7 +509,6 @@ test('a folder typed that no press allows, that is not there, or that names no f
     }
     await t.shows(TERMINAL_SAYS.typed)
     t.press(enter)
-    await t.answer([[TERMINAL_SAYS.chats, enter]])
   })()
   const l = await run
   try {
@@ -537,7 +536,7 @@ test('a folder typed at the terminal by another name of one given already change
     g.give(FOLDER)
     const notes = [], typed = ['Documents/inv-link', '']
     const ui = { many: async ({ choices }) => choices.map((_, i) => i === 0 || i === choices.length - 1), line: async () => typed.shift(), note: (t) => notes.push(t), done: (t) => notes.push(t) }
-    assert.deepEqual(await GIVEN_ROWS[0].ask(ui, g, undefined, { cwd: w.inv }), { take: [], add: [] })
+    assert.deepEqual(await GIVEN_ROWS[0].ask(ui, g, undefined, { cwd: w.inv }), { take: [], add: [], given: [FOLDER] })
     assert.ok(TERMINAL_SAYS.givenAlready && notes.includes(TERMINAL_SAYS.givenAlready(FOLDER)), notes.join(' | '))
   } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
 })
@@ -562,7 +561,7 @@ test('a folder typed from the root inside the home folder is kept from the home 
 test('Enter alone at once gives nothing and connects as before, with her Claude chats closed', async () => {
   const w = world(), t = fakeTerminal()
   const { run } = atTerminal(w, t)
-  const answering = t.answer([[TERMINAL_SAYS.another, enter], [TERMINAL_SAYS.chats, enter]])
+  const answering = t.answer([[TERMINAL_SAYS.another, enter]])
   const l = await run
   try {
     await answering
@@ -577,7 +576,7 @@ test('Enter alone at once gives nothing and connects as before, with her Claude 
 test('her Claude chats opened as connect starts are said open in the hello and the report, which her computer and her page go by', async () => {
   const w = world(), t = fakeTerminal({ columns: 200 })
   const { run } = atTerminal(w, t)
-  const answering = t.answer([[TERMINAL_SAYS.another, enter], [TERMINAL_SAYS.chatsWhat, down, enter]])
+  const answering = t.answer([[TERMINAL_SAYS.another, down, space, enter], [TERMINAL_SAYS.chatsWhat, down, enter]])
   const l = await run
   try {
     await answering
@@ -592,7 +591,7 @@ test('her Claude chats opened as connect starts are said open in the hello and t
 test('at a terminal eighty columns wide the question for her chats is read whole: her chat files stay on this computer, and only what the list shows and the answers reach her agent', async () => {
   const w = world(), t = fakeTerminal({ columns: 80 })
   const { run } = atTerminal(w, t)
-  const answering = t.answer([[TERMINAL_SAYS.another, enter], [TERMINAL_SAYS.chatsWhat, enter]])
+  const answering = t.answer([[TERMINAL_SAYS.another, down, space, enter], [TERMINAL_SAYS.chatsWhat, enter]])
   const l = await run
   try {
     await answering
@@ -612,7 +611,7 @@ test('her chats offered while the background holds the line say they stay open u
     const opened = []
     const chats = { on: () => opened.length > 0, open: () => { opened.push(true); return { code: 0 } }, lasts: 'background' }
     const gave = setupAt(ui, { cwd: w.inv })({ ...givingAt({ host: 'http://127.0.0.1:1', person: PERSON, ctx: w.ctx }), chats })
-    await t.answer([[TERMINAL_SAYS.another, enter], [TERMINAL_SAYS.chats, down, enter]])
+    await t.answer([[TERMINAL_SAYS.another, down, space, enter], [TERMINAL_SAYS.chats, down, enter]])
     assert.equal(await gave, true)
     const screen = t.text()
     assert.ok(screen.includes('Yes, until this computer is disconnected'), screen)
@@ -648,7 +647,7 @@ test('unticking a folder given before takes it back as the portal\'s Remove does
   await firstAnswers
   await l.stop()
   const t = fakeTerminal(), two = atTerminal(w, t)
-  const answering = t.answer([[TERMINAL_SAYS.keep, down, enter], ['◉ Documents/invoices', space, enter], [TERMINAL_SAYS.chats, enter]])
+  const answering = t.answer([[TERMINAL_SAYS.keep, down, enter], ['◉ Documents/invoices', space, enter]])
   const again = await two.run
   try {
     await answering
@@ -711,7 +710,7 @@ test('the last question offers to keep this computer connected, No first, macOS\
   const w = world(), t = fakeTerminal({ columns: 200 }), stay = stayAt(false)
   const { run } = atTerminal(w, t, { stay: { stay, system: 'darwin' } })
   const answering = (async () => {
-    await t.answer([[TERMINAL_SAYS.another, enter], [TERMINAL_SAYS.chatsWhat, enter]])
+    await t.answer([[TERMINAL_SAYS.another, enter]])
     await t.shows(TERMINAL_SAYS.stayMac)
     assert.ok(t.text().includes(`${TERMINAL_SAYS.stay}\n  ${TERMINAL_SAYS.stayMac}\n❯ No\n  Yes, keep it connected`), t.text())
     t.press(down, enter)
@@ -733,7 +732,7 @@ test('where this computer stays connected already the short summary says so, and
     await t.shows(TERMINAL_SAYS.keep)
     assert.ok(t.text().includes(`  ${TERMINAL_SAYS.stays}`))
     t.press(down, enter)
-    await t.answer([[TERMINAL_SAYS.another, enter], [TERMINAL_SAYS.chatsWhat, enter]])
+    await t.answer([[TERMINAL_SAYS.another, enter]])
     await t.shows(TERMINAL_SAYS.stay)
     assert.ok(t.text().includes('❯ Yes, keep it connected\n  No, only while atelier connect runs in a window'))
     assert.equal(t.text().includes(TERMINAL_SAYS.stayMac), false, 'macOS\'s question is said on macOS alone')
@@ -750,7 +749,7 @@ test('where this computer stays connected already the short summary says so, and
 test('where what is set up to stay connected would not start, the summary says to set it up again, and keeping it on sets it up again', async () => {
   const w = world(), t = fakeTerminal({ columns: 200 }), stay = Object.assign(stayAt(true), { well: false })
   const { run } = atTerminal(w, t, { stay: { stay, system: 'win32' } })
-  const answering = t.answer([[TERMINAL_SAYS.stayMend, down, enter], [TERMINAL_SAYS.another, enter], [TERMINAL_SAYS.chatsWhat, enter], [TERMINAL_SAYS.stay, enter]])
+  const answering = t.answer([[TERMINAL_SAYS.stayMend, down, enter], [TERMINAL_SAYS.another, enter], [TERMINAL_SAYS.stay, enter]])
   const l = await run
   try {
     await answering

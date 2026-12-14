@@ -99,8 +99,8 @@ const plainKey = (k) => !k.startsWith(ESC) && k >= ' ' && !BACKSPACE.has(k);
 
 /**
  * The questions of one run at a terminal, `input` and `screen` its two sides: `one` a choice of `choices` (→ its index),
- * `many` ticks of `choices` ({ label, ticked }) (→ each one's tick), `line` a line typed (→ it, trimmed; '' for Enter
- * alone); each null when nothing was answered: Ctrl-C, the input ended, its `signal` aborted, or the run ended (`end`).
+ * `many` ticks of `choices` ({ label, ticked, opens? }) (→ each one's tick; Enter on a choice that `opens` ticks it as it
+ * answers), `line` a line typed (→ it, trimmed; '' for Enter alone); each null when nothing was answered: Ctrl-C, the input ended, its `signal` aborted, or the run ended (`end`).
  * A question's `lines` are the program's own words under its title, its `quoted` words from outside (outsideLine already),
  * drawn apart and on at most TERMINAL_QUOTED_ROWS rows; `outside` says its title holds words from outside too, whose rows
  * past the first are led by the same mark; `whole` asks nothing (null) when its title and its choices cannot all be drawn
@@ -261,7 +261,7 @@ export function terminalUi(input, screen, { env = process.env, settleMs = TERMIN
         if (UP.has(k)) at = Math.max(0, at - 1);
         else if (DOWN.has(k)) at = Math.min(choices.length - 1, at + 1);
         else if (k === SPACE) ticks[at] = !ticks[at];
-        else if (ENTER.has(k)) return { value: [...ticks] };
+        else if (ENTER.has(k)) { if (choices[at].opens) ticks[at] = true; return { value: [...ticks] }; }
         return null;
       },
       said,
