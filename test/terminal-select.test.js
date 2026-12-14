@@ -8,6 +8,8 @@ import { fakeTerminal, KEYS } from './terminal-screen.js'
 
 const uiOf = (t, o = {}) => terminalUi(t.input, t.screen, { env: {}, settleMs: 0, ...o })
 const ANSWERS = ["Don't allow", 'Allow once', 'Always allow this folder']
+/* Whether the cursor was shown again after it was last hidden. */
+const cursorShown = (t) => t.written.lastIndexOf('\x1b[?25h') > t.written.lastIndexOf('\x1b[?25l')
 
 test('a choice starts on the first, moves with the arrow keys, is taken with Enter, and leaves one line saying what was chosen', async () => {
   const t = fakeTerminal(), ui = uiOf(t)
@@ -20,7 +22,7 @@ test('a choice starts on the first, moves with the arrow keys, is taken with Ent
   assert.equal(await chosen, 1)
   assert.equal(t.text(), '✔ Bayard asks to read the folder Documents/invoices · Allow once')
   assert.equal(t.raw, false, 'the terminal is given back')
-  assert.match(t.written, /\x1b\[\?25h$/, 'the cursor is shown again')
+  assert.ok(cursorShown(t), 'the cursor is shown again')
 })
 
 test('ticks start as given and change with Space, and a typed line takes a backspace', async () => {
@@ -47,7 +49,7 @@ test('Ctrl-C at a question answers nothing, tells the run it was stopped, and gi
   assert.equal(await chosen, null)
   assert.equal(stopped, 1)
   assert.equal(t.raw, false)
-  assert.match(t.written, /\x1b\[\?25h$/)
+  assert.ok(cursorShown(t))
   assert.equal(await ui.one({ title: 'again', choices: ['No', 'Yes'] }, AbortSignal.abort()), null, 'a question asked once the run stopped answers nothing')
 })
 

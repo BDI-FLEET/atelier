@@ -213,6 +213,12 @@ export const MACHINE_LOCK_TRY_MS = 20;
 /* How long atelier connect off waits for the running one to end before it says it did not. */
 export const MACHINE_OFF_WAIT_MS = 10_000;
 
+/* How long a question at a terminal is shown before it takes a key: keys typed before it appeared, or in its first moment, answer nothing. */
+export const TERMINAL_SETTLE_MS = 300;
+
+/* How wide a terminal is taken to be when it does not say. */
+export const TERMINAL_COLUMNS = 80;
+
 /* The most of her Claude Code chats one page of the list gives, whatever her computer asks for: her computer asks for fewer. */
 export const CHATS_PAGE_ENTRIES = 50;
 
