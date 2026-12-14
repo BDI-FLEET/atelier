@@ -127,7 +127,7 @@ test('her Library named through the data volume, a link, another case, /var or t
   } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
-test('a folder typed by a link\'s name is given by the name of the folder it leads to, and asked so it is refused naming that folder, so no card, allowance or lately line carries the link\'s name', async () => {
+test('a folder typed by a link\'s name is given by the name of the folder it leads to, and asked so it is refused as passing through a link, never saying where, and no card, allowance or lately line carries the link\'s name', async () => {
   const w = world()
   for (const d of [path.join(w.home, 'given'), path.join(w.home, 'secret')]) fs.mkdirSync(d)
   fs.symlinkSync(path.join(w.home, 'secret'), path.join(w.home, 'given', 'out'))
@@ -137,7 +137,7 @@ test('a folder typed by a link\'s name is given by the name of the folder it lea
     assert.equal(givenFolder(path.join(w.home, 'given', 'out'), w.ctx).folder, 'secret', 'typed as a whole path')
     assert.equal(givenFolder(path.join(w.home, 'given', 'out'), w.ctx, { open: false }).folder, 'secret', 'offered')
     const refused = askedFolder('given/out', w.ctx).refused
-    assert.equal(refused, FOLDER_SAYS.ownName?.('given/out', 'secret'), 'an ask by the link\'s name is refused naming the folder it leads to')
+    assert.equal(refused, FOLDER_SAYS.link('given/out'), 'an ask by the link\'s name is refused as one through a link, where it leads never said')
     const id = `fa-${'9'.repeat(32)}`
     assert.deepEqual(await asked(l.host, 'given/out', id), { n: 2, refused })
     assert.deepEqual(await asked(l.host, 'secret', id), { n: 3, ok: true })
@@ -145,7 +145,7 @@ test('a folder typed by a link\'s name is given by the name of the folder it lea
     await l.host.send({ word: orderOf({ args: allow({ ask: id, kind: 'always', folderDigest: folderDigest('secret') }), person: PERSON, privateKey: OURS, at: FIXTURE.order.at }) })
     const after = await l.host.reportWhere((r) => r.allowed.length === 1)
     assert.deepEqual(after.allowed.map((a) => a.folder), ['secret'], 'the allowance')
-    assert.deepEqual(after.lately.filter((x) => x.did !== 'refused').map((x) => x.folder), ['secret', 'secret'], 'the lately lines of the ask and the allowance')
+    assert.deepEqual(after.lately.map((x) => [x.did, x.folder]), [['allowed', 'secret'], ['asked', 'secret'], ['refused', 'secret']], 'the lately lines on her page, the refusal of the ask by the link\'s name too')
     fs.symlinkSync(path.join(w.home, 'Library', 'Mail'), path.join(w.home, 'given', 'mail'))
     assert.equal(askedFolder('given/mail', w.ctx).refused, NEVER_SAID.apps('given/mail'), 'one leading where no press allows is refused as before, as asked')
     assert.equal(givenFolder('given/mail', w.ctx).refused, NEVER_SAID.apps('given/mail'))
