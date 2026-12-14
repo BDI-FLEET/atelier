@@ -49,6 +49,8 @@
     "connect-state.js",
     "connect-terminal.js",
     "terminal-select.js",
+    "connect-stay.js",
+    "connect-dialog.js",
     "machine.js",
     "artifacts.js",
     "apps.js",

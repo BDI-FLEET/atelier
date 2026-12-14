@@ -1,0 +1,309 @@
+/* atelier connect · "this computer stays connected": atelier connect started by the system when the user logs in,
+ * quietly, for that user alone and never with an administrator's rights, one for each host.
+ *
+ *   macOS    a LaunchAgent of the user, ~/Library/LaunchAgents/atelier.connect.<host>.plist, loaded into her own GUI
+ *            session with launchctl bootstrap gui/<uid> (bootout to unload, print to read, kickstart to start it now)
+ *   Windows  a task of the user at her logon, Atelier connect <host>, registered from a task file of its own with
+ *            schtasks /Create /XML, run with her own rights while she is logged on (/Query to read, /Run to start it
+ *            now, /End and /Delete)
+ *
+ * Each runs `<node> <cli.js> connect background --host <host>`, every path whole, so neither leans on the PATH of a
+ * session the system starts. On macOS the PATH she had, her own state folder (XDG_CONFIG_HOME) and her Claude Code
+ * folder (CLAUDE_CONFIG_DIR) when they name whole paths, and the machine's name when she set one, go with it; nothing
+ * else of her environment does.
+ *
+ * Which ends start it again. The line opens itself again after every drop (connect-line.js), so every end it meets is one
+ * only the person mends: off or Disconnect, signed out, the system's key changed, another line of her sign-in, a host
+ * that takes no machine. The background run ends with 0 after each of them (backgroundEnd), its why in its log, and
+ * neither system starts it again: macOS keeps it alive only after a crash of the program itself (KeepAlive Crashed, no
+ * oftener than STAY_THROTTLE_S), a crash being an end by a signal such as SIGSEGV, never an error of the program that ends
+ * it with a code; Windows not at all. An exit, whatever its code, is never a reason, so a program gone after an
+ * uninstall is not started over and over. The next log in starts it once more, and so does stayStart once she mended
+ * what ended it.
+ *
+ * Its lines go to a log of its own in Atelier's state folder, background-<host>.log, readable by the user alone, moved
+ * aside past STAY_LOG_BYTES, never to the system's own output files, which no one bounds.
+ */
+import { execFile } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { STAY_LOG_BYTES, STAY_THROTTLE_S, STAY_SYSTEM_MS } from './limits.js';
+
+/* The systems that can keep a machine connected. */
+export const STAY_SYSTEMS = Object.freeze(['darwin', 'win32']);
+
+/* What staying connected says. */
+export const STAY_SAYS = Object.freeze({
+  on: (host) => `This computer stays connected to ${host}: atelier connect starts by itself, without a window, each time you log in. atelier connect stay off ends that.`,
+  nextLogIn: 'This computer is set to stay connected, from the next time you log in.',
+  off: 'This computer no longer stays connected: atelier connect runs only while you run it.',
+  wasOff: 'This computer was not set to stay connected.',
+  notOn: 'This computer does not stay connected: atelier connect runs only while you run it. atelier connect stay on keeps it connected.',
+  gone: 'This computer is set to stay connected, but the program it starts is gone, as when node or atelier was moved or updated: type atelier connect stay on again.',
+  other: 'This computer is set to stay connected with another copy of atelier than this one: atelier connect stay on makes it this one.',
+  temporary: 'atelier runs here from a temporary copy, which would be gone at the next log in: install atelier on this computer first, then type atelier connect stay on again.',
+  notWhole: 'atelier could not name where node and atelier are on this computer as whole paths, so nothing was set up.',
+  notAHost: 'staying connected needs the host\'s whole address, like https://portal.example.com',
+  system: 'staying connected is set up on macOS and Windows only',
+  noUser: 'Windows did not say who is logged in here (USERDOMAIN and USERNAME), so nothing was set up.',
+  failed: (code) => `the system did not take it (code ${code}), so nothing was left set up.`,
+});
+
+/* The words of the background run, after the program and its file. */
+const BACKGROUND = (host) => ['connect', 'background', '--host', host];
+/* What of her environment a LaunchAgent carries: each read only as a whole path where one is named. */
+const CARRIED = [['PATH', 'any'], ['XDG_CONFIG_HOME', 'whole'], ['CLAUDE_CONFIG_DIR', 'whole'], ['ATELIER_MACHINE', 'any']];
+const LAUNCHCTL = '/bin/launchctl';
+const AGENTS = ['Library', 'LaunchAgents'];
+const LABEL_START = 'atelier.connect.';
+const TASK_START = 'Atelier connect ';
+/* The folder a copy of a package run by npx lives in, which npm may empty at any time. */
+const TEMPORARY = '_npx';
+
+/* A host's address as a person reads it, or null when it is no http(s) address. */
+function hostOf(host) {
+  try { const u = new URL(host); return /^https?:$/.test(u.protocol) && u.host ? u.host : null; } catch { return null; }
+}
+
+/* The name a host's staying connected goes by: its host and port, every other character a dash. */
+export const stayName = (host) => String(hostOf(host) ?? '').replace(/[^A-Za-z0-9.-]/g, '-');
+
+const xml = (text) => String(text).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
+const unxml = (text) => text.replaceAll('&quot;', '"').replaceAll('&gt;', '>').replaceAll('&lt;', '<').replaceAll('&amp;', '&');
+
+/* One argument of a Windows command line as a program built with the C runtime reads it back: quoted when it holds a
+ * space, a tab or a quote, a quote's backslashes doubled and the quote escaped. */
+function winArg(arg) {
+  if (arg && !/[\s"]/.test(arg)) return arg;
+  let out = '"', slashes = 0;
+  for (const ch of arg) {
+    if (ch === '\\') { slashes++; continue; }
+    out += ch === '"' ? `${'\\'.repeat(slashes * 2 + 1)}"` : `${'\\'.repeat(slashes)}${ch}`;
+    slashes = 0;
+  }
+  return `${out}${'\\'.repeat(slashes * 2)}"`;
+}
+
+function plistOf({ label, program, env, home }) {
+  const strings = (items, tabs) => items.map((s) => `${tabs}<string>${xml(s)}</string>`).join('\n');
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+\t<key>Label</key>
+\t<string>${xml(label)}</string>
+\t<key>ProgramArguments</key>
+\t<array>
+${strings(program, '\t\t')}
+\t</array>
+${Object.keys(env).length ? `\t<key>EnvironmentVariables</key>
+\t<dict>
+${Object.entries(env).map(([k, v]) => `\t\t<key>${xml(k)}</key>\n\t\t<string>${xml(v)}</string>`).join('\n')}
+\t</dict>
+` : ''}\t<key>WorkingDirectory</key>
+\t<string>${xml(home)}</string>
+\t<key>RunAtLoad</key>
+\t<true/>
+\t<key>KeepAlive</key>
+\t<dict>
+\t\t<key>Crashed</key>
+\t\t<true/>
+\t</dict>
+\t<key>ThrottleInterval</key>
+\t<integer>${STAY_THROTTLE_S}</integer>
+\t<key>LimitLoadToSessionType</key>
+\t<string>Aqua</string>
+</dict>
+</plist>
+`;
+}
+
+function taskOf({ host, user, program, home }) {
+  const [command, ...args] = program;
+  return `<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo>
+    <Description>atelier connect: this computer stays connected to ${xml(host)}</Description>
+  </RegistrationInfo>
+  <Triggers>
+    <LogonTrigger>
+      <Enabled>true</Enabled>
+      <UserId>${xml(user)}</UserId>
+    </LogonTrigger>
+  </Triggers>
+  <Principals>
+    <Principal id="Author">
+      <UserId>${xml(user)}</UserId>
+      <LogonType>InteractiveToken</LogonType>
+      <RunLevel>LeastPrivilege</RunLevel>
+    </Principal>
+  </Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <AllowHardTerminate>true</AllowHardTerminate>
+    <StartWhenAvailable>false</StartWhenAvailable>
+    <RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>
+    <IdleSettings>
+      <StopOnIdleEnd>false</StopOnIdleEnd>
+      <RestartOnIdle>false</RestartOnIdle>
+    </IdleSettings>
+    <AllowStartOnDemand>true</AllowStartOnDemand>
+    <Enabled>true</Enabled>
+    <Hidden>false</Hidden>
+    <RunOnlyIfIdle>false</RunOnlyIfIdle>
+    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+  </Settings>
+  <Actions Context="Author">
+    <Exec>
+      <Command>${xml(command)}</Command>
+      <Arguments>${xml(args.map(winArg).join(' '))}</Arguments>
+      <WorkingDirectory>${xml(home)}</WorkingDirectory>
+    </Exec>
+  </Actions>
+</Task>
+`;
+}
+
+/* A task file as Task Scheduler writes its own: UTF-16, little end first, with its mark, lines ended by CR LF. */
+const utf16 = (text) => Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(text.replaceAll('\n', '\r\n'), 'utf16le')]);
+
+/**
+ * What staying connected is on `o.system`, or { why } when it cannot be set up: `o` = { system, host, home, node, cli,
+ * env, stateDir, uid? }, `node` and `cli` whole paths, `uid` the user's on macOS. → { name, file, text, program, on, off,
+ * state, start } where `on`, `off`, `state` and `start` are the system's calls, each [cmd, args].
+ */
+export function stayPlan(o) {
+  if (!STAY_SYSTEMS.includes(o.system)) return { why: STAY_SAYS.system };
+  const shown = hostOf(o.host);
+  if (!shown) return { why: STAY_SAYS.notAHost };
+  const p = o.system === 'win32' ? path.win32 : path.posix;
+  if (![o.node, o.cli, o.home].every((x) => typeof x === 'string' && p.isAbsolute(x))) return { why: STAY_SAYS.notWhole };
+  if ([o.node, o.cli].some((x) => x.split(/[\\/]/).includes(TEMPORARY))) return { why: STAY_SAYS.temporary };
+  const name = stayName(o.host), program = [o.node, o.cli, ...BACKGROUND(o.host)], env = o.env ?? {};
+  if (o.system === 'darwin') {
+    const label = `${LABEL_START}${name}`, service = `gui/${o.uid}/${label}`;
+    const file = path.join(o.home, ...AGENTS, `${label}.plist`);
+    const carried = Object.fromEntries(CARRIED.filter(([k, kind]) => typeof env[k] === 'string' && env[k] && (kind === 'any' || path.isAbsolute(env[k]))).map(([k]) => [k, env[k]]));
+    return {
+      name: shown, file, text: plistOf({ label, program, env: carried, home: o.home }), program,
+      on: [[LAUNCHCTL, ['bootout', service]], [LAUNCHCTL, ['enable', service]], [LAUNCHCTL, ['bootstrap', `gui/${o.uid}`, file]]],
+      off: [[LAUNCHCTL, ['bootout', service]]],
+      state: [LAUNCHCTL, ['print', service]],
+      start: [LAUNCHCTL, ['kickstart', service]],
+    };
+  }
+  if (!env.USERDOMAIN || !env.USERNAME) return { why: STAY_SAYS.noUser };
+  if (!path.win32.isAbsolute(env.SystemRoot ?? '')) return { why: STAY_SAYS.notWhole };
+  const task = `${TASK_START}${name}`, schtasks = path.win32.join(env.SystemRoot, 'System32', 'schtasks.exe');
+  const file = path.join(o.stateDir, `stay-${name}.xml`);
+  return {
+    name: shown, file, text: taskOf({ host: shown, user: `${env.USERDOMAIN}\\${env.USERNAME}`, program, home: o.home }), program,
+    on: [[schtasks, ['/Create', '/TN', task, '/XML', file, '/F']]],
+    off: [[schtasks, ['/End', '/TN', task]], [schtasks, ['/Delete', '/TN', task, '/F']]],
+    state: [schtasks, ['/Query', '/TN', task]],
+    start: [schtasks, ['/Run', '/TN', task]],
+  };
+}
+
+/* The system's tool run with `args`, no shell, within STAY_SYSTEM_MS: → { code, out, err }; a tool that did not start or
+ * did not end in time answers a code other than 0. */
+export const systemRun = (cmd, args) => new Promise((resolve) => {
+  execFile(cmd, args, { shell: false, windowsHide: true, timeout: STAY_SYSTEM_MS, encoding: 'utf8' }, (e, out, err) => {
+    resolve({ code: e ? e.code ?? e.signal ?? 'unknown' : 0, out: String(out ?? ''), err: String(err ?? '') });
+  });
+});
+
+const runAll = async (calls, run) => { const codes = []; for (const [cmd, args] of calls) codes.push((await run(cmd, args)).code); return codes; };
+
+/* Staying connected set up for `o` (stayPlan), with `r.run` (systemRun unless given): → { said } or { why }, and on a
+ * refusal nothing left behind. */
+export async function stayOn(o, r = {}) {
+  const run = r.run ?? systemRun, plan = stayPlan(o);
+  if (plan.why) return { why: plan.why };
+  fs.mkdirSync(path.dirname(plan.file), { recursive: true, mode: 0o700 });
+  if (o.system === 'darwin') {
+    fs.writeFileSync(plan.file, plan.text);
+    fs.chmodSync(plan.file, 0o644);
+    const [, , loaded] = await runAll(plan.on, run);
+    if (loaded !== 0) { fs.rmSync(plan.file, { force: true }); return { why: STAY_SAYS.failed(loaded) }; }
+    return { said: STAY_SAYS.on(plan.name) };
+  }
+  fs.writeFileSync(plan.file, utf16(plan.text), { mode: 0o600 });
+  try {
+    const [made] = await runAll(plan.on, run);
+    return made === 0 ? { said: STAY_SAYS.on(plan.name) } : { why: STAY_SAYS.failed(made) };
+  } finally { fs.rmSync(plan.file, { force: true }); }
+}
+
+/* Staying connected ended for `o`: the system's run of it ended and what was set up removed. → { said } or { why }. */
+export async function stayOff(o, r = {}) {
+  const run = r.run ?? systemRun, plan = stayPlan(o);
+  if (plan.why) return { why: plan.why };
+  const codes = await runAll(plan.off, run);
+  let was = codes.at(-1) === 0;
+  if (o.system === 'darwin' && fs.existsSync(plan.file)) { fs.rmSync(plan.file, { force: true }); was = true; }
+  return { said: was ? STAY_SAYS.off : STAY_SAYS.wasOff };
+}
+
+/* The programs a LaunchAgent's file starts, as written in it. */
+function programIn(text) {
+  const list = /<key>ProgramArguments<\/key>\s*<array>([\s\S]*?)<\/array>/.exec(text)?.[1] ?? '';
+  return [...list.matchAll(/<string>([\s\S]*?)<\/string>/g)].map((m) => unxml(m[1]));
+}
+
+/* Whether this computer stays connected for `o`, read and nothing changed: → { on, said } or { why }. On macOS also
+ * whether it is loaded now, whether the file starts programs that are still there, and whether they are this copy's. */
+export async function stayState(o, r = {}) {
+  const run = r.run ?? systemRun, plan = stayPlan(o);
+  if (plan.why) return { why: plan.why };
+  if (o.system === 'win32') {
+    const { code } = await run(...plan.state);
+    return code === 0 ? { on: true, said: STAY_SAYS.on(plan.name) } : { on: false, said: STAY_SAYS.notOn };
+  }
+  let text;
+  try { text = fs.readFileSync(plan.file, 'utf8'); } catch { return { on: false, said: STAY_SAYS.notOn }; }
+  const [node, cli] = programIn(text);
+  if (![node, cli].every((p) => p && fs.existsSync(p))) return { on: true, said: STAY_SAYS.gone };
+  if (node !== o.node || cli !== o.cli) return { on: true, said: STAY_SAYS.other };
+  const { code } = await run(...plan.state);
+  return { on: true, said: code === 0 ? STAY_SAYS.on(plan.name) : STAY_SAYS.nextLogIn };
+}
+
+/* How the background run ends after the line met `result` (connect-line.js holdLine): always with 0, so the system does
+ * not start it again, and why, for its log. */
+export const backgroundEnd = (result) => ({ exit: 0, why: result?.why ?? null });
+
+/* The background run's log for a host, in Atelier's state folder `stateDir`. */
+export const backgroundLog = (stateDir, host) => path.join(stateDir, `background-${stayName(host)}.log`);
+
+/* What the background run says, as lines of its log `file`: each with its time, the file readable by the user alone and
+ * moved aside once past `bytes`. */
+export function backgroundSay({ file, bytes = STAY_LOG_BYTES, now = Date.now }) {
+  return (text) => {
+    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+    try { if (fs.statSync(file).size > bytes) fs.renameSync(file, `${file}.1`); } catch {}
+    fs.appendFileSync(file, `${new Date(now()).toISOString()} · ${text}\n`, { mode: 0o600 });
+  };
+}
+
+/* The node a machine stays connected with: the first `node` on `PATH` that leads to the running one, a name that an
+ * update of node in place keeps; else the running node itself. */
+export function stableNode(running, PATH) {
+  let real;
+  try { real = fs.realpathSync(running); } catch { return running; }
+  for (const dir of String(PATH ?? '').split(path.delimiter).filter((d) => path.isAbsolute(d))) {
+    const named = path.join(dir, 'node');
+    try { if (fs.realpathSync(named) === real) return named; } catch {}
+  }
+  return running;
+}
+
+/* The background started now for `o` by the system, once she mended what ended it (signed in again): nothing when this
+ * computer is not set to stay connected. → { started }. */
+export async function stayStart(o, r = {}) {
+  const run = r.run ?? systemRun, plan = stayPlan(o);
+  if (plan.why || (o.system === 'darwin' && !fs.existsSync(plan.file))) return { started: false };
+  return { started: (await run(...plan.start)).code === 0 };
+}

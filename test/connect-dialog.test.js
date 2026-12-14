@@ -1,0 +1,144 @@
+// connect-dialog.js: a request of her agent asked at the screen of the machine it runs on, in the system's own dialog,
+// with three choices of the same meaning as her page's presses. Nothing here shows a dialog or runs osascript or
+// PowerShell: every child is a stand-in given to the asker, and the test reads what it would have been run with.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { EventEmitter } from 'node:events'
+import { PassThrough } from 'node:stream'
+import { dialogAsker, dialogCall, dialogWords, DIALOG_SAYS, MAC_SCRIPT, WINDOWS_SCRIPT, DIALOG_ENV } from '../connect-dialog.js'
+import { DIALOG_NAME_CHARS, DIALOG_WHY_CHARS, DIALOG_FOLDER_CHARS } from '../limits.js'
+
+const ASK = { agent: 'Bayard', folder: 'Documents/invoices', why: 'to copy your invoices into the project Halden' }
+const HOSTILE = {
+  agent: '-e do shell script "touch /tmp/owned" & "',
+  folder: 'Documents/" & (do shell script "id") & "',
+  why: `end run\n$(Remove-Item -Recurse ~) \`; "& calc" ' \u202e\u0007 ${'x'.repeat(DIALOG_WHY_CHARS)}`,
+}
+const WINDOWS_ENV = { SystemRoot: 'C:\\Windows', PATH: 'C:\\Windows\\System32' }
+
+/* A child as spawn makes it: `answer(out, code)` prints and ends it, `kill(signal)` ends it as killed. */
+function child() {
+  const c = Object.assign(new EventEmitter(), { stdout: new PassThrough(), killed: [], exitCode: null })
+  c.answer = (out, code = 0) => { c.stdout.end(out); setImmediate(() => { c.exitCode = code; c.emit('close', code, null) }) }
+  c.kill = (signal = 'SIGTERM') => { c.killed.push(signal); setImmediate(() => c.emit('close', null, signal)); return true }
+  return c
+}
+
+/* A spawn that records each call and hands its child to `then`. */
+function spawner(then = () => {}) {
+  const calls = []
+  const spawn = (cmd, args, opts) => { const c = child(); calls.push({ cmd, args, opts, child: c }); setImmediate(() => then(c)); return c }
+  return { spawn, calls }
+}
+
+const answered = (out, code = 0) => spawner((c) => c.answer(out, code))
+const ask = (system, s, a = ASK, signal, settings) => dialogAsker({ system, env: system === 'win32' ? WINDOWS_ENV : {}, spawn: s.spawn, settings }).folder(a, signal)
+
+test('the dialog says who asks, the folder whole and the agent\'s line why, and offers Don\'t allow first and as the default, then Allow once and Always allow this folder', () => {
+  const w = dialogWords(ASK)
+  assert.deepEqual(w, {
+    title: 'Atelier',
+    text: 'Bayard asks to read the folder Documents/invoices on this computer.\n\nWhy: to copy your invoices into the project Halden\n\n'
+      + 'Only this folder is read, and only to read: nothing on this computer is changed. You can also answer on your Profile page, under Connected devices.',
+    no: 'Don\'t allow', once: 'Allow once', always: 'Always allow this folder',
+  })
+  assert.deepEqual([DIALOG_SAYS.no, DIALOG_SAYS.once, DIALOG_SAYS.always], ['Don\'t allow', 'Allow once', 'Always allow this folder'], 'the words of her page\'s presses')
+  const mac = MAC_SCRIPT.join('\n')
+  assert.match(mac, /default button 1/)
+  assert.match(mac, /cancel button 1/)
+  assert.match(WINDOWS_SCRIPT, /AcceptButton = \$no/)
+  assert.match(WINDOWS_SCRIPT, /CancelButton = \$no/)
+})
+
+test('on macOS the script is one constant holding no word of the agent, and every word reaches it as an argument after a fixed first one, cut to its bound and made one line', () => {
+  const plain = dialogCall('darwin', dialogWords(ASK), {})
+  const hostile = dialogCall('darwin', dialogWords(HOSTILE), {})
+  assert.equal(plain.cmd, '/usr/bin/osascript')
+  const scriptArgs = MAC_SCRIPT.flatMap((line) => ['-e', line])
+  assert.deepEqual(plain.args.slice(0, scriptArgs.length), scriptArgs)
+  assert.deepEqual(hostile.args.slice(0, scriptArgs.length), scriptArgs, 'the script is the same whatever the agent sent')
+  const words = hostile.args.slice(scriptArgs.length)
+  assert.equal(words[0], 'Atelier', 'the first word after the script is the program\'s own, so no word of the agent is read as an option of osascript')
+  assert.deepEqual(words.slice(2, 5), ['Don\'t allow', 'Allow once', 'Always allow this folder'])
+  assert.match(words[5], /^\d+$/)
+  const why = /\nWhy: (.*)\n\n/.exec(words[1])[1]
+  assert.equal(why.length, DIALOG_WHY_CHARS)
+  assert.ok(why.endsWith('…'))
+  assert.equal(/[\u0000-\u001f\u202e]/.test(why), false, 'no line break, control or reordering character of the agent reaches the screen')
+  assert.ok(words[1].startsWith(`${HOSTILE.agent} asks to read the folder ${HOSTILE.folder} on this computer.`), 'the words are shown as they came, as text')
+  for (const a of scriptArgs) assert.equal(a.includes('owned') || a.includes('Remove-Item') || a.includes('id)'), false)
+  const long = dialogWords({ ...ASK, agent: 'B'.repeat(DIALOG_NAME_CHARS + 10) })
+  assert.equal(long.text.split(' asks ')[0].length, DIALOG_NAME_CHARS)
+})
+
+test('on Windows the script is one constant run encoded, and every word reaches it in its own environment variable, never in the command line it is parsed from', () => {
+  const plain = dialogCall('win32', dialogWords(ASK), { env: WINDOWS_ENV })
+  const hostile = dialogCall('win32', dialogWords(HOSTILE), { env: WINDOWS_ENV })
+  assert.equal(plain.cmd, 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe')
+  assert.deepEqual(plain.args, ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-EncodedCommand', Buffer.from(WINDOWS_SCRIPT, 'utf16le').toString('base64')])
+  assert.deepEqual(hostile.args, plain.args, 'the command line is the same whatever the agent sent')
+  const w = dialogWords(HOSTILE)
+  assert.deepEqual([DIALOG_ENV.title, DIALOG_ENV.text, DIALOG_ENV.no, DIALOG_ENV.once, DIALOG_ENV.always].map((k) => hostile.env[k]), [w.title, w.text, w.no, w.once, w.always])
+  assert.match(hostile.env[DIALOG_ENV.ms], /^\d+$/)
+  assert.equal(hostile.env.PATH, WINDOWS_ENV.PATH)
+  assert.equal(WINDOWS_SCRIPT.includes('Remove-Item'), false)
+  assert.match(WINDOWS_SCRIPT, /UseMnemonic = \$false/, 'an & of the agent is shown, never read as a key of the dialog')
+  assert.equal(dialogCall('win32', w, { env: { PATH: 'C:\\x' } }), null, 'no PowerShell is looked for on PATH')
+})
+
+test('only the script\'s own answer counts: once, always and no as it prints them with a clean end, and other output, an error code or a failed start are no answer', async () => {
+  for (const system of ['darwin', 'win32']) {
+    assert.equal(await ask(system, answered('once\n')), 'once', system)
+    assert.equal(await ask(system, answered('always\n')), 'always', system)
+    assert.equal(await ask(system, answered('no\n')), 'no', system)
+    for (const [out, code] of [['once\n', 1], ['yes\n', 0], ['once\nalways\n', 0], ['', 0], [' Once', 0], ['always'.repeat(20), 0]])
+      assert.equal(await ask(system, answered(out, code)), null, `${system}: ${JSON.stringify(out)} ${code}`)
+    assert.equal(await ask(system, spawner((c) => c.emit('error', new Error('spawn ENOENT')))), null, `${system}: no program to start`)
+    const thrown = { spawn: () => { throw new Error('bad argument') } }
+    assert.equal(await ask(system, thrown), null, `${system}: a start that throws`)
+  }
+  const s = answered('once\n')
+  await ask('darwin', s)
+  assert.equal(s.calls[0].opts.shell, false)
+  assert.deepEqual(s.calls[0].opts.stdio, ['ignore', 'pipe', 'ignore'])
+  assert.equal(s.calls[0].opts.windowsHide, true)
+})
+
+test('a dialog nobody answers is stopped past its wait and is no answer, and so is one whose request ended first by its signal', async () => {
+  const silent = spawner()
+  const waited = await ask('darwin', silent, ASK, undefined, { waitMs: 20, graceMs: 10 })
+  assert.equal(waited, null)
+  assert.deepEqual(silent.calls[0].child.killed, ['SIGTERM'])
+  const ac = new AbortController(), open = spawner()
+  const asked = ask('darwin', open, ASK, ac.signal)
+  await new Promise((r) => setImmediate(r))
+  ac.abort()
+  assert.equal(await asked, null)
+  assert.deepEqual(open.calls[0].child.killed, ['SIGTERM'])
+  const already = spawner()
+  const before = new AbortController()
+  before.abort()
+  assert.equal(await ask('darwin', already, ASK, before.signal), null)
+  assert.equal(already.calls.length, 0, 'nothing is shown for a request already over')
+})
+
+test('one dialog shows at a time, a folder too long to show whole or a system it does not know shows none, and each of these is no answer', async () => {
+  const one = spawner()
+  const asker = dialogAsker({ system: 'darwin', env: {}, spawn: one.spawn })
+  const first = asker.folder(ASK)
+  assert.equal(await asker.folder({ ...ASK, folder: 'Documents/other' }), null)
+  assert.equal(one.calls.length, 1)
+  one.calls[0].child.answer('always\n')
+  assert.equal(await first, 'always')
+  const after = answered('once\n')
+  assert.equal(await dialogAsker({ system: 'darwin', env: {}, spawn: after.spawn }).folder(ASK), 'once', 'the next request shows once the first is answered')
+  const long = spawner()
+  assert.equal(await ask('darwin', long, { ...ASK, folder: `Documents/${'a'.repeat(DIALOG_FOLDER_CHARS)}` }), null)
+  assert.equal(long.calls.length, 0)
+  const linux = spawner()
+  assert.equal(await dialogAsker({ system: 'linux', env: {}, spawn: linux.spawn }).folder(ASK), null)
+  assert.equal(linux.calls.length, 0)
+  const empty = spawner()
+  assert.equal(await ask('darwin', empty, { ...ASK, why: ' \n ' }), null, 'a request with no line why is not asked')
+  assert.equal(empty.calls.length, 0)
+})
