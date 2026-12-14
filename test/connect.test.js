@@ -136,6 +136,19 @@ test('a name kept on the disk in another Unicode form than the agent writes it i
   } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
+test('on a disk that folds case a name in another case than the disk writes it is refused, and the refusal tells the agent to name it as the disk writes it, saying that spelling', () => {
+  const w = world()
+  try {
+    const upper = path.join(w.inv, 'SUB', 'c.pdf')
+    if (!fs.existsSync(upper)) return
+    const asked = `${FOLDER}/SUB/c.pdf`, refused = reach(asked, [FOLDER], w.ctx).refused
+    assert.equal(refused, FOLDER_SAYS.otherSpelling(asked, `${FOLDER}/sub/c.pdf`))
+    assert.match(refused, /^name it as this computer's disk writes it/, 'what to do comes first, before any path the computer may cut')
+    assert.equal(reach(`${FOLDER}/sub/c.pdf`, [FOLDER], w.ctx).refused, undefined, 'and so named it is read')
+    assert.equal(reach(`${FOLDER}/link-out`, [FOLDER], w.ctx).refused, FOLDER_SAYS.link(`${FOLDER}/link-out`), 'a link is still refused as one')
+  } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
 test('the machine\'s own log keeps what the agent named as one bounded line, however long or broken the folder it asked for', async () => {
   const w = world()
   const l = await line(w)
