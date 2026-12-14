@@ -18,8 +18,8 @@
  * forgotten or her chats closed in one terminal is never lost to a write in another.
  *
  * Which run holds the line, or waits for it, is read from the run itself, never from a pid nor a clock: each run opens a
- * door (openDoor), a local socket (a named pipe on Windows) only it listens on, which answers a token made at random and
- * is gone with the run; `running` and `waiting` keep the token and the door, and a run kept there still runs only while
+ * door (openDoor), a local socket in a folder of its own only its user may enter (a named pipe on Windows) only it
+ * listens on, which answers a token made at random and is gone with the run; `running` and `waiting` keep the token and the door, and a run kept there still runs only while
  * its door answers its token (answers). The line is claimed in one step (claim).
  */
 import crypto from 'node:crypto';
@@ -179,10 +179,22 @@ export function lately(host, most) {
   return lines.slice(-most).reverse();
 }
 
-/* Where a door named by `token` listens: a named pipe on Windows, else a socket in the user's temporary folder, or in
- * /tmp when that one's path would be too long for a socket. */
-const doorsAt = (token) => (process.platform === 'win32' ? [`\\\\.\\pipe\\atelier-${token}`]
-  : [path.join(os.tmpdir(), `atelier-${token}.sock`), path.join('/tmp', `atelier-${token}.sock`)]);
+/* The folder a door is made in on a system of sockets: one of its own, made at random under `base`, which only this user
+ * may enter, so no one else can reach the door, take its name or read it; null when none could be made so. */
+function doorFolder(base) {
+  let made;
+  try { made = fs.mkdtempSync(path.join(base, DOOR_FOLDER)); } catch { return null; }
+  const st = fs.lstatSync(made);
+  if (st.isDirectory() && !st.isSymbolicLink() && st.uid === process.getuid() && (st.mode & 0o077) === 0) return made;
+  fs.rmSync(made, { recursive: true, force: true });
+  return null;
+}
+const DOOR_FOLDER = 'atelier-door-', DOOR_SOCKET = 'door.sock';
+
+/* Where this run's door may listen, tried in turn: a named pipe on Windows; else a socket in a folder of its own
+ * (doorFolder) under the user's temporary folder, or under /tmp when that one's path would be too long for a socket. */
+const doorsAt = (token) => (process.platform === 'win32' ? [() => ({ door: `\\\\.\\pipe\\atelier-${token}` })]
+  : [os.tmpdir(), '/tmp'].map((base) => () => { const folder = doorFolder(base); return folder && { door: path.join(folder, DOOR_SOCKET), folder }; }));
 
 const listened = (server, at) => new Promise((ok) => {
   const failed = () => ok(false);
@@ -192,15 +204,19 @@ const listened = (server, at) => new Promise((ok) => {
 
 /**
  * This run's door: → { token, door, close() }, the token made at random, the door answering it to whoever connects and
- * then hanging up (one who hangs up first is no error); it never keeps the process alive, and `close` ends it. Throws when no door could be opened.
+ * then hanging up (one who hangs up first is no error); it never keeps the process alive, and `close` ends it and
+ * removes its folder. Throws when no door could be opened.
  */
 export async function openDoor() {
   const token = crypto.randomBytes(MACHINE_TOKEN_BYTES).toString('hex');
   const server = net.createServer((c) => { c.on('error', () => {}); c.end(token); });
-  for (const door of doorsAt(token)) {
-    if (!(await listened(server, door))) continue;
+  for (const at of doorsAt(token)) {
+    const place = at();
+    if (!place) continue;
+    const gone = () => { if (place.folder) fs.rmSync(place.folder, { recursive: true, force: true }); };
+    if (!(await listened(server, place.door))) { gone(); continue; }
     server.unref();
-    return { token, door, close: () => { server.close(); if (process.platform !== 'win32') fs.rmSync(door, { force: true }); } };
+    return { token, door: place.door, close: () => { server.close(); gone(); } };
   }
   throw new Error('no local door could be opened for this run');
 }
