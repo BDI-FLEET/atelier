@@ -19,8 +19,9 @@
  *
  * Which run holds the line, or waits for it, is read from the run itself, never from a pid nor a clock: each run opens a
  * door (openDoor), a local socket in a folder of its own only its user may enter (a named pipe on Windows) only it
- * listens on, which answers a token made at random and is gone with the run; `running` and `waiting` keep the token and the door, and a run kept there still runs only while
- * its door answers its token (answers). The line is claimed in one step (claim).
+ * listens on, which answers a token made at random and is gone with the run; `running` and `waiting` keep the token and
+ * the door, and a run kept there still runs only while its door answers its token (answers). The line is claimed in one
+ * step (claim).
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
