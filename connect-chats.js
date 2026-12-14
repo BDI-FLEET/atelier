@@ -4,7 +4,7 @@
  * home folder), `projects/<folder>/<id>.jsonl`, each chat's working folder, a title or her first words, when it last
  * changed and its size, read from the start and the end of its file and never handed out as a transcript; only a chat
  * whose working folder is, or is inside, a folder allowed now, both read where they really are on the disk
- * (connect-folders.js placeOnDisk), the one list a question is asked from too. This reader
+ * (connect-folders.js placeOnDisk), and whose id no other project folder names, the one list a question is asked from too. This reader
  * has its own root: the gate of every folder read (connect-folders.js) stays as it is, and a folder ask for `.claude` is
  * still refused. And a question: asked of a one-time copy of one chat listed now, `claude -p --resume <id>
  * --fork-session`, never of the chat itself; with no tool, no MCP server and no prompt; from an empty folder of the
@@ -142,16 +142,19 @@ function leftOut(project, ctx) {
 const givenPlaces = (within, ctx) => within.map((folder) => placeOnDisk(diskPath(folder, ctx.home), ctx.system)).filter((p) => p !== null);
 
 /* Every chat listed now whose working folder is in a folder allowed (`within`), newest first, at most `S.files` read:
- * { id, project, title (as written), at, bytes }. A file read once is kept in `cache` while it is unchanged. */
+ * { id, project, title (as written), at, bytes }. An id named in more than one project folder, by a file, a link or
+ * anything else, is never listed: which of them a resumed copy opens is Claude Code's choice, and the folder is judged
+ * on one. A file read once is kept in `cache` while it is unchanged. */
 function chatsOf(root, ctx, S, cache, within) {
   const places = givenPlaces(within, ctx);
   if (!places.length) return [];
   const home = placeOnDisk(ctx.home, ctx.system) ?? ctx.home;
-  const projects = path.join(root, PROJECTS), found = [], ids = new Set();
+  const projects = path.join(root, PROJECTS), found = [], named = new Map();
   for (const dir of foldersIn(projects)) {
-    for (const name of filesIn(path.join(projects, dir))) {
+    for (const name of namesIn(path.join(projects, dir), () => true)) {
       const id = SESSION_FILE.exec(name)?.[1];
       if (!id || !CHAT_SESSION_ID.test(id)) continue;
+      named.set(id, (named.get(id) ?? 0) + 1);
       const file = path.join(projects, dir, name), st = lstatOrNull(file);
       if (st?.isFile()) found.push({ id, file, st });
     }
@@ -159,17 +162,17 @@ function chatsOf(root, ctx, S, cache, within) {
   found.sort((a, b) => b.st.mtimeMs - a.st.mtimeMs);
   const listed = [];
   for (const { id, file, st } of found.slice(0, S.files)) {
+    if (named.get(id) !== 1) continue;
     const key = `${st.dev} ${st.ino} ${st.mtimeMs} ${st.size}`, kept = cache?.get(file);
     let chat = kept?.key === key ? kept.chat : undefined;
     if (chat === undefined) {
       try { chat = chatOf(file, st, S); } catch { chat = null; }
       cache?.set(file, { key, chat });
     }
-    const place = chat && !ids.has(id) ? placeOnDisk(chat.cwd, ctx.system) : null;
+    const place = chat ? placeOnDisk(chat.cwd, ctx.system) : null;
     if (place === null || !places.some((p) => insideOf(p, place))) continue;
     const project = homeForm(place, home);
     if (project === null || leftOut(project, ctx)) continue;
-    ids.add(id);
     listed.push({ id, project, title: chat.title, at: new Date(st.mtimeMs).toISOString(), bytes: st.size });
   }
   return listed;
