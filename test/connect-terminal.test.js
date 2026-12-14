@@ -407,6 +407,95 @@ test('a folder ticked or typed as connect starts is always allowed as the portal
   } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
+/* Which of `words` the screen shows first, failing within WAIT_MS. */
+const firstShown = (t, words) => within(new Promise((ok) => {
+  const look = () => { const seen = t.flowing(), hit = words.find((w) => seen.includes(w.replace(/\s+/g, ' '))); if (hit) ok(hit); else setTimeout(look, 5) }
+  look()
+}), `the screen showing one of ${JSON.stringify(words)}`)
+
+/* Her chats question answered with Enter where it is still asked, until the setup's closing summary shows. */
+const toTheSummary = async (t) => { if ((await firstShown(t, [TERMINAL_SAYS.chats, TERMINAL_SAYS.gives])) === TERMINAL_SAYS.chats) { t.press(enter); await t.shows(TERMINAL_SAYS.gives) } }
+
+test('Enter on Another folder… opens the line to type one with no tick needed, and the folders ticked above it are given too', async () => {
+  const w = world(), t = fakeTerminal()
+  const { run } = atTerminal(w, t)
+  const answering = (async () => {
+    await t.shows(TERMINAL_SAYS.another)
+    t.press(space, down, down, enter)
+    const next = await firstShown(t, [TERMINAL_SAYS.typed, TERMINAL_SAYS.chats])
+    if (next === TERMINAL_SAYS.typed) { t.press('Documents/invoices/sub', enter); await t.shows('✔ Documents/invoices/sub'); t.press(enter) }
+    await toTheSummary(t)
+    return next
+  })()
+  const l = await run
+  try {
+    assert.equal(await answering, TERMINAL_SAYS.typed, 'Enter on it opens the line to type a folder')
+    const r = await within(l.host.reportWhere((x) => x.allowed.length === 2), 'the report of both folders')
+    assert.deepEqual(allowedOf(r), [['Documents', 'always'], ['Documents/invoices/sub', 'always']], 'the folder ticked above it is kept')
+  } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('the keys under the folder list say what Enter does on Another folder…', async () => {
+  const w = world(), t = fakeTerminal()
+  const { run } = atTerminal(w, t)
+  const answering = (async () => { await t.shows(TERMINAL_SAYS.another); const seen = t.flowing(); t.press(enter); await toTheSummary(t); return seen })()
+  const l = await run
+  try {
+    assert.match(await answering, /Enter when done · Enter on Another folder… [^·]*type/)
+  } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('a first run with nothing ticked says none, asks no yes or no about her chats but says they can be given once a folder is, and its summary says no folder is given and her agent may still ask', async () => {
+  const w = world(), t = fakeTerminal()
+  const { run } = atTerminal(w, t)
+  const answering = (async () => { await t.shows(TERMINAL_SAYS.another); t.press(enter); await toTheSummary(t) })()
+  const l = await run
+  try {
+    await answering
+    const screen = t.text(), closing = screen.slice(screen.lastIndexOf(TERMINAL_SAYS.gives))
+    assert.ok(screen.includes(`✔ ${TERMINAL_SAYS.folders} · none`), screen)
+    assert.equal(screen.includes(TERMINAL_SAYS.chats), false, 'no question whose yes would give nothing')
+    assert.match(screen, /Your Claude chats can be given once a folder is/)
+    assert.match(closing, /No folder is given/)
+    assert.match(closing, /may still ask/)
+    assert.doesNotMatch(screen, /atelier connect (stay|off|forget|again|chats)|--/, 'no sub-verb or flag is named')
+    assert.deepEqual(l.host.lastReport().allowed, [])
+  } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('with her chats open and no folder given, the setup says them open as they are and asks nothing about them', async () => {
+  const w = world(), t = fakeTerminal({ columns: 200 })
+  process.env.XDG_CONFIG_HOME = w.config
+  try {
+    const ui = terminalUi(t.input, t.screen, { env: {}, settleMs: 0 })
+    const chats = { on: () => true, open: () => ({ code: 0 }), lasts: 'background' }
+    const gave = setupAt(ui, { cwd: w.inv })({ ...givingAt({ host: 'http://127.0.0.1:1', person: PERSON, ctx: w.ctx }), chats })
+    await t.answer([[TERMINAL_SAYS.keep, down, enter], [TERMINAL_SAYS.another, enter]])
+    await toTheSummary(t)
+    assert.equal(await gave, true)
+    const screen = t.text()
+    assert.equal(screen.includes(TERMINAL_SAYS.chats), false, 'no question for her chats')
+    const asked = screen.slice(screen.indexOf(`${TERMINAL_SAYS.folders} · none`), screen.lastIndexOf(TERMINAL_SAYS.gives))
+    assert.ok(asked.includes(TERMINAL_SAYS.chatsOpen('background')), asked)
+  } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('a later run\'s summary says her chats read closed because they close each time this computer connects again', async () => {
+  const w = world()
+  const first = fakeTerminal(), one = atTerminal(w, first)
+  const firstAnswers = first.answer([[TERMINAL_SAYS.another, down, space, enter], [TERMINAL_SAYS.chats, enter]])
+  const l = await one.run
+  await firstAnswers
+  await l.stop()
+  const t = fakeTerminal(), two = atTerminal(w, t)
+  const answering = t.answer([[TERMINAL_SAYS.keep, enter]])
+  const again = await two.run
+  try {
+    await answering
+    assert.match(t.flowing(), /Your Claude chats: closed\. They close each time this computer connects again\./)
+  } finally { await again.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
 test('a folder typed that no press allows, that is not there, or that names no folder is refused with its reason, and nothing is given', async () => {
   const w = world(), t = fakeTerminal()
   const { run } = atTerminal(w, t)
