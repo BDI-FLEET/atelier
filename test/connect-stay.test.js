@@ -9,6 +9,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { stayOn, stayOff, stayState, stayStart, stayPlan, stayName, backgroundEnd, backgroundSay, backgroundLog, stableNode, STAY_SAYS } from '../connect-stay.js'
 import { STAY_THROTTLE_S } from '../limits.js'
+import * as limits from '../limits.js'
 
 const HOST = 'https://portal.example.com'
 const MAC_NODE = '/opt/node/bin/node', MAC_CLI = '/opt/lib/node_modules/atelier/cli.js'
@@ -336,5 +337,70 @@ test('the node a machine stays connected with is the one on PATH that leads to t
     assert.equal(stableNode(running, [w.home, stable].join(path.delimiter)), path.join(stable, 'node'))
     assert.equal(stableNode(running, path.dirname(w.node)), running, 'a node on PATH that is another program is not taken')
     assert.equal(stableNode(running, ''), running)
+  } finally { w.done() }
+})
+
+/* The variable the installer's launcher names itself in, read from limits.js. */
+const LAUNCHER = limits.LAUNCHER_VARIABLE
+const shQuoted = (p) => `'${p.replaceAll("'", "'\\''")}'`
+const xmlText = (p) => p.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')
+/* A launcher as the installer writes one, in a folder of its own: its own whole path in the program's variable, then a
+ * node and `cli`, each a word of sh between single quotes; → its path. */
+function launcherIn(w, { cli = w.cli, dir = path.join(w.top, "a launcher's place", 'bin') } = {}) {
+  fs.mkdirSync(dir, { recursive: true, mode: 0o755 })
+  const file = path.join(dir, 'atelier')
+  fs.writeFileSync(file, `#!/bin/sh\n${LAUNCHER}=${shQuoted(file)}\nexport ${LAUNCHER}\nexec ${shQuoted(w.node)} ${shQuoted(cli)} "$@"\n`, { mode: 0o755 })
+  return file
+}
+const throughLauncher = (w, launcher, o = {}) => mac(w, { uid: process.getuid(), env: { ...mac(w).env, [LAUNCHER]: launcher }, ...o })
+
+test('started through the installer\'s launcher, which names itself in the program\'s own variable, staying connected runs that launcher alone, no node and no path of the program, so an update keeps it', async () => {
+  const w = world()
+  try {
+    const launcher = launcherIn(w), o = throughLauncher(w, launcher)
+    const plan = stayPlan(o)
+    assert.deepEqual(plan.program, [launcher, 'connect', 'background', '--host', HOST])
+    assert.ok(plan.text.includes(`<key>ProgramArguments</key>\n\t<array>\n\t\t<string>${xmlText(launcher)}</string>\n\t\t<string>connect</string>`), plan.text)
+    assert.equal(plan.text.includes(w.node) || plan.text.includes(w.cli), false, 'neither node nor the program\'s own path')
+    assert.equal(plan.text.includes(LAUNCHER), false, 'the variable is the launcher\'s to set, never carried')
+    await stayOn(o, runner(unloads))
+    assert.deepEqual(await stayState(o, runner()), { on: true, said: STAY_SAYS.on('portal.example.com') })
+    assert.deepEqual(await stayState(mac(w, { uid: process.getuid() }), runner()), { on: true, said: STAY_SAYS.other }, 'asked by this copy started without its launcher')
+    fs.rmSync(launcher)
+    assert.deepEqual(await stayState(o, runner()), { on: true, said: STAY_SAYS.gone }, 'the launcher gone, as after an uninstall, is said at the next status and setup')
+  } finally { w.done() }
+})
+
+test('the launcher in the program\'s variable is taken only as a whole path to a plain file of this user, which only it may change in a folder only it may change and which names this very copy\'s cli.js, else the paths as before', () => {
+  const w = world()
+  try {
+    const before = [w.node, w.cli, 'connect', 'background', '--host', HOST]
+    const launcher = launcherIn(w), programOf = (o) => stayPlan(o).program
+    fs.symlinkSync(path.join(w.top, 'lib'), path.join(w.top, 'lib-by-another-name'))
+    const named = launcherIn(w, { cli: path.join(w.top, 'lib-by-another-name', 'cli.js'), dir: path.join(w.top, 'named', 'bin') })
+    assert.deepEqual(programOf(throughLauncher(w, named)), [named, 'connect', 'background', '--host', HOST], 'cli.js named by another path to the same file')
+    fs.symlinkSync(launcher, path.join(w.top, 'link-to-launcher'))
+    const other = path.join(w.top, 'other', 'cli.js')
+    fs.mkdirSync(path.dirname(other))
+    fs.writeFileSync(other, '')
+    const otherCopy = launcherIn(w, { cli: other, dir: path.join(w.top, 'other-copy', 'bin') })
+    for (const [why, o] of [
+      ['no variable', mac(w, { uid: process.getuid() })],
+      ['a path that is not whole', throughLauncher(w, 'atelier')],
+      ['a link to the launcher', throughLauncher(w, path.join(w.top, 'link-to-launcher'))],
+      ['a launcher of another copy, as its variable passed on to this one', throughLauncher(w, otherCopy)],
+      ['a launcher of another user', throughLauncher(w, launcher, { uid: process.getuid() + 1 })],
+      ['nothing there', throughLauncher(w, path.join(w.top, 'none'))],
+    ]) assert.deepEqual(programOf(o), before, why)
+    for (const [why, change, undo] of [
+      ['a launcher others may change', () => fs.chmodSync(launcher, 0o775), () => fs.chmodSync(launcher, 0o755)],
+      ['a launcher it may not run', () => fs.chmodSync(launcher, 0o644), () => fs.chmodSync(launcher, 0o755)],
+      ['in a folder others may change', () => fs.chmodSync(path.dirname(launcher), 0o777), () => fs.chmodSync(path.dirname(launcher), 0o755)],
+      ['below a folder others may change', () => fs.chmodSync(path.dirname(path.dirname(launcher)), 0o777), () => fs.chmodSync(path.dirname(path.dirname(launcher)), 0o755)],
+    ]) {
+      change()
+      try { assert.deepEqual(programOf(throughLauncher(w, launcher)), before, why) } finally { undo() }
+    }
+    assert.deepEqual(programOf(throughLauncher(w, launcher)), [launcher, 'connect', 'background', '--host', HOST], 'the launcher as the installer leaves it')
   } finally { w.done() }
 })
