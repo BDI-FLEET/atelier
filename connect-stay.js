@@ -2,9 +2,10 @@
  * quietly, for that user alone and never with an administrator's rights, one for each host.
  *
  *   macOS    a LaunchAgent of the user, ~/Library/LaunchAgents/atelier.connect.<host>.plist, loaded into her own GUI
- *            session with launchctl bootstrap gui/<uid> (bootout to unload, print to read)
+ *            session with launchctl bootstrap gui/<uid> (bootout to unload, print to read, kickstart to start it now)
  *   Windows  a task of the user at her logon, Atelier connect <host>, registered from a task file of its own with
- *            schtasks /Create /XML, run with her own rights while she is logged on (/Query to read, /End and /Delete)
+ *            schtasks /Create /XML, run with her own rights while she is logged on (/Query to read, /Run to start it
+ *            now, /End and /Delete)
  *
  * Each runs `<node> <cli.js> connect background --host <host>`, every path whole, so neither leans on the PATH of a
  * session the system starts. On macOS the PATH she had, her own state folder (XDG_CONFIG_HOME) and her Claude Code
@@ -15,8 +16,10 @@
  * only the person mends: off or Disconnect, signed out, the system's key changed, another line of her sign-in, a host
  * that takes no machine. The background run ends with 0 after each of them (backgroundEnd), its why in its log, and
  * neither system starts it again: macOS keeps it alive only after a crash of the program itself (KeepAlive Crashed, no
- * oftener than STAY_THROTTLE_S), Windows not at all; an exit, whatever its code, is never a reason, so a program gone
- * after an uninstall is not started over and over. The next log in starts it once more.
+ * oftener than STAY_THROTTLE_S), a crash being an end by a signal such as SIGSEGV, never an error of the program that ends
+ * it with a code; Windows not at all. An exit, whatever its code, is never a reason, so a program gone after an
+ * uninstall is not started over and over. The next log in starts it once more, and so does stayStart once she mended
+ * what ended it.
  *
  * Its lines go to a log of its own in Atelier's state folder, background-<host>.log, readable by the user alone, moved
  * aside past STAY_LOG_BYTES, never to the system's own output files, which no one bounds.
@@ -169,7 +172,7 @@ const utf16 = (text) => Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(te
 /**
  * What staying connected is on `o.system`, or { why } when it cannot be set up: `o` = { system, host, home, node, cli,
  * env, stateDir, uid? }, `node` and `cli` whole paths, `uid` the user's on macOS. → { name, file, text, program, on, off,
- * state } where `on`, `off` and `state` are the system's calls, each [cmd, args].
+ * state, start } where `on`, `off`, `state` and `start` are the system's calls, each [cmd, args].
  */
 export function stayPlan(o) {
   if (!STAY_SYSTEMS.includes(o.system)) return { why: STAY_SAYS.system };
@@ -188,6 +191,7 @@ export function stayPlan(o) {
       on: [[LAUNCHCTL, ['bootout', service]], [LAUNCHCTL, ['enable', service]], [LAUNCHCTL, ['bootstrap', `gui/${o.uid}`, file]]],
       off: [[LAUNCHCTL, ['bootout', service]]],
       state: [LAUNCHCTL, ['print', service]],
+      start: [LAUNCHCTL, ['kickstart', service]],
     };
   }
   if (!env.USERDOMAIN || !env.USERNAME) return { why: STAY_SAYS.noUser };
@@ -199,6 +203,7 @@ export function stayPlan(o) {
     on: [[schtasks, ['/Create', '/TN', task, '/XML', file, '/F']]],
     off: [[schtasks, ['/End', '/TN', task]], [schtasks, ['/Delete', '/TN', task, '/F']]],
     state: [schtasks, ['/Query', '/TN', task]],
+    start: [schtasks, ['/Run', '/TN', task]],
   };
 }
 
@@ -249,7 +254,7 @@ function programIn(text) {
 }
 
 /* Whether this computer stays connected for `o`, read and nothing changed: → { on, said } or { why }. On macOS also
- * whether it is loaded now, whether the file starts programs that are still there, and whether it is this copy's. */
+ * whether it is loaded now, whether the file starts programs that are still there, and whether they are this copy's. */
 export async function stayState(o, r = {}) {
   const run = r.run ?? systemRun, plan = stayPlan(o);
   if (plan.why) return { why: plan.why };
@@ -261,7 +266,7 @@ export async function stayState(o, r = {}) {
   try { text = fs.readFileSync(plan.file, 'utf8'); } catch { return { on: false, said: STAY_SAYS.notOn }; }
   const [node, cli] = programIn(text);
   if (![node, cli].every((p) => p && fs.existsSync(p))) return { on: true, said: STAY_SAYS.gone };
-  if (text !== plan.text) return { on: true, said: STAY_SAYS.other };
+  if (node !== o.node || cli !== o.cli) return { on: true, said: STAY_SAYS.other };
   const { code } = await run(...plan.state);
   return { on: true, said: code === 0 ? STAY_SAYS.on(plan.name) : STAY_SAYS.nextLogIn };
 }
@@ -293,4 +298,12 @@ export function stableNode(running, PATH) {
     try { if (fs.realpathSync(named) === real) return named; } catch {}
   }
   return running;
+}
+
+/* The background started now for `o` by the system, once she mended what ended it (signed in again): nothing when this
+ * computer is not set to stay connected. → { started }. */
+export async function stayStart(o, r = {}) {
+  const run = r.run ?? systemRun, plan = stayPlan(o);
+  if (plan.why || (o.system === 'darwin' && !fs.existsSync(plan.file))) return { started: false };
+  return { started: (await run(...plan.start)).code === 0 };
 }

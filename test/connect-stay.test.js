@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { stayOn, stayOff, stayState, stayPlan, stayName, backgroundEnd, backgroundSay, backgroundLog, stableNode, STAY_SAYS } from '../connect-stay.js'
+import { stayOn, stayOff, stayState, stayStart, stayPlan, stayName, backgroundEnd, backgroundSay, backgroundLog, stableNode, STAY_SAYS } from '../connect-stay.js'
 import { STAY_THROTTLE_S } from '../limits.js'
 
 const HOST = 'https://portal.example.com'
@@ -125,6 +125,7 @@ test('the state on macOS reads the file and the user\'s session and changes noth
     assert.deepEqual(r.said(), [['/bin/launchctl', 'print', `gui/501/${LABEL}`]])
     assert.deepEqual(filesUnder(w.home).map((f) => [f, fs.readFileSync(f, 'utf8')]), before, 'nothing changed')
     assert.deepEqual(await stayState(mac(w), runner(() => 113)), { on: true, said: STAY_SAYS.nextLogIn })
+    assert.deepEqual(await stayState(mac(w, { env: { PATH: '/usr/bin' } }), runner()), { on: true, said: STAY_SAYS.on('portal.example.com') }, 'asked from a shell with another PATH, the same program')
     assert.deepEqual(await stayState(mac(w, { cli: path.join(w.top, 'other', 'cli.js') }), runner()), { on: true, said: STAY_SAYS.other }, 'another copy of atelier than the one asking')
     fs.rmSync(w.node)
     assert.deepEqual(await stayState(mac(w), runner()), { on: true, said: STAY_SAYS.gone }, 'node moved or updated away')
@@ -206,6 +207,22 @@ test('on Windows staying off ends the task\'s run and deletes the task, and the 
   } finally { w.done() }
 })
 
+test('once she mended an end, the background is started again at once by the system, on its own name, and a computer not set to stay connected starts nothing', async () => {
+  const w = world()
+  try {
+    const r = runner()
+    assert.deepEqual(await stayStart(mac(w), r), { started: false })
+    assert.deepEqual(r.calls, [], 'no file, no call')
+    await stayOn(mac(w), runner())
+    assert.deepEqual(await stayStart(mac(w), r), { started: true })
+    assert.deepEqual(r.said(), [['/bin/launchctl', 'kickstart', `gui/501/${LABEL}`]])
+    const q = runner()
+    assert.deepEqual(await stayStart(win(w), q), { started: true })
+    assert.deepEqual(q.said(), [['C:\\Windows\\System32\\schtasks.exe', '/Run', '/TN', 'Atelier connect portal.example.com']])
+    assert.deepEqual(await stayStart(win(w), runner(() => 1)), { started: false })
+  } finally { w.done() }
+})
+
 test('a path with spaces, quotes or markup reaches the plist and the task as text, never as markup or as a second argument', async () => {
   const w = world()
   try {
@@ -242,7 +259,7 @@ test('staying on refuses a copy of atelier that would be gone, a host that is no
   } finally { w.done() }
 })
 
-test('every end the line meets in the background is final, so neither system starts it again, and only a crash of the program itself is started again by macOS', () => {
+test('every end the line meets in the background is final, so neither system starts it again, and macOS starts it again only after the program was ended by a crash signal, never after an exit code', () => {
   for (const result of [{ code: 0 }, { code: 1, why: 'another atelier connect signed in as you opened its line in place of this one: this one ends' }, { code: 3, why: 'your sign-in ended' }, { code: 1, why: 'the system\'s key changed' }])
     assert.deepEqual(backgroundEnd(result), { exit: 0, why: result.why ?? null }, JSON.stringify(result))
   const w = world()
