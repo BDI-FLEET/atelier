@@ -63,7 +63,8 @@ test('a request answered at the terminal goes up as her press of that kind, so D
         assert.ok(screen.includes(words), words)
       t.press(...keys, enter)
       assert.deepEqual(await l.host.nextOp(had), { op: opOf(idOf(c)), machine: NAME }, 'the op the portal\'s button sends, on her own computer')
-      const r = await l.host.reportWhere((x) => !x.asks.some((a) => a.id === idOf(c)) && x.lately[0]?.did === (allowed.length ? 'allowed' : 'declined'))
+      const r = await within(l.host.reportWhere((x) => !x.asks.some((a) => a.id === idOf(c)) && x.lately[0]?.did === (allowed.length ? 'allowed' : 'declined')
+        && JSON.stringify(allowedOf(x)) === JSON.stringify(allowed)), 'the report of her answer')
       assert.deepEqual(allowedOf(r), allowed)
       assert.equal(l.said.at(-1), said)
     }
@@ -242,9 +243,9 @@ test('Enter alone at once gives nothing and connects as before, with her Claude 
 })
 
 test('her Claude chats opened as connect starts are said open in the hello and the report, which her computer and her page go by', async () => {
-  const w = world(), t = fakeTerminal()
+  const w = world(), t = fakeTerminal({ columns: 200 })
   const { run } = atTerminal(w, t)
-  const answering = t.answer([[TERMINAL_SAYS.another, enter], [TERMINAL_SAYS.chats, down, enter]])
+  const answering = t.answer([[TERMINAL_SAYS.another, enter], [TERMINAL_SAYS.chatsWhat, down, enter]])
   const l = await run
   try {
     await answering
@@ -252,7 +253,7 @@ test('her Claude chats opened as connect starts are said open in the hello and t
     assert.equal((await l.host.reportWhere((r) => r.chats?.on === true)).chats.on, true)
     assert.ok(Array.isArray((await l.host.send({ chats: {} })).sessions), 'her chats are listed')
     const screen = t.text()
-    for (const words of [TERMINAL_SAYS.chatsWhat, 'No', 'Yes, until atelier connect ends', `✔ ${TERMINAL_SAYS.chatsOpen}`]) assert.ok(screen.includes(words), words)
+    for (const words of [`${TERMINAL_SAYS.chats} · Yes, until atelier connect ends`, `✔ ${TERMINAL_SAYS.chatsOpen}`]) assert.ok(screen.includes(words), words)
   } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
@@ -311,7 +312,7 @@ test('Ctrl-C during the setup gives nothing of what was chosen, ends the run, an
 test('atelier connect with no terminal asks nothing as it starts or at a request, reads nothing typed, and points to the Profile page', { skip: !MACHINE_SYSTEMS.includes(process.platform) }, async () => {
   const w = world()
   const host = await machineHost({ key: OURS_PEM })
-  const env = { ...process.env, XDG_CONFIG_HOME: w.config, ATELIER_HOST: '', CLAUDE_CONFIG_DIR: w.root, PATH: w.bin, HOME: w.home }
+  const env = { ...process.env, XDG_CONFIG_HOME: w.config, ATELIER_HOST: '', CLAUDE_CONFIG_DIR: w.root, PATH: w.bin }
   fs.mkdirSync(path.join(w.config, 'atelier'), { recursive: true })
   fs.writeFileSync(path.join(w.config, 'atelier', 'credentials'), JSON.stringify({ [host.url]: { session: SESSION, expires: '2027-01-11T10:00:00.000Z', person: { id: PERSON, name: 'Ana' } } }), { mode: 0o600 })
   const run = spawn(process.execPath, [CLI, 'connect', '--host', host.url], { env, stdio: ['pipe', 'pipe', 'pipe'] })
@@ -323,9 +324,9 @@ test('atelier connect with no terminal asks nothing as it starts or at a request
     await host.open()
     host.join()
     await host.send({ joined: { agent: 'Bayard', pageEntries: 50, folderEntries: 1000 } })
-    assert.deepEqual(await host.send({ ask: { id: idOf('7'), folder: FOLDER, why: 'to copy your invoices into the project Halden' } }), { n: 2, ok: true })
+    assert.deepEqual(await host.send({ ask: { id: idOf('7'), folder: w.inv, why: 'to copy your invoices into the project Halden' } }), { n: 2, ok: true })
     for (let i = 0; !out.includes('asks to read') && i < 250; i++) await new Promise((r) => setTimeout(r, 20))
-    assert.match(out, new RegExp(LINE_SAYS.asked('Bayard', FOLDER).replace(/[.]/g, '\\.')))
+    assert.ok(out.includes(LINE_SAYS.asked('Bayard', w.inv)), out)
     assert.deepEqual(host.ops, [], 'nothing answered')
     assert.deepEqual(host.lastReport().allowed, [], 'nothing given')
     assert.equal(out.includes(TERMINAL_SAYS.heading), false, 'no setup')

@@ -11,10 +11,13 @@
  *   atelier connect forget <folder> [--host <url>]  a folder allowed is allowed no more
  *   atelier connect chats off [--host <url>]        your Claude chats here closed to your agent at once
  *
- * Connecting allows nothing: your agent may ask to read one folder, and you answer on your Profile page, under
- * Connected devices. Only a folder you allowed is read, only to read; nothing on this machine is changed. Your Claude
- * chats here are listed and a copy of one asked only while you switched them on there, and never past this run. The
- * line, its checks and what is kept are connect-line.js, connect-folders.js, connect-chats.js and connect-state.js.
+ * Connecting allows nothing by itself. At a terminal it first says what this computer gives your agent and lets you
+ * change it: folders to read, and your Claude chats for this run (connect-terminal.js). Your agent may also ask to read
+ * one folder: at a terminal you answer there or on your Profile page, under Connected devices, whichever comes first;
+ * with no terminal only there, and nothing typed is read. Only a folder you allowed is read, only to read; nothing on
+ * this machine is changed. Your Claude chats here are listed and a copy of one asked only while you switched them on, and
+ * never past this run. The line, its checks and what is kept are connect-line.js, connect-folders.js, connect-chats.js
+ * and connect-state.js.
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -22,9 +25,11 @@ import { failer, hostOf, sessionAt, machineName, inSandbox } from './ops.js';
 import { NO_LOGIN_IN_SANDBOX, localTime } from './session.js';
 import { readArgs, helpOf, HOST } from './args.js';
 import { holdLine, keyConfirmedAt, LINE_SAYS } from './connect-line.js';
+import { setupAt, requestsAt } from './connect-terminal.js';
+import { terminalUi } from './terminal-select.js';
 import { claudeRoot } from './connect-chats.js';
 import { atTerminal } from './value-in.js';
-import { readState, changeEntry, allowedNow, chatsAt, chatsClosed, lately, logLine, alive } from './connect-state.js';
+import { readState, changeEntry, allowedNow, allowedOut, chatsAt, chatsClosed, lately, logLine, alive } from './connect-state.js';
 import { folderPath, notAFolder } from './machine.js';
 import { MACHINE_STATUS_LINES, MACHINE_OFF_WAIT_MS, MACHINE_WATCH_MS } from './limits.js';
 
@@ -42,8 +47,12 @@ if (inSandbox()) fail(NO_LOGIN_IN_SANDBOX, 1);
 const host = hostOf(opts.host, fail);
 if (sub === 'again' && !atTerminal(process.stdin, process.stdout)) fail(LINE_SAYS.keyAtTerminal, 1);
 
+const ac = new AbortController();
+/* The person at this terminal, asked there only when its input and its output are both a terminal: else nothing is read. */
+const ui = atTerminal(process.stdin, process.stdout) ? terminalUi(process.stdin, process.stdout, { interrupted: () => ac.abort() }) : null;
+
 /* What the machine says where it runs: the time, then the words. */
-const say = (text) => console.log(`  ${localTime(new Date().toISOString())} · ${text}`);
+const say = (text) => (ui ? ui.print : console.log)(`  ${localTime(new Date().toISOString())} · ${text}`);
 
 /* The run holding the line here for this host, or null. */
 const runningHere = () => { const r = readState()[host]?.running; return r && alive(r.pid) ? r : null; };
@@ -52,11 +61,7 @@ if (sub === 'forget') {
   if (words.length !== 1) fail(`forget takes the folder\n\n${helpOf(SPEC)}`);
   const folder = folderPath(words[0]);
   if (folder === null) fail(notAFolder(words[0]));
-  const gone = changeEntry(host, (e) => {
-    const was = (e.allowed ?? []).some((a) => a.folder === folder);
-    e.allowed = (e.allowed ?? []).filter((a) => a.folder !== folder);
-    return was;
-  });
+  const gone = changeEntry(host, (e) => allowedOut(e, (a) => a.folder === folder).length > 0);
   if (gone) logLine(host, 'removed', folder, new Date().toISOString());
   console.log(`\n  ${gone ? LINE_SAYS.removed(folder) : `${folder} was not allowed.`}\n`);
   process.exit(0);
@@ -101,13 +106,13 @@ if (sub === 'off') {
 
 const entry = sessionAt(host, fail);
 if (runningHere()) fail(`atelier connect runs already here for ${host}`, 1);
-const ac = new AbortController();
 for (const sig of ['SIGINT', 'SIGTERM']) process.once(sig, () => ac.abort());
 const home = fs.realpathSync(os.userInfo().homedir);
 const result = await holdLine({
   host, session: entry.session, expires: entry.expires, person: entry.person?.id, name: machineName().replace(/\.local$/, ''),
   system: process.platform, home, say, signal: ac.signal, chats: { root: claudeRoot(process.env, home), env: process.env },
   confirmKey: sub === 'again' ? keyConfirmedAt(process.stdin, process.stdout) : undefined,
+  ...(ui ? { give: setupAt(ui, { cwd: process.cwd() }), asks: requestsAt(ui) } : {}),
 });
 if (result.why) fail(result.why, result.code);
 say(LINE_SAYS.disconnected);

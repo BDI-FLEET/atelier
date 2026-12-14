@@ -22,6 +22,7 @@ export const FOLDER_SAYS = Object.freeze({
   notListed: (file) => `${file} is not a file of this copy`,
   tooMany: (folder, most) => `${folder} holds more than ${most} files: ask for a folder inside it`,
   notPlain: (file) => `${file} is not a plain file`,
+  unreadable: (folder) => `this machine could not read ${folder}`,
 });
 
 const DISK_START = /^[A-Za-z]:\//;
@@ -61,6 +62,21 @@ export function askedFolder(asked, ctx) {
   if (!real || !fs.statSync(real).isDirectory()) return { refused: FOLDER_SAYS.notThere(folder) };
   const again = neverOnDisk(real, folder, ctx);
   return again ? { refused: again } : { folder, real };
+}
+
+/**
+ * A folder she gives at a terminal on this machine, as she typed it: named from the home folder when it lies inside it,
+ * as her agent names it, then checked as an ask's folder is (askedFolder) and opened once to be sure it can be read.
+ * `ctx` = { system, home }. → { folder, real } or { refused }.
+ */
+export function givenFolder(typed, ctx) {
+  const form = folderPath(typed), home = folderPath(ctx.home);
+  if (form === null) return { refused: notAFolder(String(typed)) };
+  const named = home && form === home ? '~' : home && form.startsWith(`${home}/`) ? form.slice(home.length + 1) : form;
+  const f = askedFolder(named, ctx);
+  if (f.refused) return f;
+  try { fs.opendirSync(f.real).closeSync(); } catch { return { refused: FOLDER_SAYS.unreadable(f.folder) }; }
+  return f;
 }
 
 /**

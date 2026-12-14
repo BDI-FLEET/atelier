@@ -70,6 +70,19 @@ export function allowedNow(host, person, now) {
   return e.allowed.filter((a) => a && typeof a.folder === 'string' && (a.kind === 'always' || (a.kind === 'once' && a.until > now)));
 }
 
+/* `allowance` ({ folder, kind, at, ask?, until? }) allowed in `entry`, in place of any earlier allowance of its folder. */
+export function allowIn(entry, allowance) {
+  entry.allowed = (entry.allowed ?? []).filter((x) => x.folder !== allowance.folder);
+  entry.allowed.push(allowance);
+}
+
+/* The allowances of `entry` that `out` holds true of, taken out of it: answers them. */
+export function allowedOut(entry, out) {
+  const gone = (entry.allowed ?? []).filter(out);
+  entry.allowed = (entry.allowed ?? []).filter((x) => !gone.includes(x));
+  return gone;
+}
+
 /* Her Claude chats at a host for `person`: { on, at }, closed for anyone else and when nothing is kept. */
 export function chatsAt(host, person) {
   const e = readState()[host];
@@ -82,6 +95,9 @@ export function chatsClosed(entry, at) {
   if (was || !entry.chats) entry.chats = { on: false, at: was ? at : null };
   return was;
 }
+
+/* Her Claude chats opened in `entry` at `at`. */
+export const chatsOpened = (entry, at) => { entry.chats = { on: true, at }; };
 
 /* One line of the log: what was done, on which folder (null: what was refused named none; none for DID_WITHOUT_FOLDER), and why when it was refused. */
 export function logLine(host, did, folder, at, why) {
