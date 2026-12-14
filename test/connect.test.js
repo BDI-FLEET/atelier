@@ -115,6 +115,18 @@ test('a folder named through macOS\'s data volume, as asked, typed, offered, thr
   } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
+test('a name kept on the disk in another Unicode form than the agent writes it is the same name, so reading where a path really is never refuses it as outside', () => {
+  const w = world()
+  try {
+    fs.mkdirSync(path.join(w.inv, 'Cafe\u0301'))
+    fs.writeFileSync(path.join(w.inv, 'Cafe\u0301', 'menu.pdf'), 'menu')
+    const r = reach(`${FOLDER}/Caf\u00e9/menu.pdf`, [FOLDER], w.ctx)
+    assert.equal(r.refused, undefined, r.refused)
+    assert.equal(r.stat.size, 4)
+    assert.equal(reach(`${FOLDER}/Cafe\u0301`, [FOLDER], w.ctx).refused, undefined, 'and as the disk keeps it')
+  } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
 test('a copy lists only plain files and gives bytes only of a file it listed, and a file turned into a link after the list is refused', async () => {
   const w = world()
   try {
