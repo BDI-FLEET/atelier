@@ -8,6 +8,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
 import { ROOT, read } from './ours.js'
 import { CONNECT_VERBS, connectFiles, packConnect } from '../connect-package.js'
@@ -27,6 +28,31 @@ test('the connect-only package holds exactly the files esbuild reaches from logi
     write: false, outdir: SCRATCH, metafile: true, logLevel: 'silent',
   })
   assert.deepEqual(connectFiles(ROOT), ['cli.js', ...Object.keys(metafile.inputs)].sort())
+})
+
+/* A tree of its own to pack, beside the real one: ours copied, and ws's folder copied so a test may change it. */
+function treeOf(name) {
+  const root = path.join(SCRATCH, name)
+  for (const f of [...connectFiles(ROOT), 'package.json', 'LICENSE']) fs.cpSync(path.join(ROOT, f), path.join(root, f))
+  fs.cpSync(path.dirname(fileURLToPath(import.meta.resolve('ws/package.json'))), path.join(root, 'node_modules', 'ws'), { recursive: true, dereference: true })
+  fs.mkdirSync(path.join(root, 'out'))
+  return root
+}
+
+test('the ws files the package carries are its own list: a file of ws\'s folder on no list, an entry that is not a file, or a listed file missing stops the pack, naming it', () => {
+  const whole = treeOf('whole')
+  const listed = execFileSync('tar', ['-tzf', packConnect(whole, path.join(whole, 'out'))], { encoding: 'utf8' }).trim().split('\n').filter((f) => f.startsWith('package/node_modules/ws/'))
+  assert.ok(listed.includes('package/node_modules/ws/lib/websocket.js') && !listed.includes('package/node_modules/ws/README.md'), listed.join('\n'))
+  const extra = treeOf('extra')
+  fs.writeFileSync(path.join(extra, 'node_modules', 'ws', 'lib', 'planted.js'), 'export {}\n')
+  assert.throws(() => packConnect(extra, path.join(extra, 'out')), /lib\/planted\.js/, 'a file the list does not name stops the pack')
+  const linked = treeOf('linked')
+  fs.symlinkSync('index.js', path.join(linked, 'node_modules', 'ws', 'other.js'))
+  assert.throws(() => packConnect(linked, path.join(linked, 'out')), /other\.js/, 'an entry that is not a file stops the pack')
+  const short = treeOf('short')
+  fs.unlinkSync(path.join(short, 'node_modules', 'ws', 'lib', 'sender.js'))
+  assert.throws(() => packConnect(short, path.join(short, 'out')), /lib\/sender\.js/, 'a listed file missing stops the pack')
+  for (const tree of [extra, linked, short]) assert.deepEqual(fs.readdirSync(path.join(tree, 'out')), [], 'and makes none')
 })
 
 const DEST = path.join(SCRATCH, 'made')
