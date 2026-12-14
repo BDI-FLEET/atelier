@@ -286,6 +286,19 @@ test('a folder the system keeps closed is still asked, and found closed only onc
   } finally { fs.chmodSync(w.inv, 0o755); await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
+test('a folder gone between her agent\'s ask and her allow is said to her agent as not there and to her as one this machine could not read', async () => {
+  const w = world()
+  const l = await line(w)
+  try {
+    assert.deepEqual(await asked(l.host), { n: 2, ok: true })
+    fs.rmSync(w.inv, { recursive: true, force: true })
+    assert.deepEqual(await l.host.send({ word: FIXTURE.order }), { n: 3, ok: true })
+    assert.equal((await l.host.send({ look: FOLDER })).refused, FOLDER_SAYS.notThere(FOLDER), 'her agent\'s look')
+    assert.equal((await l.host.send({ copy: FOLDER, list: true })).refused, FOLDER_SAYS.notThere(FOLDER), 'and its copy')
+    assert.ok(l.said.includes(LINE_SAYS.unreadable(FOLDER)), `said where she reads what the line does: ${l.said.join(' | ')}`)
+  } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
 test('nothing is read before her allowance, a folder allowed once is read until its computer says the ask is over, and never past the machine\'s own limit', async () => {
   const w = world()
   const l = await line(w, { settings: { onceMs: 60_000 } })
