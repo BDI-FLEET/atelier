@@ -2,8 +2,10 @@
  *
  * The CLI cannot import the core, so this file carries its copy of what the core's contract/machine.ts and
  * contract/stamp.ts say a machine reads: a folder's one form and its digest, the places no press allows, the kinds of
- * file never copied, the shapes of the ids, and the stamp's signed bytes. test/machine.test.js holds each copy to the
- * contract's values. Then the one check a machine makes on her word (checkWord) before it obeys an allowance.
+ * file never copied, the shapes of the ids, the stamp's signed bytes, what a machine can do beyond folders, the shape of
+ * a Claude Code chat's id, and the shapes of a secret hidden from what leaves it. test/machine.test.js holds each copy to
+ * the contract's values. Then the checks a machine makes on her word before it obeys it: an allowance (checkWord), and
+ * her switch for her Claude chats (checkChats).
  *
  * Kept free of packages (node builtins and limits.js).
  */
@@ -18,7 +20,34 @@ export const newMachineId = () => `mc-${crypto.randomBytes(MACHINE_ID_BYTES).toS
 
 export const ALLOW_KINDS = Object.freeze(['once', 'always']);
 export const MACHINE_SYSTEMS = Object.freeze(['darwin', 'win32']);
-export const MACHINE_DIDS = Object.freeze(['asked', 'allowed', 'declined', 'removed', 'looked', 'copied', 'refused']);
+export const MACHINE_DIDS = Object.freeze(['asked', 'allowed', 'declined', 'removed', 'looked', 'copied', 'refused', 'chats-listed', 'chat-asked']);
+/* What a machine can do beyond folders, said in its hello: list her Claude Code chats and ask one a question. */
+export const MACHINE_CANS = Object.freeze(['chats']);
+/* A Claude Code chat by its session id: a UUID, as Claude Code writes it. */
+export const CHAT_SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/* The shapes of a secret in words that leave the machine, each a regular expression's source: a prefixed key (sk-, a
+ * GitHub token, a Slack token, an AWS key id), a JSON web token's three parts, a private key's block, a NAME=value whose
+ * name holds KEY, TOKEN, SECRET or PASSWORD, and an address holding a password. */
+export const SECRET_SHAPES = Object.freeze([
+  '\\bsk-[A-Za-z0-9_-]{16,}',
+  '\\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})',
+  '\\bxox[abprs]-[A-Za-z0-9-]{10,}',
+  '\\bAKIA[0-9A-Z]{16}\\b',
+  '\\beyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}',
+  '-----BEGIN [A-Z ]*PRIVATE KEY-----[\\s\\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)',
+  '\\b[A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD)[A-Z0-9_]*\\s*=\\s*\\S+',
+  '\\b[a-z][a-z0-9+.-]*://[^\\s:/@]+:[^\\s@/]+@\\S*',
+]);
+/* What stands where a secret was hidden. */
+export const HIDDEN_SAID = '[hidden: it looked like a key]';
+const SECRETS = new RegExp(SECRET_SHAPES.map((s) => `(?:${s})`).join('|'), 'g');
+/* Words with every match of a secret's shape hidden: → { text, hidden }, `hidden` how many were. */
+export function hideSecrets(text) {
+  let hidden = 0;
+  const out = String(text ?? '').replace(SECRETS, () => { hidden++; return HIDDEN_SAID; });
+  return { text: out, hidden };
+}
 
 /* A character a screen hides or reorders: a control character, a soft hyphen, a direction mark, embedding or isolate, a zero-width one, a line or paragraph separator. */
 const UNSEEN = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/u;
@@ -119,6 +148,7 @@ export const WORD_SAYS = Object.freeze({
   unsigned: 'the stamp does not check',
   otherBody: 'the stamp is for another order',
   notAnAllow: 'that order is not an allowance',
+  notChats: 'that order does not switch her Claude chats on',
   otherPerson: 'that order was asked by someone other than the person this machine is signed in as',
   otherMachine: 'that order is for another machine',
   noAsk: 'that request is not waiting on this machine',
@@ -135,6 +165,35 @@ export function argsOf(order) {
   catch { return null; }
 }
 
+/* An op's order as the kernel signed it, with `key`: its shape, the signature, and a stamp that is an op's and covers
+ * this order's id, body and time. → { why } or { stamp, body, args }. */
+function signedOp(order, key) {
+  if (!isObject(order) || !isObject(order.stamp) || typeof order.body !== 'string' || typeof order.id !== 'string'
+    || Object.keys(order).some((k) => !ORDER_KEYS.has(k))) return { why: WORD_SAYS.notAnOrder };
+  const s = order.stamp;
+  if (typeof s.sig !== 'string' || !signedByKernel(s, key)) return { why: WORD_SAYS.unsigned };
+  const marks = marksOf(order);
+  if (s.kind !== 'op' || order.kind !== 'op' || s.id !== order.id || (s.parent ?? null) !== null || s.body !== sha256Hex(order.body)
+    || (s.marks ?? null) !== (marks === null ? null : sha256Hex(marks))) return { why: WORD_SAYS.otherBody };
+  let body;
+  try { body = JSON.parse(order.body); } catch { return { why: WORD_SAYS.notAnOrder }; }
+  return { stamp: s, body, args: isObject(body) && isObject(body.args) ? body.args : null };
+}
+
+/* Why an order checked by signedOp is not for this machine as this person, or null: the stamp's who and word and the
+ * body's person, then the machine named. */
+const notOurs = ({ stamp: s, body, args }, ctx) =>
+  s.who !== ctx.person || s.word !== ctx.person || body.person !== ctx.person ? WORD_SAYS.otherPerson
+    : args.machine !== ctx.machine ? WORD_SAYS.otherMachine : null;
+
+/* Whether an order is still in time and new: → { why } or { until }, how long its id is kept as seen. */
+function inTime(order, ctx) {
+  const until = Date.parse(order.stamp.expires) + ctx.marginMs;
+  if (!(until > ctx.now)) return { why: WORD_SAYS.expired };
+  if (ctx.seen(order.id)) return { why: WORD_SAYS.seen };
+  return { until };
+}
+
 /**
  * Her allowance, checked here before anything is read: the kernel's signature with the key kept when this machine was
  * connected; that the stamp is an op's and covers this order's id, body and time; that the op is `machine-allow`; that
@@ -145,26 +204,34 @@ export function argsOf(order) {
  * home }. Answers { why } or { args, ask, until }, `until` how long its id is kept as seen.
  */
 export function checkWord(order, ctx) {
-  if (!isObject(order) || !isObject(order.stamp) || typeof order.body !== 'string' || typeof order.id !== 'string'
-    || Object.keys(order).some((k) => !ORDER_KEYS.has(k))) return { why: WORD_SAYS.notAnOrder };
-  const s = order.stamp;
-  if (typeof s.sig !== 'string' || !signedByKernel(s, ctx.key)) return { why: WORD_SAYS.unsigned };
-  const marks = marksOf(order);
-  if (s.kind !== 'op' || order.kind !== 'op' || s.id !== order.id || (s.parent ?? null) !== null || s.body !== sha256Hex(order.body)
-    || (s.marks ?? null) !== (marks === null ? null : sha256Hex(marks))) return { why: WORD_SAYS.otherBody };
-  let body;
-  try { body = JSON.parse(order.body); } catch { return { why: WORD_SAYS.notAnOrder }; }
-  const args = isObject(body) && isObject(body.args) ? body.args : null;
+  const op = signedOp(order, ctx.key);
+  if (op.why) return op;
+  const { args } = op;
   if (!args || args.verb !== 'machine-allow' || !ALLOW_KINDS.includes(args.kind)) return { why: WORD_SAYS.notAnAllow };
-  if (s.who !== ctx.person || s.word !== ctx.person || body.person !== ctx.person) return { why: WORD_SAYS.otherPerson };
-  if (args.machine !== ctx.machine) return { why: WORD_SAYS.otherMachine };
+  const other = notOurs(op, ctx);
+  if (other) return { why: other };
   const ask = typeof args.ask === 'string' ? ctx.asks.get(args.ask) : undefined;
   if (!ask) return { why: WORD_SAYS.noAsk };
   if (args.folderDigest !== folderDigest(ask.folder)) return { why: WORD_SAYS.otherFolder };
-  const until = Date.parse(s.expires) + ctx.marginMs;
-  if (!(until > ctx.now)) return { why: WORD_SAYS.expired };
-  if (ctx.seen(order.id)) return { why: WORD_SAYS.seen };
+  const time = inTime(order, ctx);
+  if (time.why) return time;
   const refused = folderRefused(ask.folder, ctx.system, ctx.home);
   if (refused) return { why: refused };
-  return { args, ask, until };
+  return { args, ask, until: time.until };
+}
+
+/**
+ * Her switch that opens her Claude chats to her agent, checked here as an allowance is, without its ask and digest: the
+ * kernel's signature, an op's stamp over this order, the op `machine-chats` with `on` true, the person this machine is
+ * signed in as, this machine, unexpired within `marginMs`, never obeyed before. Its off is obeyed as it comes, unchecked,
+ * as a forget is: it only closes, and never reaches this check. `ctx` = { key, person, machine, seen(id), now, marginMs }.
+ * Answers { why } or { until }, how long its id is kept as seen.
+ */
+export function checkChats(order, ctx) {
+  const op = signedOp(order, ctx.key);
+  if (op.why) return op;
+  if (!op.args || op.args.verb !== 'machine-chats' || op.args.on !== true) return { why: WORD_SAYS.notChats };
+  const other = notOurs(op, ctx);
+  if (other) return { why: other };
+  return inTime(order, ctx);
 }

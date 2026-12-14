@@ -10,8 +10,10 @@ import { fileURLToPath } from 'node:url'
 import {
   folderPath, folderDigest, neverAllowed, neverCopied, folderRefused, notAFolder, NEVER_ALLOWED, NEVER_SAID, NEVER_COPIED_KINDS,
   MACHINE_SYSTEMS, MACHINE_ID, FOLDER_ASK_ID, ALLOW_KINDS, MACHINE_DIDS, newMachineId, stampBytes, marksOf, signedByKernel,
+  MACHINE_CANS, CHAT_SESSION_ID, SECRET_SHAPES, HIDDEN_SAID, hideSecrets, checkChats, WORD_SAYS,
 } from '../machine.js'
 import { PIECE } from '../limits.js'
+import { orderOf } from './connect-host.js'
 
 const FIXTURE = JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'connect-order.json'), 'utf8'))
 
@@ -88,7 +90,11 @@ test('the stamp\'s signed bytes, the digest of an order\'s marks, the shapes of 
   assert.match(made, /^mc-[0-9a-f]{32}$/, 'made with 32 hex, the long form of the shape')
   assert.notEqual(newMachineId(), made, 'made at random')
   assert.deepEqual([...ALLOW_KINDS], ['once', 'always'])
-  assert.deepEqual([...MACHINE_DIDS], ['asked', 'allowed', 'declined', 'removed', 'looked', 'copied', 'refused'])
+  assert.deepEqual([...MACHINE_DIDS], ['asked', 'allowed', 'declined', 'removed', 'looked', 'copied', 'refused', 'chats-listed', 'chat-asked'])
+  assert.deepEqual([...MACHINE_CANS], ['chats'])
+  for (const id of ['0b6c1f9e-3a2d-4e5f-8a7b-9c0d1e2f3a4b']) assert.match(id, CHAT_SESSION_ID)
+  for (const id of ['0B6C1F9E-3A2D-4E5F-8A7B-9C0D1E2F3A4B', '0b6c1f9e3a2d4e5f8a7b9c0d1e2f3a4b', '--fork-session', '../0b6c1f9e-3a2d-4e5f-8a7b-9c0d1e2f3a4b', '0b6c1f9e-3a2d-4e5f-8a7b-9c0d1e2f3a4b.jsonl'])
+    assert.doesNotMatch(id, CHAT_SESSION_ID, id)
   assert.equal(PIECE, 262144, 'a piece of a copy is at most the contract\'s BRIDGE_PIECE')
 })
 
@@ -97,4 +103,45 @@ test('an order the core\'s own code signed checks with the copy, and the same or
   assert.equal(signedByKernel(order.stamp, key), true)
   assert.equal(signedByKernel({ ...order.stamp, expires: '2026-12-12T10:01:00.001Z' }, key), false)
   assert.equal(order.stamp.marks, crypto.createHash('sha256').update(marksOf({ at: order.at })).digest('hex'))
+})
+
+test('each shape of a secret hides one example of its own and counts it, and plain words, a path and a short word like token pass unchanged', () => {
+  const examples = [
+    'sk-ant-api03-AbCdEfGhIjKlMnOpQrStUvWx', 'ghp_AbCdEfGhIjKlMnOpQrStUvWxYz0123456789', 'xoxb-1234567890-abcdefghijkl', 'AKIAABCDEFGHIJKLMNOP',
+    'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dBjftJeZ4CVPmB92K27uhbUJU1p1r_wW1gFWFOEjXk',
+    '-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA\n-----END OPENSSH PRIVATE KEY-----', 'STRIPE_SECRET_KEY=rk_live_abc123', 'postgres://ana:hunter2@db.example.com/app',
+  ]
+  assert.equal(SECRET_SHAPES.length, examples.length, 'one example for each shape')
+  SECRET_SHAPES.forEach((source, i) => assert.match(examples[i], new RegExp(source), `shape ${i} matches its example`))
+  for (const ex of examples) {
+    const { text, hidden } = hideSecrets(`we decided this: ${ex} and moved on`)
+    assert.equal(hidden, 1, ex)
+    assert.equal(text, `we decided this: ${HIDDEN_SAID} and moved on`, ex)
+  }
+  const plain = 'We kept the token budget low, renamed Documents/invoices and the key decision was to ship on Friday.'
+  assert.deepEqual(hideSecrets(plain), { text: plain, hidden: 0 })
+  assert.deepEqual(hideSecrets(`${examples[0]} ${examples[3]}`), { text: `${HIDDEN_SAID} ${HIDDEN_SAID}`, hidden: 2 })
+})
+
+test('her switch for Claude chats is obeyed only when the kernel signed it for her, for this machine, unexpired and never obeyed before', () => {
+  const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519')
+  const person = FIXTURE.person, machine = FIXTURE.machine, at = '2026-12-12T10:00:00.000Z', now = Date.parse(at) + 30_000
+  const ctx = (o = {}) => ({ key: publicKey, person, machine, now, marginMs: 120_000, seen: () => false, ...o })
+  const on = (o = {}) => orderOf({ args: { verb: 'machine-chats', machine, on: true }, person, privateKey, at, ...o })
+  const good = on()
+  const passed = checkChats(good, ctx())
+  assert.equal(passed.why, undefined)
+  assert.equal(passed.until, Date.parse(good.stamp.expires) + 120_000)
+  const other = crypto.generateKeyPairSync('ed25519')
+  assert.equal(checkChats(on({ privateKey: other.privateKey }), ctx()).why, WORD_SAYS.unsigned, 'signed by another key')
+  assert.equal(checkChats({ ...good, body: good.body.replace('true', 'false') }, ctx()).why, WORD_SAYS.otherBody, 'the body changed after signing')
+  assert.equal(checkChats(on({ args: { verb: 'machine-chats', machine, on: false } }), ctx()).why, WORD_SAYS.notChats, 'an off is never checked as an on')
+  assert.equal(checkChats(on({ args: { verb: 'machine-allow', machine, on: true } }), ctx()).why, WORD_SAYS.notChats, 'another verb')
+  assert.equal(checkChats(on({ args: { verb: 'machine-chats', machine, on: 'yes' } }), ctx()).why, WORD_SAYS.notChats)
+  assert.equal(checkChats(on({ stamp: { word: 'person:0000000000000000' } }), ctx()).why, WORD_SAYS.otherPerson, 'on another person\'s word')
+  assert.equal(checkChats(good, ctx({ person: 'person:0000000000000000' })).why, WORD_SAYS.otherPerson, 'signed in as someone else')
+  assert.equal(checkChats(good, ctx({ machine: `mc-${'0'.repeat(32)}` })).why, WORD_SAYS.otherMachine)
+  assert.equal(checkChats(good, ctx({ now: passed.until })).why, WORD_SAYS.expired)
+  assert.equal(checkChats(good, ctx({ seen: (id) => id === good.id })).why, WORD_SAYS.seen)
+  assert.equal(checkChats(FIXTURE.order, ctx({ key: crypto.createPublicKey(FIXTURE.publicKey) })).why, WORD_SAYS.notChats, 'her allowance of a folder never switches chats on')
 })
