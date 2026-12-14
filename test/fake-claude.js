@@ -1,7 +1,8 @@
 // A fake `claude` for the tests of a machine's door to her Claude chats: a node script by node's own path, never a shell,
 // so an empty argument is kept as it is. It records each run's arguments, standard input, working folder and what that
 // folder holds as one JSON line in `w.record`; answers `--version` with the plan's version; writes a fork's file under
-// `w.root`'s projects as a real run might, by the folder it runs in; and answers as the plan says: the session id it
+// `w.root`'s projects as a real run might, by the folder it runs in, and none when asked with --no-session-persistence
+// unless the plan says it writes one anyway (`writesAnyway`); and answers as the plan says: the session id it
 // reports (`same`: the chat's own; null: none), an error, words on stderr, an exit code, or no answer at all until it is
 // stopped (`slow`), each signal it gets written to `w.signals`. `w.plan` is the file the plan is written to.
 import fs from 'node:fs'
@@ -30,7 +31,7 @@ process.stdin.on('end', () => {
     return
   }
   const sid = plan.sid === 'same' ? args[args.indexOf('--resume') + 1] : plan.sid
-  if (plan.writeFork && sid) {
+  if (plan.writeFork && sid && (!args.includes('--no-session-persistence') || plan.writesAnyway)) {
     const dir = path.join(plan.root, 'projects', fs.realpathSync(process.cwd()).replace(/[^A-Za-z0-9]/g, '-'))
     fs.mkdirSync(dir, { recursive: true })
     fs.writeFileSync(path.join(dir, sid + '.jsonl'), JSON.stringify({ type: 'user', cwd: process.cwd(), message: { content: stdin } }) + '\\n')

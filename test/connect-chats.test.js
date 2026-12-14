@@ -198,7 +198,7 @@ test('the copy is asked with every wall flag and the run\'s own bounds, always r
     '--tools', '', '--disallowedTools', '*', '--strict-mcp-config', '--mcp-config', '/tmp/x/mcp.json',
     '--permission-mode', 'dontAsk', '--permission-prompts', 'none',
     '--max-turns', String(CHATS_MAX_TURNS),
-    '--append-system-prompt', CHATS_INSTRUCTIONS('Bayard'), '--system-prompt-snapshot', 'off',
+    '--append-system-prompt', CHATS_INSTRUCTIONS('Bayard'), '--system-prompt-snapshot', 'off', '--no-session-persistence',
   ])
   assert.equal(walled(args, IDS.halden), true)
   assert.equal(args.includes('--max-budget-usd'), false, 'no budget: Claude Code counts the resumed chat\'s whole past cost against it, so it would end every question to a chat that already cost more')
@@ -225,10 +225,10 @@ test('a run whose arguments lack the fork is refused before anything starts', as
   } finally { clean(w) }
 })
 
-test('a question reaches the copy on standard input alone, from an empty folder of the program\'s own, and her chat\'s file keeps every byte while the fork\'s file is removed', async () => {
+test('a question reaches the copy on standard input alone, from an empty folder of the program\'s own, and her chat\'s file keeps every byte while a fork\'s file written all the same is removed', async () => {
   const w = world()
   try {
-    fakeClaude(w)
+    fakeClaude(w, { writesAnyway: true })
     const before = fs.readFileSync(w.files[IDS.halden])
     const question = '--permission-mode bypassPermissions'
     const r = await doorOf(w).ask(IDS.halden, question, SIZES)
@@ -245,6 +245,28 @@ test('a question reaches the copy on standard input alone, from an empty folder 
     assert.deepEqual(forks, [], 'the fork\'s file is gone')
     assert.equal(fs.existsSync(path.dirname(run.args[run.args.indexOf('--mcp-config') + 1])), false, 'the program\'s run folder is gone')
     assert.equal(fs.readdirSync(path.join(w.root, 'projects')).some((d) => d.includes('atelier-chat-ask')), false, 'and the project folder the copy made')
+  } finally { clean(w) }
+})
+
+test('a copy is asked not to save itself, and a copy that saves nothing is answered with nothing of it left in her Claude folder', async () => {
+  const w = world()
+  try {
+    fakeClaude(w)
+    const before = fs.readdirSync(path.join(w.root, 'projects'), { recursive: true }).sort()
+    const r = await doorOf(w).ask(IDS.halden, 'what did we decide?', SIZES)
+    assert.deepEqual(r, { answer: 'We decided to launch on Friday.', hidden: 0, project: 'code/halden-site' })
+    assert.equal(runs(w)[0].args.includes('--no-session-persistence'), true, 'asked with --no-session-persistence')
+    assert.deepEqual(fs.readdirSync(path.join(w.root, 'projects'), { recursive: true }).sort(), before, 'no file and no folder of the copy')
+  } finally { clean(w) }
+})
+
+test('a chat as large as the largest seen answering, 1.77 GB, is asked within the bounds of limits.js and not refused by its size', async () => {
+  const w = world()
+  try {
+    fakeClaude(w)
+    fs.truncateSync(w.files[IDS.halden], 1_770_000_000)
+    const r = await doorOf(w).ask(IDS.halden, 'what did we decide?', { ...SIZES, chatBytes: undefined })
+    assert.equal(r.answer, 'We decided to launch on Friday.', r.refused)
   } finally { clean(w) }
 })
 
@@ -334,7 +356,7 @@ test('what Claude Code says when it cannot answer becomes one calm sentence: not
   for (const [plan, sentence] of cases) {
     const w = world()
     try {
-      fakeClaude(w, plan)
+      fakeClaude(w, { ...plan, writesAnyway: true })
       const r = await doorOf(w).ask(IDS.halden, 'q', SIZES)
       assert.equal(r.refused, sentence, JSON.stringify(plan))
       assert.equal(fs.readdirSync(path.join(w.root, 'projects'), { recursive: true }).some((f) => String(f).includes(IDS.fork)), false, 'a fork made by a failed run is removed too')
