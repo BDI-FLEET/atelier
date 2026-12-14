@@ -408,7 +408,12 @@ export async function holdLine(o) {
     return { ok: true };
   }
 
-  const reached = (wanted) => reach(wanted, allowed().map((a) => a.folder), ctx);
+  /* A read through the one gate; an allowed folder found gone is said to her too, as one this machine could not read. */
+  const reached = (wanted) => {
+    const r = reach(wanted, allowed().map((a) => a.folder), ctx);
+    if (r.gone) notice(`gone ${r.gone}`, LINE_SAYS.unreadable(named(r.gone)));
+    return r;
+  };
 
   function onLook(f) {
     const r = reached(f.look);

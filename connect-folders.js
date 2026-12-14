@@ -177,7 +177,8 @@ export function givenFolder(typed, ctx, { open = true } = {}) {
 /**
  * The one gate of every read: `wanted` (a folder or a file in its one form) inside one of `allowed` (forms of the folders
  * allowed now), as the comment above says. `ctx` = { system, home }. → { root, real, rel, stat } (`rel` its names below
- * the allowed folder, `stat` the lstat of what it names) or { refused }.
+ * the allowed folder, `stat` the lstat of what it names) or { refused }, with `gone` the allowed folder when it is no
+ * longer there.
  */
 export function reach(wanted, allowed, ctx) {
   const form = folderPath(wanted);
@@ -190,7 +191,7 @@ export function reach(wanted, allowed, ctx) {
   if (why) return { refused: NEVER_SAID[why](form) };
   const rooted = onDisk(diskPath(at, ctx.home), ctx.system), root = rooted.real;
   if (rooted.why === 'second') return { refused: FOLDER_SAYS.secondName(form) };
-  if (!root || !fs.statSync(root).isDirectory()) return { refused: FOLDER_SAYS.notThere(at) };
+  if (!root || !fs.statSync(root).isDirectory()) return { refused: FOLDER_SAYS.notThere(at), gone: at };
   const rootNever = neverOnDisk(root, form, ctx);
   if (rootNever) return { refused: rootNever };
   let here = root, stat = fs.lstatSync(root);
