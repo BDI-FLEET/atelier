@@ -27,7 +27,7 @@
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { STAY_LOG_BYTES, STAY_THROTTLE_S, STAY_SYSTEM_MS } from './limits.js';
+import { STAY_LOG_BYTES, STAY_THROTTLE_S, STAY_SYSTEM_MS, STAY_UNLOAD_MS, STAY_LOOK_MS } from './limits.js';
 
 /* The systems that can keep a machine connected. */
 export const STAY_SYSTEMS = Object.freeze(['darwin', 'win32']);
@@ -47,6 +47,9 @@ export const STAY_SAYS = Object.freeze({
   system: 'staying connected is set up on macOS and Windows only',
   noUser: 'Windows did not say who is logged in here (USERDOMAIN and USERNAME), so nothing was set up.',
   failed: (code) => `the system did not take it (code ${code}), so nothing was left set up.`,
+  failedKept: (code) => `the system did not take it (code ${code}), so what was set up before is set up again.`,
+  stillLoaded: 'macOS did not finish ending what was set up before, so it was left as it is: type atelier connect stay on again in a moment.',
+  fault: (why) => `atelier connect stopped on an error it did not expect: ${why}. It starts again at the next log in, or with atelier connect stay on.`,
 });
 
 /* The words of the background run, after the program and its file. */
@@ -172,7 +175,8 @@ const utf16 = (text) => Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(te
 /**
  * What staying connected is on `o.system`, or { why } when it cannot be set up: `o` = { system, host, home, node, cli,
  * env, stateDir, uid? }, `node` and `cli` whole paths, `uid` the user's on macOS. → { name, file, text, program, on, off,
- * state, start } where `on`, `off`, `state` and `start` are the system's calls, each [cmd, args].
+ * state, start, out? } where `on` and `off` are lists of the system's calls and `state`, `start` and, on macOS, `out` (the
+ * unload of what runs) one each, every call [cmd, args].
  */
 export function stayPlan(o) {
   if (!STAY_SYSTEMS.includes(o.system)) return { why: STAY_SAYS.system };
@@ -188,7 +192,8 @@ export function stayPlan(o) {
     const carried = Object.fromEntries(CARRIED.filter(([k, kind]) => typeof env[k] === 'string' && env[k] && (kind === 'any' || path.isAbsolute(env[k]))).map(([k]) => [k, env[k]]));
     return {
       name: shown, file, text: plistOf({ label, program, env: carried, home: o.home }), program,
-      on: [[LAUNCHCTL, ['bootout', service]], [LAUNCHCTL, ['enable', service]], [LAUNCHCTL, ['bootstrap', `gui/${o.uid}`, file]]],
+      out: [LAUNCHCTL, ['bootout', service]],
+      on: [[LAUNCHCTL, ['enable', service]], [LAUNCHCTL, ['bootstrap', `gui/${o.uid}`, file]]],
       off: [[LAUNCHCTL, ['bootout', service]]],
       state: [LAUNCHCTL, ['print', service]],
       start: [LAUNCHCTL, ['kickstart', service]],
@@ -217,18 +222,40 @@ export const systemRun = (cmd, args) => new Promise((resolve) => {
 
 const runAll = async (calls, run) => { const codes = []; for (const [cmd, args] of calls) codes.push((await run(cmd, args)).code); return codes; };
 
-/* Staying connected set up for `o` (stayPlan), with `r.run` (systemRun unless given): → { said } or { why }, and on a
- * refusal nothing left behind. */
+const pauseFor = (ms) => new Promise((done) => setTimeout(done, ms));
+const readOrNull = (file) => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } };
+const writePlist = (file, text) => { fs.writeFileSync(file, text); fs.chmodSync(file, 0o644); };
+
+/* On macOS, what runs for `plan` unloaded, and then looked at until the system says it is gone (`state` answers other
+ * than 0), every STAY_LOOK_MS within STAY_UNLOAD_MS: → whether it is gone. */
+async function unloaded(plan, run, pause) {
+  await run(...plan.out);
+  for (let waited = 0; waited <= STAY_UNLOAD_MS; waited += STAY_LOOK_MS) {
+    if ((await run(...plan.state)).code !== 0) return true;
+    await pause(STAY_LOOK_MS);
+  }
+  return false;
+}
+
+/* Staying connected set up for `o` (stayPlan), with `r.run` (systemRun unless given) and `r.pause(ms)`: → { said } or
+ * { why }. On macOS a setup that is there already as this one and loaded is left as it is; else what runs is unloaded
+ * and the new one loaded only once the system says the old is gone, and a load that fails sets up again what was there,
+ * or leaves nothing when nothing was. */
 export async function stayOn(o, r = {}) {
-  const run = r.run ?? systemRun, plan = stayPlan(o);
+  const run = r.run ?? systemRun, pause = r.pause ?? pauseFor, plan = stayPlan(o);
   if (plan.why) return { why: plan.why };
   fs.mkdirSync(path.dirname(plan.file), { recursive: true, mode: 0o700 });
   if (o.system === 'darwin') {
-    fs.writeFileSync(plan.file, plan.text);
-    fs.chmodSync(plan.file, 0o644);
-    const [, , loaded] = await runAll(plan.on, run);
-    if (loaded !== 0) { fs.rmSync(plan.file, { force: true }); return { why: STAY_SAYS.failed(loaded) }; }
-    return { said: STAY_SAYS.on(plan.name) };
+    const before = readOrNull(plan.file);
+    if (before === plan.text && (await run(...plan.state)).code === 0) return { said: STAY_SAYS.on(plan.name) };
+    if (!(await unloaded(plan, run, pause))) return { why: STAY_SAYS.stillLoaded };
+    writePlist(plan.file, plan.text);
+    const [, loaded] = await runAll(plan.on, run);
+    if (loaded === 0) return { said: STAY_SAYS.on(plan.name) };
+    if (before === null) { fs.rmSync(plan.file, { force: true }); return { why: STAY_SAYS.failed(loaded) }; }
+    writePlist(plan.file, before);
+    await runAll(plan.on, run);
+    return { why: STAY_SAYS.failedKept(loaded) };
   }
   fs.writeFileSync(plan.file, utf16(plan.text), { mode: 0o600 });
   try {
@@ -270,6 +297,11 @@ export async function stayState(o, r = {}) {
   const { code } = await run(...plan.state);
   return { on: true, said: code === 0 ? STAY_SAYS.on(plan.name) : STAY_SAYS.nextLogIn };
 }
+
+/* What the background does with an error nothing caught: says it in its log with `say`, then ends with 1 (`exit`). */
+export const backgroundFault = (say, exit = process.exit) => (e) => {
+  try { say(STAY_SAYS.fault(e instanceof Error ? e.message : String(e))); } finally { exit(1); }
+};
 
 /* How the background run ends after the line met `result` (connect-line.js holdLine): always with 0, so the system does
  * not start it again, and why, for its log. */

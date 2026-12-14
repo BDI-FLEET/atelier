@@ -204,6 +204,12 @@ export const MACHINE_LOG_BYTES = 1_000_000;
 /* How often a running atelier connect looks at its file for a folder forgotten or an off from another terminal. */
 export const MACHINE_WATCH_MS = 1000;
 
+/* The random bytes of the token a running atelier connect answers at its door, so another run can tell it still runs: 24 hex, short enough for a socket's path. */
+export const MACHINE_TOKEN_BYTES = 12;
+
+/* How long one run waits for another's door to answer its token before it counts that run as ended. */
+export const MACHINE_DOOR_MS = 1000;
+
 /* How long a lock on a connected machine's file is held at most before it counts as left behind by a process that ended. */
 export const MACHINE_LOCK_STALE_MS = 10_000;
 
@@ -299,6 +305,12 @@ export const STAY_LOG_BYTES = 1_000_000;
 
 /* The fewest seconds between two starts macOS makes of a machine that stays connected, after a crash of its program. */
 export const STAY_THROTTLE_S = 60;
+
+/* How long staying on waits for macOS to have unloaded a LaunchAgent that runs before it loads the new one. */
+export const STAY_UNLOAD_MS = 30_000;
+
+/* How often staying on looks whether macOS has unloaded that LaunchAgent. */
+export const STAY_LOOK_MS = 200;
 
 /* How long a call to the system's own tool that sets up or reads a machine that stays connected may take. */
 export const STAY_SYSTEM_MS = 30_000;

@@ -2,8 +2,9 @@
  * user alone:
  *
  *   machine.json   per host: { machine, key, keyFor, person, allowed: [{ folder, kind, at, ask?, until? }],
- *                  seen: { <order id>: <ms> }, chats?: { on, at }, running?: { pid, since, connected, agent, off?, background? },
- *                  waiting?: { pid, since }, a background waiting to take the line, offAt?, when an off last ended it }
+ *                  seen: { <order id>: <ms> }, chats?: { on, at }, running?: { token, door, pid, since, connected, agent,
+ *                  off?, background? }, waiting?: { token, door, pid, since }, a background waiting to take the line,
+ *                  offAt?, when an off last ended it }
  *   connect.log    one JSON line for each thing done: { at, host, did, folder, why? }, a line whose folder is null left
  *                  out of what is reported, and a list of her chats (DID_WITHOUT_FOLDER) kept with none; past
  *                  MACHINE_LOG_BYTES it is moved to connect.log.1 and a new one starts
@@ -15,13 +16,20 @@
  * past the run that obeyed it; `at` when it last changed.
  * machine.json is written whole through a temp file renamed into place, under a lock every writer takes, so a folder
  * forgotten or her chats closed in one terminal is never lost to a write in another.
+ *
+ * Which run holds the line, or waits for it, is read from the run itself, never from a pid nor a clock: each run opens a
+ * door (openDoor), a local socket (a named pipe on Windows) only it listens on, which answers a token made at random and
+ * is gone with the run; `running` and `waiting` keep the token and the door, and a run kept there still runs only while
+ * its door answers its token (answers). The line is claimed in one step (claim).
  */
+import crypto from 'node:crypto';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { credentialsDir } from './session.js';
 import { newMachineId, DID_WITHOUT_FOLDER } from './machine.js';
-import { MACHINE_LOG_BYTES, MACHINE_LOCK_STALE_MS, MACHINE_LOCK_TRY_MS } from './limits.js';
+import { MACHINE_LOG_BYTES, MACHINE_LOCK_STALE_MS, MACHINE_LOCK_TRY_MS, MACHINE_TOKEN_BYTES, MACHINE_DOOR_MS } from './limits.js';
 
 export const statePath = () => path.join(credentialsDir(), 'machine.json');
 export const logPath = () => path.join(credentialsDir(), 'connect.log');
@@ -148,14 +156,68 @@ export function lately(host, most) {
   return lines.slice(-most).reverse();
 }
 
-/* Whether a process still runs by that pid: signal 0 sends nothing, it only asks. */
-export function alive(pid) {
-  try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
+/* Where a door named by `token` listens: a named pipe on Windows, else a socket in the user's temporary folder, or in
+ * /tmp when that one's path would be too long for a socket. */
+const doorsAt = (token) => (process.platform === 'win32' ? [`\\\\.\\pipe\\atelier-${token}`]
+  : [path.join(os.tmpdir(), `atelier-${token}.sock`), path.join('/tmp', `atelier-${token}.sock`)]);
+
+const listened = (server, at) => new Promise((ok) => {
+  const failed = () => ok(false);
+  server.once('error', failed);
+  server.listen(at, () => { server.removeListener('error', failed); ok(true); });
+});
+
+/**
+ * This run's door: → { token, door, close() }, the token made at random, the door answering it to whoever connects and
+ * then hanging up (one who hangs up first is no error); it never keeps the process alive, and `close` ends it. Throws when no door could be opened.
+ */
+export async function openDoor() {
+  const token = crypto.randomBytes(MACHINE_TOKEN_BYTES).toString('hex');
+  const server = net.createServer((c) => { c.on('error', () => {}); c.end(token); });
+  for (const door of doorsAt(token)) {
+    if (!(await listened(server, door))) continue;
+    server.unref();
+    return { token, door, close: () => { server.close(); if (process.platform !== 'win32') fs.rmSync(door, { force: true }); } };
+  }
+  throw new Error('no local door could be opened for this run');
 }
 
-/* When this computer last started, in ms. */
-export const bootedAt = (now = Date.now(), uptimeSeconds = os.uptime()) => now - uptimeSeconds * 1000;
+/* Whether the run kept as `record` ({ token, door }) still runs: its door answers its token within MACHINE_DOOR_MS. */
+export function answers(record) {
+  if (typeof record?.token !== 'string' || typeof record?.door !== 'string') return Promise.resolve(false);
+  return new Promise((resolve) => {
+    let got = '';
+    const c = net.connect(record.door);
+    const done = (v) => { clearTimeout(timer); c.destroy(); resolve(v); };
+    const timer = setTimeout(() => done(false), MACHINE_DOOR_MS);
+    c.setEncoding('utf8');
+    c.on('data', (d) => { got += d; if (got.length >= record.token.length) done(got === record.token); });
+    c.on('end', () => done(got === record.token));
+    c.on('error', () => done(false));
+  });
+}
 
-/* Whether the run kept as `running` still holds the line: its process alive, and started since this computer last
- * started, since a pid kept from before a restart may now be another program's. */
-export const holding = (running, bootAt = bootedAt()) => !!running && alive(running.pid) && !(Date.parse(running.since) < bootAt);
+/* The run kept at `field` ('running' or 'waiting') of the host's entry while it still runs (answers), else null. */
+export async function liveAt(host, field) {
+  const r = readState()[host]?.[field];
+  return r && (await answers(r)) ? r : null;
+}
+
+/**
+ * `field` of the host's entry claimed for `record` ({ token, door, … }) in one step: only when the run kept there does
+ * not run (answers), checked again under the lock to be the run looked at, so two starts never both pass; `change(entry)`
+ * is done in that same step. → true when claimed, false when a run holds it.
+ */
+export async function claim(host, field, record, change = () => {}) {
+  for (;;) {
+    const seen = readState()[host]?.[field] ?? null;
+    if (seen && seen.token !== record.token && (await answers(seen))) return false;
+    const won = changeEntry(host, (e) => {
+      if ((e[field]?.token ?? null) !== (seen?.token ?? null)) return false;
+      e[field] = record;
+      change(e);
+      return true;
+    });
+    if (won) return true;
+  }
+}

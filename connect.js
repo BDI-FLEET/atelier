@@ -29,13 +29,13 @@ import { NO_LOGIN_IN_SANDBOX, localTime, credentialsDir, readCredentials, sessio
 import { readArgs, helpOf, HOST } from './args.js';
 import { holdLine, givingAt, keyConfirmedAt, LINE_SAYS } from './connect-line.js';
 import { setupAt, terminalAsker } from './connect-terminal.js';
-import { stayOn, stayOff, stayState, stayStart, stableNode, backgroundSay, backgroundLog, backgroundEnd, STAY_SYSTEMS, STAY_SAYS } from './connect-stay.js';
+import { stayOn, stayOff, stayState, stayStart, stableNode, backgroundSay, backgroundLog, backgroundEnd, backgroundFault, STAY_SYSTEMS, STAY_SAYS } from './connect-stay.js';
 import { dialogAsker } from './connect-dialog.js';
 import { terminalUi, outsideLine } from './terminal-select.js';
 import { claudeRoot, CHATS_SYSTEMS } from './connect-chats.js';
 import { onDisk } from './connect-folders.js';
 import { atTerminal } from './value-in.js';
-import { readState, changeEntry, changeAs, isOwn, allowedNow, allowedOut, chatsAt, chatsClosed, lately, logLine, holding, alive, machineAt } from './connect-state.js';
+import { readState, changeEntry, changeAs, isOwn, allowedNow, allowedOut, chatsAt, chatsClosed, lately, logLine, liveAt, openDoor, claim, machineAt } from './connect-state.js';
 import { folderPath, notAFolder } from './machine.js';
 import { MACHINE_STATUS_LINES, MACHINE_OFF_WAIT_MS, MACHINE_WATCH_MS, SAID_LINE_CHARS, SAID_NAME_CHARS, SAID_PATH_CHARS } from './limits.js';
 
@@ -73,9 +73,10 @@ const say = (text) => sayOut(outsideLine(text, SAID_LINE_CHARS));
 /* A name or a path kept from outside, as atelier connect status shows it. */
 const nameOf = (words) => outsideLine(words, SAID_NAME_CHARS), pathOf = (words) => outsideLine(words, SAID_PATH_CHARS);
 
-/* The run holding the line here for this host, or null; and the background run waiting to take it, or null. */
-const runningHere = () => { const r = readState()[host]?.running; return holding(r) ? r : null; };
-const waitingHere = () => { const w = readState()[host]?.waiting; return w && alive(w.pid) ? w : null; };
+/* The run holding the line here for this host, or null; and the background run waiting to take it, or null: each read
+ * from the run itself (connect-state.js liveAt). */
+const runningHere = () => liveAt(host, 'running');
+const waitingHere = () => liveAt(host, 'waiting');
 
 /* What staying connected is set up with for this host (connect-stay.js stayPlan). */
 const stayOf = () => ({ system: process.platform, host, home, uid: process.getuid?.(), node: stableNode(process.execPath, process.env.PATH), cli: LAUNCHER, env: process.env, stateDir: credentialsDir() });
@@ -83,8 +84,8 @@ const stayOf = () => ({ system: process.platform, host, home, uid: process.getui
 /* The running atelier connect asked to end through the file it watches, and a background waiting to take its line with
  * it: whether both ended within MACHINE_OFF_WAIT_MS. */
 async function ended(r) {
-  changeEntry(host, (e) => { if (e.running?.pid === r.pid) e.running.off = r.pid; e.offAt = new Date().toISOString(); });
-  for (const until = Date.now() + MACHINE_OFF_WAIT_MS; Date.now() < until; await pause()) if (!runningHere() && !waitingHere()) return true;
+  changeEntry(host, (e) => { if (e.running?.token === r.token) e.running.off = r.token; e.offAt = new Date().toISOString(); });
+  for (const until = Date.now() + MACHINE_OFF_WAIT_MS; Date.now() < until; await pause()) if (!(await runningHere()) && !(await waitingHere())) return true;
   return false;
 }
 
@@ -96,7 +97,7 @@ async function stayUp() {
 }
 /* Staying connected ended: a background holding the line ended first, through the file it watches. */
 async function stayDown() {
-  const r = runningHere();
+  const r = await runningHere();
   if (r?.background && !(await ended(r))) return { why: LINE_SAYS.stayNotEnded };
   return stayOff(stayOf());
 }
@@ -130,7 +131,7 @@ if (sub === 'stay') {
 }
 
 if (sub === 'status') {
-  const r = runningHere(), e = readState()[host] ?? {};
+  const r = await runningHere(), e = readState()[host] ?? {};
   const allowed = allowedNow(host, e.person, Date.now());
   const lines = [!r ? 'Not connected: atelier connect is not running here'
     : r.connected && r.joined ? `Connected to ${nameOf(r.agent ?? '') || 'your agent'} · since ${localTime(r.since)}`
@@ -149,35 +150,48 @@ if (sub === 'status') {
 }
 
 if (sub === 'off') {
-  const r = runningHere();
+  const r = await runningHere();
   if (!r) { console.log('\n  atelier connect is not running here.\n'); process.exit(0); }
   if (await ended(r)) { console.log(`\n  ${LINE_SAYS.disconnected}\n`); process.exit(0); }
   fail('the running atelier connect did not end: stop it with Ctrl-C in its terminal', 1);
 }
 
-for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(sig, () => ac.abort());
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => ac.abort());
 const line = { host, name: machineName().replace(/\.local$/, ''), system: process.platform, home, say, signal: ac.signal, chats: { root: claudeRoot(process.env, home), env: process.env } };
 
-if (sub === 'background') {
+/* The run the system starts: it waits while another run holds the line, said once, kept as `waiting` with its door,
+ * then holds the line itself; an error nothing caught is written to its log before it ends (backgroundFault). */
+async function background() {
   const entry = sessionFor(readCredentials(), host);
   if (!entry) { say(notSignedIn(host)); process.exit(0); }
-  const since = new Date().toISOString(), offSince = () => readState()[host]?.offAt >= since;
-  for (let told = false; runningHere() && !ac.signal.aborted && !offSince(); await pause()) {
-    if (told) continue;
-    told = true;
-    changeEntry(host, (e) => { e.waiting = { pid: process.pid, since }; });
-    say(LINE_SAYS.backgroundWaits);
+  const door = await openDoor(), since = new Date().toISOString(), offSince = () => readState()[host]?.offAt >= since;
+  const unwait = () => changeEntry(host, (e) => { if (e.waiting?.token === door.token) delete e.waiting; });
+  let result = { code: 0 }, told = false;
+  for (; !ac.signal.aborted && !offSince(); await pause()) {
+    if (await runningHere()) {
+      if (readState()[host]?.waiting?.token !== door.token) await claim(host, 'waiting', { token: door.token, door: door.door, pid: process.pid, since });
+      if (!told) { told = true; say(LINE_SAYS.backgroundWaits); }
+      continue;
+    }
+    unwait();
+    result = await holdLine({ ...line, session: entry.session, expires: entry.expires, person: entry.person?.id, door,
+      asker: dialogAsker({ system: process.platform, env: process.env }), background: true });
+    if (!result.held) break;
   }
-  changeEntry(host, (e) => { if (e.waiting?.pid === process.pid) delete e.waiting; });
-  const result = ac.signal.aborted || offSince() ? { code: 0 } : await holdLine({ ...line, session: entry.session, expires: entry.expires, person: entry.person?.id,
-    asker: dialogAsker({ system: process.platform, env: process.env }), background: true });
+  unwait();
+  door.close();
   const e = backgroundEnd(result);
   say(e.why ?? LINE_SAYS.disconnected);
   process.exit(e.exit);
 }
+if (sub === 'background') {
+  const fault = backgroundFault(say);
+  process.on('uncaughtException', fault);
+  await background().catch(fault);
+}
 
-const entry = sessionAt(host, fail), person = entry.person?.id, held = runningHere();
-if (held && !(held.background && sub === null)) fail(`atelier connect runs already here for ${host}`, 1);
+const entry = sessionAt(host, fail), person = entry.person?.id, held = await runningHere();
+if (held && !(held.background && sub === null)) fail(LINE_SAYS.runsAlready(host), 1);
 
 /* Staying connected as the setup asks it, where this computer can: whether it is on, whether what is set up would start
  * as it is, and how it is switched. */
@@ -202,7 +216,7 @@ if (held) {
   const chats = CHATS_SYSTEMS.includes(process.platform)
     ? { on: () => chatsAt(host, person).on, open: () => opDone(host, entry.session, opened, { machine: line.name, signal: ac.signal }), lasts: 'background' } : null;
   const gave = await setupAt(ui, { cwd: process.cwd(), stay: await stayHere(), system: process.platform })(givingAt({ host, person, ctx: { system: process.platform, home }, chats }), ac.signal);
-  if (!gave || runningHere()) { if (gave) say(LINE_SAYS.backgroundHolds); process.exit(0); }
+  if (!gave || await runningHere()) { if (gave) say(LINE_SAYS.backgroundHolds); process.exit(0); }
   given = true;
 }
 
@@ -213,5 +227,5 @@ const result = await holdLine({
   ...(ui ? { ...(given ? {} : { give: setupAt(ui, { cwd: process.cwd(), stay: await stayHere(), system: process.platform }) }), asker: terminalAsker(ui) } : {}),
 });
 if (result.why) fail(result.why, result.code);
-say(waitingHere() && !(readState()[host]?.offAt >= heldFrom) ? LINE_SAYS.handedOver : LINE_SAYS.disconnected);
+say((await waitingHere()) && !(readState()[host]?.offAt >= heldFrom) ? LINE_SAYS.handedOver : LINE_SAYS.disconnected);
 process.exit(0);

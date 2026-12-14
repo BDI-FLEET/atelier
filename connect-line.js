@@ -30,7 +30,7 @@ import {
 } from './machine.js';
 import { askedFolder, givenFolder, reach, look, count, copyList, pieceOf, privacyRefused, FOLDER_SAYS } from './connect-folders.js';
 import { chatsDoor, CHATS_SYSTEMS, DOOR_SAYS } from './connect-chats.js';
-import { changeEntry, changeAs, OTHER_PERSON, machineAt, allowedNow, allowIn, allowedOut, chatsAt, chatsOpened, chatsClosed, logLine, lately, readState, statePath } from './connect-state.js';
+import { changeEntry, changeAs, OTHER_PERSON, openDoor, claim, machineAt, allowedNow, allowIn, allowedOut, chatsAt, chatsOpened, chatsClosed, logLine, lately, readState, statePath } from './connect-state.js';
 import { opDone } from './ops.js';
 import { outsideLine } from './terminal-select.js';
 import {
@@ -56,6 +56,7 @@ export const LINE_REPLACED = 'another line of this sign-in opened';
 export const LINE_SAYS = Object.freeze({
   waiting: 'The line is open. Your computer joins it once it is awake: it sleeps, or it is starting.',
   replaced: 'another atelier connect signed in as you opened its line in place of this one: this one ends',
+  runsAlready: (host) => `atelier connect runs already here for ${host}`,
   connected: (agent, allowed) => `Connected to ${agent}. ${allowed.length ? `Allowed: ${allowed.map((a) => a.folder).join(', ')}.` : 'Nothing is allowed yet.'}`,
   asked: (agent, folder) => `${agent} asks to read the folder ${folder}. Your answer waits on your Profile page, under Connected devices.`,
   allowedOnce: (agent, folder) => `${agent} may read ${folder} once, until it has answered you.`,
@@ -162,8 +163,10 @@ export function givingAt({ host, person, ctx, now = Date.now, chats = null }) {
  * `expires` its session's. `give(g, signal)`, given at a terminal (connect-terminal.js setupAt), is her setup, run once
  * the key is settled and before the line opens. `asker` = { folder({ agent, folder, why, files, bytes, more }, signal) →
  * 'once' | 'always' | 'no' | null } asks her each ask where she is, in place of the notice: an answer goes up as her press,
- * null leaves her page the place. `background` marks the run as one the system started. Answers { code, why? } once the
- * line ends for good: 0 ended here (off, or `signal`), 1 the host cannot hold one, 3 signed out.
+ * null leaves her page the place. `background` marks the run as one the system started. `door` is this run's door
+ * (connect-state.js openDoor), opened here when not given. The line is claimed first, in one step (claim): when another
+ * run holds it, nothing else is done. Answers { code, why?, held? } once the line ends for good: 0 ended here (off, or
+ * `signal`), 1 the host cannot hold one or another run holds it here (`held`), 3 signed out.
  */
 export async function holdLine(o) {
   const S = { ...LINE_SETTINGS, ...o.settings }, now = o.now ?? Date.now, { host, session, person, system, home } = o;
@@ -171,17 +174,18 @@ export async function holdLine(o) {
   const machine = machineAt(host), ctx = { system, home };
   const door = o.chats && CHATS_SYSTEMS.includes(system)
     ? chatsDoor({ root: o.chats.root, env: o.chats.env, ctx, agent: () => agent ?? '?', settings: o.chats.settings, now }) : null;
+  const runDoor = o.door ?? await openDoor(), ownDoor = !o.door;
+  const claimed = await claim(host, 'running', { token: runDoor.token, door: runDoor.door, pid: process.pid, since: iso(now()), connected: false, agent: null,
+    ...(o.background ? { background: true } : {}) }, (e) => {
+    if (e.person !== person) { e.person = person; e.allowed = []; e.seen = {}; }
+    e.allowed = (e.allowed ?? []).filter((a) => a.kind === 'always');
+    chatsClosed(e, iso(now()));
+  });
+  if (!claimed) { if (ownDoor) runDoor.close(); return { code: 1, why: LINE_SAYS.runsAlready(host), held: true }; }
   const stop = new AbortController();
   o.signal?.addEventListener('abort', () => stop.abort(), { once: true });
   let ended = null, watched = null, wait = S.retryFirstMs;
   const end = (result) => { ended ??= result; stop.abort(); };
-
-  changeEntry(host, (e) => {
-    if (e.person !== person) { e.person = person; e.allowed = []; e.seen = {}; }
-    e.allowed = (e.allowed ?? []).filter((a) => a.kind === 'always');
-    chatsClosed(e, iso(now()));
-    e.running = { pid: process.pid, since: iso(now()), connected: false, agent: null, ...(o.background ? { background: true } : {}) };
-  });
 
   let key = null, agent = null, sizes = { pageEntries: S.pageEntries, folderEntries: S.folderEntries }, chatSizes = { ...S.chats }, saidConnected = false;
   const asks = new Map(), askTimes = [], copies = new Map(), noticed = new Map(), timers = new Set();
@@ -195,7 +199,7 @@ export async function holdLine(o) {
   };
   const allowed = () => allowedNow(host, person, now());
   const chatsOpen = () => chatsAt(host, person).on;
-  const running = (change) => changeEntry(host, (e) => { if (e.running?.pid === process.pid) Object.assign(e.running, change); });
+  const running = (change) => changeEntry(host, (e) => { if (e.running?.token === runDoor.token) Object.assign(e.running, change); });
   /* Her acts on the entry as this line obeys them (connect-state.js changeAs). */
   const gives = (change) => changeAs(host, person, { gives: true }, change), closes = (change) => changeAs(host, person, { gives: false }, change);
 
@@ -541,7 +545,7 @@ export async function holdLine(o) {
   /* Another terminal's word, read from the file: an off for this run ends it; a folder forgotten is reported. */
   watched = () => {
     const e = readState()[host];
-    if (e?.running?.off === process.pid) end({ code: 0 });
+    if (e?.running?.off === runDoor.token) end({ code: 0 });
     else void report();
   };
   fs.watchFile(statePath(), { interval: S.watchMs }, watched);
@@ -563,8 +567,9 @@ export async function holdLine(o) {
     changeEntry(host, (e) => {
       e.allowed = (e.allowed ?? []).filter((a) => a.kind === 'always');
       if (e.person === person) chatsClosed(e, iso(now()));
-      if (e.running?.pid === process.pid) delete e.running;
+      if (e.running?.token === runDoor.token) delete e.running;
     });
+    if (ownDoor) runDoor.close();
     return result;
   }
 }

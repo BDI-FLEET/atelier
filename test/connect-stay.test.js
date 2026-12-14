@@ -36,6 +36,8 @@ function runner(codes = () => 0) {
   }
   return { run, calls, said: () => calls.map(({ cmd, args }) => [cmd, ...args]) }
 }
+/* The system's answers once what ran was unloaded: launchctl print finds no such service. */
+const unloads = (cmd, args) => (args[0] === 'print' ? 113 : 0)
 
 const mac = (w, o = {}) => ({ system: 'darwin', host: HOST, home: w.home, uid: 501, node: w.node, cli: w.cli, stateDir: w.state,
   env: { PATH: '/opt/node/bin:/usr/bin', XDG_CONFIG_HOME: path.join(w.home, '.config'), CLAUDE_CONFIG_DIR: 'relative/claude', ATELIER_HOST: 'https://elsewhere.example.com', SOME_TOKEN: 'never carried' }, ...o })
@@ -85,7 +87,7 @@ const plistOf = (w) => `<?xml version="1.0" encoding="UTF-8"?>
 test('on macOS staying on writes one LaunchAgent of the user in her own home and loads it into her own session, with no administrator and no other file', async () => {
   const w = world()
   try {
-    const r = runner(), plist = path.join(w.home, 'Library', 'LaunchAgents', `${LABEL}.plist`)
+    const r = runner(unloads), plist = path.join(w.home, 'Library', 'LaunchAgents', `${LABEL}.plist`)
     const done = await stayOn(mac(w), r)
     assert.deepEqual(done, { said: STAY_SAYS.on('portal.example.com') })
     assert.deepEqual(filesUnder(w.home), [plist])
@@ -93,10 +95,11 @@ test('on macOS staying on writes one LaunchAgent of the user in her own home and
     assert.equal(fs.statSync(plist).mode & 0o777, 0o644)
     assert.deepEqual(r.said(), [
       ['/bin/launchctl', 'bootout', `gui/501/${LABEL}`],
+      ['/bin/launchctl', 'print', `gui/501/${LABEL}`],
       ['/bin/launchctl', 'enable', `gui/501/${LABEL}`],
       ['/bin/launchctl', 'bootstrap', 'gui/501', plist],
     ])
-    assert.equal(String(r.calls[2].held[plist]), plistOf(w), 'the file is whole before it is loaded')
+    assert.equal(String(r.calls[3].held[plist]), plistOf(w), 'the file is whole before it is loaded')
     assert.equal(r.calls.some(({ args }) => args.some((a) => /sudo|system\/|\/Library\/LaunchDaemons/.test(a))), false)
   } finally { w.done() }
 })
@@ -105,7 +108,7 @@ test('staying on over a setup that runs waits until macOS has unloaded it before
   const w = world()
   try {
     const plist = path.join(w.home, 'Library', 'LaunchAgents', `${LABEL}.plist`)
-    await stayOn(mac(w), runner())
+    await stayOn(mac(w), runner(unloads))
     const before = fs.readFileSync(plist, 'utf8')
     const other = path.join(w.top, 'lib', 'other.js')
     fs.writeFileSync(other, '')
@@ -132,7 +135,7 @@ test('staying on over a setup that runs waits until macOS has unloaded it before
 test('staying off on macOS unloads the LaunchAgent from her session and removes its file, and says so plainly when it was never set', async () => {
   const w = world()
   try {
-    await stayOn(mac(w), runner())
+    await stayOn(mac(w), runner(unloads))
     const r = runner()
     assert.deepEqual(await stayOff(mac(w), r), { said: STAY_SAYS.off })
     assert.deepEqual(r.said(), [['/bin/launchctl', 'bootout', `gui/501/${LABEL}`]])
@@ -146,7 +149,7 @@ test('the state on macOS reads the file and the user\'s session and changes noth
   try {
     const off = runner(() => 113)
     assert.deepEqual(await stayState(mac(w), off), { on: false, said: STAY_SAYS.notOn })
-    await stayOn(mac(w), runner())
+    await stayOn(mac(w), runner(unloads))
     const before = filesUnder(w.home).map((f) => [f, fs.readFileSync(f, 'utf8')])
     const r = runner()
     assert.deepEqual(await stayState(mac(w), r), { on: true, said: STAY_SAYS.on('portal.example.com') })
@@ -241,7 +244,7 @@ test('once she mended an end, the background is started again at once by the sys
     const r = runner()
     assert.deepEqual(await stayStart(mac(w), r), { started: false })
     assert.deepEqual(r.calls, [], 'no file, no call')
-    await stayOn(mac(w), runner())
+    await stayOn(mac(w), runner(unloads))
     assert.deepEqual(await stayStart(mac(w), r), { started: true })
     assert.deepEqual(r.said(), [['/bin/launchctl', 'kickstart', `gui/501/${LABEL}`]])
     const q = runner()
@@ -278,7 +281,7 @@ test('staying on refuses a copy of atelier that would be gone, a host that is no
       assert.deepEqual(await stayOn(o, r), { why })
       assert.deepEqual(r.calls, [])
     }
-    const failed = runner((cmd, args) => (args[0] === 'bootstrap' ? 5 : 0))
+    const failed = runner((cmd, args) => (args[0] === 'bootstrap' ? 5 : unloads(cmd, args)))
     assert.deepEqual(await stayOn(mac(w), failed), { why: STAY_SAYS.failed(5) })
     assert.deepEqual(filesUnder(w.home), [], 'the file written for it is removed again')
     const winFailed = runner(() => 1)

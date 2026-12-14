@@ -1,6 +1,6 @@
 // atelier connect without a window: a request asked in the system's own dialog goes up as her press, one dialog at a
 // time and the next after it, each closed when her page answers first; the run the system starts writes only to its own
-// log, waits for a run in a window to end, and ends for good; a run kept from before a restart blocks nothing; and with no
+// log, waits for a run in a window to end, and ends for good; who holds the line is read from the run itself; and with no
 // terminal a run while the background holds the line starts nothing. No dialog is shown and no system tool is run: the
 // dialog's child is a stand-in, and staying connected is never switched here.
 import { test } from 'node:test'
@@ -16,7 +16,7 @@ import { folderDigest, MACHINE_SYSTEMS } from '../machine.js'
 import { LINE_SAYS, holdLine } from '../connect-line.js'
 import { dialogAsker } from '../connect-dialog.js'
 import { backgroundLog } from '../connect-stay.js'
-import { holding, bootedAt, changeEntry } from '../connect-state.js'
+import { changeEntry } from '../connect-state.js'
 import { machineHost, orderOf, SESSION, within } from './connect-host.js'
 import { CLI, PERSON, MACHINE, FOLDER, OURS, OURS_PEM, world, line, asked, keptAt } from './connect-world.js'
 
@@ -84,14 +84,6 @@ test('a dialog closed with no answer presses nothing and says her Profile page s
   } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
-test('a run kept from before this computer last started does not hold the line, so it never blocks a start', () => {
-  const since = (ms) => new Date(ms).toISOString()
-  assert.equal(holding({ pid: process.pid, since: since(Date.now()) }), true)
-  assert.equal(holding({ pid: process.pid, since: since(bootedAt() - 1000) }), false, 'its pid may be another program\'s since the restart')
-  assert.equal(bootedAt(10_000_000, 60), 10_000_000 - 60_000)
-  assert.equal(holding(null), false)
-})
-
 /* atelier as the system or a pipe runs it: no terminal, its input `input`. */
 function atelier(args, env, input = '') {
   const run = spawn(process.execPath, [CLI, ...args], { env, stdio: ['pipe', 'pipe', 'pipe'] })
@@ -109,27 +101,34 @@ function signedIn(w, url) {
 }
 const envOf = (w) => ({ ...process.env, XDG_CONFIG_HOME: w.config, ATELIER_HOST: '', CLAUDE_CONFIG_DIR: w.root, PATH: w.bin })
 const heldBy = (w, url, running) => changeEntry(url, (e) => { e.machine = MACHINE; e.person = PERSON; e.running = running })
+/* A run's door as the test makes one: a local socket that answers `token` and ends, the record kept for it in the file. */
+async function doorOf(token) {
+  const door = path.join(os.tmpdir(), `atelier-test-${token}.sock`)
+  const server = net.createServer((c) => { c.on('error', () => {}); c.end(token) })
+  await new Promise((ok) => server.listen(door, ok))
+  return { token, door, close: () => new Promise((ok) => server.close(() => ok())) }
+}
 
 test('atelier connect with no terminal while the background holds the line says so and starts nothing', { skip: !MACHINE_SYSTEMS.includes(process.platform) }, async () => {
   const w = world(), host = await machineHost({ key: OURS_PEM })
   process.env.XDG_CONFIG_HOME = w.config
   signedIn(w, host.url)
-  heldBy(w, host.url, { pid: process.pid, since: new Date().toISOString(), connected: true, agent: 'Bayard', background: true })
+  const door = await doorOf('ba5e'.repeat(6))
+  heldBy(w, host.url, { pid: process.pid, since: new Date().toISOString(), connected: true, agent: 'Bayard', background: true, token: door.token, door: door.door })
   try {
     const r = await atelier(['connect', '--host', host.url], envOf(w))
     assert.equal(r.code, 0, r.err)
     assert.ok(r.out.includes(LINE_SAYS.backgroundRuns))
     assert.equal(host.opened(), 0)
-    heldBy(w, host.url, { pid: process.pid, since: new Date(bootedAt() - 1000).toISOString(), connected: true, agent: 'Bayard' })
-    assert.match((await atelier(['connect', 'status', '--host', host.url], envOf(w))).out, /Not connected/, 'a run kept from before a restart holds nothing')
-  } finally { await host.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
+  } finally { await door.close(); await host.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
 test('atelier connect signed in as another person than the background\'s line gives nothing to it, says so in one calm sentence and how to mend it, and starts nothing', { skip: !MACHINE_SYSTEMS.includes(process.platform) }, async () => {
   const w = world(), host = await machineHost({ key: OURS_PEM })
   process.env.XDG_CONFIG_HOME = w.config
   signedIn(w, host.url)
-  changeEntry(host.url, (e) => { e.machine = MACHINE; e.person = 'person:0000000000000000'; e.running = { pid: process.pid, since: new Date().toISOString(), connected: true, agent: 'Bayard', background: true } })
+  const door = await doorOf('beef'.repeat(6))
+  changeEntry(host.url, (e) => { e.machine = MACHINE; e.person = 'person:0000000000000000'; e.running = { pid: process.pid, since: new Date().toISOString(), connected: true, agent: 'Bayard', background: true, token: door.token, door: door.door } })
   try {
     const r = await atelier(['connect', '--host', host.url], envOf(w))
     assert.equal(r.code, 0, r.err)
@@ -138,19 +137,20 @@ test('atelier connect signed in as another person than the background\'s line gi
     assert.equal(r.out.includes(LINE_SAYS.backgroundRuns), false)
     assert.equal(host.opened(), 0)
     assert.equal(keptAt(w, host.url).person, 'person:0000000000000000', 'nothing of the entry changed')
-  } finally { await host.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
+  } finally { await door.close(); await host.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
 test('the run the system starts writes only to its own log, says a missing sign-in there, waits for a run in a window to end, then holds the line until it is ended', { skip: !MACHINE_SYSTEMS.includes(process.platform) }, async () => {
   const w = world(), host = await machineHost({ key: OURS_PEM })
   process.env.XDG_CONFIG_HOME = w.config
   const log = backgroundLog(path.join(w.config, 'atelier'), host.url), logged = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : '')
+  const door = await doorOf('c0de'.repeat(6))
   try {
     const out = await atelier(['connect', 'background', '--host', host.url], envOf(w), `${FOLDER}\n`)
     assert.deepEqual([out.code, out.out, out.err], [0, '', ''], 'nothing on its own output, which the system does not bound')
     assert.match(logged(), /not signed in at /)
     signedIn(w, host.url)
-    heldBy(w, host.url, { pid: process.pid, since: new Date().toISOString(), connected: true, agent: 'Bayard' })
+    heldBy(w, host.url, { pid: process.pid, since: new Date().toISOString(), connected: true, agent: 'Bayard', token: door.token, door: door.door })
     const bg = atelier(['connect', 'background', '--host', host.url], envOf(w))
     for (let i = 0; !logged().includes(LINE_SAYS.backgroundWaits) && i < 250; i++) await new Promise((r) => setTimeout(r, 20))
     assert.ok(logged().includes(LINE_SAYS.backgroundWaits))
@@ -162,7 +162,7 @@ test('the run the system starts writes only to its own log, says a missing sign-
     const done = await bg
     assert.deepEqual([done.code, done.out], [0, ''])
     assert.ok(logged().trim().endsWith(LINE_SAYS.disconnected))
-  } finally { await host.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
+  } finally { await door.close(); await host.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
 test('a background waiting for a run in a window is ended with it by off, so off leaves nothing to take the line', { skip: !MACHINE_SYSTEMS.includes(process.platform) }, async () => {
@@ -170,7 +170,8 @@ test('a background waiting for a run in a window is ended with it by off, so off
   process.env.XDG_CONFIG_HOME = w.config
   const log = backgroundLog(path.join(w.config, 'atelier'), host.url), logged = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : '')
   signedIn(w, host.url)
-  heldBy(w, host.url, { pid: process.pid, since: new Date().toISOString(), connected: true, agent: 'Bayard' })
+  const door = await doorOf('dead'.repeat(6))
+  heldBy(w, host.url, { pid: process.pid, since: new Date().toISOString(), connected: true, agent: 'Bayard', token: door.token, door: door.door })
   try {
     const bg = atelier(['connect', 'background', '--host', host.url], envOf(w))
     for (let i = 0; !logged().includes(LINE_SAYS.backgroundWaits) && i < 250; i++) await new Promise((r) => setTimeout(r, 20))
@@ -181,16 +182,9 @@ test('a background waiting for a run in a window is ended with it by off, so off
     assert.ok(logged().trim().endsWith(LINE_SAYS.disconnected))
     assert.equal(keptAt(w, host.url).waiting, undefined)
     assert.equal(host.opened(), 0, 'it never took the line')
-  } finally { await host.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
+  } finally { await door.close(); await host.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
-/* A run's door as the test makes one: a local socket that answers `token` and ends, the record kept for it in the file. */
-async function doorOf(token) {
-  const door = path.join(os.tmpdir(), `atelier-test-${token}.sock`)
-  const server = net.createServer((c) => c.end(token))
-  await new Promise((ok) => server.listen(door, ok))
-  return { token, door, close: () => new Promise((ok) => server.close(() => ok())) }
-}
 const statusOf = async (w, url) => (await atelier(['connect', 'status', '--host', url], envOf(w))).out
 
 test('who holds the line is read from the run itself, never from a pid alone nor the clock alone: a live pid with no answering run holds nothing, and a run that answers holds it whatever time it says it started', { skip: !MACHINE_SYSTEMS.includes(process.platform) }, async () => {
