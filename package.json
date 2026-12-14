@@ -44,6 +44,7 @@
     "files.js",
     "connect.js",
     "connect-line.js",
+    "connect-chats.js",
     "connect-folders.js",
     "connect-state.js",
     "machine.js",

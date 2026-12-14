@@ -212,3 +212,51 @@ export const MACHINE_LOCK_TRY_MS = 20;
 
 /* How long atelier connect off waits for the running one to end before it says it did not. */
 export const MACHINE_OFF_WAIT_MS = 10_000;
+
+/* The most of her Claude Code chats one page of the list gives, whatever her computer asks for: her computer asks for fewer. */
+export const CHATS_PAGE_ENTRIES = 50;
+
+/* The most chat files the list reads, newest first: past them the oldest are not listed. */
+export const CHATS_FILES = 5000;
+
+/* How much of a chat's file the list reads from its start, for its working folder and her first words: never the whole transcript. */
+export const CHATS_HEAD_BYTES = 64 * 1024;
+
+/* How much of a chat's file the list reads from its end, for the title Claude Code gives a chat renamed after it began. */
+export const CHATS_TAIL_BYTES = 64 * 1024;
+
+/* The longest title of a chat in the list, whatever her computer asks for: one line on her page and in the agent's list. */
+export const CHATS_TITLE_CHARS = 80;
+
+/* The longest question about a chat the machine takes, whatever her computer asks for. */
+export const CHATS_QUESTION_CHARS = 2000;
+
+/* The longest answer that leaves the machine, whatever her computer asks for: an answer is a few lines, never a transcript. */
+export const CHATS_ANSWER_CHARS = 4000;
+
+/* How long a copy of a chat may take to answer before the machine stops it (SIGINT, then SIGTERM): under the wait of her computer for the answer. */
+export const CHATS_RUN_MS = 2 * 60_000;
+
+/* How long a copy stopped with SIGINT has to end before it is sent SIGTERM. */
+export const CHATS_STOP_GRACE_MS = 5000;
+
+/* The most turns a copy of a chat takes: with no tool, one answer is one turn. */
+export const CHATS_MAX_TURNS = 2;
+
+/* The most a copy of a chat may cost, in US dollars, as Claude Code estimates it (it can overshoot). */
+export const CHATS_MAX_BUDGET_USD = 1;
+
+/* The most bytes a copy's output is read: past them the copy is stopped and its answer refused. */
+export const CHATS_OUTPUT_BYTES = 1024 * 1024;
+
+/* How long claude --version may take before the machine says Claude Code did not answer. */
+export const CHATS_VERSION_MS = 10_000;
+
+/* The oldest Claude Code a copy is asked with: the version that has --permission-prompts none (2.1.259), after --system-prompt-snapshot (2.1.257). */
+export const CLAUDE_VERSION_FLOOR = '2.1.259';
+
+/* The most questions about her chats a connected machine takes in MACHINE_ASKS_WINDOW_MS: a second wall behind its computer's own count, each one her own Claude usage. */
+export const CHATS_ASKS_PER_HOUR = 20;
+
+/* Whether a copy is asked with --no-session-persistence, so it writes no file at all: off until a real run shows the flag works with --resume and --fork-session; the fork's file is removed by its id either way. */
+export const CHATS_NO_SESSION_PERSISTENCE = false;

@@ -15,7 +15,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 export const NAMING_FILE = '.atelier-agent.json';
-const CLAUDE_DIR = '.claude';
+/* Claude Code's own folder: in a project, and in the home folder where its chats are kept. */
+export const CLAUDE_DIR = '.claude';
 export const SETTINGS_FILE = path.join(CLAUDE_DIR, 'settings.json');
 
 /* Where Claude Code finds the agent `name` in a project's folder: Claude Code knows it by the name in its front matter. */

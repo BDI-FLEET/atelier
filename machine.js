@@ -39,6 +39,27 @@ export const SECRET_SHAPES = Object.freeze([
   '\\b[A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD)[A-Z0-9_]*\\s*=\\s*\\S+',
   '\\b[a-z][a-z0-9+.-]*://[^\\s:/@]+:[^\\s@/]+@\\S*',
 ]);
+/* What a machine says to her agent when it does not list her chats or answer a question about one, one sentence each. */
+export const CHATS_SAYS = Object.freeze({
+  off: 'her Claude chats on this computer are not switched on: she switches them on herself on her Profile page, under Connected devices',
+  older: 'the atelier program on this computer is older and cannot do this: she updates it, then starts atelier connect once more',
+  system: 'her Claude chats are reached on macOS only for now',
+  notListed: 'that is not a chat this computer lists now: list her chats again and name one by its id',
+  noQuestion: 'a question about a chat is one to a few lines of words',
+  tooLong: (most) => `a question about a chat is at most ${most} characters`,
+  noClaude: 'Claude Code is not installed on this computer, or atelier connect does not find it where it looks',
+  oldClaude: 'Claude Code on this computer is too old for this: she updates it, then you ask again',
+  notSignedIn: 'Claude Code on this computer is not signed in: she opens claude there and signs in, then you ask again',
+  limit: 'her Claude usage limit on this computer is reached: ask again once it resets',
+  notFound: 'Claude Code did not find that chat on this computer',
+  otherAccount: (said) => `Claude Code did not answer, and said: ${said}`,
+  busy: 'this computer is answering another question about a chat: ask again once it has answered',
+  asksPast: (most) => `more than ${most} questions about her chats within an hour: this computer refuses more for now`,
+  ranOut: 'the copy of that chat ran out of time, turns or budget before it answered',
+  notForked: 'Claude Code did not answer from a copy of that chat, so no answer is given and nothing was removed: she may look at the chat on this computer',
+  failed: 'Claude Code on this computer did not answer that question',
+});
+
 /* What stands where a secret was hidden. */
 export const HIDDEN_SAID = '[hidden: it looked like a key]';
 const SECRETS = new RegExp(SECRET_SHAPES.map((s) => `(?:${s})`).join('|'), 'g');
