@@ -21,24 +21,25 @@ export const newMachineId = () => `mc-${crypto.randomBytes(MACHINE_ID_BYTES).toS
 export const ALLOW_KINDS = Object.freeze(['once', 'always']);
 export const MACHINE_SYSTEMS = Object.freeze(['darwin', 'win32']);
 export const MACHINE_DIDS = Object.freeze(['asked', 'allowed', 'declined', 'removed', 'looked', 'copied', 'refused', 'chats-listed', 'chat-asked']);
-/* What a machine can do beyond folders, said in its hello: list her Claude Code chats and ask one a question. */
+/* What a machine can do beyond folders, said in its hello: list her Claude Code chats in the folders she gave and ask one a question. */
 export const MACHINE_CANS = Object.freeze(['chats']);
 /* A Claude Code chat by its session id: a UUID, as Claude Code writes it. */
 export const CHAT_SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /* What a machine says to her agent when it does not list her chats or answer a question about one, one sentence each. */
 export const CHATS_SAYS = Object.freeze({
-  off: 'her Claude chats on that computer are switched off: she switches them on herself, in that computer\'s row on her Profile page; tell her so, with no link',
+  off: 'her Claude chats on that computer are off: she switches them on there when atelier connect starts, or in its row on her Profile page; tell her so, with no link',
   older: (name) => `her atelier program on ${name} is older and cannot do this: ask her to update it (Profile, Connect this computer, step 1 again), then to close atelier connect and start it once more`,
-  notListed: 'that chat is not in the list of her Claude chats now: list them again and name one by its id',
+  notListed: 'that chat is not in the list of her Claude chats in the folders she gave there: list them again and name one by its id',
   noClaude: 'Claude Code was not found on that computer: she needs it installed and signed in there',
   oldClaude: (version) => `Claude Code on that computer is older than ${version}: she updates it there, then you ask again`,
   notSignedIn: 'Claude Code on that computer is not signed in: she signs in there once, then you ask again',
   busy: 'a question to one of her chats on that computer is still running: wait for its answer, then ask the next',
-  ranOut: 'the chat did not answer within its limits of time, turns or cost: ask a shorter question, or ask again later',
+  ranOut: 'the chat did not answer within its limits of time, turns or cost: do not ask this chat again, and tell her it may be too long to ask this way',
   noCopy: 'a copy of that chat could not be made, so nothing was asked: ask again later',
   tooLong: (most) => `a question to a chat is at most ${most} characters: ask a shorter one`,
   tooMany: (most) => `${most} questions to her chats in the last hour already: no more until an hour has passed since the first of them`,
+  tooLarge: 'that chat is too large to answer within its limits, so nothing was asked and none of her usage spent: tell her so, and do not ask it again',
 });
 /* The one lately line of a machine that names no folder: the agent looked at the list of her chats. */
 export const DID_WITHOUT_FOLDER = 'chats-listed';

@@ -13,7 +13,7 @@ import { AWS_SAMPLE, ANTHROPIC_SAMPLE } from './secret-samples.js'
 import { CHATS_SAYS, SECRET_HIDDEN, NEVER_SAID } from '../machine.js'
 import { LINE_SAYS } from '../connect-line.js'
 import {
-  CHATS_MAX_TURNS, CHATS_MAX_BUDGET_USD, CLAUDE_VERSION_FLOOR, MACHINE_SAID_CHARS, CHATS_TITLE_CHARS, CHATS_RUN_MS, CHATS_STOP_GRACE_MS, CHATS_QUESTION_CHARS, CHATS_ANSWER_CHARS,
+  CHATS_MAX_TURNS, CLAUDE_VERSION_FLOOR, MACHINE_SAID_CHARS, CHATS_TITLE_CHARS, CHATS_RUN_MS, CHATS_STOP_GRACE_MS, CHATS_QUESTION_CHARS, CHATS_ANSWER_CHARS, CHATS_CHAT_BYTES,
 } from '../limits.js'
 
 const IDS = {
@@ -67,39 +67,40 @@ function world() {
 const envOf = (w, o = {}) => ({ PATH: w.bin, FAKE_CLAUDE_PLAN: w.plan, ...o })
 const records = (w) => (fs.existsSync(w.record) ? fs.readFileSync(w.record, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [])
 const runs = (w) => records(w).filter((r) => !r.version)
-const SIZES = { pageEntries: 50, titleChars: CHATS_TITLE_CHARS, questionChars: CHATS_QUESTION_CHARS, answerChars: CHATS_ANSWER_CHARS }
-const doorOf = (w, o = {}) => chatsDoor({ root: w.root, ctx: w.ctx, env: envOf(w), agent: () => 'Bayard', settings: o })
+const SIZES = { pageEntries: 50, titleChars: CHATS_TITLE_CHARS, questionChars: CHATS_QUESTION_CHARS, answerChars: CHATS_ANSWER_CHARS, chatBytes: CHATS_CHAT_BYTES }
+/* The folders given in the world, as the machine keeps them: every chat's folder but the home folder itself, which no press allows. */
+const GIVEN = ['code', 'notes']
+const doorOf = (w, o = {}, within = () => GIVEN) => chatsDoor({ root: w.root, ctx: w.ctx, env: envOf(w), agent: () => 'Bayard', within, settings: o })
 const clean = (w) => fs.rmSync(w.top, { recursive: true, force: true })
 
 test('the list gives each chat its project from the home folder, a title, when it changed and its size, newest first, and leaves out hidden folders, apps\' data, -p runs and files it cannot read', () => {
   const w = world()
   try {
-    const listed = listChats(w.root, w.ctx, { pageEntries: 50, titleChars: CHATS_TITLE_CHARS })
+    const listed = listChats(w.root, w.ctx, { pageEntries: 50, titleChars: CHATS_TITLE_CHARS, within: GIVEN })
     assert.deepEqual(listed.sessions.map((s) => [s.id, s.project, s.title]), [
       [IDS.halden, 'code/halden-site', 'Plan the launch of the Halden site'],
       [IDS.notes, 'notes', 'Notes app refactor'],
       [IDS.renamed, 'code/renamed', 'Taxes 2026'],
       [IDS.worktree, 'code/halden-site/.claude/worktrees/feature', 'Build the feature in its worktree'],
-      [IDS.homeChat, '~', 'A chat started in the home folder itself'],
       [IDS.secret, 'code/keys', `Rotate ${SECRET_HIDDEN} today`],
     ])
     const first = listed.sessions[0]
     assert.equal(first.at, '2026-12-14T10:00:00.000Z')
     assert.equal(first.bytes, fs.statSync(w.files[IDS.halden]).size)
     assert.deepEqual(Object.keys(first).sort(), ['at', 'bytes', 'id', 'project', 'title'], 'nothing of the transcript but the title')
-    assert.deepEqual([listed.of, listed.more], [6, false])
-    const page = listChats(w.root, w.ctx, { pageEntries: 2, titleChars: CHATS_TITLE_CHARS, after: 2 })
-    assert.deepEqual([page.sessions.map((s) => s.id), page.of, page.more], [[IDS.renamed, IDS.worktree], 6, true])
-    assert.equal(listChats(w.root, w.ctx, { pageEntries: 50, titleChars: 10 }).sessions[0].title, 'Plan the …', 'a title is cut to its bound')
+    assert.deepEqual([listed.of, listed.more], [5, false])
+    const page = listChats(w.root, w.ctx, { pageEntries: 2, titleChars: CHATS_TITLE_CHARS, after: 2, within: GIVEN })
+    assert.deepEqual([page.sessions.map((s) => s.id), page.of, page.more], [[IDS.renamed, IDS.worktree], 5, true])
+    assert.equal(listChats(w.root, w.ctx, { pageEntries: 50, titleChars: 10, within: GIVEN }).sessions[0].title, 'Plan the …', 'a title is cut to its bound')
   } finally { clean(w) }
 })
 
 test('the list reads a missing config root, an empty file and a file of garbage without a crash, and its own reader never loosens the dot rule of a folder ask', () => {
   const w = world()
   try {
-    assert.deepEqual(listChats(path.join(w.top, 'none'), w.ctx, { pageEntries: 50, titleChars: CHATS_TITLE_CHARS }), { sessions: [], of: 0, more: false })
+    assert.deepEqual(listChats(path.join(w.top, 'none'), w.ctx, { pageEntries: 50, titleChars: CHATS_TITLE_CHARS, within: GIVEN }), { sessions: [], of: 0, more: false })
     fs.writeFileSync(w.files[IDS.halden], '')
-    assert.equal(listChats(w.root, w.ctx, { pageEntries: 50, titleChars: CHATS_TITLE_CHARS }).sessions.some((s) => s.id === IDS.halden), false)
+    assert.equal(listChats(w.root, w.ctx, { pageEntries: 50, titleChars: CHATS_TITLE_CHARS, within: GIVEN }).sessions.some((s) => s.id === IDS.halden), false)
     fs.mkdirSync(path.join(w.home, '.claude'), { recursive: true })
     assert.equal(askedFolder('.claude', w.ctx).refused, NEVER_SAID.hidden('.claude'))
     assert.equal(askedFolder('.claude/projects', w.ctx).refused, NEVER_SAID.hidden('.claude/projects'))
@@ -109,16 +110,56 @@ test('the list reads a missing config root, an empty file and a file of garbage 
   } finally { clean(w) }
 })
 
-test('the copy is asked with every wall flag and the bounds of limits.js, always resuming the chat with --fork-session, and never with a flag that opens a wall', () => {
+test('the list holds only the chats whose project is, or is inside, a folder given, named from the home folder, from the root or through a link, and with none given it is empty', () => {
+  const w = world()
+  try {
+    const ids = (within) => listChats(w.root, w.ctx, { pageEntries: 50, titleChars: CHATS_TITLE_CHARS, within }).sessions.map((s) => s.id)
+    assert.deepEqual(listChats(w.root, w.ctx, { pageEntries: 50, titleChars: CHATS_TITLE_CHARS, within: [] }), { sessions: [], of: 0, more: false }, 'nothing given, nothing listed')
+    assert.deepEqual(ids(['code']), [IDS.halden, IDS.renamed, IDS.worktree, IDS.secret])
+    assert.deepEqual(ids(['code/halden-site']), [IDS.halden, IDS.worktree], 'a folder inside a project holds its worktrees too')
+    assert.deepEqual(ids(['code/halden']), [], 'a folder is matched by its names, never by the start of a name')
+    assert.deepEqual(ids([path.join(w.home, 'notes')]), [IDS.notes], 'a folder named from the root')
+    fs.mkdirSync(path.join(w.home, 'code'))
+    fs.symlinkSync(path.join(w.home, 'code'), path.join(w.home, 'work'))
+    assert.deepEqual(ids(['work']), [IDS.halden, IDS.renamed, IDS.worktree, IDS.secret], 'a folder given whose real place holds the chats')
+    assert.equal(ids(['code', 'notes']).includes(IDS.homeChat), false, 'a chat in the home folder itself is in no folder that can be given')
+  } finally { clean(w) }
+})
+
+test('an ask by id of a chat outside the folders given is refused before anything runs, even when no list was asked', async () => {
+  const w = world()
+  try {
+    fakeClaude(w)
+    const door = doorOf(w, {}, () => ['notes'])
+    assert.equal((await door.ask(IDS.halden, 'what did we decide?', SIZES)).refused, CHATS_SAYS.notListed)
+    assert.deepEqual(records(w), [], 'nothing was run, not even its version')
+    assert.equal((await door.ask(IDS.notes, 'what did we decide?', SIZES)).answer, 'We decided to launch on Friday.', 'a chat in a folder given is asked')
+  } finally { clean(w) }
+})
+
+test('a chat larger than chatBytes is refused before anything runs, and the refusal counts toward no hour', async () => {
+  const w = world()
+  try {
+    fakeClaude(w)
+    const door = doorOf(w, { asksPerHour: 1 })
+    const size = fs.statSync(w.files[IDS.halden]).size
+    assert.deepEqual(await door.ask(IDS.halden, 'what did we decide?', { ...SIZES, chatBytes: size - 1 }), { refused: CHATS_SAYS.tooLarge, project: 'code/halden-site' })
+    assert.deepEqual(records(w), [], 'nothing was run, not even its version')
+    assert.equal((await door.ask(IDS.halden, 'what did we decide?', { ...SIZES, chatBytes: size })).answer, 'We decided to launch on Friday.', 'one of that size is asked, the refusal not counted')
+  } finally { clean(w) }
+})
+
+test('the copy is asked with every wall flag and the run\'s own bounds, always resuming the chat with --fork-session, never with a budget that counts the chat\'s past, and never with a flag that opens a wall', () => {
   const args = runArgs({ session: IDS.halden, mcpConfig: '/tmp/x/mcp.json', agent: 'Bayard' })
   assert.deepEqual(args, [
     '-p', '--resume', IDS.halden, '--fork-session', '--output-format', 'json',
     '--tools', '', '--disallowedTools', '*', '--strict-mcp-config', '--mcp-config', '/tmp/x/mcp.json',
     '--permission-mode', 'dontAsk', '--permission-prompts', 'none',
-    '--max-turns', String(CHATS_MAX_TURNS), '--max-budget-usd', String(CHATS_MAX_BUDGET_USD),
+    '--max-turns', String(CHATS_MAX_TURNS),
     '--append-system-prompt', CHATS_INSTRUCTIONS('Bayard'), '--system-prompt-snapshot', 'off',
   ])
   assert.equal(walled(args, IDS.halden), true)
+  assert.equal(args.includes('--max-budget-usd'), false, 'no budget: Claude Code counts the resumed chat\'s whole past cost against it, so it would end every question to a chat that already cost more')
   for (const opener of ['bypassPermissions', '--allowedTools', '--bare', '--allow-account-switch', '--dangerously-skip-permissions'])
     assert.equal(args.includes(opener), false, opener)
   const withoutFork = args.filter((a) => a !== '--fork-session')
@@ -201,7 +242,7 @@ test('a chat not listed now, a question too long or empty, a missing claude and 
     assert.equal((await door.ask(IDS.halden, '   ', SIZES)).refused, DOOR_SAYS.noQuestion)
     assert.equal((await door.ask(IDS.halden, 'x'.repeat(11), { ...SIZES, questionChars: 10 })).refused, CHATS_SAYS.tooLong(10))
     assert.deepEqual(records(w), [], 'nothing was run, not even its version')
-    const none = chatsDoor({ root: w.root, ctx: w.ctx, env: envOf(w, { PATH: w.empty }), agent: () => 'Bayard' })
+    const none = chatsDoor({ root: w.root, ctx: w.ctx, env: envOf(w, { PATH: w.empty }), agent: () => 'Bayard', within: () => GIVEN })
     assert.equal((await none.ask(IDS.halden, 'q', SIZES)).refused, CHATS_SAYS.noClaude)
     fakeClaude(w, { version: '2.1.258' })
     assert.equal((await doorOf(w).ask(IDS.halden, 'q', SIZES)).refused, CHATS_SAYS.oldClaude(CLAUDE_VERSION_FLOOR))

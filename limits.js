@@ -273,14 +273,14 @@ export const CHATS_STOP_GRACE_MS = 5000;
 /* The most turns a copy of a chat takes: with no tool, one answer is one turn. */
 export const CHATS_MAX_TURNS = 2;
 
-/* The most a copy of a chat may cost, in US dollars, as Claude Code estimates it (it can overshoot). */
-export const CHATS_MAX_BUDGET_USD = 1;
-
 /* The most bytes a copy's output is read: past them the copy is stopped and its answer refused. */
 export const CHATS_OUTPUT_BYTES = 1024 * 1024;
 
 /* How long claude --version may take before the machine says Claude Code did not answer. */
 export const CHATS_VERSION_MS = 10_000;
+
+/* The largest chat a question is asked of, by its file's size, whatever her computer asks for: a larger one is refused before anything runs. A first bound, not calibrated: bytes are a rough measure of what a resume loads. */
+export const CHATS_CHAT_BYTES = 100_000_000;
 
 /* The oldest Claude Code a copy is asked with: the version that has --permission-prompts none (2.1.259), after --system-prompt-snapshot (2.1.257). */
 export const CLAUDE_VERSION_FLOOR = '2.1.259';
