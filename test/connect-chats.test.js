@@ -13,7 +13,7 @@ import { AWS_SAMPLE, ANTHROPIC_SAMPLE } from './secret-samples.js'
 import { CHATS_SAYS, SECRET_HIDDEN, NEVER_SAID } from '../machine.js'
 import { LINE_SAYS } from '../connect-line.js'
 import {
-  CHATS_MAX_TURNS, CHATS_MAX_BUDGET_USD, CLAUDE_VERSION_FLOOR, MACHINE_SAID_CHARS, CHATS_TITLE_CHARS, CHATS_RUN_MS, CHATS_STOP_GRACE_MS, CHATS_QUESTION_CHARS, CHATS_ANSWER_CHARS, CHATS_CHAT_BYTES,
+  CHATS_MAX_TURNS, CLAUDE_VERSION_FLOOR, MACHINE_SAID_CHARS, CHATS_TITLE_CHARS, CHATS_RUN_MS, CHATS_STOP_GRACE_MS, CHATS_QUESTION_CHARS, CHATS_ANSWER_CHARS, CHATS_CHAT_BYTES,
 } from '../limits.js'
 
 const IDS = {
@@ -149,16 +149,17 @@ test('a chat larger than chatBytes is refused before anything runs, and the refu
   } finally { clean(w) }
 })
 
-test('the copy is asked with every wall flag and the bounds of limits.js, always resuming the chat with --fork-session, and never with a flag that opens a wall', () => {
+test('the copy is asked with every wall flag and the run\'s own bounds, always resuming the chat with --fork-session, never with a budget that counts the chat\'s past, and never with a flag that opens a wall', () => {
   const args = runArgs({ session: IDS.halden, mcpConfig: '/tmp/x/mcp.json', agent: 'Bayard' })
   assert.deepEqual(args, [
     '-p', '--resume', IDS.halden, '--fork-session', '--output-format', 'json',
     '--tools', '', '--disallowedTools', '*', '--strict-mcp-config', '--mcp-config', '/tmp/x/mcp.json',
     '--permission-mode', 'dontAsk', '--permission-prompts', 'none',
-    '--max-turns', String(CHATS_MAX_TURNS), '--max-budget-usd', String(CHATS_MAX_BUDGET_USD),
+    '--max-turns', String(CHATS_MAX_TURNS),
     '--append-system-prompt', CHATS_INSTRUCTIONS('Bayard'), '--system-prompt-snapshot', 'off',
   ])
   assert.equal(walled(args, IDS.halden), true)
+  assert.equal(args.includes('--max-budget-usd'), false, 'no budget: Claude Code counts the resumed chat\'s whole past cost against it, so it would end every question to a chat that already cost more')
   for (const opener of ['bypassPermissions', '--allowedTools', '--bare', '--allow-account-switch', '--dangerously-skip-permissions'])
     assert.equal(args.includes(opener), false, opener)
   const withoutFork = args.filter((a) => a !== '--fork-session')
