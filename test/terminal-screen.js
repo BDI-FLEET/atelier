@@ -54,6 +54,8 @@ export const screenOf = (written, size) => {
   return d.rows.map((row, i) => (d.soft[i + 1] ? row : `${trimmed(row)}\n`)).join('').replace(/\n+$/, '')
 }
 
+const flowingOf = (text) => String(text).replace(/\s+/g, ' ')
+
 /* A terminal: keys read one by one unless `keys` is false, `columns` wide and `rows` high, colours only where `colours`. */
 export function fakeTerminal({ keys = true, columns = 80, rows = 24, colours = false, tty = true } = {}) {
   const input = Object.assign(new PassThrough(), { isTTY: tty }), screen = Object.assign(new PassThrough(), { isTTY: tty, columns, rows })
@@ -65,9 +67,13 @@ export function fakeTerminal({ keys = true, columns = 80, rows = 24, colours = f
   /* Every row drawn as the screen holds it, a row full at its width and the next apart; and those on the screen now. */
   t.rows = () => drawnOf(t.written, { columns, rows }).rows.map(trimmed)
   t.visible = () => { const d = drawnOf(t.written, { columns, rows }); return d.rows.slice(d.top).map(trimmed) }
-  /* Resolves once the screen shows `words` (or `count` times), failing within WAIT_MS. */
+  /* What the screen shows read as words flowing on: every run of spaces and line ends one space, so a sentence the drawing
+   * broke into rows at its spaces, each row led by its indent, reads whole. */
+  t.flowing = () => flowingOf(t.text())
+  /* Resolves once the screen shows `words` (or `count` times), whole however the drawing broke them into rows, failing
+   * within WAIT_MS. */
   t.shows = (words, count = 1) => within(new Promise((ok) => {
-    const look = () => (t.text().split(words).length > count ? ok() : setTimeout(look, 5))
+    const look = () => (t.flowing().split(flowingOf(words)).length > count ? ok() : setTimeout(look, 5))
     look()
   }), `the screen showing ${JSON.stringify(words)}`)
   t.press = (...keysPressed) => input.write(keysPressed.join(''))

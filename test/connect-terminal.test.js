@@ -419,6 +419,21 @@ test('her Claude chats opened as connect starts are said open in the hello and t
   } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
+test('at a terminal eighty columns wide the question for her chats is read whole: her chat files stay on this computer, and only what the list shows and the answers reach her agent', async () => {
+  const w = world(), t = fakeTerminal({ columns: 80 })
+  const { run } = atTerminal(w, t)
+  const answering = t.answer([[TERMINAL_SAYS.another, enter], [TERMINAL_SAYS.chatsWhat, enter]])
+  const l = await run
+  try {
+    await answering
+    assert.ok(TERMINAL_SAYS.chatsWhat.length > 80, 'a sentence the drawing breaks into rows, read whole all the same')
+    assert.match(TERMINAL_SAYS.chatsWhat, /chat files stay on this computer/)
+    assert.match(TERMINAL_SAYS.chatsWhat, /titles/)
+    assert.match(TERMINAL_SAYS.chatsWhat, /answers reach your agent/)
+    assert.doesNotMatch(TERMINAL_SAYS.chatsWhat, /Your chats stay on this computer/, 'their titles and the answers do leave it')
+  } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
 test('her chats offered while the background holds the line say they stay open until this computer is disconnected, as that line keeps them', async () => {
   const w = world(), t = fakeTerminal({ columns: 200 })
   process.env.XDG_CONFIG_HOME = w.config

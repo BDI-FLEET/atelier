@@ -4,6 +4,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { terminalUi } from '../terminal-select.js'
+import { TERMINAL_SAYS } from '../connect-terminal.js'
 import { fakeTerminal, rowCells, KEYS } from './terminal-screen.js'
 
 const uiOf = (t, o = {}) => terminalUi(t.input, t.screen, { env: {}, settleMs: 0, ...o })
@@ -43,7 +44,7 @@ test('Ctrl-C at a question answers nothing, tells the run it was stopped, and gi
   const t = fakeTerminal()
   let stopped = 0
   const ui = uiOf(t, { interrupted: () => { stopped++ } })
-  const chosen = ui.one({ title: 'Let your agent ask your Claude chats on this computer?', choices: ['No', 'Yes'] })
+  const chosen = ui.one({ title: TERMINAL_SAYS.chats, choices: TERMINAL_SAYS.chatsChoices('window') })
   await t.shows('❯ No')
   t.press(KEYS.down, KEYS.ctrlC)
   assert.equal(await chosen, null)
