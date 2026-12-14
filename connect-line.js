@@ -169,8 +169,9 @@ export function givingAt({ host, person, ctx, now = Date.now, chats = null }) {
  * 'once' | 'always' | 'no' | null } asks her each ask where she is, in place of the notice: an answer goes up as her press,
  * null leaves her page the place. `background` marks the run as one the system started. `door` is this run's door
  * (connect-state.js openDoor), opened here when not given. The line is claimed first, in one step (claim): when another
- * run holds it, nothing else is done. Answers { code, why?, held? } once the line ends for good: 0 ended here (off, or
- * `signal`), 1 the host cannot hold one or another run holds it here (`held`), 3 signed out.
+ * run holds it, nothing else is done; as it ends, what it opened is closed only while no other run holds the line, so a
+ * run that lost it never touches the state of the one that took it. Answers { code, why?, held? } once the line ends for
+ * good: 0 ended here (off, or `signal`), 1 the host cannot hold one or another run holds it here (`held`), 3 signed out.
  */
 export async function holdLine(o) {
   const S = { ...LINE_SETTINGS, ...o.settings }, now = o.now ?? Date.now, { host, session, person, system, home } = o;
@@ -572,9 +573,10 @@ export async function holdLine(o) {
     asking?.stop.abort();
     door?.end();
     changeEntry(host, (e) => {
+      if (e.running && e.running.token !== runDoor.token) return;
       e.allowed = (e.allowed ?? []).filter((a) => a.kind === 'always');
       if (e.person === person) chatsClosed(e, iso(now()));
-      if (e.running?.token === runDoor.token) delete e.running;
+      delete e.running;
     });
     if (ownDoor) runDoor.close();
     return result;

@@ -66,12 +66,12 @@ const FOLDERS = {
   gives: (g) => g.folders().length > 0,
   lines: (g) => g.folders().map(TERMINAL_SAYS.folderGiven),
   async ask(ui, g, signal, { cwd }) {
-    const allowed = g.folders().map((a) => a.folder), offered = [];
+    const given = g.folders(), allowed = given.map((a) => a.folder), offered = [];
     for (const place of [...USUAL_PLACES, cwd]) {
       const f = g.offered(place);
       if (!f.refused && wholeLine(f.folder, SAID_PATH_CHARS) && !allowed.includes(f.folder) && !offered.includes(f.folder)) offered.push(f.folder);
     }
-    const choices = [...g.folders().map((a) => ({ label: TERMINAL_SAYS.folderGiven(a), ticked: true })), ...offered.map((label) => ({ label, ticked: false }))];
+    const choices = [...given.map((a) => ({ label: TERMINAL_SAYS.folderGiven(a), ticked: true })), ...offered.map((label) => ({ label, ticked: false }))];
     const ticks = await ui.many({ title: TERMINAL_SAYS.folders, choices: [...choices, { label: TERMINAL_SAYS.another, ticked: false }],
       said: (t) => [TERMINAL_SAYS.folders, choices.filter((_, i) => t[i]).map((c) => c.label).join(', ')].filter(Boolean).join(' · ') }, signal);
     if (ticks === null) return null;
