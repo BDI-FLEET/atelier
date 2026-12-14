@@ -120,28 +120,61 @@ export async function runOp(name, target, op, { during, socket, onFrame = printF
   try { res = await fetch(`${target.host}/api/ops/${id}/stream`, { headers: { authorization: `Session ${session}`, accept: 'application/x-ndjson' }, signal: ac.signal }); }
   catch { fail(unreachable(target.host), 1); }
   if (res.status !== 200) fail(`${hostAnswered(target.host, res.status)} for the op's stream`, 1);
-  let buf = '', code = null, side = null;
-  const dec = new TextDecoder();
+  let code = null, side = null;
   try {
-    for await (const chunk of res.body) {
-      buf += dec.decode(chunk, { stream: true });
-      for (let nl = buf.indexOf('\n'); nl >= 0; nl = buf.indexOf('\n')) {
-        let f;
-        try { f = JSON.parse(buf.slice(0, nl)); } catch { f = null; }
-        buf = buf.slice(nl + 1);
-        if (!f) continue;
-        if (f.started && during) side = during(into).catch((e) => { process.stderr.write(`remote: ${e.message}\n`); });
-        else if (f.done) code = typeof f.code === 'number' ? f.code : 1;
-        else if (typeof f.closed === 'string') { process.stderr.write(`remote: ${f.closed}\n`); code = 1; onFrame(f); }
-        else onFrame(f);
-      }
+    for await (const f of opFrames(res.body)) {
+      if (f.started && during) side = during(into).catch((e) => { process.stderr.write(`remote: ${e.message}\n`); });
+      else if (f.done) code = codeOf(f);
+      else if (typeof f.closed === 'string') { process.stderr.write(`remote: ${f.closed}\n`); code = 1; onFrame(f); }
+      else onFrame(f);
       if (code !== null) break;
     }
   } catch (e) { if (!ac.signal.aborted) fail(`the stream broke: ${e.message}`, 1); }
   ac.abort();
   void side;   // what went in ended before the op did (a run's input may still be open: it is not waited for)
-  if (code === null) fail('the computer went quiet before the op ended', 1);
+  if (code === null) fail(OP_WENT_QUIET, 1);
   return code;
+}
+
+const OP_WENT_QUIET = 'the computer went quiet before the op ended';
+const codeOf = (done) => (typeof done.code === 'number' ? done.code : 1);
+
+/* The frames of an op's stream, each JSON line as it came; a line that is no JSON is left out. */
+export async function* opFrames(body) {
+  const dec = new TextDecoder();
+  let buf = '';
+  for await (const chunk of body) {
+    buf += dec.decode(chunk, { stream: true });
+    for (let nl = buf.indexOf('\n'); nl >= 0; nl = buf.indexOf('\n')) {
+      let f;
+      try { f = JSON.parse(buf.slice(0, nl)); } catch { f = null; }
+      buf = buf.slice(nl + 1);
+      if (f) yield f;
+    }
+  }
+}
+
+/**
+ * One op asked on `session` with nothing going into it, a press of a person's, and its stream read to its end; from a
+ * running program, so it never ends the process. `machine` names this machine in the host's record; the computer is
+ * the one the host picks for the op. → { code, said }: the op's code and the computer's last line, or 1 and why it did
+ * not run.
+ */
+export async function opDone(host, session, op, { machine, signal } = {}) {
+  const asked = await askHost(host, 'POST', '/api/ops', { session, body: { op, machine } });
+  if (asked.status === 0) return { code: 1, said: unreachable(host) };
+  if (asked.status !== 201 || typeof asked.body.op !== 'string') return { code: 1, said: sentenceOf(asked, hostAnswered(host, asked.status)) };
+  let said = '';
+  try {
+    const res = await fetch(`${host}/api/ops/${encodeURIComponent(asked.body.op)}/stream`, { headers: { authorization: `Session ${session}`, accept: 'application/x-ndjson' }, signal });
+    if (res.status !== 200) return { code: 1, said: hostAnswered(host, res.status) };
+    for await (const f of opFrames(res.body)) {
+      if (typeof f.line === 'string') said = f.line;
+      else if (typeof f.closed === 'string') return { code: 1, said: f.closed };
+      else if (f.done) return { code: codeOf(f), said };
+    }
+  } catch { return { code: 1, said: said || unreachable(host) }; }
+  return { code: 1, said: said || OP_WENT_QUIET };
 }
 
 /* How the host's record names this machine ("from <name>"): ATELIER_MACHINE, else this machine's hostname. */
