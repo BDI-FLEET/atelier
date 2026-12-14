@@ -320,7 +320,8 @@ const olderThan = (v, floor) => {
  * folders allowed now, each in its one form), settings?, now? }. `list({ after?, pageEntries, titleChars })` →
  * ChatsListed. `ask(session, question, { questionChars, answerChars, chatBytes?, runMs? })` → ChatAnswered { answer,
  * hidden, project } or { refused, project? }: only a chat the list holds now, its file at most `chatBytes`, refused before
- * anything runs; one at a time, a second refused, never queued;
+ * anything runs, and its answer given only when the list still holds it once the copy has answered; one at a time, a
+ * second refused, never queued;
  * `claude --version` asked once, until it answers well. `end()` stops a copy still running and removes its run folder.
  */
 export function chatsDoor(o) {
@@ -368,6 +369,7 @@ export function chatsDoor(o) {
         removeFork(o.root, out.sid, before, here);
       } else if (out.answer !== undefined) return { refused: CHATS_SAYS.noCopy, project };
       if (out.refused) return { refused: out.refused, project };
+      if (!listed().some((x) => x.id === session)) return { refused: CHATS_SAYS.notListed, project };
       const { text, hidden } = hideSecrets(out.answer);
       return { answer: cut(readable(text), sizes.answerChars), hidden, project };
     } finally {

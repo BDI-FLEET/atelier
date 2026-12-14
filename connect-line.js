@@ -10,7 +10,9 @@
  * another line of the same sign-in opened (LINE_REPLACED): two runs never knock each other off in turn.
  *
  * What the computer sends is obeyed only as machine.js and connect-folders.js allow: an ask is counted here and goes to
- * her page alone; an allowance only after checkWord; a look and a copy only through `reach`. Her Claude chats
+ * her page alone; an allowance only after checkWord; a look and a copy only through `reach`. What leaves is checked at
+ * the moment it leaves: an answer made in one step against the folders allowed in that step, one made across a wait (a
+ * copy's list, a chat's answer) against them again once the wait is over. Her Claude chats
  * (connect-chats.js) only while her switch is on, and only in the folders allowed now, read fresh from the file at each frame: switched on only after
  * checkChats, closed as it comes, by `atelier connect chats off` and when the run ends. Her answers, the agent's reads and
  * every refusal are lines of the machine's own log, and a notice where she can see it.
@@ -417,6 +419,8 @@ export async function holdLine(o) {
       if (!c || !f.after) {
         const listed = await copyList(r, form, S.copyFiles);
         if (listed.refused) { did('refused', form, listed.refused); return { refused: listed.refused }; }
+        const still = reached(f.copy);
+        if (still.refused) { did('refused', form, still.refused); return { refused: still.refused }; }
         c = { ...listed, paths: new Set(listed.files.map((x) => x.path)) };
         copies.set(form, c);
       }
