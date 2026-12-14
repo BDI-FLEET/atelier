@@ -303,6 +303,10 @@ export const DIALOG_ANSWER_BYTES = 64;
 /* The most bytes the log of a machine that stays connected holds before it is moved aside and a new one starts. */
 export const STAY_LOG_BYTES = 1_000_000;
 
+/* The variable a launcher that starts this program names its own whole path in, as the installer's launcher does: the
+ * program a machine stays connected with on macOS when connect-stay.js takes it, a name that an update keeps. */
+export const LAUNCHER_VARIABLE = 'ATELIER_LAUNCHER';
+
 /* The fewest seconds between two starts macOS makes of a machine that stays connected, after a crash of its program. */
 export const STAY_THROTTLE_S = 60;
 

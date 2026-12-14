@@ -8,9 +8,16 @@
  *            now, /End and /Delete)
  *
  * Each runs `<node> <cli.js> connect background --host <host>`, every path whole, so neither leans on the PATH of a
- * session the system starts. On macOS the PATH she had, her own state folder (XDG_CONFIG_HOME) and her Claude Code
- * folder (CLAUDE_CONFIG_DIR) when they name whole paths, and the machine's name when she set one, go with it; nothing
- * else of her environment does.
+ * session the system starts; on macOS, where atelier was started through a launcher that names itself in
+ * LAUNCHER_VARIABLE and that launcherOf takes, `<launcher> connect background --host <host>` instead, so an update that
+ * puts the program elsewhere and the launcher over the one before keeps it. On macOS the PATH she had, her own state
+ * folder (XDG_CONFIG_HOME) and her Claude Code folder (CLAUDE_CONFIG_DIR) when they name whole paths, and the machine's
+ * name when she set one, go with it; nothing else of her environment does. Windows keeps node and cli.js, which its
+ * installer keeps in one place across updates, and a launcher there is a script whose window a task at logon would show.
+ *
+ * A program that cannot start, gone or moved, is said by stayState (STAY_SAYS.gone), which atelier connect status and
+ * the setup at a terminal read. launchd has no key for a bounded file of what a program that never started said, and
+ * its StandardErrorPath grows without end, so none is set: the background's own log is its only file.
  *
  * Which ends start it again. The line opens itself again after every drop (connect-line.js), so every end it meets is one
  * only the person mends: off or Disconnect, signed out, the system's key changed, another line of her sign-in, a host
@@ -27,7 +34,7 @@
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { STAY_LOG_BYTES, STAY_THROTTLE_S, STAY_SYSTEM_MS, STAY_UNLOAD_MS, STAY_LOOK_MS } from './limits.js';
+import { STAY_LOG_BYTES, STAY_THROTTLE_S, STAY_SYSTEM_MS, STAY_UNLOAD_MS, STAY_LOOK_MS, LAUNCHER_VARIABLE } from './limits.js';
 
 /* The systems that can keep a machine connected. */
 export const STAY_SYSTEMS = Object.freeze(['darwin', 'win32']);
@@ -173,11 +180,42 @@ function taskOf({ host, user, program, home }) {
 /* A task file as Task Scheduler writes its own: UTF-16, little end first, with its mark, lines ended by CR LF. */
 const utf16 = (text) => Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(text.replaceAll('\n', '\r\n'), 'utf16le')]);
 
+/* The whole words of sh between single quotes in `text`, as the installer writes a path ('\'' for a quote inside one). */
+const quotedWords = (text) => [...text.matchAll(/'((?:[^']|'\\'')*)'/g)].map((m) => m[1].replaceAll("'\\''", "'"));
+const statOrNull = (p, how = fs.statSync) => { try { return how(p); } catch { return null; } };
+/* Whether no one but `uid` and the system's own administrator may change what `st` is: owned by one of them, and
+ * writable by neither its group nor anyone else. */
+const onlyTheirs = (st, uid) => !!st && (st.uid === uid || st.uid === 0) && (st.mode & 0o022) === 0;
+
+/**
+ * The launcher this program was started through, when one names itself in `env`'s LAUNCHER_VARIABLE and is taken: a
+ * whole path to a plain file, never a link, owned by `uid`, which it may run, which no one but it may change, in folders
+ * no one but it or the administrator may change up to the root, and whose text names this very copy's `cli` (the same
+ * file) as one whole word of sh. Whoever could set the variable runs as her already; what this rules out is a launcher
+ * of another copy whose variable passed on to this one, and one another user could change after it was taken. → its
+ * path, or null.
+ */
+export function launcherOf({ env, cli, uid }) {
+  const at = env?.[LAUNCHER_VARIABLE];
+  if (typeof at !== 'string' || !path.isAbsolute(at) || !Number.isInteger(uid)) return null;
+  const st = statOrNull(at, fs.lstatSync);
+  if (!st?.isFile() || st.uid !== uid || !onlyTheirs(st, uid)) return null;
+  try { fs.accessSync(at, fs.constants.X_OK); } catch { return null; }
+  for (let dir = statOrNull(path.dirname(at), fs.realpathSync); ; dir = path.dirname(dir)) {
+    if (!dir || !onlyTheirs(statOrNull(dir), uid)) return null;
+    if (path.dirname(dir) === dir) break;
+  }
+  const own = statOrNull(cli), text = statOrNull(at, (p) => fs.readFileSync(p, 'utf8'));
+  if (!own || text === null) return null;
+  return quotedWords(text).some((word) => { const x = path.isAbsolute(word) ? statOrNull(word) : null; return x?.isFile() && x.dev === own.dev && x.ino === own.ino; }) ? at : null;
+}
+
 /**
  * What staying connected is on `o.system`, or { why } when it cannot be set up: `o` = { system, host, home, node, cli,
  * env, stateDir, uid? }, `node` and `cli` whole paths, `uid` the user's on macOS. → { name, file, text, program, on, off,
- * state, start, out? } where `on` and `off` are lists of the system's calls and `state`, `start` and, on macOS, `out` (the
- * unload of what runs) one each, every call [cmd, args].
+ * state, start, out? } where `program` is what the system starts (on macOS the launcher launcherOf takes, else node and
+ * cli.js), `on` and `off` lists of the system's calls and `state`, `start` and, on macOS, `out` (the unload of what runs)
+ * one each, every call [cmd, args].
  */
 export function stayPlan(o) {
   if (!STAY_SYSTEMS.includes(o.system)) return { why: STAY_SAYS.system };
@@ -185,8 +223,9 @@ export function stayPlan(o) {
   if (!shown) return { why: STAY_SAYS.notAHost };
   const p = o.system === 'win32' ? path.win32 : path.posix;
   if (![o.node, o.cli, o.home].every((x) => typeof x === 'string' && p.isAbsolute(x))) return { why: STAY_SAYS.notWhole };
-  if ([o.node, o.cli].some((x) => x.split(/[\\/]/).includes(TEMPORARY))) return { why: STAY_SAYS.temporary };
-  const name = stayName(o.host), program = [o.node, o.cli, ...BACKGROUND(o.host)], env = o.env ?? {};
+  const launcher = o.system === 'darwin' ? launcherOf(o) : null, files = launcher ? [launcher] : [o.node, o.cli];
+  if (files.some((x) => x.split(/[\\/]/).includes(TEMPORARY))) return { why: STAY_SAYS.temporary };
+  const name = stayName(o.host), program = [...files, ...BACKGROUND(o.host)], env = o.env ?? {};
   if (o.system === 'darwin') {
     const label = `${LABEL_START}${name}`, service = `gui/${o.uid}/${label}`;
     const file = path.join(o.home, ...AGENTS, `${label}.plist`);
@@ -282,7 +321,8 @@ function programIn(text) {
 }
 
 /* Whether this computer stays connected for `o`, read and nothing changed: → { on, said } or { why }. On macOS also
- * whether it is loaded now, whether the file starts programs that are still there, and whether they are this copy's. */
+ * whether it is loaded now, whether the file starts programs that are still there, and whether it starts what this copy
+ * would set up now (stayPlan's program). */
 export async function stayState(o, r = {}) {
   const run = r.run ?? systemRun, plan = stayPlan(o);
   if (plan.why) return { why: plan.why };
@@ -292,9 +332,9 @@ export async function stayState(o, r = {}) {
   }
   let text;
   try { text = fs.readFileSync(plan.file, 'utf8'); } catch { return { on: false, said: STAY_SAYS.notOn }; }
-  const [node, cli] = programIn(text);
-  if (![node, cli].every((p) => p && fs.existsSync(p))) return { on: true, said: STAY_SAYS.gone };
-  if (node !== o.node || cli !== o.cli) return { on: true, said: STAY_SAYS.other };
+  const kept = programIn(text), files = kept.slice(0, Math.max(0, kept.length - BACKGROUND(o.host).length));
+  if (!files.length || !files.every((p) => fs.existsSync(p))) return { on: true, said: STAY_SAYS.gone };
+  if (kept.length !== plan.program.length || kept.some((word, i) => word !== plan.program[i])) return { on: true, said: STAY_SAYS.other };
   const { code } = await run(...plan.state);
   return { on: true, said: code === 0 ? STAY_SAYS.on(plan.name) : STAY_SAYS.nextLogIn };
 }
