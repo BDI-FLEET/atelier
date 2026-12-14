@@ -22,7 +22,6 @@
  * changed. The line, its checks and what is kept are connect-line.js, connect-folders.js, connect-chats.js,
  * connect-state.js and connect-stay.js.
  */
-import fs from 'node:fs';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { failer, hostOf, sessionAt, machineName, inSandbox, opDone } from './ops.js';
@@ -34,6 +33,7 @@ import { stayOn, stayOff, stayState, stayStart, stableNode, backgroundSay, backg
 import { dialogAsker } from './connect-dialog.js';
 import { terminalUi } from './terminal-select.js';
 import { claudeRoot, CHATS_SYSTEMS } from './connect-chats.js';
+import { onDisk } from './connect-folders.js';
 import { atTerminal } from './value-in.js';
 import { readState, changeEntry, allowedNow, allowedOut, chatsAt, chatsClosed, lately, logLine, holding, alive, machineAt } from './connect-state.js';
 import { folderPath, notAFolder } from './machine.js';
@@ -57,7 +57,7 @@ const { opts, words } = readArgs(argv, { ...SPEC, sub, most: ['forget', 'chats',
 if (inSandbox()) fail(NO_LOGIN_IN_SANDBOX, 1);
 const host = hostOf(opts.host, fail);
 if (sub === 'again' && !atTerminal(process.stdin, process.stdout)) fail(LINE_SAYS.keyAtTerminal, 1);
-const home = fs.realpathSync(os.userInfo().homedir);
+const home = onDisk(os.userInfo().homedir, process.platform).real ?? os.userInfo().homedir;
 const pause = () => new Promise((done) => setTimeout(done, MACHINE_WATCH_MS));
 
 const ac = new AbortController();

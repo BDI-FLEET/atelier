@@ -2,10 +2,10 @@
  *
  * A folder is named in its one form (machine.js folderPath): from the home folder, from the root or from a disk. Every
  * read goes through `reach`: the path must lie in an allowed folder by its names; no name of it may begin with a dot (a
- * hidden name is a place no press allows); the allowed folder is resolved (its links followed) and checked again
- * against the places no press allows, with the real home folder; every name below it is looked at without following
- * it, and a link refuses the whole path; the path resolved must still be inside the allowed folder resolved, and is
- * checked once more. What a look, a count or a copy lists leaves out a name beginning with a dot, a link (never
+ * hidden name is a place no press allows); the allowed folder is resolved to where it really is (`onDisk`) and checked
+ * again against the places no press allows, with the real home folder; every name below it is looked at without
+ * following it, and a link refuses the whole path; the path resolved must be the path named, inside the allowed folder
+ * resolved, and is checked once more. What a look, a count or a copy lists leaves out a name beginning with a dot, a link (never
  * followed), anything but a plain file or folder, and a file of a kind never copied. A file is opened without following
  * a link and must be the file looked at.
  */
@@ -24,6 +24,7 @@ export const FOLDER_SAYS = Object.freeze({
   notPlain: (file) => `${file} is not a plain file`,
   unreadable: (folder) => `this machine could not read ${folder}`,
   privacy: (folder) => `Allow atelier in System Settings, Privacy & Security, Files and Folders: macOS keeps ${folder} closed to it on this computer`,
+  secondName: (folder) => `${folder} is reached by a second name of this computer's disk, which is never read: ask for the folder by its own name`,
 });
 
 /* Whether a read was refused by the system's privacy, not by the folder itself: on macOS, its Files and Folders settings. */
@@ -49,7 +50,28 @@ const neverOnDisk = (abs, form, { system, home }) => {
 };
 
 const lstatOrNull = (p) => { try { return fs.lstatSync(p); } catch { return null; } };
-const realOrNull = (p) => { try { return fs.realpathSync(p); } catch { return null; } };
+
+/* macOS's data volume as mounted: every folder of a place it firmlinks (/Users, /Volumes, /private, …) has a second
+ * name below it, which the system leaves as written. */
+const DATA_VOLUME = '/System/Volumes/Data';
+const underDataVolume = (p) => { const l = p.toLowerCase(), d = DATA_VOLUME.toLowerCase(); return l === d || l.startsWith(`${d}/`); };
+const sameFile = (a, b) => { try { const x = fs.statSync(a), y = fs.statSync(b); return x.dev === y.dev && x.ino === y.ino; } catch { return false; } };
+
+/**
+ * Where a path of this machine's disk really is, in the one spelling every check reads: its links followed and its
+ * names as the system itself spells them (fs.realpathSync.native, realpath(3) on macOS, GetFinalPathNameByHandle on
+ * Windows: the names' own case, a short 8.3 name's long one). On macOS a path below DATA_VOLUME is read without it when
+ * both name one folder on the disk (the same device and inode), and is no spelling at all otherwise. → { real }, or
+ * { why } 'none' when nothing is there, 'second' when it is reached only by a second name.
+ */
+export function onDisk(p, system) {
+  let real;
+  try { real = fs.realpathSync.native(p); } catch { return { why: 'none' }; }
+  if (system !== 'darwin' || !underDataVolume(real)) return { real };
+  const plain = real.slice(DATA_VOLUME.length) || '/';
+  if (!sameFile(real, plain)) return { why: 'second' };
+  try { return { real: fs.realpathSync.native(plain) }; } catch { return { why: 'none' }; }
+}
 const insideOf = (root, p) => p === root || p.startsWith(root.endsWith(path.sep) ? root : root + path.sep);
 
 /**
@@ -62,10 +84,11 @@ export function askedFolder(asked, ctx) {
   if (folder === null) return { refused: notAFolder(String(asked)) };
   const why = neverAllowed(folder, ctx.system, folderPath(ctx.home) ?? undefined);
   if (why) return { refused: NEVER_SAID[why](folder) };
-  const real = realOrNull(diskPath(folder, ctx.home));
-  if (!real || !fs.statSync(real).isDirectory()) return { refused: FOLDER_SAYS.notThere(folder) };
-  const again = neverOnDisk(real, folder, ctx);
-  return again ? { refused: again } : { folder, real };
+  const at = onDisk(diskPath(folder, ctx.home), ctx.system);
+  if (at.why === 'second') return { refused: FOLDER_SAYS.secondName(folder) };
+  if (at.why || !fs.statSync(at.real).isDirectory()) return { refused: FOLDER_SAYS.notThere(folder) };
+  const again = neverOnDisk(at.real, folder, ctx);
+  return again ? { refused: again } : { folder, real: at.real };
 }
 
 /**
@@ -98,7 +121,8 @@ export function reach(wanted, allowed, ctx) {
   const rel = names.slice(namesIn(at).length);
   const why = neverAllowed(form, ctx.system, folderPath(ctx.home) ?? undefined);
   if (why) return { refused: NEVER_SAID[why](form) };
-  const root = realOrNull(diskPath(at, ctx.home));
+  const rooted = onDisk(diskPath(at, ctx.home), ctx.system), root = rooted.real;
+  if (rooted.why === 'second') return { refused: FOLDER_SAYS.secondName(form) };
   if (!root || !fs.statSync(root).isDirectory()) return { refused: FOLDER_SAYS.notThere(at) };
   const rootNever = neverOnDisk(root, form, ctx);
   if (rootNever) return { refused: rootNever };
@@ -109,7 +133,7 @@ export function reach(wanted, allowed, ctx) {
     if (!stat) return { refused: FOLDER_SAYS.notThere(form) };
     if (stat.isSymbolicLink()) return { refused: FOLDER_SAYS.link(form) };
   }
-  const real = realOrNull(here);
+  const real = onDisk(here, ctx.system).real;
   if (!real || real !== here || !insideOf(root, real)) return { refused: FOLDER_SAYS.outside(form) };
   const again = neverOnDisk(real, form, ctx);
   if (again) return { refused: again };
