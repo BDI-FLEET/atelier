@@ -5,7 +5,8 @@
  * hidden name is a place no press allows); the allowed folder is resolved to where it really is (`onDisk`) and checked
  * again against the places no press allows, with the real home folder; every name below it is looked at without
  * following it, and a link refuses the whole path; the path resolved must be the path named, inside the allowed folder
- * resolved, and is checked once more. What a look, a count or a copy lists leaves out a name beginning with a dot, a link (never
+ * resolved (a name the disk writes otherwise, in another case or a short or trailing-dot spelling, is refused with the
+ * spelling the disk writes), and is checked once more. What a look, a count or a copy lists leaves out a name beginning with a dot, a link (never
  * followed), anything but a plain file or folder, and a file of a kind never copied. A file is opened without following
  * a link and must be the file looked at.
  */
@@ -25,6 +26,7 @@ export const FOLDER_SAYS = Object.freeze({
   unreadable: (folder) => `this machine could not read ${folder}`,
   privacy: (folder) => `Allow atelier in System Settings, Privacy & Security, Files and Folders: macOS keeps ${folder} closed to it on this computer`,
   secondName: (folder) => `${folder} is reached by a second name of this computer's disk, which is never read: ask for the folder by its own name`,
+  otherSpelling: (folder, asWritten) => `name it as this computer's disk writes it, ${asWritten}: ${folder} is another spelling of it, which is never read`,
 });
 
 /* Whether a read was refused by the system's privacy, not by the folder itself: on macOS, its Files and Folders settings. */
@@ -153,6 +155,10 @@ export function reach(wanted, allowed, ctx) {
     if (stat.isSymbolicLink()) return { refused: FOLDER_SAYS.link(form) };
   }
   const real = onDisk(here, ctx.system).real;
+  if (real && formed(real) !== formed(here)) {
+    const written = insideOf(formed(root), formed(real)) ? path.relative(root, real).split(path.sep) : null;
+    if (written?.length === rel.length) return { refused: FOLDER_SAYS.otherSpelling(form, [at, ...written].join('/')) };
+  }
   if (!real || formed(real) !== formed(here) || !insideOf(formed(root), formed(real))) return { refused: FOLDER_SAYS.outside(form) };
   const again = neverOnDisk(real, form, ctx);
   if (again) return { refused: again };
