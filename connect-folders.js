@@ -6,7 +6,7 @@
  * again against the places no press allows, with the real home folder; every name below it is looked at without
  * following it, and a link refuses the whole path; the path resolved must be the path named, inside the allowed folder
  * resolved (a name the disk writes otherwise, in another case or a short or trailing-dot spelling, is refused with the
- * spelling the disk writes), and is checked once more. What a look, a count or a copy lists leaves out a name beginning with a dot, a link (never
+ * spelling the disk writes, only when that spelling is no place a press never allows), and is checked once more. What a look, a count or a copy lists leaves out a name beginning with a dot, a link (never
  * followed), anything but a plain file or folder, and a file of a kind never copied. A file is opened without following
  * a link and must be the file looked at.
  */
@@ -157,7 +157,8 @@ export function reach(wanted, allowed, ctx) {
   const real = onDisk(here, ctx.system).real;
   if (real && formed(real) !== formed(here)) {
     const written = insideOf(formed(root), formed(real)) ? path.relative(root, real).split(path.sep) : null;
-    if (written?.length === rel.length) return { refused: FOLDER_SAYS.otherSpelling(form, [at, ...written].join('/')) };
+    const named = written?.length === rel.length ? folderPath([at, ...written].join('/')) : null;
+    if (named !== null && !neverAllowed(named, ctx.system, folderPath(ctx.home) ?? undefined)) return { refused: FOLDER_SAYS.otherSpelling(form, named) };
   }
   if (!real || formed(real) !== formed(here) || !insideOf(formed(root), formed(real))) return { refused: FOLDER_SAYS.outside(form) };
   const again = neverOnDisk(real, form, ctx);
