@@ -519,6 +519,24 @@ test('a setup at a terminal while the background holds the line writes what she 
   } finally { await background.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
+test('what a terminal gives is written only for the person signed in now: a line held as another person is never fed a folder or her chats, while closing obeys whoever asks', async () => {
+  const w = world(), someoneElse = 'person:0000000000000000'
+  const background = await line(w, { key: OURS_PEM, held: { background: true } })
+  try {
+    const url = background.host.url
+    const theirs = givingAt({ host: url, person: someoneElse, ctx: w.ctx, chats: null })
+    theirs.give(FOLDER)
+    await new Promise((r) => setTimeout(r, 60))
+    assert.equal((await background.host.send({ look: FOLDER })).refused, FOLDER_SAYS.notAllowed(FOLDER), 'the line of the person signed in before reads nothing given by another')
+    assert.deepEqual(keptAt(w, url).allowed, [])
+    assert.equal(keptAt(w, url).person, PERSON, 'the entry stays the line\'s person\'s')
+    givingAt({ host: url, person: PERSON, ctx: w.ctx }).give(FOLDER)
+    assert.ok((await within(background.host.reportWhere((r) => r.allowed.length === 1), 'her own folder reported')).allowed)
+    theirs.take(FOLDER)
+    assert.equal((await background.host.send({ look: FOLDER })).refused, FOLDER_SAYS.notAllowed(FOLDER), 'a folder taken back is taken back, whoever asks: closing reads nothing')
+  } finally { await background.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
 test('on macOS a folder the system keeps closed is said in one sentence naming Privacy & Security first, at the terminal, in the line\'s own words and in the answer to a look or a copy', async () => {
   const w = world()
   const l = await line(w, { key: OURS_PEM })

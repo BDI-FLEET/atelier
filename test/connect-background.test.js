@@ -123,6 +123,22 @@ test('atelier connect with no terminal while the background holds the line says 
   } finally { await host.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
+test('atelier connect signed in as another person than the background\'s line gives nothing to it, says so in one calm sentence and how to mend it, and starts nothing', { skip: !MACHINE_SYSTEMS.includes(process.platform) }, async () => {
+  const w = world(), host = await machineHost({ key: OURS_PEM })
+  process.env.XDG_CONFIG_HOME = w.config
+  signedIn(w, host.url)
+  changeEntry(host.url, (e) => { e.machine = MACHINE; e.person = 'person:0000000000000000'; e.running = { pid: process.pid, since: new Date().toISOString(), connected: true, agent: 'Bayard', background: true } })
+  try {
+    const r = await atelier(['connect', '--host', host.url], envOf(w))
+    assert.equal(r.code, 0, r.err)
+    assert.match(r.out, /another person/)
+    assert.match(r.out, /atelier connect off/, 'how she mends it')
+    assert.equal(r.out.includes(LINE_SAYS.backgroundRuns), false)
+    assert.equal(host.opened(), 0)
+    assert.equal(keptAt(w, host.url).person, 'person:0000000000000000', 'nothing of the entry changed')
+  } finally { await host.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
 test('the run the system starts writes only to its own log, says a missing sign-in there, waits for a run in a window to end, then holds the line until it is ended', { skip: !MACHINE_SYSTEMS.includes(process.platform) }, async () => {
   const w = world(), host = await machineHost({ key: OURS_PEM })
   process.env.XDG_CONFIG_HOME = w.config
