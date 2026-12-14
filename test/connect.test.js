@@ -124,6 +124,31 @@ test('a folder named through macOS\'s data volume, as asked, typed, offered, thr
   } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
+test('a folder typed by a link\'s name is given by the name of the folder it leads to, and asked so it is refused naming that folder, so the card, the allowance and the lately line never carry the link\'s name', async () => {
+  const w = world()
+  for (const d of [path.join(w.home, 'given'), path.join(w.home, 'secret')]) fs.mkdirSync(d)
+  fs.symlinkSync(path.join(w.home, 'secret'), path.join(w.home, 'given', 'out'))
+  const l = await line(w, { key: OURS_PEM })
+  try {
+    assert.deepEqual(givenFolder('given/out', w.ctx), { folder: 'secret', real: path.join(w.home, 'secret') }, 'typed at the terminal, given by where it leads')
+    assert.equal(givenFolder(path.join(w.home, 'given', 'out'), w.ctx).folder, 'secret', 'typed as a whole path')
+    assert.equal(givenFolder(path.join(w.home, 'given', 'out'), w.ctx, { open: false }).folder, 'secret', 'offered')
+    const refused = askedFolder('given/out', w.ctx).refused
+    assert.equal(refused, FOLDER_SAYS.ownName?.('given/out', 'secret'), 'an ask by the link\'s name is refused naming the folder it leads to')
+    const id = `fa-${'9'.repeat(32)}`
+    assert.deepEqual(await asked(l.host, 'given/out', id), { n: 2, refused })
+    assert.deepEqual(await asked(l.host, 'secret', id), { n: 3, ok: true })
+    assert.deepEqual((await l.host.reportWhere((r) => r.asks.length === 1)).asks.map((a) => a.folder), ['secret'], 'the card')
+    await l.host.send({ word: orderOf({ args: allow({ ask: id, kind: 'always', folderDigest: folderDigest('secret') }), person: PERSON, privateKey: OURS, at: FIXTURE.order.at }) })
+    const after = await l.host.reportWhere((r) => r.allowed.length === 1)
+    assert.deepEqual(after.allowed.map((a) => a.folder), ['secret'], 'the allowance')
+    assert.deepEqual(after.lately.filter((x) => x.did !== 'refused').map((x) => x.folder), ['secret', 'secret'], 'the lately lines of the ask and the allowance')
+    fs.symlinkSync(path.join(w.home, 'Library', 'Mail'), path.join(w.home, 'given', 'mail'))
+    assert.equal(askedFolder('given/mail', w.ctx).refused, NEVER_SAID.apps('given/mail'), 'one leading where no press allows is refused as before, as asked')
+    assert.equal(givenFolder('given/mail', w.ctx).refused, NEVER_SAID.apps('given/mail'))
+  } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
 test('a name kept on the disk in another Unicode form than the agent writes it is the same name, so reading where a path really is never refuses it as outside', () => {
   const w = world()
   try {
