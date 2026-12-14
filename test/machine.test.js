@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url'
 import {
   folderPath, folderDigest, neverAllowed, neverCopied, folderRefused, notAFolder, NEVER_ALLOWED, NEVER_SAID, NEVER_COPIED_KINDS,
   MACHINE_SYSTEMS, MACHINE_ID, FOLDER_ASK_ID, ALLOW_KINDS, MACHINE_DIDS, newMachineId, stampBytes, marksOf, signedByKernel,
-  MACHINE_CANS, CHAT_SESSION_ID, SECRET_SHAPES, HIDDEN_SAID, hideSecrets, checkChats, WORD_SAYS,
+  MACHINE_CANS, CHAT_SESSION_ID, SECRET_SHAPES, SECRET_FLAGS, SECRET_HIDDEN, hideSecrets, checkChats, WORD_SAYS, CHATS_SAYS, DID_WITHOUT_FOLDER,
 } from '../machine.js'
 import { PIECE } from '../limits.js'
 import { orderOf } from './connect-host.js'
@@ -107,20 +107,29 @@ test('an order the core\'s own code signed checks with the copy, and the same or
 
 test('each shape of a secret hides one example of its own and counts it, and plain words, a path and a short word like token pass unchanged', () => {
   const examples = [
-    'sk-ant-api03-AbCdEfGhIjKlMnOpQrStUvWx', 'ghp_AbCdEfGhIjKlMnOpQrStUvWxYz0123456789', 'xoxb-1234567890-abcdefghijkl', 'AKIAABCDEFGHIJKLMNOP',
-    'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dBjftJeZ4CVPmB92K27uhbUJU1p1r_wW1gFWFOEjXk',
-    '-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA\n-----END OPENSSH PRIVATE KEY-----', 'STRIPE_SECRET_KEY=rk_live_abc123', 'postgres://ana:hunter2@db.example.com/app',
+    '-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA\n-----END OPENSSH PRIVATE KEY-----', 'sk-ant-api03-AbCdEfGhIjKlMnOpQrStUvWx', 'ghp_AbCdEfGhIjKlMnOpQrStUvWxYz0123456789',
+    'github_pat_AbCdEfGhIjKlMnOpQrStUv_0123', 'glpat-AbCdEfGhIjKlMnOpQrStUv', 'xoxb-1234567890-abcdefghijkl', 'AKIAABCDEFGHIJKLMNOP', `AIza${'B'.repeat(35)}`, `npm_${'c'.repeat(36)}`,
+    'sk_live_AbCdEfGhIjKl', 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dBjftJeZ4CVPmB92K27uhbUJU1p1r_wW1gFWFOEjXk', 'api_key=abcd1234efgh',
+    '"apiToken": "abcd1234efgh"', 'DB_PASSWORD: abcd1234efgh', 'postgres://ana:hunter22@',
   ]
+  assert.equal(SECRET_FLAGS, 'g')
   assert.equal(SECRET_SHAPES.length, examples.length, 'one example for each shape')
-  SECRET_SHAPES.forEach((source, i) => assert.match(examples[i], new RegExp(source), `shape ${i} matches its example`))
+  SECRET_SHAPES.forEach((source, i) => assert.equal(examples[i].replace(new RegExp(source, SECRET_FLAGS), ''), '', `shape ${i} matches all of its example`))
   for (const ex of examples) {
     const { text, hidden } = hideSecrets(`we decided this: ${ex} and moved on`)
     assert.equal(hidden, 1, ex)
-    assert.equal(text, `we decided this: ${HIDDEN_SAID} and moved on`, ex)
+    assert.equal(text, `we decided this: ${SECRET_HIDDEN} and moved on`, ex)
   }
   const plain = 'We kept the token budget low, renamed Documents/invoices and the key decision was to ship on Friday.'
   assert.deepEqual(hideSecrets(plain), { text: plain, hidden: 0 })
-  assert.deepEqual(hideSecrets(`${examples[0]} ${examples[3]}`), { text: `${HIDDEN_SAID} ${HIDDEN_SAID}`, hidden: 2 })
+  assert.deepEqual(hideSecrets(`${examples[1]} ${examples[6]}`), { text: `${SECRET_HIDDEN} ${SECRET_HIDDEN}`, hidden: 2 })
+})
+
+test('the sentences a machine says about her chats are the contract\'s, by name, and the list of her chats is the one thing done that names no folder', () => {
+  assert.deepEqual(Object.keys(CHATS_SAYS), ['off', 'older', 'notListed', 'noClaude', 'oldClaude', 'notSignedIn', 'busy', 'ranOut', 'noCopy', 'tooLong', 'tooMany'])
+  assert.equal(CHATS_SAYS.oldClaude('2.1.259'), 'Claude Code on that computer is older than 2.1.259: she updates it there, then you ask again')
+  assert.equal(CHATS_SAYS.noCopy, 'a copy of that chat could not be made, so nothing was asked: ask again later')
+  assert.equal(DID_WITHOUT_FOLDER, 'chats-listed')
 })
 
 test('her switch for Claude chats is obeyed only when the kernel signed it for her, for this machine, unexpired and never obeyed before', () => {

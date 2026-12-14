@@ -25,6 +25,16 @@ import {
 /* The systems whose Claude Code folder and project names this door knows. */
 export const CHATS_SYSTEMS = Object.freeze(['darwin']);
 
+/* What the door says beside the contract's CHATS_SAYS, for what only this machine meets, one sentence each. */
+export const DOOR_SAYS = Object.freeze({
+  system: 'her Claude chats are reached on macOS only for now',
+  noQuestion: 'a question to a chat is one to a few lines of words',
+  limit: 'her Claude usage limit on that computer is reached: ask again once it resets',
+  notFound: 'Claude Code on that computer did not find that chat: list her chats again',
+  otherAccount: (said) => `that chat belongs to another Claude account on that computer, and Claude Code said: ${said}`,
+  failed: 'Claude Code on that computer did not answer that question: ask again later',
+});
+
 /* The settings the door holds to, each named in limits.js. */
 export const DOOR_SETTINGS = Object.freeze({
   files: CHATS_FILES, headBytes: CHATS_HEAD_BYTES, tailBytes: CHATS_TAIL_BYTES, runMs: CHATS_RUN_MS, stopGraceMs: CHATS_STOP_GRACE_MS,
@@ -211,7 +221,7 @@ const questionTo = (child, question) => { child.stdin.on('error', () => {}); chi
  */
 export function runCopy({ claude, args, session, question, cwd, env, settings = {}, children }) {
   const S = { ...DOOR_SETTINGS, ...settings };
-  if (!walled(args, session) || args.includes(question)) return Promise.resolve({ refused: CHATS_SAYS.failed });
+  if (!walled(args, session) || args.includes(question)) return Promise.resolve({ refused: DOOR_SAYS.failed });
   return new Promise((resolve) => {
     let out = '', err = '', bytes = 0, timedOut = false, overflow = false, grace = null, done = false;
     const child = spawn(claude, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], shell: false });
@@ -226,7 +236,7 @@ export function runCopy({ claude, args, session, question, cwd, env, settings = 
     };
     child.stdout.setEncoding('utf8').on('data', take(true));
     child.stderr.setEncoding('utf8').on('data', take(false));
-    child.on('error', () => end({ refused: CHATS_SAYS.failed }));
+    child.on('error', () => end({ refused: DOOR_SAYS.failed }));
     child.on('close', (code) => end({ code, out, err, timedOut, overflow }));
     questionTo(child, question);
   });
@@ -235,9 +245,9 @@ export function runCopy({ claude, args, session, question, cwd, env, settings = 
 /* What Claude Code says when it does not answer, by its documented words, each as one sentence of the door's. */
 const FAILURES = [
   [/Not logged in/i, () => CHATS_SAYS.notSignedIn],
-  [/session limit|weekly limit|usage limit/i, () => CHATS_SAYS.limit],
-  [/No conversation found/i, () => CHATS_SAYS.notFound],
-  [/This session was started with[^\n]*/, (said) => CHATS_SAYS.otherAccount(cut(shown(hideSecrets(said).text), MACHINE_SAID_CHARS))],
+  [/session limit|weekly limit|usage limit/i, () => DOOR_SAYS.limit],
+  [/No conversation found/i, () => DOOR_SAYS.notFound],
+  [/This session was started with[^\n]*/, (said) => DOOR_SAYS.otherAccount(cut(shown(hideSecrets(said).text), MACHINE_SAID_CHARS))],
 ];
 const RAN_OUT = new Set(['error_max_turns', 'error_max_budget_usd']);
 
@@ -247,12 +257,12 @@ function outcomeOf(r) {
   try { const j = JSON.parse(r.out.trim()); if (j && typeof j === 'object' && !Array.isArray(j)) json = j; } catch {}
   const sid = typeof json?.session_id === 'string' ? json.session_id : null;
   if (r.timedOut) return { sid, refused: CHATS_SAYS.ranOut };
-  if (r.overflow) return { sid, refused: CHATS_SAYS.failed };
+  if (r.overflow) return { sid, refused: DOOR_SAYS.failed };
   if (json && json.is_error === false && r.code === 0 && typeof json.result === 'string') return { sid, answer: json.result };
   if (RAN_OUT.has(json?.subtype)) return { sid, refused: CHATS_SAYS.ranOut };
   const words = `${typeof json?.result === 'string' ? json.result : ''}\n${r.err}`;
   for (const [shape, say] of FAILURES) { const m = shape.exec(words); if (m) return { sid, refused: say(m[0]) }; }
-  return { sid, refused: CHATS_SAYS.failed };
+  return { sid, refused: DOOR_SAYS.failed };
 }
 
 /* The chats' ids and the project folders there are now, before a copy runs. */
@@ -298,7 +308,7 @@ const olderThan = (v, floor) => {
 /**
  * The door for one run of the line: `o` = { root, ctx: { system, home }, env, agent() (the agent's name), settings?,
  * now? }. `list({ after?, pageEntries, titleChars })` → ChatsListed. `ask(session, question, { questionChars,
- * answerChars })` → { answer, hidden, project } or { refused, project? }: one at a time, a second refused, never queued;
+ * answerChars, runMs? })` → ChatAnswered { answer, hidden, project } or { refused, project? }: one at a time, a second refused, never queued;
  * `claude --version` asked once, until it answers well. `end()` stops a copy still running and removes its run folder.
  */
 export function chatsDoor(o) {
@@ -312,17 +322,17 @@ export function chatsDoor(o) {
     const file = claudeOnPath(o.env);
     const version = file && await versionOf(file, o.env, S.versionMs);
     if (!version) return { refused: CHATS_SAYS.noClaude };
-    if (olderThan(version, S.floor)) return { refused: CHATS_SAYS.oldClaude };
+    if (olderThan(version, S.floor)) return { refused: CHATS_SAYS.oldClaude(S.floor) };
     return (claude = { file });
   }
 
   async function asked(session, question, sizes) {
     if (typeof session !== 'string' || !CHAT_SESSION_ID.test(session)) return { refused: CHATS_SAYS.notListed };
     const q = typeof question === 'string' ? question.trim() : '';
-    if (!q) return { refused: CHATS_SAYS.noQuestion };
+    if (!q) return { refused: DOOR_SAYS.noQuestion };
     if (q.length > sizes.questionChars) return { refused: CHATS_SAYS.tooLong(sizes.questionChars) };
     while (askTimes.length && now() - askTimes[0] >= S.asksWindowMs) askTimes.shift();
-    if (askTimes.length >= S.asksPerHour) return { refused: CHATS_SAYS.asksPast(S.asksPerHour) };
+    if (askTimes.length >= S.asksPerHour) return { refused: CHATS_SAYS.tooMany(S.asksPerHour) };
     const chat = listed().find((c) => c.id === session);
     if (!chat) return { refused: CHATS_SAYS.notListed };
     const { project } = chat;
@@ -337,13 +347,13 @@ export function chatsDoor(o) {
       fs.writeFileSync(mcpConfig, NO_SERVERS, { mode: 0o600 });
       askTimes.push(now());
       const args = runArgs({ session, mcpConfig, agent: o.agent(), settings: S });
-      const r = await runCopy({ claude: c.file, args, session, question: q, cwd: here, env: o.env, settings: S, children });
+      const r = await runCopy({ claude: c.file, args, session, question: q, cwd: here, env: o.env, settings: { ...S, runMs: sizes.runMs ?? S.runMs }, children });
       if (r.refused) return { refused: r.refused, project };
       const out = outcomeOf(r);
       if (out.sid !== null) {
-        if (!CHAT_SESSION_ID.test(out.sid) || out.sid === session || before.ids.has(out.sid)) return { refused: CHATS_SAYS.notForked, project };
+        if (!CHAT_SESSION_ID.test(out.sid) || out.sid === session || before.ids.has(out.sid)) return { refused: CHATS_SAYS.noCopy, project };
         removeFork(o.root, out.sid, before, here);
-      } else if (out.answer !== undefined) return { refused: CHATS_SAYS.notForked, project };
+      } else if (out.answer !== undefined) return { refused: CHATS_SAYS.noCopy, project };
       if (out.refused) return { refused: out.refused, project };
       const { text, hidden } = hideSecrets(out.answer);
       return { answer: cut(readable(text), sizes.answerChars), hidden, project };

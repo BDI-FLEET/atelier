@@ -26,47 +26,50 @@ export const MACHINE_CANS = Object.freeze(['chats']);
 /* A Claude Code chat by its session id: a UUID, as Claude Code writes it. */
 export const CHAT_SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-/* The shapes of a secret in words that leave the machine, each a regular expression's source: a prefixed key (sk-, a
- * GitHub token, a Slack token, an AWS key id), a JSON web token's three parts, a private key's block, a NAME=value whose
- * name holds KEY, TOKEN, SECRET or PASSWORD, and an address holding a password. */
-export const SECRET_SHAPES = Object.freeze([
-  '\\bsk-[A-Za-z0-9_-]{16,}',
-  '\\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})',
-  '\\bxox[abprs]-[A-Za-z0-9-]{10,}',
-  '\\bAKIA[0-9A-Z]{16}\\b',
-  '\\beyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}',
-  '-----BEGIN [A-Z ]*PRIVATE KEY-----[\\s\\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)',
-  '\\b[A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD)[A-Z0-9_]*\\s*=\\s*\\S+',
-  '\\b[a-z][a-z0-9+.-]*://[^\\s:/@]+:[^\\s@/]+@\\S*',
-]);
 /* What a machine says to her agent when it does not list her chats or answer a question about one, one sentence each. */
 export const CHATS_SAYS = Object.freeze({
-  off: 'her Claude chats on this computer are not switched on: she switches them on herself on her Profile page, under Connected devices',
-  older: 'the atelier program on this computer is older and cannot do this: she updates it, then starts atelier connect once more',
-  system: 'her Claude chats are reached on macOS only for now',
-  notListed: 'that is not a chat this computer lists now: list her chats again and name one by its id',
-  noQuestion: 'a question about a chat is one to a few lines of words',
-  tooLong: (most) => `a question about a chat is at most ${most} characters`,
-  noClaude: 'Claude Code is not installed on this computer, or atelier connect does not find it where it looks',
-  oldClaude: 'Claude Code on this computer is too old for this: she updates it, then you ask again',
-  notSignedIn: 'Claude Code on this computer is not signed in: she opens claude there and signs in, then you ask again',
-  limit: 'her Claude usage limit on this computer is reached: ask again once it resets',
-  notFound: 'Claude Code did not find that chat on this computer',
-  otherAccount: (said) => `Claude Code did not answer, and said: ${said}`,
-  busy: 'this computer is answering another question about a chat: ask again once it has answered',
-  asksPast: (most) => `more than ${most} questions about her chats within an hour: this computer refuses more for now`,
-  ranOut: 'the copy of that chat ran out of time, turns or budget before it answered',
-  notForked: 'Claude Code did not answer from a copy of that chat, so no answer is given and nothing was removed: she may look at the chat on this computer',
-  failed: 'Claude Code on this computer did not answer that question',
+  off: "her Claude chats on that computer are not switched on: she switches them on herself on her Profile page, under Connected devices, in that computer's row; tell her so, with no link",
+  older: (name) => `her atelier program on ${name} is older and cannot do this: ask her to update it (Profile, Connect this computer, step 1 again), then to close atelier connect and start it once more`,
+  notListed: 'that chat is not in the list of her Claude chats now: list them again and name one by its id',
+  noClaude: 'Claude Code was not found on that computer: she needs it installed and signed in there',
+  oldClaude: (version) => `Claude Code on that computer is older than ${version}: she updates it there, then you ask again`,
+  notSignedIn: 'Claude Code on that computer is not signed in: she signs in there once, then you ask again',
+  busy: 'a question to one of her chats on that computer is still running: wait for its answer, then ask the next',
+  ranOut: 'the chat did not answer within its limits of time, turns or cost: ask a shorter question, or ask again later',
+  noCopy: 'a copy of that chat could not be made, so nothing was asked: ask again later',
+  tooLong: (most) => `a question to a chat is at most ${most} characters: ask a shorter one`,
+  tooMany: (most) => `${most} questions to her chats in the last hour already: no more until an hour has passed since the first of them`,
 });
+/* The one lately line of a machine that names no folder: the agent looked at the list of her chats. */
+export const DID_WITHOUT_FOLDER = 'chats-listed';
 
+/* The shapes of a secret in words that leave the machine, each a regular expression's source, matched with SECRET_FLAGS:
+ * a private key's block, prefixed keys and tokens, a JSON web token's three parts, a name holding KEY, TOKEN, SECRET or
+ * PASSWORD given a value, and an address holding a password. */
+export const SECRET_SHAPES = Object.freeze([
+  '-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----(?:[\\s\\S]{0,8192}?-----END [A-Z ]{0,40}PRIVATE KEY-----|[\\s\\S]{0,8192})',
+  '\\bsk-[A-Za-z0-9_-]{16,256}',
+  '\\bgh[pousr]_[A-Za-z0-9]{20,255}',
+  '\\bgithub_pat_[A-Za-z0-9_]{20,255}',
+  '\\bglpat-[A-Za-z0-9_-]{20,64}',
+  '\\bxox[abposr]-[A-Za-z0-9-]{10,255}',
+  '\\bAKIA[0-9A-Z]{16}\\b',
+  '\\bAIza[0-9A-Za-z_-]{35}',
+  '\\bnpm_[A-Za-z0-9]{36}',
+  '\\b[rs]k_(?:live|test)_[A-Za-z0-9]{10,255}',
+  '\\beyJ[A-Za-z0-9_-]{8,4096}\\.[A-Za-z0-9_-]{8,4096}\\.[A-Za-z0-9_-]{8,4096}',
+  '\\b[A-Za-z0-9_.-]{0,64}(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|[Kk]ey|[Tt]oken|[Ss]ecret|[Pp]assword|[Pp]asswd)[A-Za-z0-9_]{0,64}=["\']?[^\\s"\']{4,512}',
+  '"[A-Za-z0-9_.-]{0,64}(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|[Kk]ey|[Tt]oken|[Ss]ecret|[Pp]assword|[Pp]asswd)[A-Za-z0-9_]{0,64}"\\s{0,4}:\\s{0,4}"[^"\\s]{4,512}"',
+  '\\b[A-Z0-9_]{0,64}(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD)[A-Z0-9_]{0,64}\\s{0,4}[:=]\\s{0,4}[^\\s"\']{4,512}',
+  '\\b[a-z][a-z0-9+.-]{1,20}://[^\\s:/@]{1,256}:[^\\s@/]{1,256}@',
+]);
+export const SECRET_FLAGS = 'g';
 /* What stands where a secret was hidden. */
-export const HIDDEN_SAID = '[hidden: it looked like a key]';
-const SECRETS = new RegExp(SECRET_SHAPES.map((s) => `(?:${s})`).join('|'), 'g');
-/* Words with every match of a secret's shape hidden: → { text, hidden }, `hidden` how many were. */
+export const SECRET_HIDDEN = '[hidden: it looked like a key]';
+/* Words with every match of each shape hidden, one shape after another: → { text, hidden }, `hidden` how many were. */
 export function hideSecrets(text) {
-  let hidden = 0;
-  const out = String(text ?? '').replace(SECRETS, () => { hidden++; return HIDDEN_SAID; });
+  let hidden = 0, out = String(text ?? '');
+  for (const source of SECRET_SHAPES) out = out.replace(new RegExp(source, SECRET_FLAGS), () => { hidden++; return SECRET_HIDDEN; });
   return { text: out, hidden };
 }
 

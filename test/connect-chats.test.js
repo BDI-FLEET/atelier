@@ -6,11 +6,11 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { listChats, chatsDoor, runArgs, walled, runCopy, claudeRoot, CHATS_INSTRUCTIONS } from '../connect-chats.js'
+import { listChats, chatsDoor, runArgs, walled, runCopy, claudeRoot, CHATS_INSTRUCTIONS, DOOR_SAYS } from '../connect-chats.js'
 import { askedFolder } from '../connect-folders.js'
-import { CHATS_SAYS, HIDDEN_SAID, NEVER_SAID } from '../machine.js'
+import { CHATS_SAYS, SECRET_HIDDEN, NEVER_SAID } from '../machine.js'
 import {
-  CHATS_MAX_TURNS, CHATS_MAX_BUDGET_USD, CHATS_TITLE_CHARS, CHATS_RUN_MS, CHATS_STOP_GRACE_MS, CHATS_QUESTION_CHARS, CHATS_ANSWER_CHARS,
+  CHATS_MAX_TURNS, CHATS_MAX_BUDGET_USD, CLAUDE_VERSION_FLOOR, CHATS_TITLE_CHARS, CHATS_RUN_MS, CHATS_STOP_GRACE_MS, CHATS_QUESTION_CHARS, CHATS_ANSWER_CHARS,
 } from '../limits.js'
 
 const IDS = {
@@ -111,7 +111,7 @@ test('the list gives each chat its project from the home folder, a title, when i
       [IDS.renamed, 'code/renamed', 'Taxes 2026'],
       [IDS.worktree, 'code/halden-site/.claude/worktrees/feature', 'Build the feature in its worktree'],
       [IDS.homeChat, '~', 'A chat started in the home folder itself'],
-      [IDS.secret, 'code/keys', `Rotate ${HIDDEN_SAID} today`],
+      [IDS.secret, 'code/keys', `Rotate ${SECRET_HIDDEN} today`],
     ])
     const first = listed.sessions[0]
     assert.equal(first.at, '2026-12-14T10:00:00.000Z')
@@ -167,7 +167,7 @@ test('a run whose arguments lack the fork is refused before anything starts', as
     const claude = fakeClaude(w)
     const args = runArgs({ session: IDS.halden, mcpConfig: path.join(w.top, 'mcp.json'), agent: 'Bayard' }).filter((a) => a !== '--fork-session')
     const r = await runCopy({ claude, args, session: IDS.halden, question: 'what did we decide?', cwd: w.empty, env: envOf(w) })
-    assert.equal(r.refused, CHATS_SAYS.failed)
+    assert.equal(r.refused, DOOR_SAYS.failed)
     assert.deepEqual(runs(w), [], 'the fake never ran')
   } finally { clean(w) }
 })
@@ -202,7 +202,7 @@ test('a run that reports the chat\'s own id, no id, or the id of a chat that was
       fakeClaude(w, { sid, writeFork })
       const kept = Object.fromEntries(Object.entries(w.files).map(([id, f]) => [id, fs.readFileSync(f)]))
       const r = await doorOf(w).ask(IDS.halden, 'what did we decide?', SIZES)
-      assert.deepEqual(r, { refused: CHATS_SAYS.notForked, project: 'code/halden-site' }, String(sid))
+      assert.deepEqual(r, { refused: CHATS_SAYS.noCopy, project: 'code/halden-site' }, String(sid))
       for (const [id, f] of Object.entries(w.files)) assert.deepEqual(fs.readFileSync(f), kept[id], `${sid}: ${id} kept`)
     } finally { clean(w) }
   }
@@ -214,7 +214,7 @@ test('a secret in the answer is hidden and counted before the answer is cut to i
     fakeClaude(w, { result: `The key was sk-ant-api03-AbCdEfGhIjKlMnOpQrStUvWx and ${'y'.repeat(100)}` })
     const r = await doorOf(w).ask(IDS.halden, 'which key?', { ...SIZES, answerChars: 60 })
     assert.equal(r.hidden, 1)
-    assert.equal(r.answer.startsWith(`The key was ${HIDDEN_SAID} and `), true)
+    assert.equal(r.answer.startsWith(`The key was ${SECRET_HIDDEN} and `), true)
     assert.equal(r.answer.length, 60)
     assert.equal(r.answer.includes('sk-ant'), false)
   } finally { clean(w) }
@@ -228,13 +228,13 @@ test('a chat not listed now, a question too long or empty, a missing claude and 
     assert.equal((await door.ask(IDS.ssh, 'q', SIZES)).refused, CHATS_SAYS.notListed, 'a chat in a hidden folder')
     assert.equal((await door.ask(IDS.printed, 'q', SIZES)).refused, CHATS_SAYS.notListed, 'a -p run')
     assert.equal((await door.ask('--fork-session', 'q', SIZES)).refused, CHATS_SAYS.notListed, 'no chat id at all')
-    assert.equal((await door.ask(IDS.halden, '   ', SIZES)).refused, CHATS_SAYS.noQuestion)
+    assert.equal((await door.ask(IDS.halden, '   ', SIZES)).refused, DOOR_SAYS.noQuestion)
     assert.equal((await door.ask(IDS.halden, 'x'.repeat(11), { ...SIZES, questionChars: 10 })).refused, CHATS_SAYS.tooLong(10))
     assert.deepEqual(records(w), [], 'nothing was run, not even its version')
     const none = chatsDoor({ root: w.root, ctx: w.ctx, env: envOf(w, { PATH: w.empty }), agent: () => 'Bayard' })
     assert.equal((await none.ask(IDS.halden, 'q', SIZES)).refused, CHATS_SAYS.noClaude)
     fakeClaude(w, { version: '2.1.258' })
-    assert.equal((await doorOf(w).ask(IDS.halden, 'q', SIZES)).refused, CHATS_SAYS.oldClaude)
+    assert.equal((await doorOf(w).ask(IDS.halden, 'q', SIZES)).refused, CHATS_SAYS.oldClaude(CLAUDE_VERSION_FLOOR))
     assert.deepEqual(runs(w), [], 'an old claude only told its version')
     fakeClaude(w, { version: '2.10.0' })
     assert.equal((await doorOf(w).ask(IDS.halden, 'q', SIZES)).answer, 'We decided to launch on Friday.', 'versions compare by number, 2.10 after 2.1')
@@ -271,12 +271,12 @@ test('a copy past its time is stopped with SIGINT first, then SIGTERM, and the m
 test('what Claude Code says when it cannot answer becomes one calm sentence: not signed in, a limit reached, a chat it cannot find, another account, turns or budget spent', async () => {
   const cases = [
     [{ isError: true, result: 'Not logged in · Please run /login', code: 1 }, CHATS_SAYS.notSignedIn],
-    [{ isError: true, result: 'You\'ve hit your weekly limit', code: 1 }, CHATS_SAYS.limit],
-    [{ stderr: 'No conversation found with session ID: x', code: 1, sid: null }, CHATS_SAYS.notFound],
+    [{ isError: true, result: 'You\'ve hit your weekly limit', code: 1 }, DOOR_SAYS.limit],
+    [{ stderr: 'No conversation found with session ID: x', code: 1, sid: null }, DOOR_SAYS.notFound],
     [{ isError: true, subtype: 'error_max_turns', code: 1 }, CHATS_SAYS.ranOut],
     [{ isError: true, subtype: 'error_max_budget_usd', code: 1 }, CHATS_SAYS.ranOut],
-    [{ isError: true, result: 'This session was started with another account.\nmore', code: 1 }, CHATS_SAYS.otherAccount('This session was started with another account.')],
-    [{ isError: true, result: 'something else', code: 1 }, CHATS_SAYS.failed],
+    [{ isError: true, result: 'This session was started with another account.\nmore', code: 1 }, DOOR_SAYS.otherAccount('This session was started with another account.')],
+    [{ isError: true, result: 'something else', code: 1 }, DOOR_SAYS.failed],
   ]
   for (const [plan, sentence] of cases) {
     const w = world()
