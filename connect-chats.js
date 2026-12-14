@@ -157,7 +157,8 @@ function givenPlaces(within, home) {
   }
   return [...places];
 }
-/* Whether a working folder is one of `places` or inside one, name by name. */
+/* Whether a working folder is one of `places` or inside one, name by name, each name's case as written (a disk that folds
+ * case may hold a chat whose folder is written in another case than the folder given). */
 const inPlaces = (cwd, places) => places.some((p) => cwd === p || cwd.startsWith(p.endsWith(path.sep) ? p : p + path.sep));
 
 /* Every chat listed now whose working folder is in a folder allowed (`within`), newest first, at most `S.files` read:
