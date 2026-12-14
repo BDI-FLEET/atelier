@@ -123,6 +123,8 @@ test('each shape of a secret hides one example of its own and counts it, and pla
   const plain = 'We kept the token budget low, renamed Documents/invoices and the key decision was to ship on Friday.'
   assert.deepEqual(hideSecrets(plain), { text: plain, hidden: 0 })
   assert.deepEqual(hideSecrets(`${examples[1]} ${examples[6]}`), { text: `${SECRET_HIDDEN} ${SECRET_HIDDEN}`, hidden: 2 })
+  assert.deepEqual(hideSecrets('set ANTHROPIC_API_KEY=sk-ant-api03-AbCdEfGhIjKlMnOpQrStUvWx then run'), { text: `set ${SECRET_HIDDEN} then run`, hidden: 1 },
+    'a named key whose value has a shape of its own is hidden once, whole')
 })
 
 test('the sentences a machine says about her chats are the contract\'s, by name, and the list of her chats is the one thing done that names no folder', () => {

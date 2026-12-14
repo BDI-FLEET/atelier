@@ -10,8 +10,9 @@ import { listChats, chatsDoor, runArgs, walled, runCopy, claudeRoot, CHATS_INSTR
 import { askedFolder } from '../connect-folders.js'
 import { fakeClaude } from './fake-claude.js'
 import { CHATS_SAYS, SECRET_HIDDEN, NEVER_SAID } from '../machine.js'
+import { LINE_SAYS } from '../connect-line.js'
 import {
-  CHATS_MAX_TURNS, CHATS_MAX_BUDGET_USD, CLAUDE_VERSION_FLOOR, CHATS_TITLE_CHARS, CHATS_RUN_MS, CHATS_STOP_GRACE_MS, CHATS_QUESTION_CHARS, CHATS_ANSWER_CHARS,
+  CHATS_MAX_TURNS, CHATS_MAX_BUDGET_USD, CLAUDE_VERSION_FLOOR, MACHINE_SAID_CHARS, CHATS_TITLE_CHARS, CHATS_RUN_MS, CHATS_STOP_GRACE_MS, CHATS_QUESTION_CHARS, CHATS_ANSWER_CHARS,
 } from '../limits.js'
 
 const IDS = {
@@ -255,4 +256,15 @@ test('what Claude Code says when it cannot answer becomes one calm sentence: not
       assert.equal(fs.readdirSync(path.join(w.root, 'projects'), { recursive: true }).some((f) => String(f).includes(IDS.fork)), false, 'a fork made by a failed run is removed too')
     } finally { clean(w) }
   }
+})
+
+test('every sentence the machine sends up about her chats is one line of at most the characters her computer passes on, the words of another account cut to fit', () => {
+  const sample = { tooLong: [CHATS_QUESTION_CHARS], tooMany: [20], oldClaude: [CLAUDE_VERSION_FLOOR], older: ['Ana\'s MacBook'], otherAccount: [`This session was started with ${'a much longer account name '.repeat(20)}\nand more`] }
+  const sentences = [...Object.entries(CHATS_SAYS), ...Object.entries(DOOR_SAYS)]
+    .filter(([k]) => k !== 'older')
+    .map(([k, v]) => [k, typeof v === 'function' ? v(...(sample[k] ?? [])) : v])
+  sentences.push(['notJoined', LINE_SAYS.notJoined])
+  const over = sentences.filter(([, v]) => v.length > MACHINE_SAID_CHARS || /\n/.test(v)).map(([k, v]) => `${k} (${v.length})`)
+  assert.deepEqual(over, [])
+  assert.equal(DOOR_SAYS.otherAccount(sample.otherAccount[0]).endsWith('…'), true)
 })

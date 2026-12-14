@@ -25,13 +25,18 @@ import {
 /* The systems whose Claude Code folder and project names this door knows. */
 export const CHATS_SYSTEMS = Object.freeze(['darwin']);
 
-/* What the door says beside the contract's CHATS_SAYS, for what only this machine meets, one sentence each. */
+const cut = (text, most) => (text.length > most ? `${text.slice(0, most - 1)}…` : text);
+/* Words as one line of at most MACHINE_SAID_CHARS, as the computer passes a refusal on. */
+const oneLine = (words) => cut(shown(words).replace(/\s+/g, ' '), MACHINE_SAID_CHARS);
+
+/* What the door says beside the contract's CHATS_SAYS, for what only this machine meets, one sentence each, each one
+ * line of at most MACHINE_SAID_CHARS. */
 export const DOOR_SAYS = Object.freeze({
   system: 'her Claude chats are reached on macOS only for now',
   noQuestion: 'a question to a chat is one to a few lines of words',
   limit: 'her Claude usage limit on that computer is reached: ask again once it resets',
   notFound: 'Claude Code on that computer did not find that chat: list her chats again',
-  otherAccount: (said) => `that chat belongs to another Claude account on that computer, and Claude Code said: ${said}`,
+  otherAccount: (said) => oneLine(`that chat belongs to another Claude account on that computer, and Claude Code said: ${said}`),
   failed: 'Claude Code on that computer did not answer that question: ask again later',
 });
 
@@ -168,7 +173,6 @@ function chatsOf(root, ctx, S, cache) {
   return listed;
 }
 
-const cut = (text, most) => (text.length > most ? `${text.slice(0, most - 1)}…` : text);
 /* A title as it leaves: its secrets hidden, made one line safe to show, cut to `most`. */
 const titleOf = (title, most) => cut(shown(hideSecrets(title).text).replace(/\s+/g, ' '), most);
 /* An answer as it leaves: every character a screen hides made a space, its lines kept. */
@@ -247,7 +251,7 @@ const FAILURES = [
   [/Not logged in/i, () => CHATS_SAYS.notSignedIn],
   [/session limit|weekly limit|usage limit/i, () => DOOR_SAYS.limit],
   [/No conversation found/i, () => DOOR_SAYS.notFound],
-  [/This session was started with[^\n]*/, (said) => DOOR_SAYS.otherAccount(cut(shown(hideSecrets(said).text), MACHINE_SAID_CHARS))],
+  [/This session was started with[^\n]*/, (said) => DOOR_SAYS.otherAccount(hideSecrets(said).text)],
 ];
 const RAN_OUT = new Set(['error_max_turns', 'error_max_budget_usd']);
 

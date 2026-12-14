@@ -28,7 +28,7 @@ export const CHAT_SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}
 
 /* What a machine says to her agent when it does not list her chats or answer a question about one, one sentence each. */
 export const CHATS_SAYS = Object.freeze({
-  off: "her Claude chats on that computer are not switched on: she switches them on herself on her Profile page, under Connected devices, in that computer's row; tell her so, with no link",
+  off: 'her Claude chats on that computer are switched off: she switches them on herself, in that computer\'s row on her Profile page; tell her so, with no link',
   older: (name) => `her atelier program on ${name} is older and cannot do this: ask her to update it (Profile, Connect this computer, step 1 again), then to close atelier connect and start it once more`,
   notListed: 'that chat is not in the list of her Claude chats now: list them again and name one by its id',
   noClaude: 'Claude Code was not found on that computer: she needs it installed and signed in there',
@@ -66,10 +66,12 @@ export const SECRET_SHAPES = Object.freeze([
 export const SECRET_FLAGS = 'g';
 /* What stands where a secret was hidden. */
 export const SECRET_HIDDEN = '[hidden: it looked like a key]';
-/* Words with every match of each shape hidden, one shape after another: → { text, hidden }, `hidden` how many were. */
+const SECRETS = new RegExp(SECRET_SHAPES.map((source) => `(?:${source})`).join('|'), SECRET_FLAGS);
+/* Words with every secret hidden in one pass over all the shapes, the match that starts first winning, so a named key
+ * whose value has a shape of its own is hidden once, whole: → { text, hidden }, `hidden` how many were. */
 export function hideSecrets(text) {
-  let hidden = 0, out = String(text ?? '');
-  for (const source of SECRET_SHAPES) out = out.replace(new RegExp(source, SECRET_FLAGS), () => { hidden++; return SECRET_HIDDEN; });
+  let hidden = 0;
+  const out = String(text ?? '').replace(SECRETS, () => { hidden++; return SECRET_HIDDEN; });
   return { text: out, hidden };
 }
 
