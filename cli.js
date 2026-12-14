@@ -4,7 +4,11 @@
  *
  * The verbs are reserved words for standalone mode: a module literally named `add` can still be run with
  * `node server.js add`. A word that is no verb and no module folder here prints the usage and exits 2.
+ *
+ * A copy that holds only some of the files, the connect-only package (connect-package.js), lists the verbs whose files it
+ * holds, a bare `atelier` its usage; a verb, a module or the server whose file it lacks is said to be not in this copy.
  */
+import fs from 'node:fs';
 const VERBS = new Map([
   ['add', './add.js'],
   ['update', './update.js'],
@@ -97,11 +101,25 @@ async function isModuleHere(word) {
   const dirs = b ? [path.join(process.cwd(), `$${a}`, b), path.join(process.cwd(), a, b)] : [path.join(process.cwd(), a)];
   return dirs.some(isModuleDir);
 }
+/* Whether this copy holds a file of its own. */
+const here = (file) => fs.existsSync(new URL(file, import.meta.url));
+const SERVER = './server.js';
+/* The file a line of the usage needs: its verb's, agent.js for the agent's, the server's for the instance's and a module's; none for help. */
+function fileOfLine(line) {
+  const word = /^ {2}atelier(?: ([a-z]+))?/.exec(line)?.[1];
+  return word === 'help' ? null : word === 'agent' ? './agent.js' : VERBS.get(word) ?? SERVER;
+}
+/* The usage of this copy: the lines whose files it holds. */
+const usageHere = () => USAGE.split('\n').filter((line, i) => { const file = fileOfLine(line); return i === 0 || file === null || here(file); }).join('\n');
 const word = process.argv[2];
 const verb = VERBS.get(word);
-if (word === 'help' || word === '--help' || word === '-h') {
-  console.log(USAGE);
+const needs = word === undefined || word === 'start' ? SERVER : word === 'agent' ? './agent.js' : verb ?? SERVER;
+if (word === 'help' || word === '--help' || word === '-h' || (word === undefined && !here(SERVER))) {
+  console.log(usageHere());
   process.exit(0);
+} else if (!here(needs)) {
+  console.error(`\natelier: "${word}" is not in this copy of atelier, which connects this computer\n\n${usageHere()}\n`);
+  process.exit(2);
 } else if (word !== undefined && word !== 'start' && word !== 'agent' && !verb && !(await isModuleHere(word))) {
   console.error(`\natelier: "${word}" is not a verb${/^[A-Za-z0-9_.-]+(\/[A-Za-z0-9_.-]+)?$/.test(word) ? ', nor a module folder here' : ''}\n\n${USAGE}\n`);
   process.exit(2);

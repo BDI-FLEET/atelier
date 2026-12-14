@@ -1,0 +1,105 @@
+// The connect-only package (connect-package.js): every file atelier login, whoami, logout and connect reach, cli.js, and
+// ws carried inside it, so a computer installs it by unpacking it with node's own build beside it, no npm and nothing
+// fetched. Unpacked into a folder with nothing around it, its cli.js runs those verbs and says of any other one that it
+// is not in this copy.
+import { test, after } from 'node:test'
+import assert from 'node:assert/strict'
+import { execFileSync, spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { build } from 'esbuild'
+import { ROOT, read } from './ours.js'
+import { CONNECT_VERBS, connectFiles, packConnect } from '../connect-package.js'
+import { CLI_CONNECT_FILE } from '../cli-package.js'
+
+const SCRATCH = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-connect-package-'))
+after(() => fs.rmSync(SCRATCH, { recursive: true, force: true }))
+
+const OF_THE_APP = ['server.js', 'build.js', 'gate.js', 'module-serve.js', 'client.jsx', 'discovery.js']
+const NOT_CARRIED = ['esbuild', 'react', 'react-dom', 'tailwindcss', '@tailwindcss/node', '@tailwindcss/oxide']
+
+test('the connect-only package holds exactly the files esbuild reaches from login, whoami, logout and connect, and cli.js', async () => {
+  const verbs = [...read('cli.js').matchAll(/\['([a-z]+)', '\.\/([a-z-]+\.js)'\]/g)].filter(([, verb]) => CONNECT_VERBS.includes(verb))
+  assert.deepEqual(verbs.map(([, verb, file]) => [verb, file]), CONNECT_VERBS.map((verb) => [verb, `${verb}.js`]), 'each verb is its own file in cli.js')
+  const { metafile } = await build({
+    entryPoints: CONNECT_VERBS.map((verb) => `${verb}.js`), absWorkingDir: ROOT, bundle: true, platform: 'node', format: 'esm', packages: 'external',
+    write: false, outdir: SCRATCH, metafile: true, logLevel: 'silent',
+  })
+  assert.deepEqual(connectFiles(ROOT), ['cli.js', ...Object.keys(metafile.inputs)].sort())
+})
+
+/* A tree of its own to pack, beside the real one: ours copied, and ws's folder copied so a test may change it. */
+function treeOf(name) {
+  const root = path.join(SCRATCH, name)
+  for (const f of [...connectFiles(ROOT), 'package.json', 'LICENSE']) fs.cpSync(path.join(ROOT, f), path.join(root, f))
+  fs.cpSync(path.dirname(fileURLToPath(import.meta.resolve('ws/package.json'))), path.join(root, 'node_modules', 'ws'), { recursive: true, dereference: true })
+  fs.mkdirSync(path.join(root, 'out'))
+  return root
+}
+
+test('the ws files the package carries are its own list: a file of ws\'s folder on no list, an entry that is not a file, or a listed file missing stops the pack, naming it', () => {
+  const whole = treeOf('whole')
+  const listed = execFileSync('tar', ['-tzf', packConnect(whole, path.join(whole, 'out'))], { encoding: 'utf8' }).trim().split('\n').filter((f) => f.startsWith('package/node_modules/ws/'))
+  assert.ok(listed.includes('package/node_modules/ws/lib/websocket.js') && !listed.includes('package/node_modules/ws/README.md'), listed.join('\n'))
+  const extra = treeOf('extra')
+  fs.writeFileSync(path.join(extra, 'node_modules', 'ws', 'lib', 'planted.js'), 'export {}\n')
+  assert.throws(() => packConnect(extra, path.join(extra, 'out')), /lib\/planted\.js/, 'a file the list does not name stops the pack')
+  const linked = treeOf('linked')
+  fs.symlinkSync('index.js', path.join(linked, 'node_modules', 'ws', 'other.js'))
+  assert.throws(() => packConnect(linked, path.join(linked, 'out')), /other\.js/, 'an entry that is not a file stops the pack')
+  const short = treeOf('short')
+  fs.unlinkSync(path.join(short, 'node_modules', 'ws', 'lib', 'sender.js'))
+  assert.throws(() => packConnect(short, path.join(short, 'out')), /lib\/sender\.js/, 'a listed file missing stops the pack')
+  for (const tree of [extra, linked, short]) assert.deepEqual(fs.readdirSync(path.join(tree, 'out')), [], 'and makes none')
+})
+
+const DEST = path.join(SCRATCH, 'made')
+fs.mkdirSync(DEST)
+const made = packConnect(ROOT, DEST)
+const UNPACKED = path.join(SCRATCH, 'unpacked')
+fs.mkdirSync(UNPACKED)
+execFileSync('tar', ['-xzf', made, '-C', UNPACKED, '--strip-components', '1'])
+const HOME = path.join(SCRATCH, 'home')
+fs.mkdirSync(HOME)
+const run = (...args) => spawnSync(process.execPath, [path.join(UNPACKED, 'cli.js'), ...args], { cwd: HOME, encoding: 'utf8', env: { PATH: process.env.PATH, HOME } })
+
+test('the package is a gzip tarball under package/, with ws inside it and none of the app\'s build tools, its package.json naming ws alone, carried', () => {
+  assert.equal(path.basename(made), CLI_CONNECT_FILE)
+  const listed = execFileSync('tar', ['-tzf', made], { encoding: 'utf8' }).trim().split('\n')
+  assert.ok(listed.every((f) => f.startsWith('package/')), listed.join('\n'))
+  for (const f of connectFiles(ROOT)) assert.ok(listed.includes(`package/${f}`), f)
+  assert.ok(listed.includes('package/node_modules/ws/package.json') && listed.includes('package/node_modules/ws/wrapper.mjs') && listed.includes('package/LICENSE'))
+  assert.deepEqual(listed.filter((f) => OF_THE_APP.some((a) => f === `package/${a}`) || NOT_CARRIED.some((n) => f.startsWith(`package/node_modules/${n}/`))), [])
+  const own = JSON.parse(read('package.json')), pkg = JSON.parse(fs.readFileSync(path.join(UNPACKED, 'package.json'), 'utf8'))
+  assert.deepEqual([pkg.name, pkg.version, pkg.type, pkg.bin, pkg.dependencies, pkg.bundleDependencies], [own.name, own.version, 'module', { atelier: 'cli.js' }, { ws: own.dependencies.ws }, ['ws']])
+})
+
+test('unpacked into a folder with nothing around it, its cli.js lists the connect verbs alone and runs whoami and connect status, ws found inside it', () => {
+  const help = run('help')
+  assert.equal(help.status, 0, help.stderr)
+  for (const verb of CONNECT_VERBS) assert.match(help.stdout, new RegExp(`^  atelier ${verb} `, 'm'))
+  assert.doesNotMatch(help.stdout, /^ {2}atelier (push|clone|attach|agent|files|create) /m)
+  assert.doesNotMatch(help.stdout, /^ {2}atelier {2,}run the instance/m)
+  const whoami = run('whoami', '--host', 'https://portal.example')
+  assert.equal(whoami.status, 3, whoami.stderr)
+  assert.match(whoami.stderr, /not signed in at https:\/\/portal\.example/)
+  const status = run('connect', 'status', '--host', 'https://portal.example')
+  assert.equal(status.status, 0, status.stderr)
+  assert.match(status.stdout, /Not connected: atelier connect is not running here/)
+  const line = spawnSync(process.execPath, ['--input-type=module', '-e', `await import(${JSON.stringify(path.join(UNPACKED, 'connect-line.js'))}); await import('ws').catch(() => process.exit(9))`], { cwd: UNPACKED, encoding: 'utf8', env: { PATH: process.env.PATH, HOME } })
+  assert.equal(line.status, 0, line.stderr)
+})
+
+test('a verb that is not in this copy, a module word and a bare start are each refused with one sentence and the copy\'s own usage, exit 2', () => {
+  for (const args of [['push'], ['agent'], ['start'], ['notes']]) {
+    const r = run(...args)
+    assert.equal(r.status, 2, `${args} ${r.stderr}`)
+    assert.ok(r.stderr.includes(`"${args[0]}" is not in this copy of atelier`), r.stderr)
+    assert.match(r.stderr, /^ {2}atelier connect /m)
+  }
+  const bare = run()
+  assert.equal(bare.status, 0, bare.stderr)
+  assert.match(bare.stdout, /^ {2}atelier login /m)
+})
