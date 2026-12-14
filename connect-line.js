@@ -142,15 +142,15 @@ const PRESS_OF = Object.freeze({ no: 'decline', once: 'once', always: 'always' }
 export function givingAt({ host, person, ctx, now = Date.now, chats = null }) {
   const did = (what, folder) => logLine(host, what, folder, new Date(now()).toISOString());
   return {
-    folders: () => allowedNow(host, person, now()),
+    folders: () => allowedNow(host, person, now(), ctx),
     check: (path) => givenFolder(path, ctx),
     offered: (path) => givenFolder(path, ctx, { open: false }),
     give: (folder) => {
-      if (changeAs(host, person, { gives: true }, (e) => allowIn(e, { folder, kind: 'always', at: new Date(now()).toISOString() })) === OTHER_PERSON) return false;
+      if (changeAs(host, person, { gives: true }, (e) => allowIn(e, { folder, kind: 'always', at: new Date(now()).toISOString() }, ctx)) === OTHER_PERSON) return false;
       did('allowed', folder);
       return true;
     },
-    take: (folder) => { for (const x of changeAs(host, person, { gives: false }, (e) => allowedOut(e, (a) => a.folder === folder))) did('removed', x.folder); },
+    take: (folder) => { for (const x of changeAs(host, person, { gives: false }, (e) => allowedOut(e, (a) => a.folder === folder, ctx))) did('removed', x.folder); },
     chats,
   };
 }
@@ -199,7 +199,7 @@ export async function holdLine(o) {
     if (keyOf) { const last = noticed.get(keyOf); if (last !== undefined && now() - last < S.noticeEveryMs) return; noticed.set(keyOf, now()); }
     o.say(text);
   };
-  const allowed = () => allowedNow(host, person, now());
+  const allowed = () => allowedNow(host, person, now(), ctx);
   const chatsOpen = () => chatsAt(host, person).on;
   const running = (change) => changeEntry(host, (e) => { if (e.running?.token === runDoor.token) Object.assign(e.running, change); });
   /* Her acts on the entry as this line obeys them (connect-state.js changeAs). */
@@ -360,7 +360,7 @@ export async function holdLine(o) {
       if (args.machine !== machine) return { refused: WORD_SAYS.otherMachine };
       const declined = typeof args.ask === 'string' ? dropAsk(args.ask, 'pressed') : undefined;
       if (declined) { did('declined', declined.folder); notice(null, LINE_SAYS.declined(named(declined.folder))); }
-      const gone = closes((e) => allowedOut(e, (x) => folderDigest(x.folder) === args.folderDigest));
+      const gone = closes((e) => allowedOut(e, (x) => folderDigest(x.folder) === args.folderDigest, ctx));
       for (const x of gone) { did('removed', x.folder); notice(null, LINE_SAYS.removed(named(x.folder))); }
       return { ok: true };
     }
@@ -378,7 +378,7 @@ export async function holdLine(o) {
     const allowedHere = gives((e) => {
       e.seen = Object.fromEntries(Object.entries(e.seen ?? {}).filter(([, ms]) => ms > at));
       e.seen[order.id] = until;
-      allowIn(e, { folder: ask.folder, kind: a.kind, at: iso(at), ...(a.kind === 'once' ? { ask: ask.id, until: at + S.onceMs } : {}) });
+      allowIn(e, { folder: ask.folder, kind: a.kind, at: iso(at), ...(a.kind === 'once' ? { ask: ask.id, until: at + S.onceMs } : {}) }, ctx);
     });
     if (allowedHere === OTHER_PERSON) { did('refused', ask.folder, WORD_SAYS.otherPerson); return { refused: WORD_SAYS.otherPerson }; }
     dropAsk(ask.id, 'pressed');
@@ -391,7 +391,7 @@ export async function holdLine(o) {
   function onOver(id) {
     if (typeof id !== 'string') return { refused: LINE_SAYS.notAnAsk };
     dropAsk(id, 'over');
-    closes((e) => allowedOut(e, (x) => x.kind === 'once' && x.ask === id));
+    closes((e) => allowedOut(e, (x) => x.kind === 'once' && x.ask === id, ctx));
     return { ok: true };
   }
 

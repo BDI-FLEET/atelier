@@ -30,6 +30,7 @@ import path from 'node:path';
 import { credentialsDir } from './session.js';
 import { newMachineId, DID_WITHOUT_FOLDER } from './machine.js';
 import { outsideLine } from './terminal-select.js';
+import { ownForm } from './connect-folders.js';
 import { SAID_PATH_CHARS, SAID_HOST_CHARS, MACHINE_LOG_BYTES, MACHINE_LOCK_STALE_MS, MACHINE_LOCK_TRY_MS, MACHINE_TOKEN_BYTES, MACHINE_DOOR_MS } from './limits.js';
 
 export const statePath = () => path.join(credentialsDir(), 'machine.json');
@@ -96,23 +97,41 @@ export function changeAs(host, person, { gives }, change) {
 /* This machine's id at a host, made the first time it is asked for. */
 export const machineAt = (host) => changeEntry(host, (e) => (e.machine ??= newMachineId()));
 
-/* The folders allowed now at a host for `person`: each always one, and each once one whose time has not run out. */
-export function allowedNow(host, person, now) {
+/* How strong an allowance is beside another of its folder: an always one over a once one, a once one by its end. */
+const strength = (a) => (a.kind === 'always' ? Infinity : Number.isFinite(a.until) ? a.until : 0);
+
+/* Allowances under one name each, its folder's own now (connect-folders.js ownForm, `ctx` = { system, home }): one row a
+ * folder, the stronger kept, of two as strong the later; a row with no folder dropped. */
+export function foldAllowed(allowed, ctx) {
+  const rows = new Map();
+  for (const a of Array.isArray(allowed) ? allowed : []) {
+    if (!a || typeof a.folder !== 'string') continue;
+    const row = { ...a, folder: ownForm(a.folder, ctx) }, had = rows.get(row.folder);
+    if (!had || strength(row) > strength(had) || (strength(row) === strength(had) && String(row.at) > String(had.at))) rows.set(row.folder, row);
+  }
+  return [...rows.values()];
+}
+
+/* The folders allowed now at a host for `person`, each under its own name (foldAllowed): each always one, and each once
+ * one whose time has not run out. */
+export function allowedNow(host, person, now, ctx) {
   const e = readState()[host];
-  if (!e || e.person !== person || !Array.isArray(e.allowed)) return [];
-  return e.allowed.filter((a) => a && typeof a.folder === 'string' && (a.kind === 'always' || (a.kind === 'once' && a.until > now)));
+  if (!e || e.person !== person) return [];
+  return foldAllowed(e.allowed, ctx).filter((a) => a.kind === 'always' || (a.kind === 'once' && a.until > now));
 }
 
-/* `allowance` ({ folder, kind, at, ask?, until? }) allowed in `entry`, in place of any earlier allowance of its folder. */
-export function allowIn(entry, allowance) {
-  entry.allowed = (entry.allowed ?? []).filter((x) => x.folder !== allowance.folder);
-  entry.allowed.push(allowance);
+/* `allowance` ({ folder, kind, at, ask?, until? }) allowed in `entry` under its folder's own name, in place of any earlier
+ * allowance of that folder, by whatever name it was kept. */
+export function allowIn(entry, allowance, ctx) {
+  const row = { ...allowance, folder: ownForm(allowance.folder, ctx) };
+  entry.allowed = foldAllowed(entry.allowed, ctx).filter((x) => x.folder !== row.folder);
+  entry.allowed.push(row);
 }
 
-/* The allowances of `entry` that `out` holds true of, taken out of it: answers them. */
-export function allowedOut(entry, out) {
-  const gone = (entry.allowed ?? []).filter(out);
-  entry.allowed = (entry.allowed ?? []).filter((x) => !gone.includes(x));
+/* The allowances of `entry`, each under its own name (foldAllowed), that `out` holds true of, taken out of it: answers them. */
+export function allowedOut(entry, out, ctx) {
+  const all = foldAllowed(entry.allowed, ctx), gone = all.filter(out);
+  entry.allowed = all.filter((x) => !gone.includes(x));
   return gone;
 }
 

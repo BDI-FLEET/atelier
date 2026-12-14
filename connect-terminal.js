@@ -30,6 +30,7 @@ export const TERMINAL_SAYS = Object.freeze({
   folders: 'Folders your agent may read',
   another: 'Another folder…',
   typed: 'Another folder, from your home folder, like Documents/invoices',
+  givenAlready: (folder) => `${outsideLine(folder, SAID_PATH_CHARS)} is given already, by that name: nothing changed.`,
   folderGiven: ({ folder, kind }) => `${outsideLine(folder, SAID_PATH_CHARS)} · ${kind === 'once' ? 'allowed once' : 'always allowed'}`,
   chats: 'Let your agent ask your Claude chats in the folders you give?',
   chatsWhat: 'It could see the list of your Claude chats whose project is in a folder you give here, and ask a copy of one a question. Your chat files stay on this computer: only their titles, folders, dates and sizes and the copies\' answers reach your agent. The copies use your own Claude.',
@@ -87,7 +88,8 @@ const FOLDERS = {
         if (!typed) break;
         const f = g.check(typed);
         if (f.refused) { ui.note(`${f.refused}.`); continue; }
-        if (!add.includes(f.folder) && !allowed.includes(f.folder)) add.push(f.folder);
+        if (add.includes(f.folder) || allowed.includes(f.folder)) { ui.note(TERMINAL_SAYS.givenAlready(f.folder)); continue; }
+        add.push(f.folder);
         ui.done(f.folder);
       }
     }

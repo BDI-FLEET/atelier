@@ -585,7 +585,7 @@ const chatsOff = () => orderOf({ args: { verb: 'machine-chats', machine: MACHINE
 const fakeRuns = (w) => (fs.existsSync(w.record) ? fs.readFileSync(w.record, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((r) => !r.version) : [])
 
 /* A folder given always on the machine as her setup at a terminal gives it, read by the running line at its next frame. */
-const giveAlways = (l, folder) => changeEntry(l.host.url, (e) => allowIn(e, { folder, kind: 'always', at: new Date(AT).toISOString() }))
+const giveAlways = (l, folder, ctx) => changeEntry(l.host.url, (e) => allowIn(e, { folder, kind: 'always', at: new Date(AT).toISOString() }, ctx))
 
 test('what this computer gives is answered fresh at each ask: the folders allowed now and how, and whether her chats are open', async () => {
   const w = world()
@@ -593,7 +593,7 @@ test('what this computer gives is answered fresh at each ask: the folders allowe
   const l = await line(w, { key: OURS_PEM })
   try {
     assert.deepEqual(await l.host.send({ given: {} }), { n: 2, gives: { allowed: [], chats: false } })
-    giveAlways(l, 'Documents/invoices')
+    giveAlways(l, 'Documents/invoices', w.ctx)
     assert.deepEqual(await l.host.send({ word: chatsOn() }), { n: 3, ok: true })
     assert.deepEqual(await l.host.send({ given: {} }), { n: 4, gives: { allowed: [{ folder: 'Documents/invoices', kind: 'always' }], chats: true } })
   } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
@@ -640,7 +640,7 @@ test('her switch opens her chats: the list and a question are answered, she is t
     assert.equal(l.said.at(-1), LINE_SAYS.chatsOn('Bayard'))
     assert.equal((await l.host.send({ word: on })).refused, WORD_SAYS.seen, 'the same press is never obeyed twice')
     assert.equal((await l.host.reportWhere((r) => r.chats?.on === true)).chats.at, new Date(AT + 30_000).toISOString())
-    giveAlways(l, 'code')
+    giveAlways(l, 'code', w.ctx)
     const listed = await l.host.send({ chats: {} })
     assert.deepEqual(listed.sessions.map((s) => [s.id, s.project, s.title]), [[CHAT, 'code/halden-site', 'Plan the launch of the Halden site']])
     assert.equal(l.said.at(-1), LINE_SAYS.chatsListed('Bayard'))

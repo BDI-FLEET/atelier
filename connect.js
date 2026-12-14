@@ -33,7 +33,7 @@ import { stayOn, stayOff, stayState, stayStart, stableNode, backgroundSay, backg
 import { dialogAsker } from './connect-dialog.js';
 import { terminalUi, outsideLine } from './terminal-select.js';
 import { claudeRoot, CHATS_SYSTEMS } from './connect-chats.js';
-import { onDisk } from './connect-folders.js';
+import { onDisk, ownForm } from './connect-folders.js';
 import { atTerminal } from './value-in.js';
 import { readState, changeEntry, changeAs, isOwn, allowedNow, allowedOut, chatsAt, chatsClosed, lately, logLine, liveAt, openDoor, claim, machineAt } from './connect-state.js';
 import { folderPath, notAFolder } from './machine.js';
@@ -58,6 +58,8 @@ if (inSandbox()) fail(NO_LOGIN_IN_SANDBOX, 1);
 const host = hostOf(opts.host, fail);
 if (sub === 'again' && !atTerminal(process.stdin, process.stdout)) fail(LINE_SAYS.keyAtTerminal, 1);
 const home = onDisk(os.userInfo().homedir, process.platform).real ?? os.userInfo().homedir;
+/* This machine as every folder of it is read: its system and its real home folder. */
+const here = { system: process.platform, home };
 const pause = () => new Promise((done) => setTimeout(done, MACHINE_WATCH_MS));
 
 const ac = new AbortController();
@@ -104,11 +106,12 @@ async function stayDown() {
 
 if (sub === 'forget') {
   if (words.length !== 1) fail(`forget takes the folder\n\n${helpOf(SPEC)}`);
-  const folder = folderPath(words[0]);
-  if (folder === null) fail(notAFolder(words[0]));
-  const gone = changeAs(host, sessionFor(readCredentials(), host)?.person?.id, { gives: false }, (e) => allowedOut(e, (a) => a.folder === folder).length > 0);
+  const typed = folderPath(words[0]);
+  if (typed === null) fail(notAFolder(words[0]));
+  const folder = ownForm(typed, here);
+  const gone = changeAs(host, sessionFor(readCredentials(), host)?.person?.id, { gives: false }, (e) => allowedOut(e, (a) => a.folder === folder, here).length > 0);
   if (gone) logLine(host, 'removed', folder, new Date().toISOString());
-  console.log(`\n  ${gone ? LINE_SAYS.removed(folder) : `${folder} was not allowed.`}\n`);
+  console.log(`\n  ${gone ? LINE_SAYS.removed(folder) : `${typed} was not allowed.`}\n`);
   process.exit(0);
 }
 
@@ -132,7 +135,7 @@ if (sub === 'stay') {
 
 if (sub === 'status') {
   const r = await runningHere(), e = readState()[host] ?? {};
-  const allowed = allowedNow(host, e.person, Date.now());
+  const allowed = allowedNow(host, e.person, Date.now(), here);
   const lines = [!r ? 'Not connected: atelier connect is not running here'
     : r.connected && r.joined ? `Connected to ${nameOf(r.agent ?? '') || 'your agent'} · since ${localTime(r.since)}`
       : r.connected ? 'The line is open: your computer joins it once it is awake' : 'Running, not connected now: the line is opened again by itself'];
@@ -215,7 +218,7 @@ if (held) {
   const opened = { verb: 'machine-chats', machine: machineAt(host), on: true };
   const chats = CHATS_SYSTEMS.includes(process.platform)
     ? { on: () => chatsAt(host, person).on, open: () => opDone(host, entry.session, opened, { machine: line.name, signal: ac.signal }), lasts: 'background' } : null;
-  const gave = await setupAt(ui, { cwd: process.cwd(), stay: await stayHere(), system: process.platform })(givingAt({ host, person, ctx: { system: process.platform, home }, chats }), ac.signal);
+  const gave = await setupAt(ui, { cwd: process.cwd(), stay: await stayHere(), system: process.platform })(givingAt({ host, person, ctx: here, chats }), ac.signal);
   if (!gave || await runningHere()) { if (gave) say(LINE_SAYS.backgroundHolds); process.exit(0); }
   given = true;
 }
