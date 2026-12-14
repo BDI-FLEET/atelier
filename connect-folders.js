@@ -12,7 +12,8 @@
  *
  * A folder is allowed, asked and kept under one name alone, its own: where it really is on the disk, in its one form from
  * the real home folder (ownForm). Given at a terminal by another name (a link's, another case, a second name of the
- * disk) it is given by its own; asked by another name it is refused, the refusal saying its own name.
+ * disk) it is given by its own; asked by another name it is refused, the refusal saying its own spelling, or only that
+ * it passes through a link, never where a link leads.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -124,21 +125,34 @@ function folderHere(named, ctx) {
   return again ? { refused: again } : { folder, own: homeForm(formed(at.real), formed(ctx.home)), real: at.real };
 }
 
+/* Whether a path of this disk passes through a link, each name of it looked at from the root without following it. */
+function throughLink(abs) {
+  let at = path.parse(abs).root;
+  for (const name of abs.slice(at.length).split(path.sep).filter(Boolean)) {
+    at = path.join(at, name);
+    if (lstatOrNull(at)?.isSymbolicLink()) return true;
+  }
+  return false;
+}
+
 /**
  * A folder of this machine, as an ask names it, resolved and checked before anything of it is counted (folderHere), and
- * asked by its own name: one named otherwise is refused with its own name, so her card and what she allows carry that
- * name alone. `ctx` = { system, home }, `home` the real home folder. → { folder, real } or { refused }.
+ * asked by its own name, so her card and what she allows carry that name alone: one named through a link is refused as
+ * such, where it leads never said; one named otherwise (another case, a second name of the disk) is refused with its own
+ * spelling. `ctx` = { system, home }, `home` the real home folder. → { folder, real }, or { refused, own? }, `own` the
+ * folder's own name for her lately line when it is a folder that may be given.
  */
 export function askedFolder(asked, ctx) {
   const f = folderHere(asked, ctx);
-  if (f.refused) return f;
-  return f.own === f.folder ? { folder: f.own, real: f.real } : { refused: FOLDER_SAYS.ownName(f.folder, f.own) };
+  if (f.refused || f.own === f.folder) return f.refused ? f : { folder: f.own, real: f.real };
+  return { refused: throughLink(diskPath(f.folder, ctx.home)) ? FOLDER_SAYS.link(f.folder) : FOLDER_SAYS.ownName(f.folder, f.own), own: f.own };
 }
 
 /* A folder allowed in the name it is kept under: its own name now, or as kept when it is no folder that may be given here
- * now (gone, or a place no press allows), so a row is still found by the name it was kept with. */
+ * now (gone, a place no press allows, or the disk not read), so a row is still found by the name it was kept with. */
 export function ownForm(folder, ctx) {
-  const f = folderHere(folder, ctx);
+  let f;
+  try { f = folderHere(folder, ctx); } catch { return folder; }
   return f.refused ? folder : f.own;
 }
 

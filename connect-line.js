@@ -332,7 +332,7 @@ export async function holdLine(o) {
     const why = outsideLine(a.why, SAID_WHY_CHARS);
     if (!why) return { refused: LINE_SAYS.noAnswerWhy };
     const f = askedFolder(a.folder, ctx);
-    if (f.refused) { did('refused', folderPath(a.folder), f.refused); return { refused: f.refused }; }
+    if (f.refused) { did('refused', f.own ?? folderPath(a.folder), f.refused); return { refused: f.refused }; }
     const counted = count(f.real, sizes.folderEntries);
     const ask = { id: a.id, folder: f.folder, ...counted, agent, why, at: iso(now()) };
     asks.set(a.id, ask);
