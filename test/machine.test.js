@@ -124,7 +124,7 @@ test('each shape of a secret hides one example of its own and counts it, and pla
 })
 
 test('the sentences a machine says about her chats are the contract\'s, by name, and the list of her chats is the one thing done that names no folder', () => {
-  assert.deepEqual(Object.keys(CHATS_SAYS), ['off', 'older', 'notListed', 'noClaude', 'oldClaude', 'notSignedIn', 'busy', 'ranOut', 'noCopy', 'tooLong', 'tooMany'])
+  assert.deepEqual(Object.keys(CHATS_SAYS), ['off', 'older', 'notListed', 'noClaude', 'oldClaude', 'notSignedIn', 'busy', 'ranOut', 'noCopy', 'tooLong', 'tooMany', 'tooLarge'])
   assert.equal(CHATS_SAYS.oldClaude('2.1.259'), 'Claude Code on that computer is older than 2.1.259: she updates it there, then you ask again')
   assert.equal(CHATS_SAYS.noCopy, 'a copy of that chat could not be made, so nothing was asked: ask again later')
   assert.equal(DID_WITHOUT_FOLDER, 'chats-listed')

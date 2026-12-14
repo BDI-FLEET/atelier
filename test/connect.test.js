@@ -14,6 +14,7 @@ import { holdLine, keyConfirmedAt, LINE_SAYS } from '../connect-line.js'
 import { machineHost, orderOf, SESSION, within } from './connect-host.js'
 import { CLI, FIXTURE, PERSON, MACHINE, ASK, FOLDER, AT, CHAT, OURS, OURS_PUBLIC, OURS_PEM, world, line, asked, keptAt } from './connect-world.js'
 import { fakeClaude } from './fake-claude.js'
+import { changeEntry, allowIn } from '../connect-state.js'
 
 const FIXTURE_KEY = crypto.createPublicKey(FIXTURE.publicKey)
 const MARGIN = 120_000
@@ -448,6 +449,33 @@ const chatsOn = (o = {}) => orderOf({ args: { verb: 'machine-chats', machine: MA
 const chatsOff = () => orderOf({ args: { verb: 'machine-chats', machine: MACHINE, on: false }, person: PERSON, privateKey: OURS })
 const fakeRuns = (w) => (fs.existsSync(w.record) ? fs.readFileSync(w.record, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((r) => !r.version) : [])
 
+/* A folder given always on the machine as her setup at a terminal gives it, read by the running line at its next frame. */
+const giveAlways = (l, folder) => changeEntry(l.host.url, (e) => allowIn(e, { folder, kind: 'always', at: new Date(AT).toISOString() }))
+
+test('what this computer gives is answered fresh at each ask: the folders allowed now and how, and whether her chats are open', async () => {
+  const w = world()
+  fakeClaude(w)
+  const l = await line(w, { key: OURS_PEM })
+  try {
+    assert.deepEqual(await l.host.send({ given: {} }), { n: 2, gives: { allowed: [], chats: false } })
+    giveAlways(l, 'Documents/invoices')
+    assert.deepEqual(await l.host.send({ word: chatsOn() }), { n: 3, ok: true })
+    assert.deepEqual(await l.host.send({ given: {} }), { n: 4, gives: { allowed: [{ folder: 'Documents/invoices', kind: 'always' }], chats: true } })
+  } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('with her chats open and no folder given, the list is empty and a chat named by its id is refused, nothing run', async () => {
+  const w = world()
+  fakeClaude(w)
+  const l = await line(w, { key: OURS_PEM })
+  try {
+    assert.deepEqual(await l.host.send({ word: chatsOn() }), { n: 2, ok: true })
+    assert.deepEqual(await l.host.send({ chats: {} }), { n: 3, sessions: [], of: 0, more: false })
+    assert.deepEqual(await l.host.send({ chatAsk: { session: CHAT, question: 'what did we decide?' } }), { n: 4, refused: CHATS_SAYS.notListed })
+    assert.deepEqual(fakeRuns(w), [], 'no copy ran')
+  } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
 test('her Claude chats are closed until her switch: closed, nothing is listed or asked, and a switch not signed for her, this machine or now is refused', async () => {
   const w = world()
   fakeClaude(w)
@@ -477,6 +505,7 @@ test('her switch opens her chats: the list and a question are answered, she is t
     assert.equal(l.said.at(-1), LINE_SAYS.chatsOn('Bayard'))
     assert.equal((await l.host.send({ word: on })).refused, WORD_SAYS.seen, 'the same press is never obeyed twice')
     assert.equal((await l.host.reportWhere((r) => r.chats?.on === true)).chats.at, new Date(AT + 30_000).toISOString())
+    giveAlways(l, 'code')
     const listed = await l.host.send({ chats: {} })
     assert.deepEqual(listed.sessions.map((s) => [s.id, s.project, s.title]), [[CHAT, 'code/halden-site', 'Plan the launch of the Halden site']])
     assert.equal(l.said.at(-1), LINE_SAYS.chatsListed('Bayard'))

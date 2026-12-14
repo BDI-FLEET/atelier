@@ -258,6 +258,9 @@ export const CHATS_OUTPUT_BYTES = 1024 * 1024;
 /* How long claude --version may take before the machine says Claude Code did not answer. */
 export const CHATS_VERSION_MS = 10_000;
 
+/* The largest chat a question is asked of, by its file's size, whatever her computer asks for: a larger one is refused before anything runs. A first bound, not calibrated: bytes are a rough measure of what a resume loads. */
+export const CHATS_CHAT_BYTES = 100_000_000;
+
 /* The oldest Claude Code a copy is asked with: the version that has --permission-prompts none (2.1.259), after --system-prompt-snapshot (2.1.257). */
 export const CLAUDE_VERSION_FLOOR = '2.1.259';
 
