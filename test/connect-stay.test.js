@@ -402,5 +402,7 @@ test('the launcher in the program\'s variable is taken only as a whole path to a
       try { assert.deepEqual(programOf(throughLauncher(w, launcher)), before, why) } finally { undo() }
     }
     assert.deepEqual(programOf(throughLauncher(w, launcher)), [launcher, 'connect', 'background', '--host', HOST], 'the launcher as the installer leaves it')
+    fs.symlinkSync(path.join(w.top, "a launcher's place"), path.join(w.top, 'via'))
+    assert.deepEqual(programOf(throughLauncher(w, path.join(w.top, 'via', 'bin', 'atelier'))), [launcher, 'connect', 'background', '--host', HOST], 'named through a link to its folder, the path the checks read is the one started')
   } finally { w.done() }
 })
