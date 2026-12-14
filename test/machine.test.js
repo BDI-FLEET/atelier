@@ -12,6 +12,7 @@ import {
   MACHINE_SYSTEMS, MACHINE_ID, FOLDER_ASK_ID, ALLOW_KINDS, MACHINE_DIDS, newMachineId, stampBytes, marksOf, signedByKernel,
   MACHINE_CANS, CHAT_SESSION_ID, SECRET_SHAPES, SECRET_FLAGS, SECRET_HIDDEN, hideSecrets, checkChats, WORD_SAYS, CHATS_SAYS, DID_WITHOUT_FOLDER,
 } from '../machine.js'
+import * as M from '../machine.js'
 import { PIECE } from '../limits.js'
 import { orderOf } from './connect-host.js'
 import { SECRET_SAMPLES, NAMED_ANTHROPIC_SAMPLE } from './secret-samples.js'
@@ -91,8 +92,8 @@ test('the stamp\'s signed bytes, the digest of an order\'s marks, the shapes of 
   assert.match(made, /^mc-[0-9a-f]{32}$/, 'made with 32 hex, the long form of the shape')
   assert.notEqual(newMachineId(), made, 'made at random')
   assert.deepEqual([...ALLOW_KINDS], ['once', 'always'])
-  assert.deepEqual([...MACHINE_DIDS], ['asked', 'allowed', 'declined', 'removed', 'looked', 'copied', 'refused', 'chats-listed', 'chat-asked'])
-  assert.deepEqual([...MACHINE_CANS], ['chats'])
+  assert.deepEqual([...MACHINE_DIDS], ['asked', 'allowed', 'declined', 'removed', 'looked', 'copied', 'refused', 'chats-listed', 'chat-asked', 'door-sent', 'door-unsent', 'door-answered'])
+  assert.deepEqual([...MACHINE_CANS], ['chats', 'door'])
   for (const id of ['0b6c1f9e-3a2d-4e5f-8a7b-9c0d1e2f3a4b']) assert.match(id, CHAT_SESSION_ID)
   for (const id of ['0B6C1F9E-3A2D-4E5F-8A7B-9C0D1E2F3A4B', '0b6c1f9e3a2d4e5f8a7b9c0d1e2f3a4b', '--fork-session', '../0b6c1f9e-3a2d-4e5f-8a7b-9c0d1e2f3a4b', '0b6c1f9e-3a2d-4e5f-8a7b-9c0d1e2f3a4b.jsonl'])
     assert.doesNotMatch(id, CHAT_SESSION_ID, id)
@@ -151,4 +152,21 @@ test('her switch for Claude chats is obeyed only when the kernel signed it for h
   assert.equal(checkChats(good, ctx({ now: passed.until })).why, WORD_SAYS.expired)
   assert.equal(checkChats(good, ctx({ seen: (id) => id === good.id })).why, WORD_SAYS.seen)
   assert.equal(checkChats(FIXTURE.order, ctx({ key: crypto.createPublicKey(FIXTURE.publicKey) })).why, WORD_SAYS.notChats, 'her allowance of a folder never switches chats on')
+})
+
+test('the door\'s words to her agent and to her, the shape of a running session\'s key and of a question\'s id, and the checks of a question are the contract\'s', () => {
+  assert.deepEqual(Object.keys(M.DOOR_SAYS ?? {}), ['off', 'notListed', 'sharedName', 'busy', 'noQuestion', 'tooLong', 'unseen', 'tooMany', 'notHeld'])
+  assert.equal(M.DOOR_SAYS.tooLong(2000), 'a question to a session is at most 2000 characters: ask a shorter one')
+  assert.deepEqual(Object.keys(M.DOOR_HERS), ['setup', 'setupMeans', 'setupAnswers', 'press', 'pressMeans', 'pressButtons', 'notSent'])
+  assert.deepEqual([[...M.DOOR_HERS.setupAnswers], [...M.DOOR_HERS.pressButtons]], [['No', 'Yes, until atelier connect ends'], ['Don\'t send', 'Send']])
+  assert.equal(M.DOOR_HERS.notSent('Bayard', 'halden'), 'Bayard\'s question to halden was not sent')
+  assert.match('rs-0a1b2c3d', M.RUNNING_KEY)
+  for (const key of ['rs-0A1B2C3D', 'rs-0a1b2c3', 'rs-0a1b2c3d4', 'fa-0a1b2c3d']) assert.doesNotMatch(key, M.RUNNING_KEY, key)
+  assert.match(`dq-${'ab'.repeat(16)}`, M.DOOR_ASK_ID)
+  assert.deepEqual([[...M.RUNNING_STATES], [...M.DOOR_OUTCOMES]], [['idle', 'busy'], ['answered', 'unanswered', 'undelivered', 'unsent']])
+  assert.equal(M.questionRefused('What did we decide?\nAnd why?', 2000), null, 'a line break is allowed')
+  assert.equal(M.questionRefused('  ', 2000), M.DOOR_SAYS.noQuestion)
+  assert.equal(M.questionRefused('a'.repeat(2001), 2000), M.DOOR_SAYS.tooLong(2000))
+  assert.equal(M.questionRefused('send it\u202e there', 2000), M.DOOR_SAYS.unseen)
+  assert.equal(M.questionRefused('a\tb', 2000), M.DOOR_SAYS.unseen, 'a tab is a character a screen hides')
 })
