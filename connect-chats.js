@@ -2,12 +2,13 @@
  *
  * Two things, nothing else. The list: plain code over Claude Code's own folder (CLAUDE_CONFIG_DIR, else `.claude` in the
  * home folder), `projects/<folder>/<id>.jsonl`, each chat's working folder, a title or her first words, when it last
- * changed and its size, read from the start and the end of its file and never handed out as a transcript. This reader
+ * changed and its size, read from the start and the end of its file and never handed out as a transcript; only a chat
+ * whose working folder is, or is inside, a folder allowed now, the one list a question is asked from too. This reader
  * has its own root: the gate of every folder read (connect-folders.js) stays as it is, and a folder ask for `.claude` is
  * still refused. And a question: asked of a one-time copy of one chat listed now, `claude -p --resume <id>
  * --fork-session`, never of the chat itself; with no tool, no MCP server and no prompt; from an empty folder of the
  * program's own, so the chat's project brings no settings, hooks, CLAUDE.md or servers; within the bounds of limits.js
- * and a time of its own; the question on standard input, never among the arguments. After the run the copy's file is
+ * and a time of its own, never of a chat larger than its bound; the question on standard input, never among the arguments. After the run the copy's file is
  * removed by the id the run reported, only when that id is not the chat's and was no chat's before; otherwise nothing is
  * removed and no answer is given. What leaves is the answer alone, its secrets hidden and counted, cut to its bound.
  */
@@ -17,9 +18,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { CLAUDE_DIR } from './agent-folder.js';
 import { CHAT_SESSION_ID, CHATS_SAYS, folderPath, neverAllowed, hideSecrets, shown } from './machine.js';
+import { diskPath } from './connect-folders.js';
 import {
   CHATS_FILES, CHATS_HEAD_BYTES, CHATS_TAIL_BYTES, CHATS_RUN_MS, CHATS_STOP_GRACE_MS, CHATS_MAX_TURNS, CHATS_MAX_BUDGET_USD, CHATS_OUTPUT_BYTES,
-  CHATS_VERSION_MS, CLAUDE_VERSION_FLOOR, CHATS_ASKS_PER_HOUR, MACHINE_ASKS_WINDOW_MS, CHATS_NO_SESSION_PERSISTENCE, MACHINE_SAID_CHARS,
+  CHATS_VERSION_MS, CLAUDE_VERSION_FLOOR, CHATS_ASKS_PER_HOUR, MACHINE_ASKS_WINDOW_MS, CHATS_NO_SESSION_PERSISTENCE, MACHINE_SAID_CHARS, CHATS_CHAT_BYTES,
 } from './limits.js';
 
 /* The systems whose Claude Code folder and project names this door knows. */
@@ -45,6 +47,7 @@ export const DOOR_SETTINGS = Object.freeze({
   files: CHATS_FILES, headBytes: CHATS_HEAD_BYTES, tailBytes: CHATS_TAIL_BYTES, runMs: CHATS_RUN_MS, stopGraceMs: CHATS_STOP_GRACE_MS,
   maxTurns: CHATS_MAX_TURNS, maxBudgetUsd: CHATS_MAX_BUDGET_USD, outputBytes: CHATS_OUTPUT_BYTES, versionMs: CHATS_VERSION_MS,
   floor: CLAUDE_VERSION_FLOOR, asksPerHour: CHATS_ASKS_PER_HOUR, asksWindowMs: MACHINE_ASKS_WINDOW_MS, noSessionPersistence: CHATS_NO_SESSION_PERSISTENCE,
+  chatBytes: CHATS_CHAT_BYTES,
 });
 
 const PROJECTS = 'projects';
@@ -143,9 +146,25 @@ function leftOut(project, ctx) {
   return why === 'hidden' || why === 'apps';
 }
 
-/* Every chat listed now, newest first, at most `S.files` read: { id, project, title (as written), at, bytes }. A file
- * read once is kept in `cache` while it is unchanged. */
-function chatsOf(root, ctx, S, cache) {
+/* The places on this disk of the folders allowed now (`within`, each in its one form): each where its form names it, and
+ * where its links lead. */
+function givenPlaces(within, home) {
+  const places = new Set();
+  for (const folder of within) {
+    const at = diskPath(folder, home);
+    places.add(at);
+    try { places.add(fs.realpathSync(at)); } catch {}
+  }
+  return [...places];
+}
+/* Whether a working folder is one of `places` or inside one, name by name. */
+const inPlaces = (cwd, places) => places.some((p) => cwd === p || cwd.startsWith(p.endsWith(path.sep) ? p : p + path.sep));
+
+/* Every chat listed now whose working folder is in a folder allowed (`within`), newest first, at most `S.files` read:
+ * { id, project, title (as written), at, bytes }. A file read once is kept in `cache` while it is unchanged. */
+function chatsOf(root, ctx, S, cache, within) {
+  const places = givenPlaces(within, ctx.home);
+  if (!places.length) return [];
   const projects = path.join(root, PROJECTS), found = [], ids = new Set();
   for (const dir of foldersIn(projects)) {
     for (const name of filesIn(path.join(projects, dir))) {
@@ -164,7 +183,7 @@ function chatsOf(root, ctx, S, cache) {
       try { chat = chatOf(file, st, S); } catch { chat = null; }
       cache?.set(file, { key, chat });
     }
-    if (!chat || ids.has(id)) continue;
+    if (!chat || ids.has(id) || !inPlaces(chat.cwd, places)) continue;
     const project = projectOf(chat.cwd, ctx.home);
     if (project === null || leftOut(project, ctx)) continue;
     ids.add(id);
@@ -187,8 +206,8 @@ function pageOf(listed, { after, pageEntries, titleChars }) {
   };
 }
 
-/* The chats of the config root `root` listed now, one page: `o` = { after?, pageEntries, titleChars, settings? }. */
-export const listChats = (root, ctx, o) => pageOf(chatsOf(root, ctx, { ...DOOR_SETTINGS, ...o.settings }), o);
+/* The chats of the config root `root` in the folders allowed listed now, one page: `o` = { after?, pageEntries, titleChars, within, settings? }. */
+export const listChats = (root, ctx, o) => pageOf(chatsOf(root, ctx, { ...DOOR_SETTINGS, ...o.settings }, null, o.within ?? []), o);
 
 /* The arguments a copy is asked with: the chat resumed and always forked, every tool and every server taken away,
  * nothing that would prompt, the bounds of limits.js, the door's instructions; never the question. */
@@ -310,16 +329,18 @@ const olderThan = (v, floor) => {
 };
 
 /**
- * The door for one run of the line: `o` = { root, ctx: { system, home }, env, agent() (the agent's name), settings?,
- * now? }. `list({ after?, pageEntries, titleChars })` → ChatsListed. `ask(session, question, { questionChars,
- * answerChars, runMs? })` → ChatAnswered { answer, hidden, project } or { refused, project? }: one at a time, a second refused, never queued;
+ * The door for one run of the line: `o` = { root, ctx: { system, home }, env, agent() (the agent's name), within() (the
+ * folders allowed now, each in its one form), settings?, now? }. `list({ after?, pageEntries, titleChars })` →
+ * ChatsListed. `ask(session, question, { questionChars, answerChars, chatBytes?, runMs? })` → ChatAnswered { answer,
+ * hidden, project } or { refused, project? }: only a chat the list holds now, its file at most `chatBytes`, refused before
+ * anything runs; one at a time, a second refused, never queued;
  * `claude --version` asked once, until it answers well. `end()` stops a copy still running and removes its run folder.
  */
 export function chatsDoor(o) {
   const S = { ...DOOR_SETTINGS, ...o.settings }, now = o.now ?? Date.now;
   const cache = new Map(), children = new Set(), runs = new Set(), askTimes = [];
   let busy = false, claude = null;
-  const listed = () => chatsOf(o.root, o.ctx, S, cache);
+  const listed = () => chatsOf(o.root, o.ctx, S, cache, o.within?.() ?? []);
 
   async function claudeHere() {
     if (claude) return claude;
@@ -340,6 +361,7 @@ export function chatsDoor(o) {
     const chat = listed().find((c) => c.id === session);
     if (!chat) return { refused: CHATS_SAYS.notListed };
     const { project } = chat;
+    if (chat.bytes > Math.min(S.chatBytes, Number.isInteger(sizes.chatBytes) ? sizes.chatBytes : S.chatBytes)) return { refused: CHATS_SAYS.tooLarge, project };
     const c = await claudeHere();
     if (c.refused) return { refused: c.refused, project };
     const before = snapshot(o.root);

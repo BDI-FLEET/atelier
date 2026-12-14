@@ -11,7 +11,7 @@
  *
  * What the computer sends is obeyed only as machine.js and connect-folders.js allow: an ask is counted here and goes to
  * her page alone; an allowance only after checkWord; a look and a copy only through `reach`. Her Claude chats
- * (connect-chats.js) only while her switch is on, read fresh from the file at each frame: switched on only after
+ * (connect-chats.js) only while her switch is on, and only in the folders allowed now, read fresh from the file at each frame: switched on only after
  * checkChats, closed as it comes, by `atelier connect chats off` and when the run ends. Her answers, the agent's reads and
  * every refusal are lines of the machine's own log, and a notice where she can see it.
  *
@@ -35,7 +35,7 @@ import { opDone } from './ops.js';
 import {
   PIECE, MACHINE_ONCE_MS, MACHINE_ASKS_PER_HOUR, MACHINE_ASKS_WINDOW_MS, MACHINE_ASK_WAIT_MS, MACHINE_CLOCK_MARGIN_MS, MACHINE_PAGE_ENTRIES,
   MACHINE_FOLDER_ENTRIES, MACHINE_COPY_FILES, MACHINE_RETRY_FIRST_MS, MACHINE_RETRY_MAX_MS, MACHINE_NOTICE_EVERY_MS, MACHINE_LATELY, MACHINE_WATCH_MS,
-  CHATS_PAGE_ENTRIES, CHATS_QUESTION_CHARS, CHATS_ANSWER_CHARS, CHATS_TITLE_CHARS, CHATS_RUN_MS,
+  CHATS_PAGE_ENTRIES, CHATS_QUESTION_CHARS, CHATS_ANSWER_CHARS, CHATS_TITLE_CHARS, CHATS_RUN_MS, CHATS_CHAT_BYTES,
 } from './limits.js';
 
 /* The settings a line holds to, each named in limits.js. */
@@ -45,6 +45,7 @@ export const LINE_SETTINGS = Object.freeze({
   retryFirstMs: MACHINE_RETRY_FIRST_MS, retryMaxMs: MACHINE_RETRY_MAX_MS, noticeEveryMs: MACHINE_NOTICE_EVERY_MS, lately: MACHINE_LATELY,
   watchMs: MACHINE_WATCH_MS, piece: PIECE, chats: Object.freeze({
     pageEntries: CHATS_PAGE_ENTRIES, questionChars: CHATS_QUESTION_CHARS, answerChars: CHATS_ANSWER_CHARS, titleChars: CHATS_TITLE_CHARS, runMs: CHATS_RUN_MS,
+    chatBytes: CHATS_CHAT_BYTES,
   }),
 });
 
@@ -71,7 +72,7 @@ export const LINE_SAYS = Object.freeze({
   removed: (folder) => `${folder} is no longer allowed.`,
   looked: (agent, folder) => `${agent} looked into ${folder}.`,
   copied: (agent, folder) => `${agent} copied from ${folder}. Nothing on this machine was changed.`,
-  chatsOn: (agent) => `${agent} may now see the list of your Claude chats on this computer and ask a copy of one a question, until you switch them off or atelier connect ends.`,
+  chatsOn: (agent) => `${agent} may now see the list of your Claude chats in the folders you gave this computer and ask a copy of one a question, until you switch them off or atelier connect ends.`,
   chatsOff: 'Your Claude chats on this computer are closed again.',
   chatsClosedHere: 'Your Claude chats on this computer are closed: your agent can no longer see them or ask them.',
   chatsNotOpen: 'Your Claude chats on this computer were not open.',
@@ -160,7 +161,7 @@ export async function holdLine(o) {
   if (!MACHINE_SYSTEMS.includes(system)) return { code: 1, why: LINE_SAYS.system };
   const machine = machineAt(host), ctx = { system, home };
   const door = o.chats && CHATS_SYSTEMS.includes(system)
-    ? chatsDoor({ root: o.chats.root, env: o.chats.env, ctx, agent: () => agent ?? '?', settings: o.chats.settings, now }) : null;
+    ? chatsDoor({ root: o.chats.root, env: o.chats.env, ctx, agent: () => agent ?? '?', within: () => allowed().map((a) => a.folder), settings: o.chats.settings, now }) : null;
   const stop = new AbortController();
   o.signal?.addEventListener('abort', () => stop.abort(), { once: true });
   let ended = null, watched = null, wait = S.retryFirstMs;
@@ -449,7 +450,8 @@ export async function holdLine(o) {
         running({ agent });
         if (!saidConnected) { saidConnected = true; o.say(LINE_SAYS.connected(agent, allowed())); }
         answer = { hello: { name: o.name, system, ...(door ? { can: [...MACHINE_CANS], on: chatsOpen() ? [...MACHINE_CANS] : [] } : {}) } };
-      } else if ('ask' in f) answer = onAsk(f.ask);
+      } else if ('given' in f) answer = { gives: { allowed: allowed().map(({ folder, kind }) => ({ folder, kind })), ...(door ? { chats: chatsOpen() } : {}) } };
+      else if ('ask' in f) answer = onAsk(f.ask);
       else if ('word' in f) answer = onWord(f.word);
       else if ('over' in f) answer = onOver(f.over);
       else if ('look' in f) answer = onLook(f);
