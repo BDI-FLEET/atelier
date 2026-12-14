@@ -133,7 +133,7 @@ function chatIn(w, id, cwd, title) {
   fs.writeFileSync(path.join(dir, `${id}.jsonl`), lines([said(cwd, title)]))
 }
 
-test('a chat whose recorded folder is the folder given in another spelling of the disk is listed by where it really is, and one whose folder is really outside is not, whatever its spelling', () => {
+test('a chat recorded in a folder given by another spelling, through a link, the data volume, another case or Unicode form, is listed by where it really is, and one really outside is not, however spelled', () => {
   const w = world()
   try {
     const at = (...names) => path.join(w.home, ...names)
@@ -150,6 +150,8 @@ test('a chat whose recorded folder is the folder given in another spelling of th
       'ffffffff-0002-4fff-8fff-ffffffffffff': at('code', 'to-notes'),
       'ffffffff-0003-4fff-8fff-ffffffffffff': at('code-old', 'gone-since'),
     }
+    const firm = `/System/Volumes/Data${at('code', 'halden-site')}`
+    if (fs.existsSync(firm)) inside['eeeeeeee-0005-4eee-8eee-eeeeeeeeeeee'] = firm
     const upper = at('CODE', 'halden-site')
     const folds = fs.existsSync(upper)
     if (folds) {
@@ -165,6 +167,7 @@ test('a chat whose recorded folder is the folder given in another spelling of th
     assert.equal(projects['eeeeeeee-0001-4eee-8eee-eeeeeeeeeeee'], 'code/halden-site', 'its project named where it really is')
     assert.equal(projects['eeeeeeee-0002-4eee-8eee-eeeeeeeeeeee'], 'Café/menu', 'in the one Unicode form a folder has')
     if (folds) assert.equal(projects['eeeeeeee-0004-4eee-8eee-eeeeeeeeeeee'], 'code/halden-site', 'in the case the disk writes it')
+    if (fs.existsSync(firm)) assert.equal(projects['eeeeeeee-0005-4eee-8eee-eeeeeeeeeeee'], 'code/halden-site', 'without the data volume\'s name')
   } finally { clean(w) }
 })
 
@@ -288,7 +291,7 @@ test('a question reaches the copy on standard input alone, from an empty folder 
   } finally { clean(w) }
 })
 
-test('a copy is asked not to save itself, and a copy that saves nothing is answered with nothing of it left in her Claude folder', async () => {
+test('a copy is asked with --no-session-persistence, and a stand-in claude that obeys it leaves no file and no folder in her Claude folder', async () => {
   const w = world()
   try {
     fakeClaude(w)

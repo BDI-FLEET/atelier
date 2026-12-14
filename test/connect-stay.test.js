@@ -371,7 +371,7 @@ test('started through the installer\'s launcher, which names itself in the progr
   } finally { w.done() }
 })
 
-test('the launcher in the program\'s variable is taken only as a whole path to a plain file of this user, which only it may change in a folder only it may change and which names this very copy\'s cli.js, else the paths as before', () => {
+test('the launcher in the program\'s variable is taken only as a whole path to a plain file of this user, which only it may change, that names this very copy\'s cli.js, else the paths as before', () => {
   const w = world()
   try {
     const before = [w.node, w.cli, 'connect', 'background', '--host', HOST]

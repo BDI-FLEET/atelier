@@ -8,7 +8,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { PassThrough } from 'node:stream'
-import { checkWord, folderDigest, WORD_SAYS, NEVER_SAID, MACHINE_SYSTEMS, CHATS_SAYS } from '../machine.js'
+import { checkWord, folderDigest, neverAllowed, WORD_SAYS, NEVER_SAID, MACHINE_SYSTEMS, CHATS_SAYS } from '../machine.js'
 import { askedFolder, givenFolder, reach, look, copyList, pieceOf, FOLDER_SAYS } from '../connect-folders.js'
 import { holdLine, keyConfirmedAt, LINE_SAYS } from '../connect-line.js'
 import { machineHost, orderOf, SESSION, within } from './connect-host.js'
@@ -94,7 +94,7 @@ test('nothing is reached outside a folder allowed: another folder, a hidden name
 /* The second name macOS gives every folder of a firmlinked place through the data volume's own mount. */
 const DATA_VOLUME = '/System/Volumes/Data'
 
-test('a folder named through macOS\'s data volume, as asked, typed, offered, through a link or kept allowed, is checked as the folder it is, so no spelling reaches a place no press allows', { skip: !fs.existsSync(DATA_VOLUME) }, () => {
+test('her Library named through the data volume, a link, another case, /var or the boot volume in /Volumes is refused as her Library, while another disk\'s copy of a Library is that disk\'s, allowable', { skip: !fs.existsSync(DATA_VOLUME) }, () => {
   const w = world()
   try {
     const firm = (p) => `${DATA_VOLUME}${p}`
@@ -122,10 +122,12 @@ test('a folder named through macOS\'s data volume, as asked, typed, offered, thr
       assert.equal(askedFolder(viaBoot, w.ctx).refused, NEVER_SAID.apps(viaBoot), 'the boot volume named under /Volumes')
     }
     for (const hidden of [`/.vol/1/2/Library`, `/.nofollow${w.home}/Library/Mail`, `/.resolve/1/2`]) assert.equal(askedFolder(hidden, w.ctx).refused, NEVER_SAID.hidden(hidden), hidden)
+    const otherDisk = path.join('/Volumes', 'Backup', w.home, 'Library', 'Mail')
+    assert.equal(neverAllowed(otherDisk, 'darwin', w.home), null, 'another disk\'s copy of a Library is a folder of that disk, which the contract\'s places no press allows do not hold')
   } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
-test('a folder typed by a link\'s name is given by the name of the folder it leads to, and asked so it is refused naming that folder, so the card, the allowance and the lately line never carry the link\'s name', async () => {
+test('a folder typed by a link\'s name is given by the name of the folder it leads to, and asked so it is refused naming that folder, so no card, allowance or lately line carries the link\'s name', async () => {
   const w = world()
   for (const d of [path.join(w.home, 'given'), path.join(w.home, 'secret')]) fs.mkdirSync(d)
   fs.symlinkSync(path.join(w.home, 'secret'), path.join(w.home, 'given', 'out'))
@@ -206,6 +208,17 @@ test('the machine\'s own log keeps what the agent named as one bounded line, how
     assert.equal(kept.did, 'refused')
     assert.doesNotMatch(`${kept.folder ?? ''} ${kept.why}`, /\S {2,}\S/)
   } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('a hard link inside a folder allowed is read as the plain file it is, which is inherent: a hard link is that file itself, and no name of it tells it from a file made there', async () => {
+  const w = world()
+  try {
+    fs.linkSync(path.join(w.outside, 'x.txt'), path.join(w.inv, 'hard.txt'))
+    const r = reach(`${FOLDER}/hard.txt`, [FOLDER], w.ctx)
+    assert.equal(r.refused, undefined, r.refused)
+    assert.equal(r.stat.nlink, 2, 'the file outside, by a second name')
+    assert.ok((await copyList(reach(FOLDER, [FOLDER], w.ctx), FOLDER, 100)).files.some((f) => f.path === 'hard.txt'))
+  } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
 test('a copy lists only plain files and gives bytes only of a file it listed, and a file turned into a link after the list is refused', async () => {
@@ -656,6 +669,20 @@ test('her switch opens her chats: the list and a question are answered, she is t
     assert.deepEqual(await l.host.send({ word: chatsOff() }), { n: 6, ok: true })
     assert.equal(l.said.at(-1), LINE_SAYS.chatsOff)
     assert.equal((await l.host.send({ chats: {} })).refused, CHATS_SAYS.off)
+  } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('a chat listed while its folder is allowed once is refused as not listed when the ask comes once that allowance has ended, nothing run', async () => {
+  const w = world()
+  fakeClaude(w)
+  const l = await line(w, { key: OURS_PEM })
+  try {
+    assert.deepEqual(await l.host.send({ word: chatsOn() }), { n: 2, ok: true })
+    changeEntry(l.host.url, (e) => allowIn(e, { folder: 'code', kind: 'once', at: new Date(AT).toISOString(), ask: ASK, until: AT + 3_600_000 }, w.ctx))
+    assert.deepEqual((await l.host.send({ chats: {} })).sessions.map((s) => s.id), [CHAT], 'listed while allowed once')
+    assert.deepEqual(await l.host.send({ over: ASK }), { n: 4, ok: true })
+    assert.equal((await l.host.send({ chatAsk: { session: CHAT, question: 'what did we decide?' } })).refused, CHATS_SAYS.notListed)
+    assert.deepEqual(fakeRuns(w), [], 'no copy ran')
   } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
