@@ -126,6 +126,48 @@ test('the list holds only the chats whose project is, or is inside, a folder giv
   } finally { clean(w) }
 })
 
+/* A chat of `w` recorded as run in `cwd`, written as Claude Code would write that path. */
+function chatIn(w, id, cwd, title) {
+  const dir = path.join(w.root, 'projects', cwd.replace(/[^A-Za-z0-9]/g, '-'))
+  fs.mkdirSync(dir, { recursive: true })
+  fs.writeFileSync(path.join(dir, `${id}.jsonl`), lines([said(cwd, title)]))
+}
+
+test('a chat whose recorded folder is the folder given in another spelling of the disk is listed by where it really is, and one whose folder is really outside is not, whatever its spelling', () => {
+  const w = world()
+  try {
+    const at = (...names) => path.join(w.home, ...names)
+    for (const d of [at('code', 'halden-site'), at('notes'), at('Café', 'menu')]) fs.mkdirSync(d, { recursive: true })
+    fs.symlinkSync(at('code'), at('work'))
+    fs.symlinkSync(at('notes'), at('code', 'to-notes'))
+    const inside = {
+      'eeeeeeee-0001-4eee-8eee-eeeeeeeeeeee': at('work', 'halden-site'),
+      'eeeeeeee-0002-4eee-8eee-eeeeeeeeeeee': at('Café', 'menu'),
+      'eeeeeeee-0003-4eee-8eee-eeeeeeeeeeee': at('code', 'gone-since'),
+    }
+    const outside = {
+      'ffffffff-0001-4fff-8fff-ffffffffffff': `${at('code')}/../notes`,
+      'ffffffff-0002-4fff-8fff-ffffffffffff': at('code', 'to-notes'),
+      'ffffffff-0003-4fff-8fff-ffffffffffff': at('code-old', 'gone-since'),
+    }
+    const upper = at('CODE', 'halden-site')
+    const folds = fs.existsSync(upper)
+    if (folds) {
+      inside['eeeeeeee-0004-4eee-8eee-eeeeeeeeeeee'] = upper
+      outside['ffffffff-0004-4fff-8fff-ffffffffffff'] = at('NOTES')
+    }
+    for (const [id, cwd] of [...Object.entries(inside), ...Object.entries(outside)]) chatIn(w, id, cwd, `run in ${cwd}`)
+    const listed = listChats(w.root, w.ctx, { pageEntries: 50, titleChars: CHATS_TITLE_CHARS, within: ['code', 'Café'] }).sessions
+    const ids = listed.map((s) => s.id)
+    for (const id of Object.keys(inside)) assert.ok(ids.includes(id), `${inside[id]} is in a folder given`)
+    for (const id of Object.keys(outside)) assert.equal(ids.includes(id), false, `${outside[id]} is outside every folder given`)
+    const projects = Object.fromEntries(listed.map((s) => [s.id, s.project]))
+    assert.equal(projects['eeeeeeee-0001-4eee-8eee-eeeeeeeeeeee'], 'code/halden-site', 'its project named where it really is')
+    assert.equal(projects['eeeeeeee-0002-4eee-8eee-eeeeeeeeeeee'], 'Café/menu', 'in the one Unicode form a folder has')
+    if (folds) assert.equal(projects['eeeeeeee-0004-4eee-8eee-eeeeeeeeeeee'], 'code/halden-site', 'in the case the disk writes it')
+  } finally { clean(w) }
+})
+
 test('an ask by id of a chat outside the folders given is refused before anything runs, even when no list was asked', async () => {
   const w = world()
   try {
