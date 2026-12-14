@@ -9,7 +9,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { PassThrough } from 'node:stream'
 import { checkWord, folderDigest, WORD_SAYS, NEVER_SAID, MACHINE_SYSTEMS, CHATS_SAYS } from '../machine.js'
-import { askedFolder, reach, look, copyList, pieceOf, FOLDER_SAYS } from '../connect-folders.js'
+import { askedFolder, givenFolder, reach, look, copyList, pieceOf, FOLDER_SAYS } from '../connect-folders.js'
 import { holdLine, keyConfirmedAt, LINE_SAYS } from '../connect-line.js'
 import { machineHost, orderOf, SESSION, within } from './connect-host.js'
 import { CLI, FIXTURE, PERSON, MACHINE, ASK, FOLDER, AT, CHAT, OURS, OURS_PUBLIC, OURS_PEM, world, line, asked, keptAt } from './connect-world.js'
@@ -87,6 +87,31 @@ test('nothing is reached outside a folder allowed: another folder, a hidden name
     assert.equal(reach('Documents/up/Documents', ['Documents/up'], w.ctx).refused, NEVER_SAID.wide('Documents/up/Documents'), 'a folder inside one whose real place is the home folder, too wide, were it ever allowed')
     assert.equal(askedFolder('Documents/none', w.ctx).refused, FOLDER_SAYS.notThere('Documents/none'))
     assert.equal(askedFolder(FOLDER, w.ctx).real, w.inv)
+  } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+/* The second name macOS gives every folder of a firmlinked place through the data volume's own mount. */
+const DATA_VOLUME = '/System/Volumes/Data'
+
+test('a folder named through macOS\'s data volume, as asked, typed, offered, through a link or kept allowed, is checked as the folder it is, so no spelling reaches a place no press allows', { skip: !fs.existsSync(DATA_VOLUME) }, () => {
+  const w = world()
+  try {
+    const firm = (p) => `${DATA_VOLUME}${p}`
+    const mail = firm(path.join(w.home, 'Library', 'Mail'))
+    assert.ok(fs.existsSync(mail), 'the temp folder has its data volume spelling on this Mac')
+    assert.equal(askedFolder(mail, w.ctx).refused, NEVER_SAID.apps(mail), 'an ask naming Library through the data volume, said as asked')
+    assert.equal(givenFolder(mail, w.ctx).refused, NEVER_SAID.apps(mail), 'a folder typed so at the terminal')
+    assert.equal(givenFolder(mail, w.ctx, { open: false }).refused, NEVER_SAID.apps(mail), 'a place offered so')
+    fs.symlinkSync(mail, path.join(w.home, 'Documents', 'data-mail'))
+    assert.equal(askedFolder('Documents/data-mail', w.ctx).refused, NEVER_SAID.apps('Documents/data-mail'), 'a link whose target is spelled through the data volume')
+    assert.equal(reach(`${mail}/m.eml`, [mail], w.ctx).refused, NEVER_SAID.apps(`${mail}/m.eml`), 'a read under such a folder, were it kept allowed from before')
+    assert.equal(reach('Documents/data-mail', ['Documents/data-mail'], w.ctx).refused, NEVER_SAID.apps('Documents/data-mail'))
+    const upper = path.join(w.home.toUpperCase(), 'LIBRARY', 'MAIL')
+    if (fs.existsSync(upper)) assert.equal(askedFolder(upper, w.ctx).refused, NEVER_SAID.apps(upper), 'another case of the same names, where the disk folds case')
+    const inv = firm(w.inv)
+    assert.equal(askedFolder(inv, w.ctx).real, w.inv, 'an ordinary folder so named is the folder it is')
+    assert.equal(reach(`${inv}/a.pdf`, [inv], w.ctx).real, path.join(w.inv, 'a.pdf'))
+    assert.equal(askedFolder(DATA_VOLUME, w.ctx).refused, FOLDER_SAYS.secondName(DATA_VOLUME), 'the data volume itself, which is no folder of its own name')
   } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
