@@ -9,8 +9,9 @@
  * still refused. And a question: asked of a one-time copy of one chat listed now, `claude -p --resume <id>
  * --fork-session`, never of the chat itself; with no tool, no MCP server and no prompt; from an empty folder of the
  * program's own, so the chat's project brings no settings, hooks, CLAUDE.md or servers; within the bounds of limits.js
- * and a time of its own, never of a chat larger than its bound; the question on standard input, never among the arguments. After the run the copy's file is
- * removed by the id the run reported, only when that id is not the chat's and was no chat's before; otherwise nothing is
+ * and a time of its own, never of a chat larger than its bound, asked to save nothing of itself; the question on standard
+ * input, never among the arguments. After the run a copy's file that appears all the same is removed by the id the run
+ * reported, only when that id is not the chat's and was no chat's before; otherwise nothing is
  * removed and no answer is given. What leaves is the answer alone, its secrets hidden and counted, cut to its bound.
  */
 import { spawn, execFile } from 'node:child_process';

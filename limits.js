@@ -279,8 +279,8 @@ export const CHATS_OUTPUT_BYTES = 1024 * 1024;
 /* How long claude --version may take before the machine says Claude Code did not answer. */
 export const CHATS_VERSION_MS = 10_000;
 
-/* The largest chat a question is asked of, by its file's size, whatever her computer asks for: a larger one is refused before anything runs. A first bound, not calibrated: bytes are a rough measure of what a resume loads. */
-export const CHATS_CHAT_BYTES = 100_000_000;
+/* The largest chat a question is asked of, by its file's size, whatever her computer asks for: a larger one is refused before anything runs. Above the largest chat seen answering (1.77 GB, in seconds, its copy not saved); a guard against a runaway file, not a measure of what a resume loads. */
+export const CHATS_CHAT_BYTES = 5_000_000_000;
 
 /* The oldest Claude Code a copy is asked with: the version that has --permission-prompts none (2.1.259), after --system-prompt-snapshot (2.1.257). */
 export const CLAUDE_VERSION_FLOOR = '2.1.259';
@@ -288,8 +288,8 @@ export const CLAUDE_VERSION_FLOOR = '2.1.259';
 /* The most questions about her chats a connected machine takes in MACHINE_ASKS_WINDOW_MS: a second wall behind its computer's own count, each one her own Claude usage. */
 export const CHATS_ASKS_PER_HOUR = 20;
 
-/* Whether a copy is asked with --no-session-persistence, so it writes no file at all: off until a real run shows the flag works with --resume and --fork-session; the fork's file is removed by its id either way. */
-export const CHATS_NO_SESSION_PERSISTENCE = false;
+/* Whether a copy is asked with --no-session-persistence, so it writes no file at all; a copy's file that appears all the same is removed by its id. */
+export const CHATS_NO_SESSION_PERSISTENCE = true;
 
 /* How long a request's dialog on a connected machine's screen waits for her press before it closes as not allowed: well within MACHINE_ASK_WAIT_MS, so her page can still answer after it. */
 export const DIALOG_WAIT_MS = 5 * 60_000;
