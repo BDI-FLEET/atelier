@@ -30,7 +30,7 @@ import {
 } from './machine.js';
 import { askedFolder, givenFolder, reach, look, count, copyList, pieceOf, privacyRefused, FOLDER_SAYS } from './connect-folders.js';
 import { chatsDoor, CHATS_SYSTEMS, DOOR_SAYS } from './connect-chats.js';
-import { changeEntry, machineAt, allowedNow, allowIn, allowedOut, chatsAt, chatsOpened, chatsClosed, logLine, lately, readState, statePath } from './connect-state.js';
+import { changeEntry, changeAs, OTHER_PERSON, machineAt, allowedNow, allowIn, allowedOut, chatsAt, chatsOpened, chatsClosed, logLine, lately, readState, statePath } from './connect-state.js';
 import { opDone } from './ops.js';
 import { outsideLine } from './terminal-select.js';
 import {
@@ -69,6 +69,7 @@ export const LINE_SAYS = Object.freeze({
   backgroundRuns: 'This computer stays connected without a window, and that line goes on: there is nothing more to start here.',
   handedOver: 'This window\'s line ended: this computer stays connected without a window, and that run takes the line now.',
   stayNotEnded: 'the background atelier connect did not end, so staying connected was left as it is',
+  otherPerson: 'This computer stays connected without a window as another person, the one signed in here before you, so nothing you give here would be yours and nothing was asked. To use it as you, end that line with atelier connect off, then type atelier connect again.',
   removed: (folder) => `${folder} is no longer allowed.`,
   looked: (agent, folder) => `${agent} looked into ${folder}.`,
   copied: (agent, folder) => `${agent} copied from ${folder}. Nothing on this machine was changed.`,
@@ -131,7 +132,8 @@ const PRESS_OF = Object.freeze({ no: 'decline', once: 'once', always: 'always' }
 /**
  * What a setup at a terminal gives with, on the file every run reads (connect-state.js), so a running line obeys it at
  * once: the folders allowed now for `person`, a folder checked as she typed it or as offered (not opened), a folder given
- * always or taken back, each a line of the log as her press makes it, and `chats` as the caller opens them, or null.
+ * always (only on her own entry, changeAs: → whether it was given) or taken back, each a line of the log as her press
+ * makes it, and `chats` as the caller opens them, or null.
  */
 export function givingAt({ host, person, ctx, now = Date.now, chats = null }) {
   const did = (what, folder) => logLine(host, what, folder, new Date(now()).toISOString());
@@ -139,8 +141,12 @@ export function givingAt({ host, person, ctx, now = Date.now, chats = null }) {
     folders: () => allowedNow(host, person, now()),
     check: (path) => givenFolder(path, ctx),
     offered: (path) => givenFolder(path, ctx, { open: false }),
-    give: (folder) => { changeEntry(host, (e) => allowIn(e, { folder, kind: 'always', at: new Date(now()).toISOString() })); did('allowed', folder); },
-    take: (folder) => { for (const x of changeEntry(host, (e) => allowedOut(e, (a) => a.folder === folder))) did('removed', x.folder); },
+    give: (folder) => {
+      if (changeAs(host, person, { gives: true }, (e) => allowIn(e, { folder, kind: 'always', at: new Date(now()).toISOString() })) === OTHER_PERSON) return false;
+      did('allowed', folder);
+      return true;
+    },
+    take: (folder) => { for (const x of changeAs(host, person, { gives: false }, (e) => allowedOut(e, (a) => a.folder === folder))) did('removed', x.folder); },
     chats,
   };
 }
@@ -189,6 +195,8 @@ export async function holdLine(o) {
   const allowed = () => allowedNow(host, person, now());
   const chatsOpen = () => chatsAt(host, person).on;
   const running = (change) => changeEntry(host, (e) => { if (e.running?.pid === process.pid) Object.assign(e.running, change); });
+  /* Her acts on the entry as this line obeys them (connect-state.js changeAs). */
+  const gives = (change) => changeAs(host, person, { gives: true }, change), closes = (change) => changeAs(host, person, { gives: false }, change);
 
   /* The kernel's key for this sign-in: the one kept, else the host's. The first key is kept as the host gives it; one
    * other than the key kept ends the run before anything is read, and is taken only once she confirmed it at a terminal
@@ -290,7 +298,7 @@ export async function holdLine(o) {
   }
 
   const giving = givingAt({ host, person, ctx, now,
-    chats: door ? { on: () => chatsOpen(), open: () => { changeEntry(host, (e) => chatsOpened(e, iso(now()))); did('chats-on', null); } } : null });
+    chats: door ? { on: () => chatsOpen(), open: () => { if (gives((e) => chatsOpened(e, iso(now()))) !== OTHER_PERSON) did('chats-on', null); } } : null });
 
   function onAsk(a) {
     if (agent === null) return { refused: LINE_SAYS.notJoined };
@@ -320,18 +328,19 @@ export async function holdLine(o) {
   function onChatsWord(order, args) {
     if (args.on === false) {
       if (args.machine !== machine) return { refused: WORD_SAYS.otherMachine };
-      if (changeEntry(host, (e) => chatsClosed(e, iso(now())))) { did('chats-off', null); notice(null, LINE_SAYS.chatsOff); }
+      if (closes((e) => chatsClosed(e, iso(now())))) { did('chats-off', null); notice(null, LINE_SAYS.chatsOff); }
       return { ok: true };
     }
     if (!door) return { refused: DOOR_SAYS.system };
     const checked = checkChats(order, { key, person, machine, now: now(), marginMs: S.clockMarginMs, seen: (id) => (readState()[host]?.seen?.[id] ?? 0) > now() });
     if (checked.why) { did('refused', null, checked.why); return { refused: checked.why }; }
     const at = now();
-    changeEntry(host, (e) => {
+    const opened = gives((e) => {
       e.seen = Object.fromEntries(Object.entries(e.seen ?? {}).filter(([, ms]) => ms > at));
       e.seen[order.id] = checked.until;
       chatsOpened(e, iso(at));
     });
+    if (opened === OTHER_PERSON) { did('refused', null, WORD_SAYS.otherPerson); return { refused: WORD_SAYS.otherPerson }; }
     did('chats-on', null);
     notice(null, LINE_SAYS.chatsOn(agent ?? '?'));
     return { ok: true };
@@ -344,7 +353,7 @@ export async function holdLine(o) {
       if (args.machine !== machine) return { refused: WORD_SAYS.otherMachine };
       const declined = typeof args.ask === 'string' ? dropAsk(args.ask, 'pressed') : undefined;
       if (declined) { did('declined', declined.folder); notice(null, LINE_SAYS.declined(named(declined.folder))); }
-      const gone = changeEntry(host, (e) => allowedOut(e, (x) => folderDigest(x.folder) === args.folderDigest));
+      const gone = closes((e) => allowedOut(e, (x) => folderDigest(x.folder) === args.folderDigest));
       for (const x of gone) { did('removed', x.folder); notice(null, LINE_SAYS.removed(named(x.folder))); }
       return { ok: true };
     }
@@ -358,11 +367,12 @@ export async function holdLine(o) {
       return { refused: checked.why };
     }
     const { args: a, ask, until } = checked, at = now();
-    changeEntry(host, (e) => {
+    const allowedHere = gives((e) => {
       e.seen = Object.fromEntries(Object.entries(e.seen ?? {}).filter(([, ms]) => ms > at));
       e.seen[order.id] = until;
       allowIn(e, { folder: ask.folder, kind: a.kind, at: iso(at), ...(a.kind === 'once' ? { ask: ask.id, until: at + S.onceMs } : {}) });
     });
+    if (allowedHere === OTHER_PERSON) { did('refused', ask.folder, WORD_SAYS.otherPerson); return { refused: WORD_SAYS.otherPerson }; }
     dropAsk(ask.id, 'pressed');
     did('allowed', ask.folder);
     notice(null, (a.kind === 'once' ? LINE_SAYS.allowedOnce : LINE_SAYS.allowedAlways)(agent ?? ask.agent, named(ask.folder)));
@@ -373,7 +383,7 @@ export async function holdLine(o) {
   function onOver(id) {
     if (typeof id !== 'string') return { refused: LINE_SAYS.notAnAsk };
     dropAsk(id, 'over');
-    changeEntry(host, (e) => allowedOut(e, (x) => x.kind === 'once' && x.ask === id));
+    closes((e) => allowedOut(e, (x) => x.kind === 'once' && x.ask === id));
     return { ok: true };
   }
 

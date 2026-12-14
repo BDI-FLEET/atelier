@@ -35,7 +35,7 @@ import { terminalUi, outsideLine } from './terminal-select.js';
 import { claudeRoot, CHATS_SYSTEMS } from './connect-chats.js';
 import { onDisk } from './connect-folders.js';
 import { atTerminal } from './value-in.js';
-import { readState, changeEntry, allowedNow, allowedOut, chatsAt, chatsClosed, lately, logLine, holding, alive, machineAt } from './connect-state.js';
+import { readState, changeEntry, changeAs, isOwn, allowedNow, allowedOut, chatsAt, chatsClosed, lately, logLine, holding, alive, machineAt } from './connect-state.js';
 import { folderPath, notAFolder } from './machine.js';
 import { MACHINE_STATUS_LINES, MACHINE_OFF_WAIT_MS, MACHINE_WATCH_MS, SAID_LINE_CHARS, SAID_NAME_CHARS, SAID_PATH_CHARS } from './limits.js';
 
@@ -105,7 +105,7 @@ if (sub === 'forget') {
   if (words.length !== 1) fail(`forget takes the folder\n\n${helpOf(SPEC)}`);
   const folder = folderPath(words[0]);
   if (folder === null) fail(notAFolder(words[0]));
-  const gone = changeEntry(host, (e) => allowedOut(e, (a) => a.folder === folder).length > 0);
+  const gone = changeAs(host, sessionFor(readCredentials(), host)?.person?.id, { gives: false }, (e) => allowedOut(e, (a) => a.folder === folder).length > 0);
   if (gone) logLine(host, 'removed', folder, new Date().toISOString());
   console.log(`\n  ${gone ? LINE_SAYS.removed(folder) : `${folder} was not allowed.`}\n`);
   process.exit(0);
@@ -114,7 +114,7 @@ if (sub === 'forget') {
 if (sub === 'chats') {
   if (words[0] !== 'off') fail(`chats takes off: your switch on your Profile page opens them, or your answer as atelier connect starts at a terminal\n\n${helpOf(SPEC)}`);
   const at = new Date().toISOString();
-  const was = changeEntry(host, (e) => chatsClosed(e, at));
+  const was = changeAs(host, sessionFor(readCredentials(), host)?.person?.id, { gives: false }, (e) => chatsClosed(e, at));
   if (was) logLine(host, 'chats-off', null, at);
   console.log(`\n  ${was ? LINE_SAYS.chatsClosedHere : LINE_SAYS.chatsNotOpen}\n`);
   process.exit(0);
@@ -196,6 +196,7 @@ async function stayHere() {
 
 let given = false;
 if (held) {
+  if (!isOwn(readState()[host], person)) { console.log(`\n  ${LINE_SAYS.otherPerson}\n`); process.exit(0); }
   if (!ui) { console.log(`\n  ${LINE_SAYS.backgroundRuns}\n`); process.exit(0); }
   const opened = { verb: 'machine-chats', machine: machineAt(host), on: true };
   const chats = CHATS_SYSTEMS.includes(process.platform)

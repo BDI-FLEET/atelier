@@ -50,6 +50,7 @@ export const TERMINAL_SAYS = Object.freeze({
   stayMend: 'This computer is set to stay connected, but it would not start as it is: change what this computer gives and pick Yes to set it up again',
   stayYes: 'This computer now stays connected: you can close this window whenever you like, and the line goes on without it.',
   chatsNotOpened: (said) => `Your Claude chats were not opened: ${said}. You can open them on your Profile page.`,
+  notGiven: (folder) => `${folder} was not given: this computer's line is signed in as another person.`,
 });
 
 /* Her three answers to a request, in the order they are offered, as an asker answers them: the portal's three buttons. */
@@ -87,7 +88,7 @@ const FOLDERS = {
     }
     return { take: allowed.filter((_, i) => !ticks[i]), add };
   },
-  apply(g, { take, add }) { for (const f of take) g.take(f); for (const f of add) g.give(f); return []; },
+  apply(g, { take, add }) { for (const f of take) g.take(f); return add.filter((f) => g.give(f) === false).map(TERMINAL_SAYS.notGiven); },
 };
 
 const CHATS = {

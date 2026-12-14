@@ -63,6 +63,27 @@ export function changeEntry(host, change) {
   } finally { unlock(); }
 }
 
+/* Whether `entry` is `person`'s: the person the line at its host was last signed in as, or no one yet. */
+export const isOwn = (entry, person) => entry?.person === undefined || entry.person === person;
+
+/* What an act that would give on another person's entry answers: nothing was changed. */
+export const OTHER_PERSON = Symbol('another person');
+
+/**
+ * `change(entry)` as `person`'s act on the host's entry, under the lock, the one road of every act of a person on it:
+ * one that `gives` (a folder allowed, her chats opened) is done only on her own entry (isOwn), which it makes hers when it
+ * was no one's, and on another person's entry changes nothing and answers OTHER_PERSON; one that only closes (a folder
+ * taken back or forgotten, her chats closed, an ask over) is done whoever's entry it is, since closing reads nothing.
+ */
+export function changeAs(host, person, { gives }, change) {
+  return changeEntry(host, (e, state) => {
+    if (!gives) return change(e, state);
+    if (!isOwn(e, person)) return OTHER_PERSON;
+    e.person ??= person;
+    return change(e, state);
+  });
+}
+
 /* This machine's id at a host, made the first time it is asked for. */
 export const machineAt = (host) => changeEntry(host, (e) => (e.machine ??= newMachineId()));
 
