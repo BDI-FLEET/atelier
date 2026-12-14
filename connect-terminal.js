@@ -45,6 +45,7 @@ export const TERMINAL_SAYS = Object.freeze({
   stayOffChoices: Object.freeze(['No', 'Yes, keep it connected']),
   stayOnChoices: Object.freeze(['Yes, keep it connected', 'No, only while atelier connect runs in a window']),
   stays: 'This computer stays connected after this window closes and after a restart',
+  stayMend: 'This computer is set to stay connected, but it would not start as it is: change what this computer gives and pick Yes to set it up again',
   stayYes: 'This computer now stays connected: you can close this window whenever you like, and the line goes on without it.',
   chatsNotOpened: (said) => `Your Claude chats were not opened: ${said}. You can open them on your Profile page.`,
 });
@@ -104,7 +105,7 @@ const CHATS = {
 
 const STAY = {
   gives: (g) => g.stay?.on === true,
-  lines: (g) => (g.stay?.on ? [TERMINAL_SAYS.stays] : []),
+  lines: (g) => (!g.stay?.on ? [] : [g.stay.well ? TERMINAL_SAYS.stays : TERMINAL_SAYS.stayMend]),
   async ask(ui, g, signal, { system }) {
     if (!g.stay) return false;
     const on = g.stay.on;
@@ -113,7 +114,7 @@ const STAY = {
     return pick === null ? null : on === (pick === 0);
   },
   async apply(g, want) {
-    if (!g.stay || want === g.stay.on) return [];
+    if (!g.stay || (want === g.stay.on && (!want || g.stay.well))) return [];
     const r = await g.stay.set(want);
     return [r.why ?? (want ? TERMINAL_SAYS.stayYes : r.said)];
   },
@@ -128,8 +129,8 @@ export const GIVEN_ROWS = Object.freeze([FOLDERS, CHATS, STAY]);
  * The setup at the terminal, as holdLine's `give(g, signal)`: `g` is what the run gives with, { folders() the folders
  * allowed now, check(path) → { folder } or { refused }, offered(path) the same but for opening it, give(folder),
  * take(folder), chats: { on(), open() } or null } (connect-line.js givingAt). `cwd` is the folder atelier connect was
- * started in, offered beside the usual places; `stay` = { on, set(want) → { said } or { why } } where this computer can
- * stay connected, else none; `system` the machine's. → true once applied, null when she stopped and nothing changed.
+ * started in, offered beside the usual places; `stay` = { on, well, set(want) → { said } or { why } } where this computer
+ * can stay connected, else none, `well` whether what is set up would start as it is; `system` the machine's. → true once applied, null when she stopped and nothing changed.
  */
 export const setupAt = (ui, { cwd, stay = null, system = process.platform, rows = GIVEN_ROWS }) => async (giving, signal) => {
   const g = { ...giving, stay };

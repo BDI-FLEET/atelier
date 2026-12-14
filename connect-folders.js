@@ -23,7 +23,7 @@ export const FOLDER_SAYS = Object.freeze({
   tooMany: (folder, most) => `${folder} holds more than ${most} files: ask for a folder inside it`,
   notPlain: (file) => `${file} is not a plain file`,
   unreadable: (folder) => `this machine could not read ${folder}`,
-  privacy: (folder) => `macOS keeps ${folder} closed to atelier on this computer: it opens once it is allowed in System Settings, Privacy & Security, Files and Folders`,
+  privacy: (folder) => `Allow atelier in System Settings, Privacy & Security, Files and Folders: macOS keeps ${folder} closed to it on this computer`,
 });
 
 /* Whether a read was refused by the system's privacy, not by the folder itself: on macOS, its Files and Folders settings. */

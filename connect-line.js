@@ -66,6 +66,8 @@ export const LINE_SAYS = Object.freeze({
   backgroundHolds: 'This computer stays connected without a window, and that line goes on: what you gave here reaches it at once.',
   backgroundWaits: 'atelier connect runs in a window here: this one takes the line once that one ends.',
   backgroundRuns: 'This computer stays connected without a window, and that line goes on: there is nothing more to start here.',
+  handedOver: 'This window\'s line ended: this computer stays connected without a window, and that run takes the line now.',
+  stayNotEnded: 'the background atelier connect did not end, so staying connected was left as it is',
   removed: (folder) => `${folder} is no longer allowed.`,
   looked: (agent, folder) => `${agent} looked into ${folder}.`,
   copied: (agent, folder) => `${agent} copied from ${folder}. Nothing on this machine was changed.`,

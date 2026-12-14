@@ -16,7 +16,7 @@ import { dialogAsker } from '../connect-dialog.js'
 import { backgroundLog } from '../connect-stay.js'
 import { holding, bootedAt, changeEntry } from '../connect-state.js'
 import { machineHost, orderOf, SESSION, within } from './connect-host.js'
-import { CLI, PERSON, MACHINE, FOLDER, OURS, OURS_PEM, world, line, asked } from './connect-world.js'
+import { CLI, PERSON, MACHINE, FOLDER, OURS, OURS_PEM, world, line, asked, keptAt } from './connect-world.js'
 
 const idOf = (c) => `fa-${c.repeat(32)}`
 
@@ -144,6 +144,25 @@ test('the run the system starts writes only to its own log, says a missing sign-
     const done = await bg
     assert.deepEqual([done.code, done.out], [0, ''])
     assert.ok(logged().trim().endsWith(LINE_SAYS.disconnected))
+  } finally { await host.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('a background waiting for a run in a window is ended with it by off, so off leaves nothing to take the line', { skip: !MACHINE_SYSTEMS.includes(process.platform) }, async () => {
+  const w = world(), host = await machineHost({ key: OURS_PEM })
+  process.env.XDG_CONFIG_HOME = w.config
+  const log = backgroundLog(path.join(w.config, 'atelier'), host.url), logged = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : '')
+  signedIn(w, host.url)
+  heldBy(w, host.url, { pid: process.pid, since: new Date().toISOString(), connected: true, agent: 'Bayard' })
+  try {
+    const bg = atelier(['connect', 'background', '--host', host.url], envOf(w))
+    for (let i = 0; !logged().includes(LINE_SAYS.backgroundWaits) && i < 250; i++) await new Promise((r) => setTimeout(r, 20))
+    assert.equal(keptAt(w, host.url).waiting.pid, bg.run.pid, 'it says where it waits, so the run in the window knows the line goes on')
+    changeEntry(host.url, (e) => { e.offAt = new Date().toISOString() })
+    const done = await bg
+    assert.equal(done.code, 0)
+    assert.ok(logged().trim().endsWith(LINE_SAYS.disconnected))
+    assert.equal(keptAt(w, host.url).waiting, undefined)
+    assert.equal(host.opened(), 0, 'it never took the line')
   } finally { await host.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 

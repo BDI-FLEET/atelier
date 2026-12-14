@@ -341,7 +341,7 @@ test('atelier connect with no terminal asks nothing as it starts or at a request
 
 /* Staying connected as the setup switches it, `on` at the start: every switch kept in `sets`. */
 function stayAt(on) {
-  const stay = { on, sets: [], async set(want) { stay.sets.push(want); stay.on = want; return want ? { said: 'set up' } : { said: STAY_SAYS.off } } }
+  const stay = { on, well: true, sets: [], async set(want) { stay.sets.push(want); stay.on = want; return want ? { said: 'set up' } : { said: STAY_SAYS.off } } }
   return stay
 }
 
@@ -385,6 +385,17 @@ test('where this computer stays connected already the short summary says so, and
   } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
+test('where what is set up to stay connected would not start, the summary says to set it up again, and keeping it on sets it up again', async () => {
+  const w = world(), t = fakeTerminal({ columns: 200 }), stay = Object.assign(stayAt(true), { well: false })
+  const { run } = atTerminal(w, t, { stay: { stay, system: 'win32' } })
+  const answering = t.answer([[TERMINAL_SAYS.stayMend, down, enter], [TERMINAL_SAYS.another, enter], [TERMINAL_SAYS.chatsWhat, enter], [TERMINAL_SAYS.stay, enter]])
+  const l = await run
+  try {
+    await answering
+    assert.deepEqual(stay.sets, [true])
+  } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
 test('a setup at a terminal while the background holds the line writes what she gave, and the running line reports it at once', async () => {
   const w = world()
   const background = await line(w, { key: OURS_PEM, clock: { at: Date.now() }, held: { background: true } })
@@ -401,7 +412,7 @@ test('a setup at a terminal while the background holds the line writes what she 
   } finally { await background.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
-test('on macOS a folder the system keeps closed is said in one sentence naming Privacy & Security, at the terminal, in the line\'s own words and in the answer to a look', async () => {
+test('on macOS a folder the system keeps closed is said in one sentence naming Privacy & Security first, at the terminal, in the line\'s own words and in the answer to a look or a copy', async () => {
   const w = world()
   const l = await line(w, { key: OURS_PEM })
   givingAt({ host: l.host.url, person: PERSON, ctx: w.ctx }).give(FOLDER)
@@ -410,6 +421,7 @@ test('on macOS a folder the system keeps closed is said in one sentence naming P
     const why = FOLDER_SAYS.privacy(FOLDER)
     assert.match(why, /System Settings, Privacy & Security, Files and Folders/)
     assert.equal((await l.host.send({ look: FOLDER })).refused, why, 'the answer to her agent\'s look')
+    assert.equal((await l.host.send({ copy: FOLDER, list: true })).refused, why, 'and to a copy')
     assert.ok(l.said.includes(why), 'where the line says what happens: the terminal, or the background\'s log')
     assert.equal(givenFolder(FOLDER, w.ctx).refused, why, 'a folder she gives at the terminal')
     assert.equal(privacyRefused({ code: 'EPERM' }, 'win32'), false, 'on Windows a refusal is said as before')

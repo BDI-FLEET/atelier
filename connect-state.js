@@ -2,7 +2,8 @@
  * user alone:
  *
  *   machine.json   per host: { machine, key, keyFor, person, allowed: [{ folder, kind, at, ask?, until? }],
- *                  seen: { <order id>: <ms> }, chats?: { on, at }, running?: { pid, since, connected, agent, off? } }
+ *                  seen: { <order id>: <ms> }, chats?: { on, at }, running?: { pid, since, connected, agent, off?, background? },
+ *                  waiting?: { pid, since }, a background waiting to take the line, offAt?, when an off last ended it }
  *   connect.log    one JSON line for each thing done: { at, host, did, folder, why? }, a line whose folder is null left
  *                  out of what is reported, and a list of her chats (DID_WITHOUT_FOLDER) kept with none; past
  *                  MACHINE_LOG_BYTES it is moved to connect.log.1 and a new one starts

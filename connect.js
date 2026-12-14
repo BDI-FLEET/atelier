@@ -30,12 +30,12 @@ import { NO_LOGIN_IN_SANDBOX, localTime, credentialsDir, readCredentials, sessio
 import { readArgs, helpOf, HOST } from './args.js';
 import { holdLine, givingAt, keyConfirmedAt, LINE_SAYS } from './connect-line.js';
 import { setupAt, terminalAsker } from './connect-terminal.js';
-import { stayOn, stayOff, stayState, stableNode, backgroundSay, backgroundLog, backgroundEnd, STAY_SYSTEMS } from './connect-stay.js';
+import { stayOn, stayOff, stayState, stayStart, stableNode, backgroundSay, backgroundLog, backgroundEnd, STAY_SYSTEMS, STAY_SAYS } from './connect-stay.js';
 import { dialogAsker } from './connect-dialog.js';
 import { terminalUi } from './terminal-select.js';
 import { claudeRoot, CHATS_SYSTEMS } from './connect-chats.js';
 import { atTerminal } from './value-in.js';
-import { readState, changeEntry, allowedNow, allowedOut, chatsAt, chatsClosed, lately, logLine, holding, machineAt } from './connect-state.js';
+import { readState, changeEntry, allowedNow, allowedOut, chatsAt, chatsClosed, lately, logLine, holding, alive, machineAt } from './connect-state.js';
 import { folderPath, notAFolder } from './machine.js';
 import { MACHINE_STATUS_LINES, MACHINE_OFF_WAIT_MS, MACHINE_WATCH_MS } from './limits.js';
 
@@ -69,17 +69,32 @@ const ui = sub !== 'background' && atTerminal(process.stdin, process.stdout) ? t
 const say = sub === 'background' ? backgroundSay({ file: backgroundLog(credentialsDir(), host) })
   : (text) => (ui ? ui.print : console.log)(`  ${localTime(new Date().toISOString())} · ${text}`);
 
-/* The run holding the line here for this host, or null. */
+/* The run holding the line here for this host, or null; and the background run waiting to take it, or null. */
 const runningHere = () => { const r = readState()[host]?.running; return holding(r) ? r : null; };
+const waitingHere = () => { const w = readState()[host]?.waiting; return w && alive(w.pid) ? w : null; };
 
 /* What staying connected is set up with for this host (connect-stay.js stayPlan). */
 const stayOf = () => ({ system: process.platform, host, home, uid: process.getuid?.(), node: stableNode(process.execPath, process.env.PATH), cli: LAUNCHER, env: process.env, stateDir: credentialsDir() });
 
-/* The running atelier connect asked to end through the file it watches: whether it ended within MACHINE_OFF_WAIT_MS. */
+/* The running atelier connect asked to end through the file it watches, and a background waiting to take its line with
+ * it: whether both ended within MACHINE_OFF_WAIT_MS. */
 async function ended(r) {
-  changeEntry(host, (e) => { if (e.running?.pid === r.pid) e.running.off = r.pid; });
-  for (const until = Date.now() + MACHINE_OFF_WAIT_MS; Date.now() < until; await pause()) if (!runningHere()) return true;
+  changeEntry(host, (e) => { if (e.running?.pid === r.pid) e.running.off = r.pid; e.offAt = new Date().toISOString(); });
+  for (const until = Date.now() + MACHINE_OFF_WAIT_MS; Date.now() < until; await pause()) if (!runningHere() && !waitingHere()) return true;
   return false;
+}
+
+/* Staying connected set up, and the background started now, as at the next log in: one road for every Yes. */
+async function stayUp() {
+  const r = await stayOn(stayOf());
+  if (!r.why) await stayStart(stayOf());
+  return r;
+}
+/* Staying connected ended: a background holding the line ended first, through the file it watches. */
+async function stayDown() {
+  const r = runningHere();
+  if (r?.background && !(await ended(r))) return { why: LINE_SAYS.stayNotEnded };
+  return stayOff(stayOf());
 }
 
 if (sub === 'forget') {
@@ -104,8 +119,7 @@ if (sub === 'chats') {
 if (sub === 'stay') {
   if (!STAY_WORDS.includes(words[0])) fail(`stay takes on, off or status\n\n${helpOf(SPEC)}`);
   if (words[0] === 'on') sessionAt(host, fail);
-  if (words[0] === 'off') { const r = runningHere(); if (r?.background && !(await ended(r))) fail('the background atelier connect did not end, so staying connected was left as it is', 1); }
-  const r = await (words[0] === 'on' ? stayOn : words[0] === 'off' ? stayOff : stayState)(stayOf());
+  const r = await (words[0] === 'on' ? stayUp() : words[0] === 'off' ? stayDown() : stayState(stayOf()));
   if (r.why) fail(r.why, 1);
   console.log(`\n  ${r.said}\n`);
   process.exit(0);
@@ -143,8 +157,15 @@ const line = { host, name: machineName().replace(/\.local$/, ''), system: proces
 if (sub === 'background') {
   const entry = sessionFor(readCredentials(), host);
   if (!entry) { say(notSignedIn(host)); process.exit(0); }
-  for (let told = false; runningHere() && !ac.signal.aborted; await pause()) if (!told) { told = true; say(LINE_SAYS.backgroundWaits); }
-  const result = ac.signal.aborted ? { code: 0 } : await holdLine({ ...line, session: entry.session, expires: entry.expires, person: entry.person?.id,
+  const since = new Date().toISOString(), offSince = () => readState()[host]?.offAt >= since;
+  for (let told = false; runningHere() && !ac.signal.aborted && !offSince(); await pause()) {
+    if (told) continue;
+    told = true;
+    changeEntry(host, (e) => { e.waiting = { pid: process.pid, since }; });
+    say(LINE_SAYS.backgroundWaits);
+  }
+  changeEntry(host, (e) => { if (e.waiting?.pid === process.pid) delete e.waiting; });
+  const result = ac.signal.aborted || offSince() ? { code: 0 } : await holdLine({ ...line, session: entry.session, expires: entry.expires, person: entry.person?.id,
     asker: dialogAsker({ system: process.platform, env: process.env }), background: true });
   const e = backgroundEnd(result);
   say(e.why ?? LINE_SAYS.disconnected);
@@ -154,31 +175,38 @@ if (sub === 'background') {
 const entry = sessionAt(host, fail), person = entry.person?.id, held = runningHere();
 if (held && !(held.background && sub === null)) fail(`atelier connect runs already here for ${host}`, 1);
 
-/* Staying connected as the setup asks it, where this computer can: whether it is on, and how it is switched. */
+/* Staying connected as the setup asks it, where this computer can: whether it is on, whether what is set up would start
+ * as it is, and how it is switched. */
 async function stayHere() {
   if (!STAY_SYSTEMS.includes(process.platform)) return null;
   const now = await stayState(stayOf());
   if (now.why) return null;
-  const stay = { on: now.on, async set(want) { const r = await (want ? stayOn : stayOff)(stayOf()); if (!r.why) stay.on = want; return r; } };
+  const well = (said) => ![STAY_SAYS.gone, STAY_SAYS.other].includes(said);
+  const stay = { on: now.on, well: well(now.said), async set(want) {
+    const r = await (want ? stayUp() : stayDown());
+    if (!r.why) Object.assign(stay, { on: want, well: true });
+    return r;
+  } };
   return stay;
 }
 
+let given = false;
 if (held) {
-  if (ui) {
-    const opened = { verb: 'machine-chats', machine: machineAt(host), on: true };
-    const chats = CHATS_SYSTEMS.includes(process.platform)
-      ? { on: () => chatsAt(host, person).on, open: () => opDone(host, entry.session, opened, { machine: line.name, signal: ac.signal }) } : null;
-    const gave = await setupAt(ui, { cwd: process.cwd(), stay: await stayHere(), system: process.platform })(givingAt({ host, person, ctx: { system: process.platform, home }, chats }), ac.signal);
-    if (gave) say(LINE_SAYS.backgroundHolds);
-  } else console.log(`\n  ${LINE_SAYS.backgroundRuns}\n`);
-  process.exit(0);
+  if (!ui) { console.log(`\n  ${LINE_SAYS.backgroundRuns}\n`); process.exit(0); }
+  const opened = { verb: 'machine-chats', machine: machineAt(host), on: true };
+  const chats = CHATS_SYSTEMS.includes(process.platform)
+    ? { on: () => chatsAt(host, person).on, open: () => opDone(host, entry.session, opened, { machine: line.name, signal: ac.signal }) } : null;
+  const gave = await setupAt(ui, { cwd: process.cwd(), stay: await stayHere(), system: process.platform })(givingAt({ host, person, ctx: { system: process.platform, home }, chats }), ac.signal);
+  if (!gave || runningHere()) { if (gave) say(LINE_SAYS.backgroundHolds); process.exit(0); }
+  given = true;
 }
 
+const heldFrom = new Date().toISOString();
 const result = await holdLine({
   ...line, session: entry.session, expires: entry.expires, person,
   confirmKey: sub === 'again' ? keyConfirmedAt(process.stdin, process.stdout) : undefined,
-  ...(ui ? { give: setupAt(ui, { cwd: process.cwd(), stay: await stayHere(), system: process.platform }), asker: terminalAsker(ui) } : {}),
+  ...(ui ? { ...(given ? {} : { give: setupAt(ui, { cwd: process.cwd(), stay: await stayHere(), system: process.platform }) }), asker: terminalAsker(ui) } : {}),
 });
 if (result.why) fail(result.why, result.code);
-say(LINE_SAYS.disconnected);
+say(waitingHere() && !(readState()[host]?.offAt >= heldFrom) ? LINE_SAYS.handedOver : LINE_SAYS.disconnected);
 process.exit(0);
