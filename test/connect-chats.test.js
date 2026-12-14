@@ -168,6 +168,29 @@ test('a chat whose recorded folder is the folder given in another spelling of th
   } finally { clean(w) }
 })
 
+test('a chat id named in more than one project folder is never listed and never asked, the same id inside and outside the folders given, or once as a link, so the wall is never judged on one file', async () => {
+  const w = world()
+  try {
+    fakeClaude(w)
+    const ids = () => listChats(w.root, w.ctx, { pageEntries: 50, titleChars: CHATS_TITLE_CHARS, within: GIVEN }).sessions.map((s) => s.id)
+    assert.ok(ids().includes(IDS.halden))
+    const elsewhere = path.join(w.root, 'projects', '-elsewhere')
+    fs.mkdirSync(elsewhere)
+    const outside = path.join(elsewhere, `${IDS.halden}.jsonl`)
+    fs.writeFileSync(outside, lines([said(path.join(w.top, 'elsewhere'), 'a newer chat of that id outside the folders given')]))
+    const newer = new Date(Date.parse('2026-12-14T11:00:00.000Z'))
+    fs.utimesSync(outside, newer, newer)
+    assert.equal(ids().includes(IDS.halden), false, 'not listed')
+    assert.equal((await doorOf(w).ask(IDS.halden, 'what did we decide?', SIZES)).refused, CHATS_SAYS.notListed, 'not asked')
+    assert.deepEqual(records(w), [], 'nothing was run, not even its version')
+    assert.ok(ids().includes(IDS.notes), 'a chat of another id is listed as before')
+    fs.rmSync(outside)
+    fs.symlinkSync(w.files[IDS.notes], path.join(elsewhere, `${IDS.notes}.jsonl`))
+    assert.equal(ids().includes(IDS.notes), false, 'a link of that id elsewhere names it twice too')
+    assert.ok(ids().includes(IDS.halden), 'one file of an id is listed again')
+  } finally { clean(w) }
+})
+
 test('an ask by id of a chat outside the folders given is refused before anything runs, even when no list was asked', async () => {
   const w = world()
   try {
