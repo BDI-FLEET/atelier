@@ -14,7 +14,7 @@ import { holdLine, keyConfirmedAt, LINE_SAYS } from '../connect-line.js'
 import { machineHost, orderOf, SESSION, within } from './connect-host.js'
 import { CLI, FIXTURE, PERSON, MACHINE, ASK, FOLDER, AT, CHAT, OURS, OURS_PUBLIC, OURS_PEM, world, line, asked, keptAt } from './connect-world.js'
 import { fakeClaude } from './fake-claude.js'
-import { changeEntry, allowIn } from '../connect-state.js'
+import { changeEntry, allowIn, allowedNow } from '../connect-state.js'
 
 const FIXTURE_KEY = crypto.createPublicKey(FIXTURE.publicKey)
 const MARGIN = 120_000
@@ -146,6 +146,25 @@ test('a folder typed by a link\'s name is given by the name of the folder it lea
     fs.symlinkSync(path.join(w.home, 'Library', 'Mail'), path.join(w.home, 'given', 'mail'))
     assert.equal(askedFolder('given/mail', w.ctx).refused, NEVER_SAID.apps('given/mail'), 'one leading where no press allows is refused as before, as asked')
     assert.equal(givenFolder('given/mail', w.ctx).refused, NEVER_SAID.apps('given/mail'))
+  } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('an allowance is kept under the one name of its folder: two spellings an older run kept are one row, and her page\'s remove by that name takes both', async () => {
+  const w = world()
+  fs.symlinkSync(w.inv, path.join(w.home, 'Documents', 'inv-link'))
+  const l = await line(w, { key: OURS_PEM })
+  try {
+    const at = new Date(AT).toISOString()
+    changeEntry(l.host.url, (e) => { e.allowed = [{ folder: 'Documents/inv-link', kind: 'always', at }, { folder: FOLDER, kind: 'once', at, ask: ASK, until: AT + 3_600_000 }] })
+    assert.deepEqual(allowedNow(l.host.url, PERSON, AT, w.ctx).map((a) => [a.folder, a.kind]), [[FOLDER, 'always']], 'one row, under the folder\'s own name, the stronger allowance')
+    assert.deepEqual((await l.host.send({ given: {} })).gives.allowed, [{ folder: FOLDER, kind: 'always' }], 'what this computer gives')
+    const forget = orderOf({ args: { verb: 'machine-forget', machine: MACHINE, folderDigest: folderDigest(FOLDER) }, person: PERSON, privateKey: OURS })
+    assert.deepEqual((await l.host.send({ word: forget })).ok, true)
+    assert.deepEqual(keptAt(w, l.host.url).allowed, [], 'neither spelling is left to fold back')
+    assert.equal((await l.host.send({ look: 'Documents/inv-link' })).refused, FOLDER_SAYS.notAllowed('Documents/inv-link'))
+    changeEntry(l.host.url, (e) => { e.allowed = [{ folder: 'Documents/inv-link', kind: 'always', at }] })
+    changeEntry(l.host.url, (e) => allowIn(e, { folder: FOLDER, kind: 'always', at }, w.ctx))
+    assert.deepEqual(keptAt(w, l.host.url).allowed.map((a) => a.folder), [FOLDER], 'allowed again by the other spelling, one row')
   } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 

@@ -12,7 +12,7 @@ import { folderDigest, NEVER_SAID, MACHINE_SYSTEMS, WORD_SAYS, notAFolder } from
 import { FOLDER_SAYS, givenFolder, privacyRefused } from '../connect-folders.js'
 import { LINE_SAYS, givingAt } from '../connect-line.js'
 import { STAY_SAYS } from '../connect-stay.js'
-import { setupAt, terminalAsker, TERMINAL_SAYS } from '../connect-terminal.js'
+import { setupAt, terminalAsker, TERMINAL_SAYS, GIVEN_ROWS } from '../connect-terminal.js'
 import { dialogWords } from '../connect-dialog.js'
 import { opDone } from '../ops.js'
 import { terminalUi } from '../terminal-select.js'
@@ -370,6 +370,20 @@ test('a folder typed that no press allows, that is not there, or that names no f
     assert.deepEqual(l.host.lastReport().allowed, [])
     assert.ok(t.text().includes(TERMINAL_SAYS.givesNothing))
   } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('a folder typed at the terminal by another name of one given already changes nothing and says it is given already', async () => {
+  const w = world()
+  process.env.XDG_CONFIG_HOME = w.config
+  fs.symlinkSync(w.inv, path.join(w.home, 'Documents', 'inv-link'))
+  try {
+    const g = givingAt({ host: 'http://127.0.0.1:1', person: PERSON, ctx: w.ctx })
+    g.give(FOLDER)
+    const notes = [], typed = ['Documents/inv-link', '']
+    const ui = { many: async ({ choices }) => choices.map((_, i) => i === 0 || i === choices.length - 1), line: async () => typed.shift(), note: (t) => notes.push(t), done: (t) => notes.push(t) }
+    assert.deepEqual(await GIVEN_ROWS[0].ask(ui, g, undefined, { cwd: w.inv }), { take: [], add: [] })
+    assert.ok(TERMINAL_SAYS.givenAlready && notes.includes(TERMINAL_SAYS.givenAlready(FOLDER)), notes.join(' | '))
+  } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
 test('a folder typed from the root inside the home folder is kept from the home folder, as her agent names it', async () => {
