@@ -32,7 +32,7 @@ export const TERMINAL_SAYS = Object.freeze({
   typed: 'Another folder, from your home folder, like Documents/invoices',
   folderGiven: ({ folder, kind }) => `${outsideLine(folder, SAID_PATH_CHARS)} · ${kind === 'once' ? 'allowed once' : 'always allowed'}`,
   chats: 'Let your agent ask your Claude chats in the folders you give?',
-  chatsWhat: 'It could see the list of your Claude chats whose project is in a folder you give here, and ask a copy of one a question. Your chats stay on this computer, and the copies use your own Claude.',
+  chatsWhat: 'It could see the list of your Claude chats whose project is in a folder you give here, and ask a copy of one a question. Your chat files stay on this computer: only their titles, folders, dates and sizes and the copies\' answers reach your agent. The copies use your own Claude.',
   chatsChoices: (lasts) => ['No', `Yes, ${CHATS_LAST[lasts]}`],
   chatsOpen: (lasts) => `Your Claude chats in the folders you give, ${CHATS_LAST[lasts]}`,
   chatsClosed: 'Your Claude chats: closed',
