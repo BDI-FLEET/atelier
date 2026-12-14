@@ -13,7 +13,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { startServer } from './helpers.js'
 import { ROOT as CHECKOUT, read } from './ours.js'
-import { CLI_PATH, CLI_PACKAGE_FILE, CLI_PACKAGE_PATH, CLI_VERSION_PATH, CLI_FACTS_FILE, NO_COPY } from '../cli-package.js'
+import { CLI_PATH, CLI_PACKAGE_FILE, CLI_PACKAGE_PATH, CLI_VERSION_PATH, CLI_FACTS_FILE, CLI_CONNECT_FILE, CLI_CONNECT_PATH, NO_COPY } from '../cli-package.js'
 import { MODULE_ID } from '../router.js'
 import { isSpecialDir, isWorkspaceDir } from '../discovery.js'
 
@@ -235,6 +235,28 @@ test('the file a ticket opens is the gzip tarball npm installs: application/gzip
   } finally {
     fs.writeFileSync(TGZ, BYTES)
     fs.rmSync(packed, { recursive: true, force: true })
+  }
+})
+
+test('the connect-only package beside the copy is opened as the package file is, to a person signed in and to a GET a ticket opens, and 404 where the copy holds none', async () => {
+  const CONNECT = crypto.randomBytes(64 * 1024)
+  const refusal = { status: 404, type: 'text/plain; charset=utf-8', body: NO_COPY }
+  assert.deepEqual(await answer(await ask(ticketed, withTicket(CLI_CONNECT_PATH))), refusal, 'no connect-only package beside the copy')
+  fs.writeFileSync(path.join(PACKAGE, CLI_CONNECT_FILE), CONNECT)
+  try {
+    fs.writeFileSync(ASKED, '')
+    for (const [server, p, headers] of [[served, CLI_CONNECT_PATH, CLI], [ticketed, withTicket(CLI_CONNECT_PATH), {}]]) {
+      const r = await ask(server, p, headers)
+      assert.deepEqual([r.status, r.headers.get('content-type'), r.headers.get('content-disposition'), r.headers.get('cache-control')], [200, 'application/gzip', `attachment; filename="${CLI_CONNECT_FILE}"`, 'no-store'], p)
+      assert.ok(Buffer.from(await r.arrayBuffer()).equals(CONNECT), p)
+    }
+    assert.deepEqual(asked(), [`GET ${CLI_CONNECT_PATH}`], 'the host asked about the GET of the connect-only package')
+    for (const [server, p] of [[served, withTicket(CLI_CONNECT_PATH)], [ticketed, withTicket(CLI_CONNECT_PATH, 'another-ticket')]]) assert.deepEqual(await answer(await ask(server, p)), NOBODY, p)
+    fs.writeFileSync(FACTS_AT, 'not json')
+    assert.deepEqual(await answer(await ask(served, CLI_CONNECT_PATH, CLI)), refusal, 'a copy that is not whole hands out neither')
+  } finally {
+    fs.rmSync(path.join(PACKAGE, CLI_CONNECT_FILE), { force: true })
+    fs.writeFileSync(FACTS_AT, JSON.stringify(FACTS))
   }
 })
 
