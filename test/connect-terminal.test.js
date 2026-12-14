@@ -275,6 +275,30 @@ test('a word refused here that she never gave at the terminal says nothing about
   } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
+test('a refusal of her press that comes down once its op has ended is still said once on her screen, and a refused word of another kind than her press says nothing', async () => {
+  const w = world(), t = fakeTerminal({ columns: 200 })
+  const { run } = atTerminal(w, t, { give: false })
+  const l = await run
+  let ended = false
+  l.host.onOp = () => { setTimeout(() => { ended = true }, 100); return { code: 0 } }
+  try {
+    await asked(l.host, FOLDER, idOf('7'))
+    await t.shows(TERMINAL_SAYS.alsoThere)
+    t.press(down, down, enter)
+    const { op } = await l.host.nextOp(0)
+    await within(new Promise((ok) => { const look = () => (ended ? ok() : setTimeout(look, 5)); look() }), 'the end of her press\'s op')
+    const late = (args) => orderOf({ args, person: PERSON, privateKey: OURS, at: '2026-12-12T09:00:00.000Z' })
+    const notObeyed = () => l.said.filter((x) => x === LINE_SAYS.notObeyed(FOLDER, WORD_SAYS.expired)).length
+    assert.equal((await l.host.send({ word: late({ ...op, kind: 'once' }) })).refused, WORD_SAYS.expired)
+    assert.equal(notObeyed(), 0, 'a word of another kind than her press speaks for no press of hers')
+    assert.equal((await l.host.send({ word: late(op) })).refused, WORD_SAYS.expired)
+    assert.equal(notObeyed(), 1, 'her press refused, said on her screen')
+    assert.ok(t.text().includes(WORD_SAYS.expired))
+    await l.host.send({ word: late(op) })
+    assert.equal(notObeyed(), 1, 'said once')
+  } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
 test('a press whose op never ends frees the terminal within its bound, says her page holds the request, and the next request is asked', async () => {
   const w = world(), t = fakeTerminal({ columns: 200 })
   fs.mkdirSync(path.join(w.home, 'Documents', 'reports'))
