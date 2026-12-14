@@ -16,6 +16,7 @@
  * forgotten or her chats closed in one terminal is never lost to a write in another.
  */
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { credentialsDir } from './session.js';
 import { newMachineId, DID_WITHOUT_FOLDER } from './machine.js';
@@ -129,3 +130,10 @@ export function lately(host, most) {
 export function alive(pid) {
   try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
 }
+
+/* When this computer last started, in ms. */
+export const bootedAt = (now = Date.now(), uptimeSeconds = os.uptime()) => now - uptimeSeconds * 1000;
+
+/* Whether the run kept as `running` still holds the line: its process alive, and started since this computer last
+ * started, since a pid kept from before a restart may now be another program's. */
+export const holding = (running, bootAt = bootedAt()) => !!running && alive(running.pid) && !(Date.parse(running.since) < bootAt);

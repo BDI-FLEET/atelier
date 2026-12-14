@@ -8,9 +8,10 @@ import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { folderDigest, NEVER_SAID, MACHINE_SYSTEMS, notAFolder } from '../machine.js'
-import { FOLDER_SAYS } from '../connect-folders.js'
-import { LINE_SAYS } from '../connect-line.js'
-import { setupAt, requestsAt, TERMINAL_SAYS } from '../connect-terminal.js'
+import { FOLDER_SAYS, givenFolder, privacyRefused } from '../connect-folders.js'
+import { LINE_SAYS, givingAt } from '../connect-line.js'
+import { STAY_SAYS } from '../connect-stay.js'
+import { setupAt, terminalAsker, TERMINAL_SAYS } from '../connect-terminal.js'
 import { terminalUi } from '../terminal-select.js'
 import { machineHost, orderOf, SESSION, within } from './connect-host.js'
 import { CLI, PERSON, MACHINE, FOLDER, OURS, OURS_PEM, world, line, asked, keptAt } from './connect-world.js'
@@ -21,10 +22,10 @@ const idOf = (c) => `fa-${c.repeat(32)}`
 const NAME = 'Ana\'s MacBook'
 
 /* A run held at terminal `t`: the setup when `give`, her agent's requests asked there, what it says printed there. */
-function atTerminal(w, t, { give = true, cwd = w.inv, ...o } = {}) {
+function atTerminal(w, t, { give = true, cwd = w.inv, stay = {}, ...o } = {}) {
   const hooks = { stop: () => {} }
   const ui = terminalUi(t.input, t.screen, { env: {}, settleMs: 0, interrupted: () => hooks.stop() })
-  const run = line(w, { key: OURS_PEM, held: { ...(give ? { give: setupAt(ui, { cwd }) } : {}), asks: requestsAt(ui) }, heard: (s) => ui.print(s), ...o })
+  const run = line(w, { key: OURS_PEM, held: { ...(give ? { give: setupAt(ui, { cwd, ...stay }) } : {}), asker: terminalAsker(ui) }, heard: (s) => ui.print(s), ...o })
   return { run, hooks }
 }
 
@@ -107,7 +108,7 @@ test('her press on the Profile page while the question waits withdraws it with o
     await asked(l.host, FOLDER, idOf('e'))
     await t.shows(TERMINAL_SAYS.alsoThere)
     assert.deepEqual(await portal.press(allowOp(idOf('e'), 'once')), { code: 0 })
-    await t.shows(TERMINAL_SAYS.answeredThere('Bayard', FOLDER))
+    await t.shows(LINE_SAYS.answeredThere('Bayard', FOLDER))
     assert.equal(t.text().includes(TERMINAL_SAYS.alsoThere), false, 'the question is gone')
     t.press(down, down, enter)
     await new Promise((r) => setTimeout(r, 50))
@@ -126,7 +127,7 @@ test('an answer typed once her press on the Profile page reached her computer ch
     await t.shows(TERMINAL_SAYS.alsoThere)
     portal.pressed.add(idOf('f'))
     t.press(down, down, enter)
-    await t.shows(TERMINAL_SAYS.notTaken('that request is no longer waiting'))
+    await t.shows(LINE_SAYS.notTaken('that request is no longer waiting'))
     assert.deepEqual(l.host.lastReport().allowed, [], 'nothing allowed by the answer typed')
     assert.deepEqual(shownAsks(l), [idOf('f')], 'the request still waits on her page for the press her computer took')
   } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
@@ -159,7 +160,7 @@ test('a request that ends with no answer while it is asked is withdrawn saying n
     await asked(l.host, FOLDER, idOf('9'))
     await t.shows(TERMINAL_SAYS.alsoThere)
     await l.host.send({ over: idOf('9') })
-    await t.shows(TERMINAL_SAYS.ended('Bayard', FOLDER))
+    await t.shows(LINE_SAYS.askEnded('Bayard', FOLDER))
     assert.equal(t.text().includes(TERMINAL_SAYS.alsoThere), false)
   } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
@@ -336,4 +337,81 @@ test('atelier connect with no terminal asks nothing as it starts or at a request
     await host.close()
     fs.rmSync(w.top, { recursive: true, force: true })
   }
+})
+
+/* Staying connected as the setup switches it, `on` at the start: every switch kept in `sets`. */
+function stayAt(on) {
+  const stay = { on, sets: [], async set(want) { stay.sets.push(want); stay.on = want; return want ? { said: 'set up' } : { said: STAY_SAYS.off } } }
+  return stay
+}
+
+test('the last question offers to keep this computer connected, No first, macOS\'s question about node said beforehand, and Yes sets it up and says the window can be closed', async () => {
+  const w = world(), t = fakeTerminal({ columns: 200 }), stay = stayAt(false)
+  const { run } = atTerminal(w, t, { stay: { stay, system: 'darwin' } })
+  const answering = (async () => {
+    await t.answer([[TERMINAL_SAYS.another, enter], [TERMINAL_SAYS.chatsWhat, enter]])
+    await t.shows(TERMINAL_SAYS.stayMac)
+    assert.ok(t.text().includes(`${TERMINAL_SAYS.stay}\n  ${TERMINAL_SAYS.stayMac}\n❯ No\n  Yes, keep it connected`), t.text())
+    t.press(down, enter)
+  })()
+  const l = await run
+  try {
+    await answering
+    assert.deepEqual(stay.sets, [true])
+    const screen = t.text()
+    for (const words of [TERMINAL_SAYS.stayYes, `✔ ${TERMINAL_SAYS.stays}`]) assert.ok(screen.includes(words), words)
+    assert.doesNotMatch(screen, /atelier connect (stay|off|forget|again|chats)|--/, 'no sub-verb or flag is named')
+  } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('where this computer stays connected already the short summary says so, and changing what is given offers to stop it, keeping it first', async () => {
+  const w = world(), t = fakeTerminal({ columns: 200 }), stay = stayAt(true)
+  const { run } = atTerminal(w, t, { stay: { stay, system: 'win32' } })
+  const answering = (async () => {
+    await t.shows(TERMINAL_SAYS.keep)
+    assert.ok(t.text().includes(`  ${TERMINAL_SAYS.stays}`))
+    t.press(down, enter)
+    await t.answer([[TERMINAL_SAYS.another, enter], [TERMINAL_SAYS.chatsWhat, enter]])
+    await t.shows(TERMINAL_SAYS.stay)
+    assert.ok(t.text().includes('❯ Yes, keep it connected\n  No, only while atelier connect runs in a window'))
+    assert.equal(t.text().includes(TERMINAL_SAYS.stayMac), false, 'macOS\'s question is said on macOS alone')
+    t.press(down, enter)
+  })()
+  const l = await run
+  try {
+    await answering
+    assert.deepEqual(stay.sets, [false])
+    assert.ok(t.text().includes(STAY_SAYS.off))
+  } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('a setup at a terminal while the background holds the line writes what she gave, and the running line reports it at once', async () => {
+  const w = world()
+  const background = await line(w, { key: OURS_PEM, clock: { at: Date.now() }, held: { background: true } })
+  try {
+    assert.equal(keptAt(w, background.host.url).running.background, true)
+    const t = fakeTerminal(), ui = terminalUi(t.input, t.screen, { env: {}, settleMs: 0 })
+    const gave = setupAt(ui, { cwd: w.inv })(givingAt({ host: background.host.url, person: PERSON, ctx: w.ctx }))
+    await t.answer([[TERMINAL_SAYS.another, down, space, enter]])
+    assert.equal(await gave, true)
+    const r = await within(background.host.reportWhere((x) => x.allowed.some((a) => a.folder === FOLDER)), 'the running line\'s report')
+    assert.deepEqual(allowedOf(r), [[FOLDER, 'always']])
+    assert.equal(r.lately[0].did, 'allowed')
+    assert.ok((await background.host.send({ look: FOLDER })).entries, 'the running line reads it')
+  } finally { await background.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('on macOS a folder the system keeps closed is said in one sentence naming Privacy & Security, at the terminal, in the line\'s own words and in the answer to a look', async () => {
+  const w = world()
+  const l = await line(w, { key: OURS_PEM })
+  givingAt({ host: l.host.url, person: PERSON, ctx: w.ctx }).give(FOLDER)
+  fs.chmodSync(w.inv, 0o000)
+  try {
+    const why = FOLDER_SAYS.privacy(FOLDER)
+    assert.match(why, /System Settings, Privacy & Security, Files and Folders/)
+    assert.equal((await l.host.send({ look: FOLDER })).refused, why, 'the answer to her agent\'s look')
+    assert.ok(l.said.includes(why), 'where the line says what happens: the terminal, or the background\'s log')
+    assert.equal(givenFolder(FOLDER, w.ctx).refused, why, 'a folder she gives at the terminal')
+    assert.equal(privacyRefused({ code: 'EPERM' }, 'win32'), false, 'on Windows a refusal is said as before')
+  } finally { fs.chmodSync(w.inv, 0o755); await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })

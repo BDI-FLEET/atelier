@@ -23,7 +23,11 @@ export const FOLDER_SAYS = Object.freeze({
   tooMany: (folder, most) => `${folder} holds more than ${most} files: ask for a folder inside it`,
   notPlain: (file) => `${file} is not a plain file`,
   unreadable: (folder) => `this machine could not read ${folder}`,
+  privacy: (folder) => `macOS keeps ${folder} closed to atelier on this computer: it opens once it is allowed in System Settings, Privacy & Security, Files and Folders`,
 });
+
+/* Whether a read was refused by the system's privacy, not by the folder itself: on macOS, its Files and Folders settings. */
+export const privacyRefused = (e, system) => system === 'darwin' && (e?.code === 'EPERM' || e?.code === 'EACCES');
 
 const DISK_START = /^[A-Za-z]:\//;
 const namesIn = (folder) => folder.split('/');
@@ -76,7 +80,7 @@ export function givenFolder(typed, ctx, { open = true } = {}) {
   const named = home && form === home ? '~' : home && form.startsWith(`${home}/`) ? form.slice(home.length + 1) : form;
   const f = askedFolder(named, ctx);
   if (f.refused || !open) return f;
-  try { fs.opendirSync(f.real).closeSync(); } catch { return { refused: FOLDER_SAYS.unreadable(f.folder) }; }
+  try { fs.opendirSync(f.real).closeSync(); } catch (e) { return { refused: (privacyRefused(e, ctx.system) ? FOLDER_SAYS.privacy : FOLDER_SAYS.unreadable)(f.folder) }; }
   return f;
 }
 

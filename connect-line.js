@@ -17,8 +17,9 @@
  *
  * At a terminal (connect-terminal.js) she gives before the line opens: a folder given there is allowed always, as her
  * press on "Always allow this folder" allows it, and her chats opened there are said open in the hello her computer goes
- * by. An ask is asked there too, and her answer goes up as her press, the op the portal's buttons send (opDone), so the
- * kernel signs it and her computer hands it down as her word, checked here as any other.
+ * by. An ask is asked where she is, by an asker (the terminal's, or the system's own dialog in the background,
+ * connect-dialog.js), one at a time in the order they came; her answer goes up as her press, the op the portal's buttons
+ * send (opDone), so the kernel signs it and her computer hands it down as her word, checked here as any other.
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -27,7 +28,7 @@ import { lineTyped } from './value-in.js';
 import {
   FOLDER_ASK_ID, checkWord, checkChats, argsOf, folderDigest, folderPath, shown, MACHINE_SYSTEMS, MACHINE_CANS, WORD_SAYS, CHATS_SAYS, DID_WITHOUT_FOLDER,
 } from './machine.js';
-import { askedFolder, givenFolder, reach, look, count, copyList, pieceOf, FOLDER_SAYS } from './connect-folders.js';
+import { askedFolder, givenFolder, reach, look, count, copyList, pieceOf, privacyRefused, FOLDER_SAYS } from './connect-folders.js';
 import { chatsDoor, CHATS_SYSTEMS, DOOR_SAYS } from './connect-chats.js';
 import { changeEntry, machineAt, allowedNow, allowIn, allowedOut, chatsAt, chatsOpened, chatsClosed, logLine, lately, readState, statePath } from './connect-state.js';
 import { opDone } from './ops.js';
@@ -59,6 +60,12 @@ export const LINE_SAYS = Object.freeze({
   allowedOnce: (agent, folder) => `${agent} may read ${folder} once, until it has answered you.`,
   allowedAlways: (agent, folder) => `${agent} may read ${folder} until you remove it.`,
   declined: (folder) => `You did not allow ${folder}.`,
+  answeredThere: (agent, folder) => `${agent}'s request to read ${folder} was answered on your Profile page.`,
+  askEnded: (agent, folder) => `${agent}'s request to read ${folder} ended with no answer: nothing was allowed.`,
+  notTaken: (said) => (said ? `Your answer was not taken: ${said}.` : 'Your answer was not taken. You can answer on your Profile page.'),
+  backgroundHolds: 'This computer stays connected without a window, and that line goes on: what you gave here reaches it at once.',
+  backgroundWaits: 'atelier connect runs in a window here: this one takes the line once that one ends.',
+  backgroundRuns: 'This computer stays connected without a window, and that line goes on: there is nothing more to start here.',
   removed: (folder) => `${folder} is no longer allowed.`,
   looked: (agent, folder) => `${agent} looked into ${folder}.`,
   copied: (agent, folder) => `${agent} copied from ${folder}. Nothing on this machine was changed.`,
@@ -113,6 +120,26 @@ export const keyConfirmedAt = (input, screen) => async (host, signal) => {
   return typed.toLowerCase() === name.toLowerCase() ? { taken: true } : { why: LINE_SAYS.keyOtherWord(name) };
 };
 
+/* Her answers where she is, as the presses they are: Don't allow closes the request, the two others allow it so. */
+const PRESS_OF = Object.freeze({ no: 'decline', once: 'once', always: 'always' });
+
+/**
+ * What a setup at a terminal gives with, on the file every run reads (connect-state.js), so a running line obeys it at
+ * once: the folders allowed now for `person`, a folder checked as she typed it or as offered (not opened), a folder given
+ * always or taken back, each a line of the log as her press makes it, and `chats` as the caller opens them, or null.
+ */
+export function givingAt({ host, person, ctx, now = Date.now, chats = null }) {
+  const did = (what, folder) => logLine(host, what, folder, new Date(now()).toISOString());
+  return {
+    folders: () => allowedNow(host, person, now()),
+    check: (path) => givenFolder(path, ctx),
+    offered: (path) => givenFolder(path, ctx, { open: false }),
+    give: (folder) => { changeEntry(host, (e) => allowIn(e, { folder, kind: 'always', at: new Date(now()).toISOString() })); did('allowed', folder); },
+    take: (folder) => { for (const x of changeEntry(host, (e) => allowedOut(e, (a) => a.folder === folder))) did('removed', x.folder); },
+    chats,
+  };
+}
+
 /**
  * Hold the line until it is ended: `o` = { host, session, expires, person, name, system, home, say(text), signal?,
  * settings?, now?, confirmKey?, chats? }. `chats` = { root, env, settings? }, where her Claude chats are kept and the
@@ -121,9 +148,10 @@ export const keyConfirmedAt = (input, screen) => async (host, signal) => {
  * whatever is kept and is her act on a key other than the one kept (keyConfirmedAt): { taken: true } takes it, { why }
  * ends the run with nothing changed. `home` is the real home folder, `person` the id the host signed this machine in as,
  * `expires` its session's. `give(g, signal)`, given at a terminal (connect-terminal.js setupAt), is her setup, run once
- * the key is settled and before the line opens. `asks`, given at a terminal (requestsAt), is told each ask in place of the
- * notice and each ask that no longer waits, and answers one as her press. Answers { code, why? } once the line ends for
- * good: 0 ended here (off, or `signal`), 1 the host cannot hold one, 3 signed out.
+ * the key is settled and before the line opens. `asker` = { folder({ agent, folder, why, files, bytes, more }, signal) →
+ * 'once' | 'always' | 'no' | null } asks her each ask where she is, in place of the notice: an answer goes up as her press,
+ * null leaves her page the place. `background` marks the run as one the system started. Answers { code, why? } once the
+ * line ends for good: 0 ended here (off, or `signal`), 1 the host cannot hold one, 3 signed out.
  */
 export async function holdLine(o) {
   const S = { ...LINE_SETTINGS, ...o.settings }, now = o.now ?? Date.now, { host, session, person, system, home } = o;
@@ -140,7 +168,7 @@ export async function holdLine(o) {
     if (e.person !== person) { e.person = person; e.allowed = []; e.seen = {}; }
     e.allowed = (e.allowed ?? []).filter((a) => a.kind === 'always');
     chatsClosed(e, iso(now()));
-    e.running = { pid: process.pid, since: iso(now()), connected: false, agent: null };
+    e.running = { pid: process.pid, since: iso(now()), connected: false, agent: null, ...(o.background ? { background: true } : {}) };
   });
 
   let key = null, agent = null, sizes = { pageEntries: S.pageEntries, folderEntries: S.folderEntries }, chatSizes = { ...S.chats }, saidConnected = false;
@@ -211,8 +239,38 @@ export async function holdLine(o) {
   /* An ask no longer waiting: 'pressed', her press reached it, or 'over', it ended with none. */
   function dropAsk(id, why) {
     const ask = asks.get(id);
-    if (ask) { asks.delete(id); o.asks?.gone(id, why); }
+    if (!ask) return ask;
+    asks.delete(id);
+    const queuedAt = queued.indexOf(id);
+    if (queuedAt >= 0) queued.splice(queuedAt, 1);
+    if (asking?.id === id && !asking.pressing) {
+      asking.stop.abort();
+      o.say((why === 'pressed' ? LINE_SAYS.answeredThere : LINE_SAYS.askEnded)(ask.agent, ask.folder));
+    }
     return ask;
+  }
+
+  /* The asks asked where she is, one at a time in the order they came. */
+  const queued = [];
+  let asking = null;
+  async function askNext() {
+    if (asking || !o.asker || stop.signal.aborted) return;
+    const id = queued.shift();
+    if (id === undefined) return;
+    const ask = asks.get(id);
+    if (!ask) { void askNext(); return; }
+    asking = { id, stop: new AbortController(), pressing: false };
+    const { agent: by, folder, why, files, bytes, more } = ask;
+    let answer = null;
+    try { answer = await o.asker.folder({ agent: by, folder, why, files, bytes, more }, asking.stop.signal); } catch {}
+    const kind = PRESS_OF[answer];
+    if (kind && asks.has(id) && !stop.signal.aborted) {
+      asking.pressing = true;
+      const sent = await pressed(id, kind);
+      if (!sent.ok) o.say(LINE_SAYS.notTaken(sent.said));
+    } else if (asks.has(id) && !stop.signal.aborted) notice(null, LINE_SAYS.asked(by, folder));
+    asking = null;
+    void askNext();
   }
 
   /* Her answer to an ask typed at the terminal, as her press of that kind: the op her Profile page's button sends. */
@@ -226,15 +284,8 @@ export async function holdLine(o) {
     return r.code === 0 ? { ok: true } : { said: shown(r.said) };
   }
 
-  /* What her setup at the terminal gives with: each change is the one her press makes, and a line of the log. */
-  const giving = {
-    folders: () => allowed(),
-    check: (path) => givenFolder(path, ctx),
-    offered: (path) => givenFolder(path, ctx, { open: false }),
-    give: (folder) => { changeEntry(host, (e) => allowIn(e, { folder, kind: 'always', at: iso(now()) })); did('allowed', folder); },
-    take: (folder) => { for (const x of changeEntry(host, (e) => allowedOut(e, (a) => a.folder === folder))) did('removed', x.folder); },
-    chats: door ? { on: () => chatsOpen(), open: () => { changeEntry(host, (e) => chatsOpened(e, iso(now()))); did('chats-on', null); } } : null,
-  };
+  const giving = givingAt({ host, person, ctx, now,
+    chats: door ? { on: () => chatsOpen(), open: () => { changeEntry(host, (e) => chatsOpened(e, iso(now()))); did('chats-on', null); } } : null });
 
   function onAsk(a) {
     if (agent === null) return { refused: LINE_SAYS.notJoined };
@@ -254,7 +305,7 @@ export async function holdLine(o) {
     const ask = { id: a.id, folder: f.folder, ...counted, agent, why: shown(a.why), at: iso(now()) };
     asks.set(a.id, ask);
     did('asked', f.folder);
-    if (!o.asks?.asked({ ...ask }, (kind) => pressed(a.id, kind))) notice(null, LINE_SAYS.asked(agent, f.folder));
+    if (o.asker) { queued.push(a.id); void askNext(); } else notice(null, LINE_SAYS.asked(agent, f.folder));
     later(S.askWaitMs, () => { if (dropAsk(a.id, 'over')) void report(); });
     return { ok: true };
   }
@@ -404,9 +455,11 @@ export async function holdLine(o) {
       else if ('chats' in f) answer = onChats(f.chats);
       else if ('chatAsk' in f) answer = await onChatAsk(f.chatAsk);
       else answer = { refused: LINE_SAYS.unknown };
-    } catch {
+    } catch (e) {
       const named = folderPath(f.look ?? f.copy ?? f.ask?.folder ?? '') ?? 'that folder';
-      answer = { refused: 'chats' in f || 'chatAsk' in f ? DOOR_SAYS.failed : LINE_SAYS.unreadable(named) };
+      const closed = !('chats' in f || 'chatAsk' in f) && privacyRefused(e, system);
+      if (closed) notice(`closed ${named}`, FOLDER_SAYS.privacy(named));
+      answer = { refused: 'chats' in f || 'chatAsk' in f ? DOOR_SAYS.failed : closed ? FOLDER_SAYS.privacy(named) : LINE_SAYS.unreadable(named) };
     }
     await up(f.n, answer);
     if (!('copy' in f) || f.end === true) await report();
@@ -486,7 +539,8 @@ export async function holdLine(o) {
   function finish(result) {
     if (watched) fs.unwatchFile(statePath(), watched);
     for (const t of timers) clearTimeout(t);
-    o.asks?.end();
+    queued.length = 0;
+    asking?.stop.abort();
     door?.end();
     changeEntry(host, (e) => {
       e.allowed = (e.allowed ?? []).filter((a) => a.kind === 'always');

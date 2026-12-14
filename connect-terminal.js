@@ -7,10 +7,12 @@
  * is given, asks each row's question; a run where something is given says it in a few lines and asks once whether to
  * change it, Enter alone keeping it.
  *
- * While the line is held: her agent's requests for a folder, asked one at a time in the order they came (requestsAt), Don't
- * allow first; her answer goes up as her press, the very op the portal's buttons send, so it has their effect to the
- * letter. Whichever answer reaches her computer first is the answer: a press of hers on the Profile page withdraws the
- * question with one line, and an answer typed after it changes nothing.
+ * The last row is whether this computer stays connected after the window closes and after a restart (connect-stay.js):
+ * Yes sets it up as `atelier connect stay on` does, and the system starts the background at once; it finds this run
+ * holding the line and takes it over once this window is closed, so nothing changes under her eyes.
+ *
+ * While the line is held: her agent's request for a folder asked here (terminalAsker), the asker connect-line.js asks
+ * one at a time, Don't allow first; what she picks goes up as her press, the very op the portal's buttons send.
  */
 import { sizeWords } from './ops.js';
 
@@ -38,13 +40,17 @@ export const TERMINAL_SAYS = Object.freeze({
   counted: ({ files, bytes, more }) => `${more ? 'more than ' : ''}${files} ${files === 1 ? 'file' : 'files'}, ${sizeWords(bytes)}`,
   answers: Object.freeze(["Don't allow", 'Allow once', 'Always allow this folder']),
   alsoThere: 'You can also answer on your Profile page.',
-  answeredThere: (agent, folder) => `${agent}'s request to read ${folder} was answered on your Profile page.`,
-  ended: (agent, folder) => `${agent}'s request to read ${folder} ended with no answer: nothing was allowed.`,
-  notTaken: (said) => (said ? `Your answer was not taken: ${said}.` : 'Your answer was not taken. You can answer on your Profile page.'),
+  stay: 'Keep this computer connected after this window closes and after a restart?',
+  stayMac: 'macOS may then ask whether "node" may read your folders: allow it, so your agent can read the folders you give here.',
+  stayOffChoices: Object.freeze(['No', 'Yes, keep it connected']),
+  stayOnChoices: Object.freeze(['Yes, keep it connected', 'No, only while atelier connect runs in a window']),
+  stays: 'This computer stays connected after this window closes and after a restart',
+  stayYes: 'This computer now stays connected: you can close this window whenever you like, and the line goes on without it.',
+  chatsNotOpened: (said) => `Your Claude chats were not opened: ${said}. You can open them on your Profile page.`,
 });
 
-/* Her three answers to a request, in the order they are offered: as the portal's three buttons. */
-export const ANSWER_KINDS = Object.freeze(['decline', 'once', 'always']);
+/* Her three answers to a request, in the order they are offered, as an asker answers them: the portal's three buttons. */
+export const ASKER_ANSWERS = Object.freeze(['no', 'once', 'always']);
 
 const FOLDERS = {
   gives: (g) => g.folders().length > 0,
@@ -78,7 +84,7 @@ const FOLDERS = {
     }
     return { take: allowed.filter((_, i) => !ticks[i]), add };
   },
-  apply(g, { take, add }) { for (const f of take) g.take(f); for (const f of add) g.give(f); },
+  apply(g, { take, add }) { for (const f of take) g.take(f); for (const f of add) g.give(f); return []; },
 };
 
 const CHATS = {
@@ -89,22 +95,44 @@ const CHATS = {
     const yes = await ui.one({ title: TERMINAL_SAYS.chats, lines: [TERMINAL_SAYS.chatsWhat], choices: TERMINAL_SAYS.chatsChoices }, signal);
     return yes === null ? null : yes === 1;
   },
-  apply(g, open) { if (open && !g.chats.on()) g.chats.open(); },
+  async apply(g, open) {
+    if (!open || g.chats.on()) return [];
+    const r = await g.chats.open();
+    return r && r.code !== 0 ? [TERMINAL_SAYS.chatsNotOpened(r.said)] : [];
+  },
+};
+
+const STAY = {
+  gives: (g) => g.stay?.on === true,
+  lines: (g) => (g.stay?.on ? [TERMINAL_SAYS.stays] : []),
+  async ask(ui, g, signal, { system }) {
+    if (!g.stay) return false;
+    const on = g.stay.on;
+    const pick = await ui.one({ title: TERMINAL_SAYS.stay, lines: system === 'darwin' ? [TERMINAL_SAYS.stayMac] : [],
+      choices: on ? TERMINAL_SAYS.stayOnChoices : TERMINAL_SAYS.stayOffChoices }, signal);
+    return pick === null ? null : on === (pick === 0);
+  },
+  async apply(g, want) {
+    if (!g.stay || want === g.stay.on) return [];
+    const r = await g.stay.set(want);
+    return [r.why ?? (want ? TERMINAL_SAYS.stayYes : r.said)];
+  },
 };
 
 /* The kinds of thing this computer gives her agent, each a row: `gives(g)` whether it gives something now, `lines(g)`
- * what it gives, a line each, `ask(ui, g, signal, at)` her choice for it, null when she stopped, and `apply(g, choice)`.
- * One more kind is one more row; the setup that reads them does not change. */
-export const GIVEN_ROWS = Object.freeze([FOLDERS, CHATS]);
+ * what it gives, a line each, `ask(ui, g, signal, at)` her choice for it, null when she stopped, and `apply(g, choice)`,
+ * which answers the lines it has to say. One more kind is one more row; the setup that reads them does not change. */
+export const GIVEN_ROWS = Object.freeze([FOLDERS, CHATS, STAY]);
 
 /**
  * The setup at the terminal, as holdLine's `give(g, signal)`: `g` is what the run gives with, { folders() the folders
  * allowed now, check(path) → { folder } or { refused }, offered(path) the same but for opening it, give(folder),
- * take(folder), chats: { on(), open() } or null }.
- * `cwd` is the folder atelier connect was started in, offered beside the usual places. → true once applied, null when
- * she stopped and nothing changed.
+ * take(folder), chats: { on(), open() } or null } (connect-line.js givingAt). `cwd` is the folder atelier connect was
+ * started in, offered beside the usual places; `stay` = { on, set(want) → { said } or { why } } where this computer can
+ * stay connected, else none; `system` the machine's. → true once applied, null when she stopped and nothing changed.
  */
-export const setupAt = (ui, { cwd, rows = GIVEN_ROWS }) => async (g, signal) => {
+export const setupAt = (ui, { cwd, stay = null, system = process.platform, rows = GIVEN_ROWS }) => async (giving, signal) => {
+  const g = { ...giving, stay };
   const summary = () => rows.flatMap((r) => r.lines(g));
   ui.print('');
   ui.heading(TERMINAL_SAYS.heading);
@@ -116,11 +144,13 @@ export const setupAt = (ui, { cwd, rows = GIVEN_ROWS }) => async (g, signal) => 
   } else ui.note(TERMINAL_SAYS.nothingYet);
   const choices = [];
   for (const r of rows) {
-    const c = await r.ask(ui, g, signal, { cwd });
+    const c = await r.ask(ui, g, signal, { cwd, system });
     if (c === null || signal?.aborted) return null;
     choices.push(c);
   }
-  rows.forEach((r, i) => r.apply(g, choices[i]));
+  const said = [];
+  for (const [i, r] of rows.entries()) said.push(...await r.apply(g, choices[i]));
+  for (const l of said) ui.note(l);
   const given = rows.filter((r) => r.gives(g)).flatMap((r) => r.lines(g));
   ui.print('');
   ui.heading(TERMINAL_SAYS.gives);
@@ -130,47 +160,13 @@ export const setupAt = (ui, { cwd, rows = GIVEN_ROWS }) => async (g, signal) => 
   return true;
 };
 
-/**
- * Her agent's requests asked at the terminal, as holdLine's `asks`: `asked(ask, press)` takes a request ({ id, folder,
- * files, bytes, more, agent, why }) and how to answer it as her press (`press(kind)` → { ok } or { said }), and says
- * whether it will be asked here; `gone(id, why)` says it no longer waits, 'pressed' when her press reached the machine,
- * 'over' when it ended with none; `end()` asks nothing more.
- */
-export function requestsAt(ui) {
-  const waiting = [];
-  let now = null, stopped = false;
-
-  async function next() {
-    if (now || stopped || !waiting.length) return;
-    const r = now = { ...waiting.shift(), stop: new AbortController() };
-    const { agent, folder } = r.ask;
-    const pick = await ui.one({ title: TERMINAL_SAYS.request(agent, folder), lines: [TERMINAL_SAYS.counted(r.ask), r.ask.why],
-      choices: TERMINAL_SAYS.answers, help: TERMINAL_SAYS.alsoThere }, r.stop.signal);
-    if (pick === null && !r.gone) stopped = true;
-    if (pick !== null) {
-      r.pressing = true;
-      const sent = await r.press(ANSWER_KINDS[pick]);
-      if (!sent.ok) ui.note(TERMINAL_SAYS.notTaken(sent.said));
-    }
-    now = null;
-    void next();
-  }
-
-  return {
-    asked(ask, press) {
-      if (stopped) return false;
-      waiting.push({ ask, press });
-      void next();
-      return true;
-    },
-    gone(id, why) {
-      const at = waiting.findIndex((w) => w.ask.id === id);
-      if (at >= 0) { waiting.splice(at, 1); return; }
-      if (now?.ask.id !== id || now.pressing || now.gone) return;
-      now.gone = why;
-      now.stop.abort();
-      ui.note((why === 'pressed' ? TERMINAL_SAYS.answeredThere : TERMINAL_SAYS.ended)(now.ask.agent, now.ask.folder));
-    },
-    end() { stopped = true; waiting.length = 0; now?.stop.abort(); },
-  };
-}
+/* Her agent's request asked at the terminal, as connect-line.js's asker: what the machine counted of the folder and the
+ * agent's line why, then her three answers, Don't allow first. → 'no', 'once', 'always', or null when nothing was picked. */
+export const terminalAsker = (ui) => ({
+  async folder(ask, signal) {
+    const counted = Number.isInteger(ask.files) ? [TERMINAL_SAYS.counted(ask)] : [];
+    const pick = await ui.one({ title: TERMINAL_SAYS.request(ask.agent, ask.folder), lines: [...counted, ...(ask.why ? [ask.why] : [])],
+      choices: TERMINAL_SAYS.answers, help: TERMINAL_SAYS.alsoThere }, signal);
+    return pick === null ? null : ASKER_ANSWERS[pick];
+  },
+});
