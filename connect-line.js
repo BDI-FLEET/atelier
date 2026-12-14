@@ -34,7 +34,7 @@ import { changeEntry, changeAs, OTHER_PERSON, machineAt, allowedNow, allowIn, al
 import { opDone } from './ops.js';
 import { outsideLine } from './terminal-select.js';
 import {
-  PIECE, MACHINE_ONCE_MS, MACHINE_ASKS_PER_HOUR, MACHINE_ASKS_WINDOW_MS, MACHINE_ASK_WAIT_MS, MACHINE_CLOCK_MARGIN_MS, MACHINE_PAGE_ENTRIES,
+  PIECE, MACHINE_PRESS_MS, MACHINE_ONCE_MS, MACHINE_ASKS_PER_HOUR, MACHINE_ASKS_WINDOW_MS, MACHINE_ASK_WAIT_MS, MACHINE_CLOCK_MARGIN_MS, MACHINE_PAGE_ENTRIES,
   MACHINE_FOLDER_ENTRIES, MACHINE_COPY_FILES, MACHINE_RETRY_FIRST_MS, MACHINE_RETRY_MAX_MS, MACHINE_NOTICE_EVERY_MS, MACHINE_LATELY, MACHINE_WATCH_MS,
   CHATS_PAGE_ENTRIES, CHATS_QUESTION_CHARS, CHATS_ANSWER_CHARS, CHATS_TITLE_CHARS, CHATS_RUN_MS, SAID_NAME_CHARS, SAID_WHY_CHARS, SAID_HOST_CHARS, SAID_PATH_CHARS,
 } from './limits.js';
@@ -44,7 +44,7 @@ export const LINE_SETTINGS = Object.freeze({
   onceMs: MACHINE_ONCE_MS, asksPerHour: MACHINE_ASKS_PER_HOUR, asksWindowMs: MACHINE_ASKS_WINDOW_MS, askWaitMs: MACHINE_ASK_WAIT_MS,
   clockMarginMs: MACHINE_CLOCK_MARGIN_MS, pageEntries: MACHINE_PAGE_ENTRIES, folderEntries: MACHINE_FOLDER_ENTRIES, copyFiles: MACHINE_COPY_FILES,
   retryFirstMs: MACHINE_RETRY_FIRST_MS, retryMaxMs: MACHINE_RETRY_MAX_MS, noticeEveryMs: MACHINE_NOTICE_EVERY_MS, lately: MACHINE_LATELY,
-  watchMs: MACHINE_WATCH_MS, piece: PIECE, chats: Object.freeze({
+  watchMs: MACHINE_WATCH_MS, pressMs: MACHINE_PRESS_MS, piece: PIECE, chats: Object.freeze({
     pageEntries: CHATS_PAGE_ENTRIES, questionChars: CHATS_QUESTION_CHARS, answerChars: CHATS_ANSWER_CHARS, titleChars: CHATS_TITLE_CHARS, runMs: CHATS_RUN_MS,
   }),
 });
@@ -63,7 +63,8 @@ export const LINE_SAYS = Object.freeze({
   declined: (folder) => `You did not allow ${folder}.`,
   answeredThere: (agent, folder) => `${agent}'s request to read ${folder} was answered on your Profile page.`,
   askEnded: (agent, folder) => `${agent}'s request to read ${folder} ended with no answer: nothing was allowed.`,
-  notTaken: (said) => (said ? `Your answer was not taken: ${said}.` : 'Your answer was not taken. You can answer on your Profile page.'),
+  notTaken: (said) => `Your answer was not taken${said ? `: ${said}` : ''}. You can answer on your Profile page.`,
+  notObeyed: (folder, why) => `Your answer for ${folder} was not obeyed on this computer: ${why}. You can answer on your Profile page.`,
   backgroundHolds: 'This computer stays connected without a window, and that line goes on: what you gave here reaches it at once.',
   backgroundWaits: 'atelier connect runs in a window here: this one takes the line once that one ends.',
   backgroundRuns: 'This computer stays connected without a window, and that line goes on: there is nothing more to start here.',
@@ -293,7 +294,7 @@ export async function holdLine(o) {
     const folderDigestOf = folderDigest(ask.folder);
     const op = kind === 'decline' ? { verb: 'machine-forget', machine, folderDigest: folderDigestOf, ask: id }
       : { verb: 'machine-allow', machine, ask: id, kind, folderDigest: folderDigestOf };
-    const r = await opDone(host, session, op, { machine: o.name, signal: stop.signal });
+    const r = await opDone(host, session, op, { machine: o.name, signal: stop.signal, waitMs: S.pressMs });
     return r.code === 0 ? { ok: true } : { said: r.said };
   }
 
@@ -364,6 +365,7 @@ export async function holdLine(o) {
     if (checked.why) {
       const ask = isObject(args) && typeof args.ask === 'string' ? asks.get(args.ask) : undefined;
       did('refused', ask?.folder ?? null, checked.why);
+      if (ask) notice(null, LINE_SAYS.notObeyed(named(ask.folder), checked.why));
       return { refused: checked.why };
     }
     const { args: a, ask, until } = checked, at = now();

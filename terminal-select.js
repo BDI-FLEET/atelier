@@ -105,7 +105,7 @@ const plainKey = (k) => !k.startsWith(ESC) && k >= ' ' && !BACKSPACE.has(k);
  * drawn apart and on at most TERMINAL_QUOTED_ROWS rows; `outside` says its title holds words from outside too, whose rows
  * past the first are led by the same mark; `whole` asks nothing (null) when its title and its choices cannot all be drawn
  * on the screen. A question's `said(answer)` is the line left in its place once answered, its title and what was chosen
- * unless given. `print` a line, `done` a line marked chosen, `note` a line of what happened. One question is open at a
+ * unless given, marked chosen, or marked only as typed when the answer is `pending` (it counts only once its caller says so). `print` a line, `done` a line marked chosen, `note` a line of what happened. One question is open at a
  * time. A key typed within `settleMs` of a question shown, on the clock `now`, answers nothing.
  */
 export function terminalUi(input, screen, { env = process.env, settleMs = TERMINAL_SETTLE_MS, now = Date.now, interrupted = () => {} } = {}) {
@@ -149,7 +149,7 @@ export function terminalUi(input, screen, { env = process.env, settleMs = TERMIN
     else if (!keys) screen.write(`\n${text}\n${open.prompt}`);
     else { screen.write(`${wipe(open.drawn)}${text}\n`); open.drawn = 0; paint(); }
   }
-  const chosen = (text) => `${tone.chosen(MARKS.chosen)} ${text}`;
+  const chosen = (text) => `${tone.chosen(MARKS.chosen)} ${text}`, typed = (text) => tone.dim(`${MARKS.typed} ${text}`);
 
   /* One question open until `q.key` answers it: its rows from `q.draw`, each key handed to `q.key`, which answers
    * { value } once it is answered; then its rows wiped and `q.said(value)` left in their place. */
@@ -209,8 +209,8 @@ export function terminalUi(input, screen, { env = process.env, settleMs = TERMIN
     screen.write(`${[`${MARKS.ask} ${title}`, ...lines.map((l) => `  ${l}`), ...quoted.map((q) => `${QUOTED}${q}`), ...items, ...(more ? [`  ${more}`] : [])].join('\n')}\n`);
   const numberOf = (typed, most) => { const n = Number(typed); return Number.isInteger(n) && n >= 1 && n <= most ? n - 1 : null; };
 
-  async function one({ title, lines = [], quoted = [], outside = false, whole = false, choices, help: more, said: saidOf }, signal) {
-    const said = (i) => chosen(saidOf ? saidOf(i) : `${title} · ${choices[i]}`);
+  async function one({ title, lines = [], quoted = [], outside = false, whole = false, pending = false, choices, help: more, said: saidOf }, signal) {
+    const said = (i) => (pending ? typed : chosen)(saidOf ? saidOf(i) : `${title} · ${choices[i]}`);
     if (!keys) {
       if (ended || signal?.aborted) return null;
       listed(title, lines, quoted, choices.map((c, i) => `  ${i + 1}. ${c}`), more);

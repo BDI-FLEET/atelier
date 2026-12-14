@@ -101,15 +101,16 @@ export function resolveHost(flagHost, fail, here = () => null) {
 /* One call to the host's API. Answers { status, body, cookies }; a host that
  * cannot be reached answers { status: 0 }. `cookies` is what the host set in
  * its answer, as a call hands it back (`beside`): a host may take the second
- * call of an exchange only beside what it answered the first with. */
-export async function askHost(host, method, route, { body, session, beside } = {}) {
+ * call of an exchange only beside what it answered the first with; `signal` ends
+ * a call before its answer, answered as one that cannot be reached. */
+export async function askHost(host, method, route, { body, session, beside, signal } = {}) {
   const headers = { accept: 'application/json' };
   if (body !== undefined) headers['content-type'] = 'application/json';
   if (session) headers.authorization = `Session ${session}`;
   if (beside) headers.cookie = beside;
   let res;
   try {
-    res = await fetch(host + route, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    res = await fetch(host + route, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal });
   } catch {
     return { status: 0, body: {}, cookies: '' };
   }

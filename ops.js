@@ -31,7 +31,7 @@ import { inSandbox, askSocket } from './sandbox.js';
 import { DEFAULT_REMOTE, NOT_A_MODULE_FOLDER, moduleHere, parseRemote, remoteOf, remoteHostHere } from './repo.js';
 import { readArgs, REMOTE } from './args.js';
 import { outsideLine } from './terminal-select.js';
-import { OP_QUIET_MS, OP_FOLLOW_MS, MACHINE_NAME_CHARS, PIECE, SAID_HOST_CHARS } from './limits.js';
+import { OP_QUIET_MS, OP_FOLLOW_MS, MACHINE_NAME_CHARS, PIECE, SAID_HOST_CHARS, MACHINE_PRESS_MS } from './limits.js';
 
 export { inSandbox };
 
@@ -155,19 +155,25 @@ export async function* opFrames(body) {
   }
 }
 
+/* What a press says when its op did not end within its wait. */
+export const PRESS_UNCONFIRMED = 'your computer did not confirm it in time';
+
 /**
  * One op asked on `session` with nothing going into it, a press of a person's, and its stream read to its end; from a
  * running program, so it never ends the process. `machine` names this machine in the host's record; the computer is
- * the one the host picks for the op. → { code, said }: the op's code and the computer's last line, or 1 and why it did
- * not run; `said` one bounded line (terminal-select.js outsideLine), as it is shown where she is.
+ * the one the host picks for the op. The asking and the stream together wait at most `waitMs` (MACHINE_PRESS_MS unless
+ * given), and no longer than `signal`. → { code, said }: the op's code and the computer's last line, or 1 and why it did
+ * not run or end; `said` one bounded line (terminal-select.js outsideLine), as it is shown where she is.
  */
-export async function opDone(host, session, op, o = {}) {
-  const r = await opRead(host, session, op, o);
-  return { code: r.code, said: outsideLine(r.said, SAID_HOST_CHARS) };
+export async function opDone(host, session, op, { machine, signal, waitMs = MACHINE_PRESS_MS } = {}) {
+  const late = AbortSignal.timeout(waitMs), within = signal ? AbortSignal.any([signal, late]) : late;
+  const r = await opRead(host, session, op, { machine, signal: within });
+  const said = late.aborted && !signal?.aborted ? PRESS_UNCONFIRMED : r.said;
+  return { code: late.aborted && !signal?.aborted ? 1 : r.code, said: outsideLine(said, SAID_HOST_CHARS) };
 }
 
-async function opRead(host, session, op, { machine, signal } = {}) {
-  const asked = await askHost(host, 'POST', '/api/ops', { session, body: { op, machine } });
+async function opRead(host, session, op, { machine, signal }) {
+  const asked = await askHost(host, 'POST', '/api/ops', { session, body: { op, machine }, signal });
   if (asked.status === 0) return { code: 1, said: unreachable(host) };
   if (asked.status !== 201 || typeof asked.body.op !== 'string') return { code: 1, said: sentenceOf(asked, hostAnswered(host, asked.status)) };
   let said = '';

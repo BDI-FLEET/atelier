@@ -200,7 +200,7 @@ if (held) {
   if (!ui) { console.log(`\n  ${LINE_SAYS.backgroundRuns}\n`); process.exit(0); }
   const opened = { verb: 'machine-chats', machine: machineAt(host), on: true };
   const chats = CHATS_SYSTEMS.includes(process.platform)
-    ? { on: () => chatsAt(host, person).on, open: () => opDone(host, entry.session, opened, { machine: line.name, signal: ac.signal }) } : null;
+    ? { on: () => chatsAt(host, person).on, open: () => opDone(host, entry.session, opened, { machine: line.name, signal: ac.signal }), lasts: 'background' } : null;
   const gave = await setupAt(ui, { cwd: process.cwd(), stay: await stayHere(), system: process.platform })(givingAt({ host, person, ctx: { system: process.platform, home }, chats }), ac.signal);
   if (!gave || runningHere()) { if (gave) say(LINE_SAYS.backgroundHolds); process.exit(0); }
   given = true;

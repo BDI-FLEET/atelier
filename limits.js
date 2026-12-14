@@ -210,6 +210,9 @@ export const MACHINE_LOCK_STALE_MS = 10_000;
 /* How long a process waits before it tries again for a connected machine's file another one holds. */
 export const MACHINE_LOCK_TRY_MS = 20;
 
+/* How long a press made where she is (her answer at the terminal or in the dialog, her chats opened at a terminal) waits for its op to end: past it the machine stops waiting and leaves the request to her page. */
+export const MACHINE_PRESS_MS = 60_000;
+
 /* How long atelier connect off waits for the running one to end before it says it did not. */
 export const MACHINE_OFF_WAIT_MS = 10_000;
 

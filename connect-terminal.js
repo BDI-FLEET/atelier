@@ -33,14 +33,15 @@ export const TERMINAL_SAYS = Object.freeze({
   folderGiven: ({ folder, kind }) => `${outsideLine(folder, SAID_PATH_CHARS)} · ${kind === 'once' ? 'allowed once' : 'always allowed'}`,
   chats: 'Let your agent ask your Claude chats on this computer?',
   chatsWhat: 'It could see the list of your Claude chats here and ask a copy of one a question. Your chats stay on this computer, and the copies use your own Claude.',
-  chatsChoices: Object.freeze(['No', 'Yes, until atelier connect ends']),
-  chatsOpen: 'Your Claude chats, until atelier connect ends',
+  chatsChoices: (lasts) => ['No', `Yes, ${CHATS_LAST[lasts]}`],
+  chatsOpen: (lasts) => `Your Claude chats, ${CHATS_LAST[lasts]}`,
   chatsClosed: 'Your Claude chats: closed',
   gives: 'This computer gives your agent:',
   givesNothing: 'Nothing for now. Your agent may still ask you for a folder, here or on your Profile page.',
   request: (agent, folder) => `${agent} asks to read the folder ${folder}`,
   counted: ({ files, bytes, more }) => `${more ? 'more than ' : ''}${files} ${files === 1 ? 'file' : 'files'}, ${sizeWords(bytes)}`,
   answers: Object.freeze(["Don't allow", 'Allow once', 'Always allow this folder']),
+  sent: (request, answer) => `${request} · ${answer}: sent, and it counts once your computer hands it back here`,
   alsoThere: 'You can also answer on your Profile page.',
   stay: 'Keep this computer connected after this window closes and after a restart?',
   stayMac: 'macOS may then ask whether "node" may read your folders: allow it, so your agent can read the folders you give here.',
@@ -52,6 +53,10 @@ export const TERMINAL_SAYS = Object.freeze({
   chatsNotOpened: (said) => `Your Claude chats were not opened: ${said}. You can open them on your Profile page.`,
   notGiven: (folder) => `${folder} was not given: this computer's line is signed in as another person.`,
 });
+
+/* How long her chats opened at a terminal stay open, by the line that keeps them: a window's run, or the background's
+ * line, which outlives the window and ends when this computer is disconnected. */
+const CHATS_LAST = Object.freeze({ window: 'until atelier connect ends', background: 'until this computer is disconnected' });
 
 /* Her three answers to a request, in the order they are offered, as an asker answers them: the portal's three buttons. */
 export const ASKER_ANSWERS = Object.freeze(['no', 'once', 'always']);
@@ -93,10 +98,10 @@ const FOLDERS = {
 
 const CHATS = {
   gives: (g) => !!g.chats?.on(),
-  lines: (g) => (!g.chats ? [] : [g.chats.on() ? TERMINAL_SAYS.chatsOpen : TERMINAL_SAYS.chatsClosed]),
+  lines: (g) => (!g.chats ? [] : [g.chats.on() ? TERMINAL_SAYS.chatsOpen(g.chats.lasts ?? 'window') : TERMINAL_SAYS.chatsClosed]),
   async ask(ui, g, signal) {
     if (!g.chats) return false;
-    const yes = await ui.one({ title: TERMINAL_SAYS.chats, lines: [TERMINAL_SAYS.chatsWhat], choices: TERMINAL_SAYS.chatsChoices }, signal);
+    const yes = await ui.one({ title: TERMINAL_SAYS.chats, lines: [TERMINAL_SAYS.chatsWhat], choices: TERMINAL_SAYS.chatsChoices(g.chats.lasts ?? 'window') }, signal);
     return yes === null ? null : yes === 1;
   },
   async apply(g, open) {
@@ -131,7 +136,8 @@ export const GIVEN_ROWS = Object.freeze([FOLDERS, CHATS, STAY]);
 /**
  * The setup at the terminal, as holdLine's `give(g, signal)`: `g` is what the run gives with, { folders() the folders
  * allowed now, check(path) → { folder } or { refused }, offered(path) the same but for opening it, give(folder),
- * take(folder), chats: { on(), open() } or null } (connect-line.js givingAt). `cwd` is the folder atelier connect was
+ * take(folder), chats: { on(), open(), lasts? } or null } (connect-line.js givingAt), `lasts` 'background' where the
+ * background's line keeps them, else the window's run. `cwd` is the folder atelier connect was
  * started in, offered beside the usual places; `stay` = { on, well, set(want) → { said } or { why } } where this computer
  * can stay connected, else none, `well` whether what is set up would start as it is; `system` the machine's. → true once applied, null when she stopped and nothing changed.
  */
@@ -165,7 +171,8 @@ export const setupAt = (ui, { cwd, stay = null, system = process.platform, rows 
 };
 
 /* Her agent's request asked at the terminal, as connect-line.js's asker: what the machine counted of the folder and the
- * agent's line why, drawn apart as words from outside, then her three answers, Don't allow first. The agent's name and
+ * agent's line why, drawn apart as words from outside, then her three answers, Don't allow first; her answer is left
+ * as sent, and the line says it taken once her word came back and was obeyed (connect-line.js). The agent's name and
  * its why are one bounded line each; a folder that cannot be shown whole, or a question that cannot be drawn whole on
  * the screen, is not asked here. → 'no', 'once', 'always', or null when nothing was picked here. */
 export const terminalAsker = (ui) => ({
@@ -174,8 +181,9 @@ export const terminalAsker = (ui) => ({
     if (!folder) return null;
     const agent = outsideLine(ask.agent, SAID_NAME_CHARS) || '?', why = outsideLine(ask.why, SAID_WHY_CHARS);
     const counted = Number.isInteger(ask.files) ? [TERMINAL_SAYS.counted(ask)] : [];
-    const pick = await ui.one({ title: TERMINAL_SAYS.request(agent, folder), outside: true, whole: true, lines: counted, quoted: why ? [why] : [],
-      choices: TERMINAL_SAYS.answers, help: TERMINAL_SAYS.alsoThere }, signal);
+    const title = TERMINAL_SAYS.request(agent, folder);
+    const pick = await ui.one({ title, outside: true, whole: true, pending: true, lines: counted, quoted: why ? [why] : [],
+      choices: TERMINAL_SAYS.answers, help: TERMINAL_SAYS.alsoThere, said: (i) => TERMINAL_SAYS.sent(title, TERMINAL_SAYS.answers[i]) }, signal);
     return pick === null ? null : ASKER_ANSWERS[pick];
   },
 });

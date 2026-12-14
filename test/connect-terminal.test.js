@@ -400,7 +400,7 @@ test('her Claude chats opened as connect starts are said open in the hello and t
     assert.equal((await l.host.reportWhere((r) => r.chats?.on === true)).chats.on, true)
     assert.ok(Array.isArray((await l.host.send({ chats: {} })).sessions), 'her chats are listed')
     const screen = t.text()
-    for (const words of [`${TERMINAL_SAYS.chats} · Yes, until atelier connect ends`, `✔ ${TERMINAL_SAYS.chatsOpen}`]) assert.ok(screen.includes(words), words)
+    for (const words of [`${TERMINAL_SAYS.chats} · Yes, until atelier connect ends`, `✔ ${TERMINAL_SAYS.chatsOpen('window')}`]) assert.ok(screen.includes(words), words)
   } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
