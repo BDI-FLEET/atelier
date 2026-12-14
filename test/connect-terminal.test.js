@@ -372,6 +372,15 @@ test('a folder typed that no press allows, that is not there, or that names no f
   } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
+test('the setup reads the folders given once for its question, so what she unticks is the folder the row showed, whatever changes in the file meanwhile', async () => {
+  let reads = 0
+  const g = { folders: () => [{ folder: `Documents/read-${++reads}`, kind: 'always' }], offered: () => ({ refused: 'not offered here' }), check: () => ({ refused: 'not typed here' }) }
+  let shown = null
+  const ui = { many: async ({ choices }) => { shown = choices.map((c) => c.label); return choices.map(() => false) }, note: () => {}, done: () => {} }
+  const chosen = await GIVEN_ROWS[0].ask(ui, g, undefined, { cwd: '/' })
+  assert.deepEqual(chosen.take.map((f) => TERMINAL_SAYS.folderGiven({ folder: f, kind: 'always' })), [shown[0]], 'the folder taken back is the one its row showed')
+})
+
 test('a folder typed at the terminal by another name of one given already changes nothing and says it is given already', async () => {
   const w = world()
   process.env.XDG_CONFIG_HOME = w.config

@@ -218,6 +218,22 @@ test('two starts at once cannot both take the line: one holds it and the other e
   } finally { ac.abort(); await Promise.all(both); await host.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
+test('a run that lost the line ends without touching what the run holding it now has: its record, her chats it opened and its folders allowed once stay', async () => {
+  const w = world()
+  const l = await line(w, { key: OURS_PEM })
+  const at = new Date().toISOString()
+  const winner = { token: 'f00d'.repeat(6), door: path.join(w.top, 'no-door.sock'), pid: 1, since: at, connected: true, agent: 'Bayard' }
+  const once = { folder: FOLDER, kind: 'once', at, ask: idOf('9'), until: Date.now() + 3_600_000 }
+  try {
+    changeEntry(l.host.url, (e) => { e.running = winner; e.chats = { on: true, at }; e.allowed = [once] })
+    await l.stop()
+    const kept = keptAt(w, l.host.url)
+    assert.deepEqual(kept.running, winner, 'the record of the run holding the line')
+    assert.deepEqual(kept.chats, { on: true, at }, 'her chats it opened')
+    assert.deepEqual(kept.allowed, [once], 'its folder allowed once')
+  } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
 test('an error nothing caught in the background is written to its log before it ends', { skip: !MACHINE_SYSTEMS.includes(process.platform) }, async () => {
   const w = world(), host = await machineHost({ key: OURS_PEM })
   process.env.XDG_CONFIG_HOME = w.config
