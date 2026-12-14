@@ -6,54 +6,17 @@ import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { PassThrough } from 'node:stream'
-import { fileURLToPath } from 'node:url'
 import { checkWord, folderDigest, WORD_SAYS, NEVER_SAID, MACHINE_SYSTEMS, CHATS_SAYS } from '../machine.js'
 import { askedFolder, reach, look, copyList, pieceOf, FOLDER_SAYS } from '../connect-folders.js'
 import { holdLine, keyConfirmedAt, LINE_SAYS } from '../connect-line.js'
 import { machineHost, orderOf, SESSION, within } from './connect-host.js'
+import { CLI, FIXTURE, PERSON, MACHINE, ASK, FOLDER, AT, CHAT, OURS, OURS_PUBLIC, OURS_PEM, world, line, asked, keptAt } from './connect-world.js'
 import { fakeClaude } from './fake-claude.js'
 
-const HERE = path.dirname(fileURLToPath(import.meta.url))
-const CLI = path.resolve(HERE, '..', 'cli.js')
-const FIXTURE = JSON.parse(fs.readFileSync(path.join(HERE, 'fixtures', 'connect-order.json'), 'utf8'))
-const { person: PERSON, machine: MACHINE, ask: ASK, folder: FOLDER } = FIXTURE
 const FIXTURE_KEY = crypto.createPublicKey(FIXTURE.publicKey)
-const AT = Date.parse(FIXTURE.order.at)
 const MARGIN = 120_000
-const { privateKey: OURS, publicKey: OURS_PUBLIC } = crypto.generateKeyPairSync('ed25519')
-const OURS_PEM = OURS_PUBLIC.export({ type: 'spki', format: 'pem' }).toString()
-
-/* A home folder: Documents/invoices with two invoices, a folder inside, a hidden file, a password store, a link to a
- * file beside and one to a folder outside; Documents/mail a link into Library/Mail; a folder outside the home folder. */
-function world() {
-  const top = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-connect-')))
-  const home = path.join(top, 'home'), inv = path.join(home, 'Documents', 'invoices'), outside = path.join(top, 'outside')
-  for (const d of [path.join(inv, 'sub'), path.join(inv, '.git'), path.join(home, 'Library', 'Mail'), outside, path.join(top, 'config')]) fs.mkdirSync(d, { recursive: true })
-  fs.writeFileSync(path.join(inv, 'a.pdf'), 'aaa')
-  fs.writeFileSync(path.join(inv, 'b.pdf'), 'bbbbb')
-  fs.writeFileSync(path.join(inv, 'sub', 'c.pdf'), 'c')
-  fs.writeFileSync(path.join(inv, '.secret'), 'hidden')
-  fs.writeFileSync(path.join(inv, '.git', 'config'), 'hidden')
-  fs.writeFileSync(path.join(inv, 'Passwords.kdbx'), 'store')
-  fs.writeFileSync(path.join(home, 'Library', 'Mail', 'm.eml'), 'mail')
-  fs.writeFileSync(path.join(outside, 'x.txt'), 'outside')
-  fs.symlinkSync(path.join(inv, 'a.pdf'), path.join(inv, 'link-file'))
-  fs.symlinkSync(outside, path.join(inv, 'link-out'))
-  fs.symlinkSync(path.join(home, 'Library', 'Mail'), path.join(home, 'Documents', 'mail'))
-  fs.symlinkSync(home, path.join(home, 'Documents', 'up'))
-  const root = path.join(top, 'claude-config'), chatDir = path.join(root, 'projects', '-home-code-halden-site'), bin = path.join(top, 'bin')
-  fs.mkdirSync(chatDir, { recursive: true })
-  fs.mkdirSync(bin)
-  const chatFile = path.join(chatDir, `${CHAT}.jsonl`)
-  fs.writeFileSync(chatFile, JSON.stringify({ type: 'user', cwd: path.join(home, 'code', 'halden-site'), message: { role: 'user', content: 'Plan the launch of the Halden site' } }) + '\n')
-  return { top, home, inv, outside, config: path.join(top, 'config'), ctx: { system: 'darwin', home },
-    root, bin, chatFile, plan: path.join(top, 'plan.json'), record: path.join(top, 'record.jsonl'), signals: path.join(top, 'signals.txt') }
-}
-
-const CHAT = '11111111-1111-4111-8111-111111111111'
 const ctxOf = (o = {}) => ({ key: FIXTURE_KEY, person: PERSON, machine: MACHINE, asks: new Map([[ASK, { folder: FOLDER }]]), now: AT + 30_000, marginMs: MARGIN,
   system: 'darwin', home: '/Users/ana', seen: () => false, ...o })
 const allow = (o = {}) => ({ verb: 'machine-allow', machine: MACHINE, ask: ASK, kind: 'once', folderDigest: folderDigest(FOLDER), ...o })
@@ -144,33 +107,6 @@ test('a copy lists only plain files and gives bytes only of a file it listed, an
   } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
-/* One run of the line against a stand-in host, in a home and a config folder of its own; the machine's id the fixture's. */
-async function line(w, { key = FIXTURE.publicKey, settings = {}, clock = { at: AT + 30_000 }, seedMachine = true, expires = '2027-01-11T10:00:00.000Z', signedOut = false, early = false, confirmKey, person = PERSON } = {}) {
-  process.env.XDG_CONFIG_HOME = w.config
-  const host = await machineHost({ key })
-  if (seedMachine) {
-    fs.mkdirSync(path.join(w.config, 'atelier'), { recursive: true })
-    const file = path.join(w.config, 'atelier', 'machine.json')
-    const kept = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {}
-    if (w.lastHost) kept[host.url] = kept[w.lastHost]
-    kept[host.url] = { ...kept[host.url], machine: MACHINE }
-    w.lastHost = host.url
-    fs.writeFileSync(file, JSON.stringify(kept))
-  }
-  if (signedOut) host.signOut()
-  const said = [], ac = new AbortController()
-  const done = holdLine({ host: host.url, session: SESSION, expires, person, name: 'Ana\'s MacBook', system: 'darwin', home: w.home,
-    say: (t) => said.push(t), signal: ac.signal, now: () => clock.at, confirmKey, settings: { retryFirstMs: 10, retryMaxMs: 40, watchMs: 20, ...settings },
-    chats: { root: w.root, env: { PATH: w.bin, FAKE_CLAUDE_PLAN: w.plan } } })
-  if (signedOut || early) return { host, said, done, abort: () => ac.abort() }
-  await host.open()
-  host.join()
-  const joined = await host.send({ joined: { agent: 'Bayard', pageEntries: 50, folderEntries: 1000, chats: CHAT_BOUNDS } })
-  return { host, said, done, joined, clock, stop: async () => { ac.abort(); const r = await done; await host.close(); return r } }
-}
-
-const CHAT_BOUNDS = { pageEntries: 50, questionChars: 2000, answerChars: 4000, titleChars: 120, runMs: 180_000 }
-const asked = (h, folder = FOLDER, id = ASK) => h.send({ ask: { id, folder, why: 'to copy your invoices into the project Halden' } })
 
 test('connected, the machine says once that it is connected and nothing is allowed, tells its computer only its name and system, and opens its line again by itself', async () => {
   const w = world()
@@ -349,7 +285,6 @@ function terminal(lines = [], { end = false, tty = true, screenTty = tty } = {})
 }
 /* Her act asked at `t`, as atelier connect again asks it at its own terminal. */
 const confirmedAt = (t) => (host, signal) => { const asked = keyConfirmedAt(t.input, t.screen)(host, signal); t.type(); return asked }
-const keptAt = (w, url) => JSON.parse(fs.readFileSync(path.join(w.config, 'atelier', 'machine.json'), 'utf8'))[url]
 const nameOf = (url) => new URL(url).host
 
 test('a new key is taken only on the host\'s name typed at a terminal, and another word, an empty line, the end of input, Ctrl-C or no terminal take nothing', async () => {
