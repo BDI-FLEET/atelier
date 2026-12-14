@@ -2,7 +2,8 @@
  * tools. It holds cli.js, every file of ours `atelier login`, `whoami`, `logout` and `connect` with its sub-verbs reach
  * through their imports, followed at each pack so a file a verb comes to import is carried with it, a package.json of its
  * own, the licence, and ws, the one package those files import beside node's own modules, carried inside it under
- * node_modules: a computer installs it by unpacking it, beside a node of its own, with no npm and nothing fetched.
+ * node_modules by a list of its files the pack checks against its folder: a computer installs it by unpacking it, beside
+ * a node of its own, with no npm and nothing fetched.
  *
  * Made from a tree whose dependencies are installed (`node connect-package.js <folder>`, where the image keeps the full
  * package), as CLI_CONNECT_FILE: a gzip tarball under `package/`, as npm packs one, its entries in order and every date
@@ -19,6 +20,11 @@ import { CLI_CONNECT_FILE } from './cli-package.js';
 export const CONNECT_VERBS = Object.freeze(['login', 'whoami', 'logout', 'connect']);
 /** The one package the verbs import beside node's own modules. */
 const CARRIED = 'ws';
+/** Every file of its folder, by its path there, as the package carries it (what node loads of it, its licence, its
+ * package.json) or leaves it out (its readme, what a browser loads): a file on neither list stops the pack. */
+const CARRIED_FILES = Object.freeze(['LICENSE', 'index.js', 'package.json', 'wrapper.mjs', ...['buffer-util', 'constants', 'event-target', 'extension', 'limiter',
+  'permessage-deflate', 'receiver', 'sender', 'stream', 'subprotocol', 'validation', 'websocket-server', 'websocket'].map((f) => `lib/${f}.js`)]);
+const LEFT_OUT = Object.freeze(['README.md', 'browser.js']);
 const ENTRY = 'cli.js';
 const LICENSE = 'LICENSE';
 const TOP = 'package';
@@ -39,10 +45,25 @@ export function connectFiles(root) {
   return [ENTRY, ...seen].sort();
 }
 
-/* Every file under `dir`, by its path from `dir` with forward slashes, sorted. */
-const filesUnder = (dir, at = '') => fs.readdirSync(path.join(dir, at), { withFileTypes: true })
-  .flatMap((e) => e.isDirectory() ? filesUnder(dir, path.posix.join(at, e.name)) : e.isFile() ? [path.posix.join(at, e.name)] : [])
-  .sort();
+/* Every entry under `dir` but its folders, by its path from `dir` with forward slashes: a file as its path, anything else
+ * (a link, a pipe) stopping the pack by its name. */
+const filesUnder = (dir, at = '') => fs.readdirSync(path.join(dir, at), { withFileTypes: true }).flatMap((e) => {
+  const rel = path.posix.join(at, e.name);
+  if (e.isDirectory()) return filesUnder(dir, rel);
+  if (!e.isFile()) throw new Error(`${rel} in ${dir} is not a file, so no connect-only package is made`);
+  return [rel];
+});
+
+/* The files of the carried package's folder `dir` the package takes, its lists checked against the folder: a file on
+ * neither list, or a listed one missing, stops the pack by its name. */
+function carriedFiles(dir) {
+  const there = filesUnder(dir);
+  const unknown = there.filter((f) => !CARRIED_FILES.includes(f) && !LEFT_OUT.includes(f));
+  if (unknown.length) throw new Error(`${unknown.join(', ')} in ${dir} is on no list of the connect-only package, so none is made: name it in CARRIED_FILES or LEFT_OUT`);
+  const missing = CARRIED_FILES.filter((f) => !there.includes(f));
+  if (missing.length) throw new Error(`${missing.join(', ')} is not in ${dir}, so no connect-only package is made`);
+  return [...CARRIED_FILES].sort();
+}
 
 /* The package.json of the package: the tree's name, version, licence and engines, cli.js as `atelier`, ws alone, carried. */
 function manifestOf(own, carriedVersion) {
@@ -82,7 +103,8 @@ function tarball(entries) {
 /**
  * The connect-only package of the tree at `root`, written into `dest` as CLI_CONNECT_FILE (a file beside it first, then
  * moved into its name, so a reader never meets half of one). → its path. A verb's import that is not in the tree, a tree
- * without ws installed, or a ws of another version than the tree's package.json names, makes none and says so.
+ * without ws installed, a ws of another version than the tree's package.json names, or a folder of ws that holds other
+ * files than its lists name, makes none and says so.
  */
 export function packConnect(root, dest) {
   const own = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
@@ -93,7 +115,7 @@ export function packConnect(root, dest) {
     ...connectFiles(root).map((f) => [f, fs.readFileSync(path.join(root, f))]),
     [LICENSE, fs.readFileSync(path.join(root, LICENSE))],
     ['package.json', Buffer.from(`${JSON.stringify(manifestOf(own, carriedVersion), null, 2)}\n`)],
-    ...filesUnder(carriedDir).map((f) => [`node_modules/${CARRIED}/${f}`, fs.readFileSync(path.join(carriedDir, f))]),
+    ...carriedFiles(carriedDir).map((f) => [`node_modules/${CARRIED}/${f}`, fs.readFileSync(path.join(carriedDir, f))]),
   ];
   const file = path.join(dest, CLI_CONNECT_FILE), beside = `${file}.${process.pid}`;
   fs.writeFileSync(beside, tarball(entries));
