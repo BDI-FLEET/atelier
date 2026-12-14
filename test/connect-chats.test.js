@@ -7,7 +7,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { listChats, chatsDoor, runArgs, walled, runCopy, claudeRoot, CHATS_INSTRUCTIONS, DOOR_SAYS } from '../connect-chats.js'
-import { askedFolder } from '../connect-folders.js'
+import { askedFolder, insideOf } from '../connect-folders.js'
+import { touchedBy, OPENS } from './connect-world.js'
 import { fakeClaude } from './fake-claude.js'
 import { AWS_SAMPLE, ANTHROPIC_SAMPLE } from './secret-samples.js'
 import { CHATS_SAYS, SECRET_HIDDEN, NEVER_SAID } from '../machine.js'
@@ -132,6 +133,17 @@ function chatIn(w, id, cwd, title) {
   fs.mkdirSync(dir, { recursive: true })
   fs.writeFileSync(path.join(dir, `${id}.jsonl`), lines([said(cwd, title)]))
 }
+
+test('the list of her chats opens and lists nothing in any chat\'s working folder, given or not: it reads her Claude folder alone', async () => {
+  const w = world()
+  try {
+    for (const d of [['code', 'halden-site'], ['notes'], ['code', 'renamed']]) fs.mkdirSync(path.join(w.home, ...d), { recursive: true })
+    let listed = null
+    const seen = await touchedBy(OPENS, () => { listed = listChats(w.root, w.ctx, { pageEntries: 50, titleChars: CHATS_TITLE_CHARS, within: ['notes'] }) })
+    assert.deepEqual(listed.sessions.map((s) => s.id), [IDS.notes])
+    assert.deepEqual(seen.filter(([, p]) => !insideOf(w.root, p)), [], 'nothing opened or listed outside her Claude folder')
+  } finally { clean(w) }
+})
 
 test('a chat recorded in a folder given by another spelling, through a link, the data volume, another case or Unicode form, is listed by where it really is, and one really outside is not, however spelled', () => {
   const w = world()

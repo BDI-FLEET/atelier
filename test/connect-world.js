@@ -75,3 +75,19 @@ export const asked = (h, folder = FOLDER, id = ASK) => h.send({ ask: { id, folde
 
 /* What machine.json keeps for the host at `url`. */
 export const keptAt = (w, url) => JSON.parse(fs.readFileSync(path.join(w.config, 'atelier', 'machine.json'), 'utf8'))[url]
+
+/* The fs calls that open or list what they name: a folder's names, or a file's bytes. */
+export const OPENS = Object.freeze(['opendirSync', 'readdirSync', 'openSync', 'readFileSync', 'createReadStream'])
+
+/* The paths given to the fs calls named in `calls` while `run(seen)` runs, each [call, path] in `seen` as it comes; the
+ * calls are put back as they were, whatever `run` does. A name with a dot is a call hung on another (realpathSync.native). */
+export async function touchedBy(calls, run) {
+  const seen = [], undo = []
+  for (const call of calls) {
+    const [first, second] = call.split('.'), owner = second ? fs[first] : fs, key = second ?? first, real = owner[key]
+    owner[key] = function (p, ...rest) { seen.push([call, String(p)]); return real.call(this, p, ...rest) }
+    undo.push(() => { owner[key] = real })
+  }
+  try { await run(seen) } finally { for (const put of undo) put() }
+  return seen
+}

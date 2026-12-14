@@ -9,10 +9,10 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { PassThrough } from 'node:stream'
 import { checkWord, folderDigest, neverAllowed, WORD_SAYS, NEVER_SAID, MACHINE_SYSTEMS, CHATS_SAYS } from '../machine.js'
-import { askedFolder, givenFolder, reach, look, copyList, pieceOf, FOLDER_SAYS } from '../connect-folders.js'
+import { askedFolder, givenFolder, reach, look, copyList, pieceOf, insideOf, FOLDER_SAYS } from '../connect-folders.js'
 import { holdLine, keyConfirmedAt, LINE_SAYS } from '../connect-line.js'
 import { machineHost, orderOf, SESSION, within } from './connect-host.js'
-import { CLI, FIXTURE, PERSON, MACHINE, ASK, FOLDER, AT, CHAT, OURS, OURS_PUBLIC, OURS_PEM, world, line, asked, keptAt } from './connect-world.js'
+import { CLI, FIXTURE, PERSON, MACHINE, ASK, FOLDER, AT, CHAT, OURS, OURS_PUBLIC, OURS_PEM, world, line, asked, keptAt, touchedBy, OPENS } from './connect-world.js'
 import { fakeClaude } from './fake-claude.js'
 import { changeEntry, allowIn, allowedNow } from '../connect-state.js'
 
@@ -257,17 +257,33 @@ test('connected, the machine says once that it is connected and nothing is allow
   } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
-test('an ask is counted on the machine and its count goes to the person\'s page alone, while its computer is answered only that it was taken', async () => {
+test('an ask opens, lists and counts nothing of its folder before her answer, so its card on her page carries no count, and its computer is answered only that it was taken', async () => {
   const w = world()
   const l = await line(w)
   try {
-    assert.deepEqual(await asked(l.host), { n: 2, ok: true })
+    let up
+    const opened = (await touchedBy(OPENS, async () => { up = await asked(l.host) })).filter(([, p]) => insideOf(w.inv, p))
+    assert.deepEqual(up, { n: 2, ok: true })
+    assert.deepEqual(opened, [], 'nothing of the folder was opened or listed')
     const card = (await l.host.reportWhere((r) => r.asks.length === 1)).asks[0]
-    assert.deepEqual({ ...card, at: undefined }, { id: ASK, folder: FOLDER, files: 3, bytes: 9, more: false, agent: 'Bayard', why: 'to copy your invoices into the project Halden', at: undefined })
+    assert.deepEqual({ ...card, at: undefined }, { id: ASK, folder: FOLDER, agent: 'Bayard', why: 'to copy your invoices into the project Halden', at: undefined })
     assert.equal(l.said.at(-1), LINE_SAYS.asked('Bayard', FOLDER))
     assert.equal(l.host.ups.some((u) => 'files' in u || 'bytes' in u), false)
     assert.deepEqual(await asked(l.host, 'Library/Mail', `fa-${'1'.repeat(32)}`), { n: 3, refused: NEVER_SAID.apps('Library/Mail') })
   } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('a folder the system keeps closed is still asked, and found closed only once she allowed it, said to her and to her agent in the privacy sentence', async () => {
+  const w = world()
+  const l = await line(w)
+  fs.chmodSync(w.inv, 0o000)
+  try {
+    assert.deepEqual(await asked(l.host), { n: 2, ok: true }, 'her answer is asked before anything of the folder is read')
+    assert.deepEqual(await l.host.send({ word: FIXTURE.order }), { n: 3, ok: true })
+    const why = FOLDER_SAYS.privacy(FOLDER)
+    assert.equal((await l.host.send({ look: FOLDER })).refused, why, 'her agent\'s look')
+    assert.ok(l.said.includes(why), 'and said where she reads what the line does')
+  } finally { fs.chmodSync(w.inv, 0o755); await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
 test('nothing is read before her allowance, a folder allowed once is read until its computer says the ask is over, and never past the machine\'s own limit', async () => {

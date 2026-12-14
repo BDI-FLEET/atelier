@@ -9,15 +9,15 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { folderDigest, NEVER_SAID, MACHINE_SYSTEMS, WORD_SAYS, notAFolder } from '../machine.js'
-import { FOLDER_SAYS, givenFolder, privacyRefused } from '../connect-folders.js'
+import { FOLDER_SAYS, givenFolder, privacyRefused, insideOf } from '../connect-folders.js'
 import { LINE_SAYS, givingAt } from '../connect-line.js'
 import { STAY_SAYS } from '../connect-stay.js'
-import { setupAt, terminalAsker, TERMINAL_SAYS, GIVEN_ROWS } from '../connect-terminal.js'
+import { setupAt, terminalAsker, TERMINAL_SAYS, GIVEN_ROWS, USUAL_PLACES } from '../connect-terminal.js'
 import { dialogWords } from '../connect-dialog.js'
 import { opDone } from '../ops.js'
 import { terminalUi } from '../terminal-select.js'
 import { machineHost, orderOf, SESSION, within } from './connect-host.js'
-import { CLI, PERSON, MACHINE, FOLDER, OURS, OURS_PEM, world, line, asked, keptAt } from './connect-world.js'
+import { CLI, PERSON, MACHINE, FOLDER, OURS, OURS_PEM, world, line, asked, keptAt, touchedBy, OPENS } from './connect-world.js'
 import { fakeTerminal, KEYS } from './terminal-screen.js'
 
 const { up, down, space, enter, ctrlC } = KEYS
@@ -138,6 +138,40 @@ test('an answer typed once her press on the Profile page reached her computer ch
     assert.deepEqual(l.host.lastReport().allowed, [], 'nothing allowed by the answer typed')
     assert.deepEqual(shownAsks(l), [idOf('f')], 'the request still waits on her page for the press her computer took')
   } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('a request asked at the terminal shows the folder, the agent\'s line why and the three answers, and no count of a folder not read before her answer', async () => {
+  const w = world(), t = fakeTerminal()
+  const { run } = atTerminal(w, t, { give: false })
+  const l = await run
+  try {
+    await asked(l.host, FOLDER, idOf('9'))
+    await t.shows(TERMINAL_SAYS.alsoThere)
+    const screen = t.text()
+    for (const words of [TERMINAL_SAYS.request('Bayard', FOLDER), 'to copy your invoices into the project Halden', '❯ Don\'t allow', 'Allow once', 'Always allow this folder'])
+      assert.ok(screen.includes(words), words)
+    assert.doesNotMatch(screen, /\d+ files?,/, 'no count of the folder')
+  } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('the usual places are offered without opening or listing any of them, and a place is opened only once she ticked it', async () => {
+  const w = world(), t = fakeTerminal()
+  process.env.XDG_CONFIG_HOME = w.config
+  for (const d of ['Desktop', 'Downloads']) fs.mkdirSync(path.join(w.home, d))
+  const places = USUAL_PLACES.map((d) => path.join(w.home, d)), inPlaces = ([, p]) => places.some((d) => insideOf(d, p))
+  let before = null
+  try {
+    const ui = terminalUi(t.input, t.screen, { env: {}, settleMs: 0 })
+    const seen = await touchedBy(OPENS, async (now) => {
+      const gave = setupAt(ui, { cwd: w.inv })(givingAt({ host: 'http://127.0.0.1:1', person: PERSON, ctx: w.ctx }))
+      await t.shows(TERMINAL_SAYS.another)
+      before = now.filter(inPlaces)
+      t.press(down, space, enter)
+      assert.equal(await gave, true)
+    })
+    assert.deepEqual(before, [], 'nothing of the places offered was opened or listed before a tick')
+    assert.deepEqual(seen.filter(inPlaces), [['opendirSync', path.join(w.home, 'Desktop')]], 'the place ticked, opened once to be sure it can be read')
+  } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
 /* Her agent's request asked at `t` by the terminal's asker alone, as the line hands it over: → its answer. */
