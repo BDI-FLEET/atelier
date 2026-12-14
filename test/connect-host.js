@@ -3,7 +3,9 @@
 // { closed }), the machine's answers up and its report. The test plays the computer: `join()` joins the line,
 // `send(frame)` writes a frame down it and resolves with the machine's answer, `drop()` ends the line as a host that
 // lost it, `signOut()` closes it as a session revoked and answers 401 from then on, `replace()` closes it as another
-// line of the same sign-in, `reportWhere(pred)` waits for a report.
+// line of the same sign-in, `reportWhere(pred)` waits for a report. It also takes her presses as the portal's ops road
+// does (POST /api/ops, its stream to { done }): `ops` lists each op asked, and `onOp(body)`, which the test sets as the
+// kernel and the computer would answer, says { code, line? }.
 import http from 'node:http'
 import crypto from 'node:crypto'
 import { stampBytes, marksOf } from '../machine.js'
@@ -21,8 +23,9 @@ export const within = (promise, what) => new Promise((ok, no) => {
 })
 
 export async function machineHost({ key }) {
-  const ups = [], reports = [], lines = [], waiting = new Map(), watchers = new Set()
+  const ups = [], reports = [], lines = [], waiting = new Map(), watchers = new Set(), ops = [], opWatchers = new Set()
   let line = null, opened = 0, signedOut = false, onOpen = null
+  const self = {}
   const server = http.createServer(async (req, res) => {
     const chunks = []
     for await (const c of req) chunks.push(c)
@@ -31,6 +34,19 @@ export async function machineHost({ key }) {
     const send = (status, obj) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(obj)) }
     if (signedOut || req.headers.authorization !== `Session ${SESSION}`) return send(401, { refused: 'the session is not valid; sign in again' })
     if (req.method === 'GET' && req.url === '/api/machine/key') return send(200, { key })
+    if (req.method === 'POST' && req.url === '/api/ops') {
+      ops.push(body)
+      for (const w of opWatchers) { opWatchers.delete(w); w(body) }
+      return send(201, { op: `op-${ops.length}` })
+    }
+    const stream = /^\/api\/ops\/op-(\d+)\/stream$/.exec(req.url)
+    if (req.method === 'GET' && stream) {
+      res.writeHead(200, { 'content-type': 'application/x-ndjson' })
+      res.write(JSON.stringify({ started: true }) + '\n')
+      const said = await (self.onOp ?? (() => ({ code: 1, line: 'no computer answers in this test' })))(ops[Number(stream[1]) - 1])
+      if (said.line) res.write(JSON.stringify({ line: said.line }) + '\n')
+      return res.end(JSON.stringify({ done: true, code: said.code }) + '\n')
+    }
     if (req.method === 'POST' && req.url === '/api/machine/line') {
       if (typeof body.machine !== 'string' || !/^mc-[0-9a-f]{32}$/.test(body.machine)) return send(400, { refused: 'a line is { machine, name?, computer? }' })
       line?.end(JSON.stringify({ closed: REPLACED }) + '\n')
@@ -59,9 +75,11 @@ export async function machineHost({ key }) {
   await new Promise((r) => server.listen(0, '127.0.0.1', r))
   let n = 0
   const write = (obj) => line.write(JSON.stringify(obj) + '\n')
-  return {
+  return Object.assign(self, {
     url: `http://127.0.0.1:${server.address().port}`,
-    ups, reports, lines,
+    ups, reports, lines, ops,
+    /* Resolves with the next op asked, or the one asked already when `had` ops were asked before. */
+    nextOp: (had = ops.length) => within(new Promise((r) => { if (ops.length > had) r(ops[had]); else opWatchers.add(r) }), 'an op'),
     opened: () => opened,
     /* Resolves once the line is open (now, or the next time it opens after `after` openings). */
     open: (after = 0) => within(new Promise((r) => { if (line && opened > after) r(); else onOpen = () => { if (opened > after) { onOpen = null; r() } } }), 'the line'),
@@ -84,7 +102,7 @@ export async function machineHost({ key }) {
     /* The first report that `pred` holds true of, among those sent or the next ones. */
     reportWhere: (pred) => new Promise((r) => { const had = reports.find(pred); if (had) r(had); else watchers.add({ pred, r }) }),
     close: () => new Promise((r) => { line?.destroy(); server.closeAllConnections(); server.close(r) }),
-  }
+  })
 }
 
 /* An op's order as the kernel signs one, with `privateKey`: { id, kind: 'op', body, at, stamp }, the body's args `args`. */

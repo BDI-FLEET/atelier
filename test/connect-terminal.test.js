@@ -1,0 +1,338 @@
+// The person at the terminal where atelier connect runs (connect-terminal.js): what this computer gives her agent, said
+// and changed as the run starts, each folder given with the effect of the portal's "Always allow this folder" and her
+// chats switched on before her computer hears the hello; her agent's requests asked there one at a time and answered as
+// her press, the very op the portal's buttons send; and with no terminal nothing asked and nothing read.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import fs from 'node:fs'
+import path from 'node:path'
+import { folderDigest, NEVER_SAID, MACHINE_SYSTEMS, notAFolder } from '../machine.js'
+import { FOLDER_SAYS } from '../connect-folders.js'
+import { LINE_SAYS } from '../connect-line.js'
+import { setupAt, requestsAt, TERMINAL_SAYS } from '../connect-terminal.js'
+import { terminalUi } from '../terminal-select.js'
+import { machineHost, orderOf, SESSION, within } from './connect-host.js'
+import { CLI, PERSON, MACHINE, FOLDER, OURS, OURS_PEM, world, line, asked, keptAt } from './connect-world.js'
+import { fakeTerminal, KEYS } from './terminal-screen.js'
+
+const { down, space, enter, ctrlC } = KEYS
+const idOf = (c) => `fa-${c.repeat(32)}`
+const NAME = 'Ana\'s MacBook'
+
+/* A run held at terminal `t`: the setup when `give`, her agent's requests asked there, what it says printed there. */
+function atTerminal(w, t, { give = true, cwd = w.inv, ...o } = {}) {
+  const hooks = { stop: () => {} }
+  const ui = terminalUi(t.input, t.screen, { env: {}, settleMs: 0, interrupted: () => hooks.stop() })
+  const run = line(w, { key: OURS_PEM, held: { ...(give ? { give: setupAt(ui, { cwd }) } : {}), asks: requestsAt(ui) }, heard: (s) => ui.print(s), ...o })
+  return { run, hooks }
+}
+
+/* The computer and the kernel behind the portal's ops road: a press on a request still waiting is signed as hers and
+ * handed down as her word, answered as the machine answered it; a second press on the same request is refused, as her
+ * computer refuses one no longer waiting. `pressed` holds the requests pressed already. */
+function portalOf(l, pressed = new Set()) {
+  const press = async (op) => {
+    if (pressed.has(op.ask)) return { code: 2, line: 'that request is no longer waiting' }
+    pressed.add(op.ask)
+    const up = await l.host.send({ word: orderOf({ args: op, person: PERSON, privateKey: OURS }) })
+    return up.ok ? { code: 0 } : { code: 1, line: up.refused }
+  }
+  l.host.onOp = (body) => press(body.op)
+  return { pressed, press }
+}
+const allowOp = (id, kind) => ({ verb: 'machine-allow', machine: MACHINE, ask: id, kind, folderDigest: folderDigest(FOLDER) })
+const declineOp = (id) => ({ verb: 'machine-forget', machine: MACHINE, folderDigest: folderDigest(FOLDER), ask: id })
+const shownAsks = (l) => l.host.lastReport().asks.map((a) => a.id)
+const allowedOf = (r) => r.allowed.map((a) => [a.folder, a.kind])
+
+test('a request answered at the terminal goes up as her press of that kind, so Don\'t allow, Allow once and Always allow this folder each have the portal press\'s effect', async () => {
+  const w = world(), t = fakeTerminal()
+  const { run } = atTerminal(w, t, { give: false })
+  const l = await run
+  portalOf(l)
+  try {
+    const answers = [['a', [], declineOp, [], LINE_SAYS.declined(FOLDER)], ['b', [down], (id) => allowOp(id, 'once'), [[FOLDER, 'once']], LINE_SAYS.allowedOnce('Bayard', FOLDER)],
+      ['c', [down, down], (id) => allowOp(id, 'always'), [[FOLDER, 'always']], LINE_SAYS.allowedAlways('Bayard', FOLDER)]]
+    for (const [c, keys, opOf, allowed, said] of answers) {
+      const had = l.host.ops.length
+      assert.equal((await asked(l.host, FOLDER, idOf(c))).ok, true)
+      await t.shows(TERMINAL_SAYS.alsoThere)
+      const screen = t.text()
+      for (const words of [TERMINAL_SAYS.request('Bayard', FOLDER), '3 files, 9 B', 'to copy your invoices into the project Halden', '❯ Don\'t allow', 'Allow once', 'Always allow this folder'])
+        assert.ok(screen.includes(words), words)
+      t.press(...keys, enter)
+      assert.deepEqual(await l.host.nextOp(had), { op: opOf(idOf(c)), machine: NAME }, 'the op the portal\'s button sends, on her own computer')
+      const r = await l.host.reportWhere((x) => !x.asks.some((a) => a.id === idOf(c)) && x.lately[0]?.did === (allowed.length ? 'allowed' : 'declined'))
+      assert.deepEqual(allowedOf(r), allowed)
+      assert.equal(l.said.at(-1), said)
+    }
+    assert.equal(l.said.includes(LINE_SAYS.asked('Bayard', FOLDER)), false, 'at a terminal the question is asked there instead')
+  } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('Enter alone at a request is Don\'t allow, and asked as typed numbers any other answer is asked again, so neither ever allows', async () => {
+  for (const keys of [true, false]) {
+    const w = world(), t = fakeTerminal({ keys })
+    const { run } = atTerminal(w, t, { give: false })
+    const l = await run
+    portalOf(l)
+    try {
+      await asked(l.host, FOLDER, idOf('d'))
+      if (keys) {
+        await t.shows('❯ Don\'t allow')
+        t.press(enter)
+      } else {
+        await t.shows('Type its number')
+        t.press('yes\n')
+        await t.shows('Type its number', 2)
+        t.press('allow\n')
+        await t.shows('Type its number', 3)
+        assert.deepEqual(l.host.ops, [], 'nothing pressed')
+        t.press('\n')
+      }
+      assert.deepEqual((await l.host.nextOp(0)).op, declineOp(idOf('d')))
+      assert.deepEqual(allowedOf(await l.host.reportWhere((r) => r.lately[0]?.did === 'declined')), [])
+    } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+  }
+})
+
+test('her press on the Profile page while the question waits withdraws it with one line, and a key pressed after it sends nothing', async () => {
+  const w = world(), t = fakeTerminal()
+  const { run } = atTerminal(w, t, { give: false })
+  const l = await run
+  const portal = portalOf(l)
+  try {
+    await asked(l.host, FOLDER, idOf('e'))
+    await t.shows(TERMINAL_SAYS.alsoThere)
+    assert.deepEqual(await portal.press(allowOp(idOf('e'), 'once')), { code: 0 })
+    await t.shows(TERMINAL_SAYS.answeredThere('Bayard', FOLDER))
+    assert.equal(t.text().includes(TERMINAL_SAYS.alsoThere), false, 'the question is gone')
+    t.press(down, down, enter)
+    await new Promise((r) => setTimeout(r, 50))
+    assert.deepEqual(l.host.ops, [], 'no press went up')
+    assert.deepEqual(allowedOf(l.host.lastReport()), [[FOLDER, 'once']], 'her press on the page is the answer')
+  } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('an answer typed once her press on the Profile page reached her computer changes nothing and says it was not taken', async () => {
+  const w = world(), t = fakeTerminal()
+  const { run } = atTerminal(w, t, { give: false })
+  const l = await run
+  const portal = portalOf(l)
+  try {
+    await asked(l.host, FOLDER, idOf('f'))
+    await t.shows(TERMINAL_SAYS.alsoThere)
+    portal.pressed.add(idOf('f'))
+    t.press(down, down, enter)
+    await t.shows(TERMINAL_SAYS.notTaken('that request is no longer waiting'))
+    assert.deepEqual(l.host.lastReport().allowed, [], 'nothing allowed by the answer typed')
+    assert.deepEqual(shownAsks(l), [idOf('f')], 'the request still waits on her page for the press her computer took')
+  } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('two requests waiting are asked one at a time, in the order they came', async () => {
+  const w = world(), t = fakeTerminal()
+  fs.mkdirSync(path.join(w.home, 'Documents', 'reports'))
+  const { run } = atTerminal(w, t, { give: false })
+  const l = await run
+  portalOf(l)
+  try {
+    await asked(l.host, FOLDER, idOf('1'))
+    await asked(l.host, 'Documents/reports', idOf('2'))
+    await t.shows(TERMINAL_SAYS.request('Bayard', FOLDER))
+    assert.equal(t.text().includes('Documents/reports'), false, 'the second waits for the first')
+    t.press(enter)
+    await t.shows(TERMINAL_SAYS.request('Bayard', 'Documents/reports'))
+    t.press(down, enter)
+    await l.host.nextOp(1)
+    assert.deepEqual(l.host.ops.map((o) => [o.op.ask, o.op.kind ?? 'decline']), [[idOf('1'), 'decline'], [idOf('2'), 'once']])
+  } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('a request that ends with no answer while it is asked is withdrawn saying nothing was allowed', async () => {
+  const w = world(), t = fakeTerminal()
+  const { run } = atTerminal(w, t, { give: false })
+  const l = await run
+  try {
+    await asked(l.host, FOLDER, idOf('9'))
+    await t.shows(TERMINAL_SAYS.alsoThere)
+    await l.host.send({ over: idOf('9') })
+    await t.shows(TERMINAL_SAYS.ended('Bayard', FOLDER))
+    assert.equal(t.text().includes(TERMINAL_SAYS.alsoThere), false)
+  } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('a folder ticked or typed as connect starts is always allowed as the portal\'s Always allow makes it, with its lately line, and reported so her page shows it', async () => {
+  const w = world(), t = fakeTerminal()
+  const { run } = atTerminal(w, t)
+  const answering = t.answer([
+    [TERMINAL_SAYS.another, space, down, down, space, enter],
+    [TERMINAL_SAYS.typed, 'Documents/invoices/sub', enter],
+    ['✔ Documents/invoices/sub', enter],
+    [TERMINAL_SAYS.chats, enter],
+  ])
+  const l = await run
+  try {
+    await answering
+    const r = await l.host.reportWhere((x) => x.allowed.length === 2)
+    assert.deepEqual(allowedOf(r), [['Documents', 'always'], ['Documents/invoices/sub', 'always']])
+    assert.deepEqual(r.lately.slice(0, 2).map((x) => [x.did, x.folder]), [['allowed', 'Documents/invoices/sub'], ['allowed', 'Documents']])
+    assert.deepEqual(keptAt(w, l.host.url).allowed.map((a) => [a.folder, a.kind, a.ask, a.until]), [['Documents', 'always', undefined, undefined], ['Documents/invoices/sub', 'always', undefined, undefined]])
+    assert.deepEqual((await l.host.send({ look: 'Documents/invoices/sub' })).entries.map((e) => e.name), ['c.pdf'], 'her agent reads it as a folder always allowed')
+    const screen = t.text()
+    for (const words of [TERMINAL_SAYS.heading, TERMINAL_SAYS.gives, '✔ Documents · always allowed', '✔ Documents/invoices/sub · always allowed']) assert.ok(screen.includes(words), words)
+    assert.ok(screen.indexOf(TERMINAL_SAYS.gives) < screen.indexOf('Connected to Bayard'), 'what is given is said before the line is connected')
+  } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('a folder typed that no press allows, that is not there, or that names no folder is refused with its reason, and nothing is given', async () => {
+  const w = world(), t = fakeTerminal()
+  const { run } = atTerminal(w, t)
+  const answering = (async () => {
+    await t.answer([[TERMINAL_SAYS.another, down, down, space, enter]])
+    for (const [typed, why] of [['Library/Mail', NEVER_SAID.apps('Library/Mail')], ['Documents/mail', NEVER_SAID.apps('Documents/mail')], ['~', NEVER_SAID.wide('~')],
+      ['Documents/none', FOLDER_SAYS.notThere('Documents/none')], ['../outside', notAFolder('../outside')]]) {
+      await t.shows(TERMINAL_SAYS.typed)
+      t.press(typed, enter)
+      await t.shows(why)
+    }
+    await t.shows(TERMINAL_SAYS.typed)
+    t.press(enter)
+    await t.answer([[TERMINAL_SAYS.chats, enter]])
+  })()
+  const l = await run
+  try {
+    await answering
+    assert.deepEqual(l.host.lastReport().allowed, [])
+    assert.ok(t.text().includes(TERMINAL_SAYS.givesNothing))
+  } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('a folder typed from the root inside the home folder is kept from the home folder, as her agent names it', async () => {
+  const w = world(), t = fakeTerminal()
+  const { run } = atTerminal(w, t)
+  const answering = t.answer([
+    [TERMINAL_SAYS.another, down, down, space, enter],
+    [TERMINAL_SAYS.typed, path.join(w.home, 'Documents', 'invoices'), enter],
+    ['✔ Documents/invoices', enter],
+    [TERMINAL_SAYS.chats, enter],
+  ])
+  const l = await run
+  try {
+    await answering
+    assert.deepEqual(allowedOf(await l.host.reportWhere((x) => x.allowed.length === 1)), [[FOLDER, 'always']])
+    assert.ok((await l.host.send({ look: FOLDER })).entries)
+  } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('Enter alone at once gives nothing and connects as before, with her Claude chats closed', async () => {
+  const w = world(), t = fakeTerminal()
+  const { run } = atTerminal(w, t)
+  const answering = t.answer([[TERMINAL_SAYS.another, enter], [TERMINAL_SAYS.chats, enter]])
+  const l = await run
+  try {
+    await answering
+    assert.deepEqual(l.joined.hello.on, [])
+    const r = l.host.lastReport()
+    assert.deepEqual([r.allowed, r.chats.on], [[], false])
+    assert.deepEqual(l.said.slice(-1), ['Connected to Bayard. Nothing is allowed yet.'])
+    assert.ok(t.text().includes(TERMINAL_SAYS.givesNothing))
+  } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('her Claude chats opened as connect starts are said open in the hello and the report, which her computer and her page go by', async () => {
+  const w = world(), t = fakeTerminal()
+  const { run } = atTerminal(w, t)
+  const answering = t.answer([[TERMINAL_SAYS.another, enter], [TERMINAL_SAYS.chats, down, enter]])
+  const l = await run
+  try {
+    await answering
+    assert.deepEqual(l.joined.hello.on, ['chats'])
+    assert.equal((await l.host.reportWhere((r) => r.chats?.on === true)).chats.on, true)
+    assert.ok(Array.isArray((await l.host.send({ chats: {} })).sessions), 'her chats are listed')
+    const screen = t.text()
+    for (const words of [TERMINAL_SAYS.chatsWhat, 'No', 'Yes, until atelier connect ends', `✔ ${TERMINAL_SAYS.chatsOpen}`]) assert.ok(screen.includes(words), words)
+  } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('a second run shows what is given in a few lines and one question, and Enter alone keeps it without asking anything more', async () => {
+  const w = world()
+  const first = fakeTerminal(), one = atTerminal(w, first)
+  const firstAnswers = first.answer([[TERMINAL_SAYS.another, down, space, enter], [TERMINAL_SAYS.chats, enter]])
+  const l = await one.run
+  await firstAnswers
+  await l.stop()
+  const t = fakeTerminal(), two = atTerminal(w, t)
+  const answering = t.answer([[TERMINAL_SAYS.keep, enter]])
+  const again = await two.run
+  try {
+    await answering
+    const screen = t.text()
+    assert.ok(screen.includes('Documents/invoices · always allowed'))
+    assert.equal(screen.includes(TERMINAL_SAYS.folders), false, 'no list to tick')
+    assert.equal(screen.includes(TERMINAL_SAYS.chats), false, 'no question for her chats')
+    assert.deepEqual(allowedOf(again.host.lastReport()), [[FOLDER, 'always']])
+  } finally { await again.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('unticking a folder given before takes it back as the portal\'s Remove does, with its lately line', async () => {
+  const w = world()
+  const first = fakeTerminal(), one = atTerminal(w, first)
+  const firstAnswers = first.answer([[TERMINAL_SAYS.another, down, space, enter], [TERMINAL_SAYS.chats, enter]])
+  const l = await one.run
+  await firstAnswers
+  await l.stop()
+  const t = fakeTerminal(), two = atTerminal(w, t)
+  const answering = t.answer([[TERMINAL_SAYS.keep, down, enter], ['◉ Documents/invoices', space, enter], [TERMINAL_SAYS.chats, enter]])
+  const again = await two.run
+  try {
+    await answering
+    const r = await again.host.reportWhere((x) => x.allowed.length === 0)
+    assert.deepEqual([r.lately[0].did, r.lately[0].folder], ['removed', FOLDER])
+    assert.equal((await again.host.send({ look: FOLDER })).refused, FOLDER_SAYS.notAllowed(FOLDER))
+  } finally { await again.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('Ctrl-C during the setup gives nothing of what was chosen, ends the run, and gives the terminal back', async () => {
+  const w = world(), t = fakeTerminal()
+  const { run, hooks } = atTerminal(w, t, { early: true })
+  const l = await run
+  hooks.stop = l.abort
+  try {
+    await t.answer([[TERMINAL_SAYS.another, space, enter], [TERMINAL_SAYS.chats, ctrlC]])
+    assert.deepEqual(await within(l.done, 'the end of the run'), { code: 0 })
+    assert.equal(l.host.opened(), 0, 'no line was opened')
+    assert.deepEqual(keptAt(w, l.host.url).allowed, [], 'the folder ticked before Ctrl-C is not given')
+    assert.equal(t.raw, false)
+  } finally { l.abort(); await l.done; await l.host.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('atelier connect with no terminal asks nothing as it starts or at a request, reads nothing typed, and points to the Profile page', { skip: !MACHINE_SYSTEMS.includes(process.platform) }, async () => {
+  const w = world()
+  const host = await machineHost({ key: OURS_PEM })
+  const env = { ...process.env, XDG_CONFIG_HOME: w.config, ATELIER_HOST: '', CLAUDE_CONFIG_DIR: w.root, PATH: w.bin, HOME: w.home }
+  fs.mkdirSync(path.join(w.config, 'atelier'), { recursive: true })
+  fs.writeFileSync(path.join(w.config, 'atelier', 'credentials'), JSON.stringify({ [host.url]: { session: SESSION, expires: '2027-01-11T10:00:00.000Z', person: { id: PERSON, name: 'Ana' } } }), { mode: 0o600 })
+  const run = spawn(process.execPath, [CLI, 'connect', '--host', host.url], { env, stdio: ['pipe', 'pipe', 'pipe'] })
+  let out = ''
+  run.stdout.on('data', (d) => { out += d })
+  run.stdin.write(`${space}${down}${space}${enter}Documents\n${down}${enter}2\n3\nyes\n`)
+  const ended = new Promise((r) => run.on('exit', (code) => r(code)))
+  try {
+    await host.open()
+    host.join()
+    await host.send({ joined: { agent: 'Bayard', pageEntries: 50, folderEntries: 1000 } })
+    assert.deepEqual(await host.send({ ask: { id: idOf('7'), folder: FOLDER, why: 'to copy your invoices into the project Halden' } }), { n: 2, ok: true })
+    for (let i = 0; !out.includes('asks to read') && i < 250; i++) await new Promise((r) => setTimeout(r, 20))
+    assert.match(out, new RegExp(LINE_SAYS.asked('Bayard', FOLDER).replace(/[.]/g, '\\.')))
+    assert.deepEqual(host.ops, [], 'nothing answered')
+    assert.deepEqual(host.lastReport().allowed, [], 'nothing given')
+    assert.equal(out.includes(TERMINAL_SAYS.heading), false, 'no setup')
+  } finally {
+    if (run.exitCode === null) run.kill()
+    await ended
+    await host.close()
+    fs.rmSync(w.top, { recursive: true, force: true })
+  }
+})
