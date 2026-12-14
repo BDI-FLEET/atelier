@@ -21,7 +21,10 @@
  * press on "Always allow this folder" allows it, and her chats opened there are said open in the hello her computer goes
  * by. An ask is asked where she is, by an asker (the terminal's, or the system's own dialog in the background,
  * connect-dialog.js), one at a time in the order they came; her answer goes up as her press, the op the portal's buttons
- * send (opDone), so the kernel signs it and her computer hands it down as her word, checked here as any other.
+ * send (opDone), so the kernel signs it and her computer hands it down as her word, checked here as any other. That her
+ * press did not count is said to her once, whether its op fails or her word is refused here, before or after the op
+ * ended; a refused word is said so only when it is the very press she made here, so no word of the computer's speaks for
+ * a press she did not make.
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -134,6 +137,8 @@ export const keyConfirmedAt = (input, screen) => async (host, signal) => {
 
 /* Her answers where she is, as the presses they are: Don't allow closes the request, the two others allow it so. */
 const PRESS_OF = Object.freeze({ no: 'decline', once: 'once', always: 'always' });
+/* Whether a word's op is the press `op` she made here: the same verb, machine, request, kind and folder. */
+const samePress = (op, args) => ['verb', 'machine', 'ask', 'kind', 'folderDigest'].every((k) => op[k] === args[k]);
 
 /**
  * What a setup at a terminal gives with, on the file every run reads (connect-state.js), so a running line obeys it at
@@ -194,6 +199,8 @@ export async function holdLine(o) {
 
   let key = null, agent = null, sizes = { pageEntries: S.pageEntries, folderEntries: S.folderEntries }, chatSizes = { ...S.chats }, saidConnected = false;
   const asks = new Map(), askTimes = [], copies = new Map(), noticed = new Map(), timers = new Set();
+  /* Her presses made here, by the ask's id: { op, folder, said }, `said` once one sentence told her it did not count. */
+  const pressedHere = new Map();
   let toldPast = 0;
 
   const later = (ms, fn) => { const t = setTimeout(() => { timers.delete(t); fn(); }, ms); timers.add(t); };
@@ -289,8 +296,8 @@ export async function holdLine(o) {
     const kind = PRESS_OF[answer];
     if (kind && asks.has(id) && !stop.signal.aborted) {
       asking.pressing = true;
-      const sent = await pressed(id, kind);
-      if (!sent.ok) o.say(LINE_SAYS.notTaken(sent.said));
+      const sent = await pressed(id, kind), mark = pressedHere.get(id);
+      if (!sent.ok && !mark?.said) { if (mark) mark.said = true; o.say(LINE_SAYS.notTaken(sent.said)); }
     } else if (asks.has(id) && !stop.signal.aborted) notice(null, LINE_SAYS.asked(by, named(folder)));
     asking = null;
     void askNext();
@@ -303,6 +310,7 @@ export async function holdLine(o) {
     const folderDigestOf = folderDigest(ask.folder);
     const op = kind === 'decline' ? { verb: 'machine-forget', machine, folderDigest: folderDigestOf, ask: id }
       : { verb: 'machine-allow', machine, ask: id, kind, folderDigest: folderDigestOf };
+    pressedHere.set(id, { op, folder: ask.folder, said: false });
     const r = await opDone(host, session, op, { machine: o.name, signal: stop.signal, waitMs: S.pressMs });
     return r.code === 0 ? { ok: true } : { said: r.said };
   }
@@ -362,6 +370,7 @@ export async function holdLine(o) {
     if (args?.verb === 'machine-forget') {
       if (args.machine !== machine) return { refused: WORD_SAYS.otherMachine };
       const declined = typeof args.ask === 'string' ? dropAsk(args.ask, 'pressed') : undefined;
+      if (typeof args.ask === 'string') pressedHere.delete(args.ask);
       if (declined) { did('declined', declined.folder); notice(null, LINE_SAYS.declined(named(declined.folder))); }
       const gone = closes((e) => allowedOut(e, (x) => folderDigest(x.folder) === args.folderDigest, ctx));
       for (const x of gone) { did('removed', x.folder); notice(null, LINE_SAYS.removed(named(x.folder))); }
@@ -372,9 +381,9 @@ export async function holdLine(o) {
       seen: (id) => (readState()[host]?.seen?.[id] ?? 0) > now(),
     });
     if (checked.why) {
-      const ask = isObject(args) && typeof args.ask === 'string' ? asks.get(args.ask) : undefined;
-      did('refused', ask?.folder ?? null, checked.why);
-      if (ask && asking?.id === ask.id && asking.pressing) notice(null, LINE_SAYS.notObeyed(named(ask.folder), checked.why));
+      const id = isObject(args) && typeof args.ask === 'string' ? args.ask : null, mark = id === null ? undefined : pressedHere.get(id);
+      did('refused', asks.get(id)?.folder ?? mark?.folder ?? null, checked.why);
+      if (mark && !mark.said && samePress(mark.op, args)) { mark.said = true; notice(null, LINE_SAYS.notObeyed(named(mark.folder), checked.why)); }
       return { refused: checked.why };
     }
     const { args: a, ask, until } = checked, at = now();
@@ -384,6 +393,7 @@ export async function holdLine(o) {
       allowIn(e, { folder: ask.folder, kind: a.kind, at: iso(at), ...(a.kind === 'once' ? { ask: ask.id, until: at + S.onceMs } : {}) }, ctx);
     });
     if (allowedHere === OTHER_PERSON) { did('refused', ask.folder, WORD_SAYS.otherPerson); return { refused: WORD_SAYS.otherPerson }; }
+    pressedHere.delete(ask.id);
     dropAsk(ask.id, 'pressed');
     did('allowed', ask.folder);
     notice(null, (a.kind === 'once' ? LINE_SAYS.allowedOnce : LINE_SAYS.allowedAlways)(agent ?? ask.agent, named(ask.folder)));
