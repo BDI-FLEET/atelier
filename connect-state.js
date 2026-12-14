@@ -10,7 +10,8 @@
  * `machine` is made once at random and kept; `key` is the kernel's public key the host gave this sign-in (`keyFor`);
  * `allowed` are the folders she allowed: always until removed, once until `until` or until its computer says the ask
  * is over, never past the run that obeyed it. `chats` is her switch for her Claude chats: on only once she switched it
- * on and the line checked it, for the person signed in, never past the run that obeyed it; `at` when it last changed.
+ * on and the line checked it, or she opened them at the terminal as the run started, for the person signed in, never
+ * past the run that obeyed it; `at` when it last changed.
  * machine.json is written whole through a temp file renamed into place, under a lock every writer takes, so a folder
  * forgotten or her chats closed in one terminal is never lost to a write in another.
  */

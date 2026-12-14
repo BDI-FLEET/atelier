@@ -66,15 +66,16 @@ export function askedFolder(asked, ctx) {
 
 /**
  * A folder she gives at a terminal on this machine, as she typed it: named from the home folder when it lies inside it,
- * as her agent names it, then checked as an ask's folder is (askedFolder) and opened once to be sure it can be read.
+ * as her agent names it, then checked as an ask's folder is (askedFolder) and, unless `open` is false, opened once to be
+ * sure it can be read; a folder only offered is not opened, so nothing asks the system for it before she picks it.
  * `ctx` = { system, home }. → { folder, real } or { refused }.
  */
-export function givenFolder(typed, ctx) {
+export function givenFolder(typed, ctx, { open = true } = {}) {
   const form = folderPath(typed), home = folderPath(ctx.home);
   if (form === null) return { refused: notAFolder(String(typed)) };
   const named = home && form === home ? '~' : home && form.startsWith(`${home}/`) ? form.slice(home.length + 1) : form;
   const f = askedFolder(named, ctx);
-  if (f.refused) return f;
+  if (f.refused || !open) return f;
   try { fs.opendirSync(f.real).closeSync(); } catch { return { refused: FOLDER_SAYS.unreadable(f.folder) }; }
   return f;
 }

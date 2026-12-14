@@ -230,6 +230,7 @@ export async function holdLine(o) {
   const giving = {
     folders: () => allowed(),
     check: (path) => givenFolder(path, ctx),
+    offered: (path) => givenFolder(path, ctx, { open: false }),
     give: (folder) => { changeEntry(host, (e) => allowIn(e, { folder, kind: 'always', at: iso(now()) })); did('allowed', folder); },
     take: (folder) => { for (const x of changeEntry(host, (e) => allowedOut(e, (a) => a.folder === folder))) did('removed', x.folder); },
     chats: door ? { on: () => chatsOpen(), open: () => { changeEntry(host, (e) => chatsOpened(e, iso(now()))); did('chats-on', null); } } : null,

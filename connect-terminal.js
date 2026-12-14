@@ -52,14 +52,19 @@ const FOLDERS = {
   async ask(ui, g, signal, { cwd }) {
     const allowed = g.folders().map((a) => a.folder), offered = [];
     for (const place of [...USUAL_PLACES, cwd]) {
-      const f = g.check(place);
+      const f = g.offered(place);
       if (!f.refused && !allowed.includes(f.folder) && !offered.includes(f.folder)) offered.push(f.folder);
     }
     const choices = [...g.folders().map((a) => ({ label: TERMINAL_SAYS.folderGiven(a), ticked: true })), ...offered.map((label) => ({ label, ticked: false }))];
     const ticks = await ui.many({ title: TERMINAL_SAYS.folders, choices: [...choices, { label: TERMINAL_SAYS.another, ticked: false }],
       said: (t) => [TERMINAL_SAYS.folders, choices.filter((_, i) => t[i]).map((c) => c.label).join(', ')].filter(Boolean).join(' · ') }, signal);
     if (ticks === null) return null;
-    const add = offered.filter((_, i) => ticks[allowed.length + i]);
+    const add = [];
+    for (const place of offered.filter((_, i) => ticks[allowed.length + i])) {
+      const f = g.check(place);
+      if (f.refused) ui.note(`${f.refused}.`);
+      else add.push(f.folder);
+    }
     if (ticks.at(-1)) {
       for (;;) {
         const typed = await ui.line({ title: TERMINAL_SAYS.typed }, signal);
@@ -94,7 +99,8 @@ export const GIVEN_ROWS = Object.freeze([FOLDERS, CHATS]);
 
 /**
  * The setup at the terminal, as holdLine's `give(g, signal)`: `g` is what the run gives with, { folders() the folders
- * allowed now, check(path) → { folder } or { refused }, give(folder), take(folder), chats: { on(), open() } or null }.
+ * allowed now, check(path) → { folder } or { refused }, offered(path) the same but for opening it, give(folder),
+ * take(folder), chats: { on(), open() } or null }.
  * `cwd` is the folder atelier connect was started in, offered beside the usual places. → true once applied, null when
  * she stopped and nothing changed.
  */

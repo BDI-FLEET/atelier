@@ -36,7 +36,7 @@ import { MACHINE_STATUS_LINES, MACHINE_OFF_WAIT_MS, MACHINE_WATCH_MS } from './l
 const SUBS = ['again', 'status', 'off', 'forget', 'chats'];
 const SPEC = {
   usage: 'atelier connect [again] [--host <url>]\n       atelier connect status | off [--host <url>]\n       atelier connect forget <folder> [--host <url>]\n       atelier connect chats off [--host <url>]',
-  words: [['<folder>', 'as it is shown, from your home folder: Documents/invoices'], ['off', 'chats: your Claude chats here closed to your agent; only your switch on your Profile page opens them']],
+  words: [['<folder>', 'as it is shown, from your home folder: Documents/invoices'], ['off', 'chats: your Claude chats here closed to your agent; your switch on your Profile page opens them, or your answer as atelier connect starts at a terminal']],
   options: [HOST],
 };
 const fail = failer('connect');
@@ -68,7 +68,7 @@ if (sub === 'forget') {
 }
 
 if (sub === 'chats') {
-  if (words[0] !== 'off') fail(`chats takes off: only your switch on your Profile page opens them\n\n${helpOf(SPEC)}`);
+  if (words[0] !== 'off') fail(`chats takes off: your switch on your Profile page opens them, or your answer as atelier connect starts at a terminal\n\n${helpOf(SPEC)}`);
   const at = new Date().toISOString();
   const was = changeEntry(host, (e) => chatsClosed(e, at));
   if (was) logLine(host, 'chats-off', null, at);
@@ -86,7 +86,7 @@ if (sub === 'status') {
   for (const a of allowed) lines.push(`  ${a.folder} · ${a.kind === 'always' ? `always allowed, since ${localTime(a.at)}` : `allowed once, until ${localTime(a.until)}`}`);
   const chats = chatsAt(host, e.person);
   lines.push(chats.on ? `Your Claude chats: open, since ${localTime(chats.at)}. atelier connect chats off closes them.`
-    : 'Your Claude chats: closed. You open them on your Profile page, under Connected devices.');
+    : 'Your Claude chats: closed. You open them on your Profile page, under Connected devices, or as atelier connect starts at a terminal.');
   const done = lately(host, MACHINE_STATUS_LINES);
   if (done.length) lines.push('Lately:', ...done.map((d) => `  ${localTime(d.at)} · ${d.did}${d.folder === undefined ? '' : ` · ${d.folder}`}`));
   console.log(`\n  ${lines.join('\n  ')}\n`);

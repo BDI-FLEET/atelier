@@ -429,7 +429,7 @@ test('atelier connect holds the line as the person signed in, atelier connect st
     for (let i = 0; !/Connected to Bayard/.test(status()) && i < 50; i++) await new Promise((r) => setTimeout(r, 20))
     assert.match(status(), /Connected to Bayard · since/)
     assert.match(status(), /Nothing is allowed\./)
-    assert.match(status(), /Your Claude chats: closed\. You open them on your Profile page, under Connected devices\./)
+    assert.match(status(), /Your Claude chats: closed\. You open them on your Profile page, under Connected devices, or as atelier connect starts at a terminal\./)
     const off = spawnSync(process.execPath, [CLI, 'connect', 'off', '--host', host.url], { env, encoding: 'utf8' })
     assert.equal(off.status, 0, off.stderr)
     assert.match(off.stdout, /Disconnected: nothing of this machine can be read now\./)
