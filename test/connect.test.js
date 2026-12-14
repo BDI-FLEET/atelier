@@ -344,6 +344,25 @@ test('a copy over the line is refused before her allowance, gives only files it 
   } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
+test('a copy\'s list made across the wait of its hashes is refused when its folder was taken back meanwhile, so no name or hash of it leaves', async () => {
+  const w = world()
+  const always = orderOf({ args: allow({ kind: 'always' }), person: PERSON, privateKey: OURS, at: FIXTURE.order.at })
+  const l = await line(w, { key: OURS_PEM })
+  try {
+    await asked(l.host)
+    assert.equal((await l.host.send({ word: always })).ok, true)
+    const big = path.join(w.inv, 'big.bin')
+    fs.writeFileSync(big, '')
+    fs.truncateSync(big, 512 * 1024 * 1024)
+    const listing = l.host.send({ copy: FOLDER, list: true })
+    const forget = orderOf({ args: { verb: 'machine-forget', machine: MACHINE, folderDigest: folderDigest(FOLDER) }, person: PERSON, privateKey: OURS })
+    assert.equal((await l.host.send({ word: forget })).ok, true, 'taken back while its files are hashed')
+    const r = await listing
+    assert.equal(r.files, undefined, 'no name or hash leaves')
+    assert.equal(r.refused, FOLDER_SAYS.notAllowed(FOLDER))
+  } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
 test('a line the host refuses for a session that ended stops by itself before anything was said, with the kernel\'s key kept', async () => {
   const w = world()
   const first = await line(w)
