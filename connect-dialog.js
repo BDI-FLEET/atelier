@@ -162,7 +162,7 @@ export function dialogWords({ agent, folder, why } = {}, settings = {}) {
  * `sessionChars` in all. */
 export function sessionWords({ agent, name, project, question } = {}, settings = {}) {
   const S = { ...DIALOG_SETTINGS, ...settings };
-  const by = outsideLine(agent, S.nameChars), who = outsideLine(name, S.nameChars), place = wholeLine(project, S.folderChars), lines = linesWhole(question);
+  const by = outsideLine(agent, S.nameChars), who = wholeLine(name, S.folderChars), place = wholeLine(project, S.folderChars), lines = linesWhole(question);
   if (!by || !who || !place || !lines) return null;
   const text = DIALOG_SAYS.session(by, who, place, lines.join('\n'));
   return text.length > S.sessionChars ? null : { title: DIALOG_SAYS.title, text, no: DOOR_HERS.pressButtons[0], send: DOOR_HERS.pressButtons[1] };

@@ -327,12 +327,14 @@ export function sessionsDoor(o) {
       } finally { if (!taken) o.gate.free(); }
     },
 
+    /* What came of a question, to a wait on the line it was asked on; an answer only while the door is on and the
+     * session's folder still allowed, else dropped with the contract's refusal. */
     async wait(id, line) {
       const q = typeof id === 'string' ? questions.get(id) : undefined;
       if (!q) return { refused: DOOR_SAYS.notHeld };
       if (!q.over) await new Promise((done) => q.waiters.push(done));
       if (line !== o.line() || questions.get(id) !== q || !q.over) return UNANSWERED;
-      const refused = !o.on() ? DOOR_SAYS.off : !stillGiven(q.place) ? DOOR_SAYS.notListed : null;
+      const refused = q.over.outcome !== 'answered' ? null : !o.on() ? DOOR_SAYS.off : !stillGiven(q.place) ? DOOR_SAYS.notListed : null;
       if (refused) { clearTimeout(q.timer); questions.delete(id); return { refused }; }
       return { doorOver: q.over };
     },

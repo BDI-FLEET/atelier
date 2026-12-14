@@ -227,10 +227,11 @@ export const terminalAsker = (ui) => ({
   },
   /* Her press on a question of her agent to one of her running sessions: the agent, the session's name and project, the
    * question whole, each of its lines drawn apart as words from outside, what sending means, then Don't send first. A
-   * question of a line that is not one plain line, or that cannot be drawn whole on the screen, is not asked here.
+   * name or project that cannot be shown whole on one line, a question of a line that is not one plain line, or one that
+   * cannot be drawn whole on the screen, is not asked here.
    * → 'no', 'send', or null when nothing was picked here. */
   async session(ask, signal) {
-    const agent = outsideLine(ask.agent, SAID_NAME_CHARS) || '?', name = outsideLine(ask.name, SAID_NAME_CHARS), project = wholeLine(ask.project, SAID_PATH_CHARS);
+    const agent = outsideLine(ask.agent, SAID_NAME_CHARS) || '?', name = wholeLine(ask.name, SAID_PATH_CHARS), project = wholeLine(ask.project, SAID_PATH_CHARS);
     const lines = linesWhole(ask.question);
     if (!name || !project || !lines) return null;
     const buttons = DOOR_HERS.pressButtons;
