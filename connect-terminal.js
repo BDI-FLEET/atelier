@@ -46,7 +46,7 @@ export const TERMINAL_SAYS = Object.freeze({
   sent: (request, answer) => `${request} · ${answer}: sent, and it counts once your computer hands it back here`,
   alsoThere: 'You can also answer on your Profile page.',
   stay: 'Keep this computer connected after this window closes and after a restart?',
-  stayMac: 'macOS may then ask whether "node" may read your folders: allow it, so your agent can read the folders you give here.',
+  stayMac: 'macOS may then ask whether "node" may access a folder in Documents, Desktop or Downloads, the first time one is read: node is atelier\'s own program, so allow it.',
   stayOffChoices: Object.freeze(['No', 'Yes, keep it connected']),
   stayOnChoices: Object.freeze(['Yes, keep it connected', 'No, only while atelier connect runs in a window']),
   stays: 'This computer stays connected after this window closes and after a restart',
