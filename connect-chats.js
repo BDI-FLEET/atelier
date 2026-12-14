@@ -3,7 +3,8 @@
  * Two things, nothing else. The list: plain code over Claude Code's own folder (CLAUDE_CONFIG_DIR, else `.claude` in the
  * home folder), `projects/<folder>/<id>.jsonl`, each chat's working folder, a title or her first words, when it last
  * changed and its size, read from the start and the end of its file and never handed out as a transcript; only a chat
- * whose working folder is, or is inside, a folder allowed now, the one list a question is asked from too. This reader
+ * whose working folder is, or is inside, a folder allowed now, both read where they really are on the disk
+ * (connect-folders.js placeOnDisk), the one list a question is asked from too. This reader
  * has its own root: the gate of every folder read (connect-folders.js) stays as it is, and a folder ask for `.claude` is
  * still refused. And a question: asked of a one-time copy of one chat listed now, `claude -p --resume <id>
  * --fork-session`, never of the chat itself; with no tool, no MCP server and no prompt; from an empty folder of the
@@ -18,7 +19,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { CLAUDE_DIR } from './agent-folder.js';
 import { CHAT_SESSION_ID, CHATS_SAYS, folderPath, neverAllowed, hideSecrets, shown } from './machine.js';
-import { diskPath } from './connect-folders.js';
+import { diskPath, insideOf, placeOnDisk } from './connect-folders.js';
 import {
   CHATS_FILES, CHATS_HEAD_BYTES, CHATS_TAIL_BYTES, CHATS_RUN_MS, CHATS_STOP_GRACE_MS, CHATS_MAX_TURNS, CHATS_OUTPUT_BYTES,
   CHATS_VERSION_MS, CLAUDE_VERSION_FLOOR, CHATS_ASKS_PER_HOUR, MACHINE_ASKS_WINDOW_MS, CHATS_NO_SESSION_PERSISTENCE, MACHINE_SAID_CHARS, CHATS_CHAT_BYTES,
@@ -146,26 +147,15 @@ function leftOut(project, ctx) {
   return why === 'hidden' || why === 'apps';
 }
 
-/* The places on this disk of the folders allowed now (`within`, each in its one form): each where its form names it, and
- * where its links lead. */
-function givenPlaces(within, home) {
-  const places = new Set();
-  for (const folder of within) {
-    const at = diskPath(folder, home);
-    places.add(at);
-    try { places.add(fs.realpathSync(at)); } catch {}
-  }
-  return [...places];
-}
-/* Whether a working folder is one of `places` or inside one, name by name, each name's case as written (a disk that folds
- * case may hold a chat whose folder is written in another case than the folder given). */
-const inPlaces = (cwd, places) => places.some((p) => cwd === p || cwd.startsWith(p.endsWith(path.sep) ? p : p + path.sep));
+/* Where on this disk the folders allowed now are (`within`, each in its one form), each as placeOnDisk reads it. */
+const givenPlaces = (within, ctx) => within.map((folder) => placeOnDisk(diskPath(folder, ctx.home), ctx.system)).filter((p) => p !== null);
 
 /* Every chat listed now whose working folder is in a folder allowed (`within`), newest first, at most `S.files` read:
  * { id, project, title (as written), at, bytes }. A file read once is kept in `cache` while it is unchanged. */
 function chatsOf(root, ctx, S, cache, within) {
-  const places = givenPlaces(within, ctx.home);
+  const places = givenPlaces(within, ctx);
   if (!places.length) return [];
+  const home = placeOnDisk(ctx.home, ctx.system) ?? ctx.home;
   const projects = path.join(root, PROJECTS), found = [], ids = new Set();
   for (const dir of foldersIn(projects)) {
     for (const name of filesIn(path.join(projects, dir))) {
@@ -184,8 +174,9 @@ function chatsOf(root, ctx, S, cache, within) {
       try { chat = chatOf(file, st, S); } catch { chat = null; }
       cache?.set(file, { key, chat });
     }
-    if (!chat || ids.has(id) || !inPlaces(chat.cwd, places)) continue;
-    const project = projectOf(chat.cwd, ctx.home);
+    const place = chat && !ids.has(id) ? placeOnDisk(chat.cwd, ctx.system) : null;
+    if (place === null || !places.some((p) => insideOf(p, place))) continue;
+    const project = projectOf(place, home);
     if (project === null || leftOut(project, ctx)) continue;
     ids.add(id);
     listed.push({ id, project, title: chat.title, at: new Date(st.mtimeMs).toISOString(), bytes: st.size });

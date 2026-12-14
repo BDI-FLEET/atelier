@@ -72,9 +72,26 @@ export function onDisk(p, system) {
   if (!sameFile(real, plain)) return { why: 'second' };
   try { return { real: fs.realpathSync.native(plain) }; } catch { return { why: 'none' }; }
 }
-const insideOf = (root, p) => p === root || p.startsWith(root.endsWith(path.sep) ? root : root + path.sep);
+/* Whether `p` is the folder `root` or inside it, name by name. */
+export const insideOf = (root, p) => p === root || p.startsWith(root.endsWith(path.sep) ? root : root + path.sep);
 /* A path in one Unicode form, as folderPath names folders: the disk may keep a name in another form of the same letters. */
 const formed = (p) => p.normalize('NFC');
+
+/**
+ * Where a path of this disk is, in the one spelling every comparison of places reads, also when its last names are no
+ * longer there: the nearest folder of it that is there, read where it really is (`onDisk`), then the names past it as
+ * written, the whole in one Unicode form. → that path, or null when it is reached only by a second name or nothing of it
+ * is there.
+ */
+export function placeOnDisk(p, system) {
+  const past = [];
+  for (let at = p; ; at = path.dirname(at)) {
+    const found = onDisk(at, system);
+    if (found.real) return formed(path.join(found.real, ...past.reverse()));
+    if (found.why === 'second' || path.dirname(at) === at) return null;
+    past.push(path.basename(at));
+  }
+}
 
 /**
  * A folder of this machine, as an ask names it, resolved and checked before anything of it is counted: its one form,
