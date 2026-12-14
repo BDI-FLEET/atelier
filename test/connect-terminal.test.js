@@ -5,6 +5,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { folderDigest, NEVER_SAID, MACHINE_SYSTEMS, WORD_SAYS, notAFolder } from '../machine.js'
@@ -191,7 +192,7 @@ test('a folder that cannot be shown whole on one line is not asked at the termin
   for (const folder of ['Documents/a  b', `Documents/${'x'.repeat(400)}`]) {
     const t = fakeTerminal()
     assert.equal(await askedHere(t, { folder, why: 'to read it' }, AbortSignal.timeout(200)), null, folder)
-    assert.equal(t.text(), '', 'nothing drawn')
+    assert.equal(t.written, '', 'nothing was ever drawn')
     assert.equal(dialogWords({ agent: 'Bayard', folder, why: 'to read it' }), null, `the dialog: ${folder}`)
   }
 })
@@ -257,6 +258,20 @@ test('an answer at the terminal is said taken only once her word came back and w
     assert.ok(screen.includes(WORD_SAYS.expired), 'why it was not obeyed, on the screen')
     assert.match(screen, /Profile page/)
     assert.deepEqual(l.host.lastReport().allowed, [])
+  } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('a word refused here that she never gave at the terminal says nothing about her answer, so the computer cannot make the screen speak for her', async () => {
+  const w = world(), t = fakeTerminal({ columns: 200 })
+  const { run } = atTerminal(w, t, { give: false })
+  const l = await run
+  try {
+    await asked(l.host, FOLDER, idOf('c'))
+    await t.shows(TERMINAL_SAYS.alsoThere)
+    const forged = orderOf({ args: allowOp(idOf('c'), 'always'), person: PERSON, privateKey: crypto.generateKeyPairSync('ed25519').privateKey })
+    assert.equal((await l.host.send({ word: forged })).refused, WORD_SAYS.unsigned)
+    assert.equal(l.said.some((x) => /not obeyed/.test(x)), false, l.said.join(' | '))
+    assert.equal(t.text().includes('not obeyed'), false)
   } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 

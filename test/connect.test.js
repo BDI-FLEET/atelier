@@ -127,6 +127,20 @@ test('a name kept on the disk in another Unicode form than the agent writes it i
   } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
+test('the machine\'s own log keeps what the agent named as one bounded line, however long or broken the folder it asked for', async () => {
+  const w = world()
+  const l = await line(w)
+  try {
+    const named = `Documents/${'x'.repeat(5000)}${' '.repeat(50)}y`
+    await asked(l.host, named, `fa-${'2'.repeat(32)}`)
+    const last = fs.readFileSync(path.join(w.config, 'atelier', 'connect.log'), 'utf8').trim().split('\n').at(-1)
+    assert.ok(last.length < 1000, `${last.length} characters`)
+    const kept = JSON.parse(last)
+    assert.equal(kept.did, 'refused')
+    assert.doesNotMatch(`${kept.folder ?? ''} ${kept.why}`, /\S {2,}\S/)
+  } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
 test('a copy lists only plain files and gives bytes only of a file it listed, and a file turned into a link after the list is refused', async () => {
   const w = world()
   try {
