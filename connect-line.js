@@ -26,16 +26,17 @@ import fs from 'node:fs';
 import { askHost, hostAnswered, MACHINES_PATH } from './session.js';
 import { lineTyped } from './value-in.js';
 import {
-  FOLDER_ASK_ID, checkWord, checkChats, argsOf, folderDigest, folderPath, shown, MACHINE_SYSTEMS, MACHINE_CANS, WORD_SAYS, CHATS_SAYS, DID_WITHOUT_FOLDER,
+  FOLDER_ASK_ID, checkWord, checkChats, argsOf, folderDigest, folderPath, MACHINE_SYSTEMS, MACHINE_CANS, WORD_SAYS, CHATS_SAYS, DID_WITHOUT_FOLDER,
 } from './machine.js';
 import { askedFolder, givenFolder, reach, look, count, copyList, pieceOf, privacyRefused, FOLDER_SAYS } from './connect-folders.js';
 import { chatsDoor, CHATS_SYSTEMS, DOOR_SAYS } from './connect-chats.js';
 import { changeEntry, machineAt, allowedNow, allowIn, allowedOut, chatsAt, chatsOpened, chatsClosed, logLine, lately, readState, statePath } from './connect-state.js';
 import { opDone } from './ops.js';
+import { outsideLine } from './terminal-select.js';
 import {
   PIECE, MACHINE_ONCE_MS, MACHINE_ASKS_PER_HOUR, MACHINE_ASKS_WINDOW_MS, MACHINE_ASK_WAIT_MS, MACHINE_CLOCK_MARGIN_MS, MACHINE_PAGE_ENTRIES,
   MACHINE_FOLDER_ENTRIES, MACHINE_COPY_FILES, MACHINE_RETRY_FIRST_MS, MACHINE_RETRY_MAX_MS, MACHINE_NOTICE_EVERY_MS, MACHINE_LATELY, MACHINE_WATCH_MS,
-  CHATS_PAGE_ENTRIES, CHATS_QUESTION_CHARS, CHATS_ANSWER_CHARS, CHATS_TITLE_CHARS, CHATS_RUN_MS,
+  CHATS_PAGE_ENTRIES, CHATS_QUESTION_CHARS, CHATS_ANSWER_CHARS, CHATS_TITLE_CHARS, CHATS_RUN_MS, SAID_NAME_CHARS, SAID_WHY_CHARS, SAID_HOST_CHARS, SAID_PATH_CHARS,
 } from './limits.js';
 
 /* The settings a line holds to, each named in limits.js. */
@@ -111,7 +112,9 @@ const iso = (ms) => new Date(ms).toISOString();
 const lower = (own, theirs) => Math.min(own, Number.isInteger(theirs) && theirs > 0 ? theirs : own);
 
 /* A host as a person reads it and types it: its name, and its port when it has one; as it was given when it is no URL. */
-const hostName = (host) => { try { return shown(new URL(host).host) || shown(host); } catch { return shown(host); } };
+const hostName = (host) => { try { return outsideLine(new URL(host).host, SAID_HOST_CHARS) || outsideLine(host, SAID_HOST_CHARS); } catch { return outsideLine(host, SAID_HOST_CHARS); } };
+/* A folder or a path from outside in a line the machine says: one line, cut past SAID_PATH_CHARS. */
+const named = (path) => outsideLine(path, SAID_PATH_CHARS);
 
 /* Her act at a terminal that takes a system's key other than the one kept: what is about to happen said on `screen`,
  * then the host's name typed on `input`, in any letters. → { taken: true }, or { why } when nothing is taken. */
@@ -247,7 +250,7 @@ export async function holdLine(o) {
     if (queuedAt >= 0) queued.splice(queuedAt, 1);
     if (asking?.id === id && !asking.pressing) {
       asking.stop.abort();
-      o.say((why === 'pressed' ? LINE_SAYS.answeredThere : LINE_SAYS.askEnded)(ask.agent, ask.folder));
+      o.say((why === 'pressed' ? LINE_SAYS.answeredThere : LINE_SAYS.askEnded)(ask.agent, named(ask.folder)));
     }
     return ask;
   }
@@ -270,7 +273,7 @@ export async function holdLine(o) {
       asking.pressing = true;
       const sent = await pressed(id, kind);
       if (!sent.ok) o.say(LINE_SAYS.notTaken(sent.said));
-    } else if (asks.has(id) && !stop.signal.aborted) notice(null, LINE_SAYS.asked(by, folder));
+    } else if (asks.has(id) && !stop.signal.aborted) notice(null, LINE_SAYS.asked(by, named(folder)));
     asking = null;
     void askNext();
   }
@@ -283,7 +286,7 @@ export async function holdLine(o) {
     const op = kind === 'decline' ? { verb: 'machine-forget', machine, folderDigest: folderDigestOf, ask: id }
       : { verb: 'machine-allow', machine, ask: id, kind, folderDigest: folderDigestOf };
     const r = await opDone(host, session, op, { machine: o.name, signal: stop.signal });
-    return r.code === 0 ? { ok: true } : { said: shown(r.said) };
+    return r.code === 0 ? { ok: true } : { said: r.said };
   }
 
   const giving = givingAt({ host, person, ctx, now,
@@ -300,14 +303,15 @@ export async function holdLine(o) {
       return { refused: LINE_SAYS.asksPast(S.asksPerHour) };
     }
     askTimes.push(now());
-    if (!shown(a.why)) return { refused: LINE_SAYS.noAnswerWhy };
+    const why = outsideLine(a.why, SAID_WHY_CHARS);
+    if (!why) return { refused: LINE_SAYS.noAnswerWhy };
     const f = askedFolder(a.folder, ctx);
     if (f.refused) { did('refused', folderPath(a.folder), f.refused); return { refused: f.refused }; }
     const counted = count(f.real, sizes.folderEntries);
-    const ask = { id: a.id, folder: f.folder, ...counted, agent, why: shown(a.why), at: iso(now()) };
+    const ask = { id: a.id, folder: f.folder, ...counted, agent, why, at: iso(now()) };
     asks.set(a.id, ask);
     did('asked', f.folder);
-    if (o.asker) { queued.push(a.id); void askNext(); } else notice(null, LINE_SAYS.asked(agent, f.folder));
+    if (o.asker) { queued.push(a.id); void askNext(); } else notice(null, LINE_SAYS.asked(agent, named(f.folder)));
     later(S.askWaitMs, () => { if (dropAsk(a.id, 'over')) void report(); });
     return { ok: true };
   }
@@ -339,9 +343,9 @@ export async function holdLine(o) {
     if (args?.verb === 'machine-forget') {
       if (args.machine !== machine) return { refused: WORD_SAYS.otherMachine };
       const declined = typeof args.ask === 'string' ? dropAsk(args.ask, 'pressed') : undefined;
-      if (declined) { did('declined', declined.folder); notice(null, LINE_SAYS.declined(declined.folder)); }
+      if (declined) { did('declined', declined.folder); notice(null, LINE_SAYS.declined(named(declined.folder))); }
       const gone = changeEntry(host, (e) => allowedOut(e, (x) => folderDigest(x.folder) === args.folderDigest));
-      for (const x of gone) { did('removed', x.folder); notice(null, LINE_SAYS.removed(x.folder)); }
+      for (const x of gone) { did('removed', x.folder); notice(null, LINE_SAYS.removed(named(x.folder))); }
       return { ok: true };
     }
     const checked = checkWord(order, {
@@ -361,7 +365,7 @@ export async function holdLine(o) {
     });
     dropAsk(ask.id, 'pressed');
     did('allowed', ask.folder);
-    notice(null, (a.kind === 'once' ? LINE_SAYS.allowedOnce : LINE_SAYS.allowedAlways)(agent ?? ask.agent, ask.folder));
+    notice(null, (a.kind === 'once' ? LINE_SAYS.allowedOnce : LINE_SAYS.allowedAlways)(agent ?? ask.agent, named(ask.folder)));
     if (a.kind === 'once') later(S.onceMs, () => void report());
     return { ok: true };
   }
@@ -382,7 +386,7 @@ export async function holdLine(o) {
     if (!r.stat.isDirectory()) return { refused: LINE_SAYS.aFile(form) };
     const listed = look(r.real, { after: f.after, ...sizes });
     did('looked', form);
-    notice(`looked ${form}`, LINE_SAYS.looked(agent, form));
+    notice(`looked ${form}`, LINE_SAYS.looked(agent, named(form)));
     return listed;
   }
 
@@ -408,7 +412,7 @@ export async function holdLine(o) {
     if (f.end === true) {
       copies.delete(form);
       did('copied', form);
-      notice(`copied ${form}`, LINE_SAYS.copied(agent, form));
+      notice(`copied ${form}`, LINE_SAYS.copied(agent, named(form)));
       return { ok: true };
     }
     return { refused: LINE_SAYS.unknown };
@@ -433,7 +437,7 @@ export async function holdLine(o) {
     const closed = r.refused ?? (chatsOpen() ? null : CHATS_SAYS.off);
     if (closed) { did('refused', r.project ?? null, closed); return { refused: closed }; }
     did('chat-asked', r.project);
-    notice(null, LINE_SAYS.chatAsked(agent, r.project));
+    notice(null, LINE_SAYS.chatAsked(agent, named(r.project)));
     return { answer: r.answer, hidden: r.hidden, project: r.project };
   }
 
@@ -442,12 +446,12 @@ export async function holdLine(o) {
     let answer;
     try {
       if (isObject(f.joined)) {
-        agent = shown(f.joined.agent) || '?';
+        agent = outsideLine(f.joined.agent, SAID_NAME_CHARS) || '?';
         sizes = { pageEntries: lower(S.pageEntries, f.joined.pageEntries), folderEntries: lower(S.folderEntries, f.joined.folderEntries) };
         const theirs = isObject(f.joined.chats) ? f.joined.chats : {};
         chatSizes = Object.fromEntries(Object.entries(S.chats).map(([k, own]) => [k, lower(own, theirs[k])]));
         running({ agent });
-        if (!saidConnected) { saidConnected = true; o.say(LINE_SAYS.connected(agent, allowed())); }
+        if (!saidConnected) { saidConnected = true; o.say(LINE_SAYS.connected(agent, allowed().map((a) => ({ ...a, folder: named(a.folder) })))); }
         answer = { hello: { name: o.name, system, ...(door ? { can: [...MACHINE_CANS], on: chatsOpen() ? [...MACHINE_CANS] : [] } : {}) } };
       } else if ('ask' in f) answer = onAsk(f.ask);
       else if ('word' in f) answer = onWord(f.word);
@@ -458,10 +462,10 @@ export async function holdLine(o) {
       else if ('chatAsk' in f) answer = await onChatAsk(f.chatAsk);
       else answer = { refused: LINE_SAYS.unknown };
     } catch (e) {
-      const named = folderPath(f.look ?? f.copy ?? f.ask?.folder ?? '') ?? 'that folder';
+      const which = folderPath(f.look ?? f.copy ?? f.ask?.folder ?? '') ?? 'that folder';
       const closed = !('chats' in f || 'chatAsk' in f) && privacyRefused(e, system);
-      if (closed) notice(`closed ${named}`, FOLDER_SAYS.privacy(named));
-      answer = { refused: 'chats' in f || 'chatAsk' in f ? DOOR_SAYS.failed : closed ? FOLDER_SAYS.privacy(named) : LINE_SAYS.unreadable(named) };
+      if (closed) notice(`closed ${which}`, FOLDER_SAYS.privacy(named(which)));
+      answer = { refused: 'chats' in f || 'chatAsk' in f ? DOOR_SAYS.failed : closed ? FOLDER_SAYS.privacy(which) : LINE_SAYS.unreadable(which) };
     }
     await up(f.n, answer);
     if (!('copy' in f) || f.end === true) await report();
@@ -497,7 +501,7 @@ export async function holdLine(o) {
     if (res.status === 400 || res.status === 403) {
       let said = {};
       try { said = await res.json(); } catch {}
-      return end({ code: 1, why: shown(said.refused ?? said.error ?? hostAnswered(host, res.status)) });
+      return end({ code: 1, why: outsideLine(said.refused ?? said.error ?? hostAnswered(host, res.status), SAID_HOST_CHARS) });
     }
     if (res.status !== 200) { try { await res.body?.cancel(); } catch {} return 'dropped'; }
     running({ connected: true });

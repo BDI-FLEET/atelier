@@ -1,15 +1,21 @@
 /* atelier · questions asked of a person at a terminal, drawn as an installer draws them: a choice moved with the arrow
  * keys and taken with Enter, ticks changed with Space, a line typed. One accent, a dim tone for help, a mark for what was
  * chosen; no colour where NO_COLOR is set, on a dumb terminal or on one without colours. Every row fits the terminal's
- * width, so a question drawn again never leaves a broken row, and a line printed while one is open goes above it and the
- * question is drawn whole again under it. Where keys cannot be read one by one (no raw mode, a dumb terminal) the same
- * questions are asked as a number or a line typed and Enter. Ctrl-C answers nothing, tells the caller (`interrupted`) and
- * gives the terminal back as it was, raw mode off and the cursor shown; so does a run that ends with a question open.
+ * width, its wide characters counted two cells, and a question never takes more rows than the terminal has: words from
+ * outside are cut first, then only the choices around the one pointed at are drawn. So a question drawn again never
+ * leaves a broken row or a copy of itself, and a line printed while one is open goes above it and the question is drawn
+ * whole again under it. Where keys cannot be read one by one (no raw mode, a dumb terminal) the same questions are asked
+ * as a number or a line typed and Enter. Ctrl-C answers nothing, tells the caller (`interrupted`) and gives the terminal
+ * back as it was, raw mode off and the cursor shown; so does a run that ends with a question open.
  *
- * Only the drawing and the keys: what a choice does is the caller's. Kept free of packages (node builtins and limits.js);
- * nothing runs on import.
+ * Words that began outside this program reach a terminal or a log only as outsideLine makes them: one line, bounded. In
+ * a question they are drawn apart from its own rows, each of their rows led by a mark no choice is drawn with.
+ *
+ * Only the drawing and the keys: what a choice does is the caller's. Kept free of packages (node builtins, machine.js and
+ * limits.js); nothing runs on import.
  */
-import { TERMINAL_SETTLE_MS, TERMINAL_COLUMNS } from './limits.js';
+import { shown } from './machine.js';
+import { TERMINAL_SETTLE_MS, TERMINAL, TERMINAL_QUOTED_ROWS } from './limits.js';
 
 const CSI = '\x1b[';
 const HIDE = `${CSI}?25l`, SHOW = `${CSI}?25h`;
@@ -18,7 +24,28 @@ const UP = new Set([`${CSI}A`, '\x1bOA']), DOWN = new Set([`${CSI}B`, '\x1bOB'])
 const ENTER = new Set(['\r', '\n']), BACKSPACE = new Set(['\x7f', '\b']);
 const CTRL_C = '\x03', SPACE = ' ', ESC = '\x1b';
 
-export const MARKS = Object.freeze({ ask: '?', pointer: '❯', ticked: '◉', unticked: '◯', chosen: '✔', typed: '›' });
+export const MARKS = Object.freeze({ ask: '?', pointer: '❯', ticked: '◉', unticked: '◯', chosen: '✔', typed: '›', quoted: '│', cut: '…' });
+
+const JOINING = /^[\p{Mn}\p{Me}]$/u;
+const WIDE = /^[\u1100-\u115f\u2e80-\u303e\u3041-\u33ff\u3400-\u4dbf\u4e00-\u9fff\ua000-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe10-\ufe19\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6\u{1f300}-\u{1f64f}\u{1f900}-\u{1f9ff}\u{20000}-\u{3fffd}]$|^\p{Emoji_Presentation}$/u;
+
+/* The cells a character takes in a terminal's row: none for a mark joined to the one before it, two for a wide one. */
+export const cellsOf = (ch) => (JOINING.test(ch) ? 0 : WIDE.test(ch) ? 2 : 1);
+/* The cells `text` takes in a row. */
+export const widthOf = (text) => { let n = 0; for (const ch of String(text)) n += cellsOf(ch); return n; };
+
+const cut = (text, most) => { const chars = [...text]; return chars.length > most ? `${chars.slice(0, Math.max(0, most - 1)).join('')}${MARKS.cut}` : text; };
+
+/**
+ * Words that began outside this program (an agent's, a computer's or a host's, a name read from a file) as the one line a
+ * terminal or a log shows of them: every character a screen hides or reorders, control and escape characters among them,
+ * a space (machine.js shown), every run of spaces one space, then cut to `most` characters, the bound of limits.js for
+ * their kind, an ellipsis saying so.
+ */
+export const outsideLine = (words, most) => cut(shown(words).replace(/\s+/g, ' ').trim(), most);
+
+/* A path from outside as it is, when outsideLine leaves it whole within `most`; else null, and it is not shown at all. */
+export const wholeLine = (path, most) => { const p = String(path ?? ''); return p && outsideLine(p, most) === p ? p : null; };
 
 /* The drawing's own words: how a question is answered, with keys and typed. */
 export const SELECT_SAYS = Object.freeze({
@@ -41,19 +68,31 @@ export function tonesOf(screen, env) {
   return { accent: tone('36', '39'), dim: tone('2', '22'), bold: tone('1', '22'), chosen: tone('32', '39'), plain: (text) => text };
 }
 
-/* `text` in rows of at most `width` characters, broken at spaces where it can be, a word longer than a row cut. */
+/* `text` in rows of at most `width` cells, broken at spaces where it can be, a word longer than a row cut. */
 function rowsOf(text, width) {
   const rows = [];
-  let row = [];
+  let row = '', used = 0;
   for (const word of String(text).split(' ')) {
-    const chars = [...word];
-    if (row.length && row.length + 1 + chars.length > width) { rows.push(row.join('')); row = []; }
-    else if (row.length) row.push(' ');
-    row.push(...chars);
-    while (row.length > width) { rows.push(row.slice(0, width).join('')); row = row.slice(width); }
+    if (used && used + 1 + widthOf(word) > width) { rows.push(row); row = ''; used = 0; }
+    else if (used) { row += ' '; used += 1; }
+    for (const ch of word) {
+      const cells = cellsOf(ch);
+      if (used && used + cells > width) { rows.push(row); row = ''; used = 0; }
+      row += ch;
+      used += cells;
+    }
   }
-  rows.push(row.join(''));
+  rows.push(row);
   return rows;
+}
+
+/* `rows` kept to `most`, the last kept ending in the ellipsis within `room` cells when some were left out. */
+function clipped(rows, most, room) {
+  if (rows.length <= most) return rows;
+  if (most < 1) return [];
+  let last = rows[most - 1];
+  while (last && widthOf(last) + 1 > room) last = [...last].slice(0, -1).join('');
+  return [...rows.slice(0, most - 1), `${last}${MARKS.cut}`];
 }
 
 const plainKey = (k) => !k.startsWith(ESC) && k >= ' ' && !BACKSPACE.has(k);
@@ -62,19 +101,47 @@ const plainKey = (k) => !k.startsWith(ESC) && k >= ' ' && !BACKSPACE.has(k);
  * The questions of one run at a terminal, `input` and `screen` its two sides: `one` a choice of `choices` (→ its index),
  * `many` ticks of `choices` ({ label, ticked }) (→ each one's tick), `line` a line typed (→ it, trimmed; '' for Enter
  * alone); each null when nothing was answered: Ctrl-C, the input ended, its `signal` aborted, or the run ended (`end`).
- * A question's `said(answer)` is the line left in its place once answered, its title and what was chosen unless given.
- * `print` a line, `done` a line marked chosen, `note` a line of what happened. One question is open at a time.
+ * A question's `lines` are the program's own words under its title, its `quoted` words from outside (outsideLine already),
+ * drawn apart and on at most TERMINAL_QUOTED_ROWS rows; `outside` says its title holds words from outside too, whose rows
+ * past the first are led by the same mark; `whole` asks nothing (null) when its title and its choices cannot all be drawn
+ * on the screen. A question's `said(answer)` is the line left in its place once answered, its title and what was chosen
+ * unless given. `print` a line, `done` a line marked chosen, `note` a line of what happened. One question is open at a
+ * time. A key typed within `settleMs` of a question shown, on the clock `now`, answers nothing.
  */
-export function terminalUi(input, screen, { env = process.env, settleMs = TERMINAL_SETTLE_MS, interrupted = () => {} } = {}) {
+export function terminalUi(input, screen, { env = process.env, settleMs = TERMINAL_SETTLE_MS, now = Date.now, interrupted = () => {} } = {}) {
   const keys = keysAt(input, screen, env), tone = tonesOf(screen, env);
   let open = null, ended = false;
-  const width = () => Math.max(1, (screen.columns || TERMINAL_COLUMNS) - 1);
-  const rows = (parts) => parts.flatMap(({ lead = '', text, tone: t = tone.plain }) => {
-    const pad = ' '.repeat([...lead].length);
-    return rowsOf(text, Math.max(1, width() - pad.length)).map((row, i) => t(`${i ? pad : lead}${row}`));
-  });
+  const width = () => Math.max(1, (screen.columns || TERMINAL.cols) - 1);
+  const height = () => Math.max(1, (screen.rows || TERMINAL.rows) - 1);
+
+  /* A part's rows: `lead` before its first, `more` before each other (spaces as wide as `lead` unless given), at most
+   * `most`; each in the part's tone. */
+  const rowsOfPart = ({ lead = '', more, text, most = Infinity, tone: t = tone.plain }) => {
+    const next = more ?? ' '.repeat(widthOf(lead));
+    const room = Math.max(1, width() - Math.max(widthOf(lead), widthOf(next)));
+    return clipped(rowsOf(text, room), most, room).map((row, i) => t(`${i ? next : lead}${row}`));
+  };
+  const count = (drawn) => drawn.reduce((n, rows) => n + rows.length, 0);
+
+  /* A question's rows within the screen: its title and its keys, then the words under the title in the rows the choices
+   * leave, then as many choices around the one at `at` as still fit. */
+  function fitted({ head, lines, choices, at, foot }) {
+    const h = head.map(rowsOfPart), f = foot.map(rowsOfPart), c = choices.map(rowsOfPart);
+    let room = height() - count(h) - count(f), left = Math.max(0, room - count(c));
+    const l = lines.map((p) => { const rows = rowsOfPart({ ...p, most: Math.min(p.most ?? Infinity, left) }); left -= rows.length; return rows; });
+    room -= count(l);
+    let from = at, to = at + 1, used = c[at]?.length ?? 0;
+    for (let grew = true; grew;) {
+      grew = false;
+      if (to < c.length && used + c[to].length <= room) { used += c[to].length; to++; grew = true; }
+      if (from > 0 && used + c[from - 1].length <= room) { from--; used += c[from].length; grew = true; }
+    }
+    const rows = [...h, ...l, ...c.slice(from, to), ...f].flat();
+    return rows.length > height() ? rows.slice(rows.length - height()) : rows;
+  }
+
   const wipe = (n) => (n ? `\r${n > 1 ? `${CSI}${n - 1}A` : ''}${CSI}J` : '');
-  const paint = () => { const r = rows(open.parts()); screen.write(`${wipe(open.drawn)}${r.join('\n')}`); open.drawn = r.length; };
+  const paint = () => { const r = fitted(open.draw()); screen.write(`${wipe(open.drawn)}${r.join('\n')}`); open.drawn = r.length; };
   const giveBack = () => { if (keys) { input.setRawMode(false); screen.write(SHOW); } };
 
   function print(text) {
@@ -84,12 +151,12 @@ export function terminalUi(input, screen, { env = process.env, settleMs = TERMIN
   }
   const chosen = (text) => `${tone.chosen(MARKS.chosen)} ${text}`;
 
-  /* One question open until `q.key` answers it: its rows from `q.parts`, each key handed to `q.key`, which answers
+  /* One question open until `q.key` answers it: its rows from `q.draw`, each key handed to `q.key`, which answers
    * { value } once it is answered; then its rows wiped and `q.said(value)` left in their place. */
   function asked(q, signal) {
     if (ended || signal?.aborted) return Promise.resolve(null);
     return new Promise((resolve) => {
-      const shownAt = Date.now();
+      const shownAt = now();
       const close = (value, said) => {
         input.removeListener('data', onData);
         input.removeListener('end', onEnd);
@@ -106,7 +173,7 @@ export function terminalUi(input, screen, { env = process.env, settleMs = TERMIN
       const onData = (chunk) => {
         for (const k of String(chunk).match(KEY) ?? []) {
           if (k === CTRL_C) { close(null); interrupted(); return; }
-          if (Date.now() - shownAt < settleMs) continue;
+          if (now() - shownAt < settleMs) continue;
           const got = q.key(k);
           if (got) { close(got.value, q.said?.(got.value)); return; }
         }
@@ -114,7 +181,7 @@ export function terminalUi(input, screen, { env = process.env, settleMs = TERMIN
       };
       const onEnd = () => { ended = true; close(null); };
       const onAbort = () => close(null);
-      open = { parts: q.parts, prompt: q.prompt, drawn: 0, close };
+      open = { draw: q.draw, prompt: q.prompt, drawn: 0, close };
       input.on('data', onData);
       input.on('end', onEnd);
       signal?.addEventListener('abort', onAbort, { once: true });
@@ -134,15 +201,19 @@ export function terminalUi(input, screen, { env = process.env, settleMs = TERMIN
     return asked({ prompt, key: (k) => (ENTER.has(k) ? { value: typed.trim() } : ((typed += k), null)) }, signal);
   };
   const help = (own, more) => ({ lead: '  ', text: [own, more].filter(Boolean).join(' · '), tone: tone.dim });
-  const head = (title, lines) => [{ lead: `${MARKS.ask} `, text: title, tone: tone.bold }, ...lines.map((text) => ({ lead: '  ', text }))];
-  const listed = (title, lines, items, more) => screen.write(`${[`${MARKS.ask} ${title}`, ...lines.map((l) => `  ${l}`), ...items, ...(more ? [`  ${more}`] : [])].join('\n')}\n`);
+  const QUOTED = `  ${MARKS.quoted} `;
+  const titled = (title, outside) => ({ lead: `${MARKS.ask} `, ...(outside ? { more: `${MARKS.quoted} ` } : {}), text: title, tone: tone.bold });
+  const under = (lines, quoted) => [...lines.map((text) => ({ lead: '  ', text })),
+    ...quoted.map((text) => ({ lead: QUOTED, more: QUOTED, text, tone: tone.dim, most: TERMINAL_QUOTED_ROWS }))];
+  const listed = (title, lines, quoted, items, more) =>
+    screen.write(`${[`${MARKS.ask} ${title}`, ...lines.map((l) => `  ${l}`), ...quoted.map((q) => `${QUOTED}${q}`), ...items, ...(more ? [`  ${more}`] : [])].join('\n')}\n`);
   const numberOf = (typed, most) => { const n = Number(typed); return Number.isInteger(n) && n >= 1 && n <= most ? n - 1 : null; };
 
-  async function one({ title, lines = [], choices, help: more, said: saidOf }, signal) {
+  async function one({ title, lines = [], quoted = [], outside = false, whole = false, choices, help: more, said: saidOf }, signal) {
     const said = (i) => chosen(saidOf ? saidOf(i) : `${title} · ${choices[i]}`);
     if (!keys) {
       if (ended || signal?.aborted) return null;
-      listed(title, lines, choices.map((c, i) => `  ${i + 1}. ${c}`), more);
+      listed(title, lines, quoted, choices.map((c, i) => `  ${i + 1}. ${c}`), more);
       for (;;) {
         const typed = await typedLine(SELECT_SAYS.onePrompt(choices[0]), signal);
         if (typed === null) return null;
@@ -151,10 +222,12 @@ export function terminalUi(input, screen, { env = process.env, settleMs = TERMIN
         screen.write(`${SELECT_SAYS.notANumber}\n`);
       }
     }
+    const rowOf = (text, i, at) => (i === at ? { lead: `${MARKS.pointer} `, text, tone: tone.accent } : { lead: '  ', text });
+    const fixed = [titled(title, outside), help(SELECT_SAYS.oneKeys, more), ...choices.map((text, i) => rowOf(text, i, 0))];
+    if (whole && count(fixed.map(rowsOfPart)) > height()) return null;
     let at = 0;
     return asked({
-      parts: () => [...head(title, lines),
-        ...choices.map((text, i) => (i === at ? { lead: `${MARKS.pointer} `, text, tone: tone.accent } : { lead: '  ', text })), help(SELECT_SAYS.oneKeys, more)],
+      draw: () => ({ head: [titled(title, outside)], lines: under(lines, quoted), choices: choices.map((text, i) => rowOf(text, i, at)), at, foot: [help(SELECT_SAYS.oneKeys, more)] }),
       key: (k) => {
         if (UP.has(k)) at = Math.max(0, at - 1);
         else if (DOWN.has(k)) at = Math.min(choices.length - 1, at + 1);
@@ -171,7 +244,7 @@ export function terminalUi(input, screen, { env = process.env, settleMs = TERMIN
     if (!keys) {
       for (;;) {
         if (ended || signal?.aborted) return null;
-        listed(title, lines, choices.map((c, i) => `  ${i + 1}. [${ticks[i] ? 'x' : ' '}] ${c.label}`), more);
+        listed(title, lines, [], choices.map((c, i) => `  ${i + 1}. [${ticks[i] ? 'x' : ' '}] ${c.label}`), more);
         const typed = await typedLine(SELECT_SAYS.manyPrompt, signal);
         if (typed === null) return null;
         if (typed === '') { screen.write(`${said(ticks)}\n`); return ticks; }
@@ -182,8 +255,8 @@ export function terminalUi(input, screen, { env = process.env, settleMs = TERMIN
     }
     let at = 0;
     return asked({
-      parts: () => [...head(title, lines), ...choices.map((c, i) => ({ lead: `${i === at ? MARKS.pointer : ' '} ${ticks[i] ? MARKS.ticked : MARKS.unticked} `,
-        text: c.label, tone: i === at ? tone.accent : tone.plain })), help(SELECT_SAYS.manyKeys, more)],
+      draw: () => ({ head: [titled(title, false)], lines: under(lines, []), at, foot: [help(SELECT_SAYS.manyKeys, more)],
+        choices: choices.map((c, i) => ({ lead: `${i === at ? MARKS.pointer : ' '} ${ticks[i] ? MARKS.ticked : MARKS.unticked} `, text: c.label, tone: i === at ? tone.accent : tone.plain })) }),
       key: (k) => {
         if (UP.has(k)) at = Math.max(0, at - 1);
         else if (DOWN.has(k)) at = Math.min(choices.length - 1, at + 1);
@@ -198,13 +271,13 @@ export function terminalUi(input, screen, { env = process.env, settleMs = TERMIN
   async function line({ title, help: more }, signal) {
     if (!keys) {
       if (ended || signal?.aborted) return null;
-      listed(title, [], [], more);
+      listed(title, [], [], [], more);
       return typedLine(SELECT_SAYS.linePrompt, signal);
     }
     const typed = [];
     return asked({
       cursor: true,
-      parts: () => [...head(title, []), help(SELECT_SAYS.lineKeys, more), { lead: `${MARKS.typed} `, text: typed.join('') }],
+      draw: () => ({ head: [titled(title, false), help(SELECT_SAYS.lineKeys, more)], lines: [], choices: [{ lead: `${MARKS.typed} `, text: typed.join('') }], at: 0, foot: [] }),
       key: (k) => {
         if (ENTER.has(k)) return { value: typed.join('').trim() };
         if (BACKSPACE.has(k)) typed.pop();

@@ -15,6 +15,8 @@
  * one at a time, Don't allow first; what she picks goes up as her press, the very op the portal's buttons send.
  */
 import { sizeWords } from './ops.js';
+import { outsideLine, wholeLine } from './terminal-select.js';
+import { SAID_NAME_CHARS, SAID_WHY_CHARS, SAID_PATH_CHARS } from './limits.js';
 
 /* The usual places of a person's computer, offered to tick where each is there and may be given. */
 export const USUAL_PLACES = Object.freeze(['Documents', 'Desktop', 'Downloads']);
@@ -28,7 +30,7 @@ export const TERMINAL_SAYS = Object.freeze({
   folders: 'Folders your agent may read',
   another: 'Another folder…',
   typed: 'Another folder, from your home folder, like Documents/invoices',
-  folderGiven: ({ folder, kind }) => `${folder} · ${kind === 'once' ? 'allowed once' : 'always allowed'}`,
+  folderGiven: ({ folder, kind }) => `${outsideLine(folder, SAID_PATH_CHARS)} · ${kind === 'once' ? 'allowed once' : 'always allowed'}`,
   chats: 'Let your agent ask your Claude chats on this computer?',
   chatsWhat: 'It could see the list of your Claude chats here and ask a copy of one a question. Your chats stay on this computer, and the copies use your own Claude.',
   chatsChoices: Object.freeze(['No', 'Yes, until atelier connect ends']),
@@ -60,7 +62,7 @@ const FOLDERS = {
     const allowed = g.folders().map((a) => a.folder), offered = [];
     for (const place of [...USUAL_PLACES, cwd]) {
       const f = g.offered(place);
-      if (!f.refused && !allowed.includes(f.folder) && !offered.includes(f.folder)) offered.push(f.folder);
+      if (!f.refused && wholeLine(f.folder, SAID_PATH_CHARS) && !allowed.includes(f.folder) && !offered.includes(f.folder)) offered.push(f.folder);
     }
     const choices = [...g.folders().map((a) => ({ label: TERMINAL_SAYS.folderGiven(a), ticked: true })), ...offered.map((label) => ({ label, ticked: false }))];
     const ticks = await ui.many({ title: TERMINAL_SAYS.folders, choices: [...choices, { label: TERMINAL_SAYS.another, ticked: false }],
@@ -162,11 +164,16 @@ export const setupAt = (ui, { cwd, stay = null, system = process.platform, rows 
 };
 
 /* Her agent's request asked at the terminal, as connect-line.js's asker: what the machine counted of the folder and the
- * agent's line why, then her three answers, Don't allow first. → 'no', 'once', 'always', or null when nothing was picked. */
+ * agent's line why, drawn apart as words from outside, then her three answers, Don't allow first. The agent's name and
+ * its why are one bounded line each; a folder that cannot be shown whole, or a question that cannot be drawn whole on
+ * the screen, is not asked here. → 'no', 'once', 'always', or null when nothing was picked here. */
 export const terminalAsker = (ui) => ({
   async folder(ask, signal) {
+    const folder = wholeLine(ask.folder, SAID_PATH_CHARS);
+    if (!folder) return null;
+    const agent = outsideLine(ask.agent, SAID_NAME_CHARS) || '?', why = outsideLine(ask.why, SAID_WHY_CHARS);
     const counted = Number.isInteger(ask.files) ? [TERMINAL_SAYS.counted(ask)] : [];
-    const pick = await ui.one({ title: TERMINAL_SAYS.request(ask.agent, ask.folder), lines: [...counted, ...(ask.why ? [ask.why] : [])],
+    const pick = await ui.one({ title: TERMINAL_SAYS.request(agent, folder), outside: true, whole: true, lines: counted, quoted: why ? [why] : [],
       choices: TERMINAL_SAYS.answers, help: TERMINAL_SAYS.alsoThere }, signal);
     return pick === null ? null : ASKER_ANSWERS[pick];
   },

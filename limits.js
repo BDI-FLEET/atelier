@@ -216,8 +216,23 @@ export const MACHINE_OFF_WAIT_MS = 10_000;
 /* How long a question at a terminal is shown before it takes a key: keys typed before it appeared, or in its first moment, answer nothing. */
 export const TERMINAL_SETTLE_MS = 300;
 
-/* How wide a terminal is taken to be when it does not say. */
-export const TERMINAL_COLUMNS = 80;
+/* The most rows of a terminal words from outside under a question take (an agent's why): past them, cut with an ellipsis. */
+export const TERMINAL_QUOTED_ROWS = 6;
+
+/* The most characters of a name from outside (an agent's) shown at a terminal, in a dialog or in a log: past them, cut with an ellipsis. */
+export const SAID_NAME_CHARS = 64;
+
+/* The most characters of an agent's line why shown at a terminal, in a dialog or on her page: past them, cut with an ellipsis. */
+export const SAID_WHY_CHARS = 300;
+
+/* The most characters of a host's or a computer's sentence shown at a terminal or in a log: past them, cut with an ellipsis. */
+export const SAID_HOST_CHARS = 300;
+
+/* The longest folder a question at a terminal or a dialog shows, always whole: a longer one is never asked there and her page alone answers it; in a line said, past it, cut with an ellipsis. */
+export const SAID_PATH_CHARS = 300;
+
+/* The most characters of one line atelier connect says where it runs or writes in its log: past them, cut with an ellipsis. */
+export const SAID_LINE_CHARS = 1000;
 
 /* The most of her Claude Code chats one page of the list gives, whatever her computer asks for: her computer asks for fewer. */
 export const CHATS_PAGE_ENTRIES = 50;
@@ -272,15 +287,6 @@ export const DIALOG_WAIT_MS = 5 * 60_000;
 
 /* How long past DIALOG_WAIT_MS a dialog's program may still run before it is stopped and read as not allowed. */
 export const DIALOG_GRACE_MS = 5000;
-
-/* The most characters of an agent's name a dialog shows: past them, cut with an ellipsis. */
-export const DIALOG_NAME_CHARS = 64;
-
-/* The most characters of an agent's line why a dialog shows: past them, cut with an ellipsis. */
-export const DIALOG_WHY_CHARS = 300;
-
-/* The longest folder a dialog shows, always whole: a longer one is never shown and her page alone answers it. */
-export const DIALOG_FOLDER_CHARS = 300;
 
 /* The most bytes of a dialog's answer read: its two words of allowing are far shorter, and anything longer is no answer. */
 export const DIALOG_ANSWER_BYTES = 64;

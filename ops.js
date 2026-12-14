@@ -30,7 +30,8 @@ import { readCredentials, askHost, sessionFor, sentenceOf, notSignedIn, unreacha
 import { inSandbox, askSocket } from './sandbox.js';
 import { DEFAULT_REMOTE, NOT_A_MODULE_FOLDER, moduleHere, parseRemote, remoteOf, remoteHostHere } from './repo.js';
 import { readArgs, REMOTE } from './args.js';
-import { OP_QUIET_MS, OP_FOLLOW_MS, MACHINE_NAME_CHARS, PIECE } from './limits.js';
+import { outsideLine } from './terminal-select.js';
+import { OP_QUIET_MS, OP_FOLLOW_MS, MACHINE_NAME_CHARS, PIECE, SAID_HOST_CHARS } from './limits.js';
 
 export { inSandbox };
 
@@ -158,9 +159,14 @@ export async function* opFrames(body) {
  * One op asked on `session` with nothing going into it, a press of a person's, and its stream read to its end; from a
  * running program, so it never ends the process. `machine` names this machine in the host's record; the computer is
  * the one the host picks for the op. → { code, said }: the op's code and the computer's last line, or 1 and why it did
- * not run.
+ * not run; `said` one bounded line (terminal-select.js outsideLine), as it is shown where she is.
  */
-export async function opDone(host, session, op, { machine, signal } = {}) {
+export async function opDone(host, session, op, o = {}) {
+  const r = await opRead(host, session, op, o);
+  return { code: r.code, said: outsideLine(r.said, SAID_HOST_CHARS) };
+}
+
+async function opRead(host, session, op, { machine, signal } = {}) {
   const asked = await askHost(host, 'POST', '/api/ops', { session, body: { op, machine } });
   if (asked.status === 0) return { code: 1, said: unreachable(host) };
   if (asked.status !== 201 || typeof asked.body.op !== 'string') return { code: 1, said: sentenceOf(asked, hostAnswered(host, asked.status)) };

@@ -31,13 +31,13 @@ import { holdLine, givingAt, keyConfirmedAt, LINE_SAYS } from './connect-line.js
 import { setupAt, terminalAsker } from './connect-terminal.js';
 import { stayOn, stayOff, stayState, stayStart, stableNode, backgroundSay, backgroundLog, backgroundEnd, STAY_SYSTEMS, STAY_SAYS } from './connect-stay.js';
 import { dialogAsker } from './connect-dialog.js';
-import { terminalUi } from './terminal-select.js';
+import { terminalUi, outsideLine } from './terminal-select.js';
 import { claudeRoot, CHATS_SYSTEMS } from './connect-chats.js';
 import { onDisk } from './connect-folders.js';
 import { atTerminal } from './value-in.js';
 import { readState, changeEntry, allowedNow, allowedOut, chatsAt, chatsClosed, lately, logLine, holding, alive, machineAt } from './connect-state.js';
 import { folderPath, notAFolder } from './machine.js';
-import { MACHINE_STATUS_LINES, MACHINE_OFF_WAIT_MS, MACHINE_WATCH_MS } from './limits.js';
+import { MACHINE_STATUS_LINES, MACHINE_OFF_WAIT_MS, MACHINE_WATCH_MS, SAID_LINE_CHARS, SAID_NAME_CHARS, SAID_PATH_CHARS } from './limits.js';
 
 /* The program the system starts to keep this computer connected: this package's own launcher. */
 const LAUNCHER = fileURLToPath(new URL('./cli.js', import.meta.url));
@@ -65,9 +65,13 @@ const ac = new AbortController();
  * system's: else nothing is read. */
 const ui = sub !== 'background' && atTerminal(process.stdin, process.stdout) ? terminalUi(process.stdin, process.stdout, { interrupted: () => ac.abort() }) : null;
 
-/* What the machine says where it runs: the time, then the words; in the background, a line of its own log. */
-const say = sub === 'background' ? backgroundSay({ file: backgroundLog(credentialsDir(), host) })
+/* What the machine says where it runs, each time one bounded line (outsideLine): the time, then the words; in the
+ * background, a line of its own log. */
+const sayOut = sub === 'background' ? backgroundSay({ file: backgroundLog(credentialsDir(), host) })
   : (text) => (ui ? ui.print : console.log)(`  ${localTime(new Date().toISOString())} · ${text}`);
+const say = (text) => sayOut(outsideLine(text, SAID_LINE_CHARS));
+/* A name or a path kept from outside, as atelier connect status shows it. */
+const nameOf = (words) => outsideLine(words, SAID_NAME_CHARS), pathOf = (words) => outsideLine(words, SAID_PATH_CHARS);
 
 /* The run holding the line here for this host, or null; and the background run waiting to take it, or null. */
 const runningHere = () => { const r = readState()[host]?.running; return holding(r) ? r : null; };
@@ -129,17 +133,17 @@ if (sub === 'status') {
   const r = runningHere(), e = readState()[host] ?? {};
   const allowed = allowedNow(host, e.person, Date.now());
   const lines = [!r ? 'Not connected: atelier connect is not running here'
-    : r.connected && r.joined ? `Connected to ${r.agent ?? 'your agent'} · since ${localTime(r.since)}`
+    : r.connected && r.joined ? `Connected to ${nameOf(r.agent ?? '') || 'your agent'} · since ${localTime(r.since)}`
       : r.connected ? 'The line is open: your computer joins it once it is awake' : 'Running, not connected now: the line is opened again by itself'];
   lines.push(allowed.length ? 'Allowed:' : 'Nothing is allowed.');
-  for (const a of allowed) lines.push(`  ${a.folder} · ${a.kind === 'always' ? `always allowed, since ${localTime(a.at)}` : `allowed once, until ${localTime(a.until)}`}`);
+  for (const a of allowed) lines.push(`  ${pathOf(a.folder)} · ${a.kind === 'always' ? `always allowed, since ${localTime(a.at)}` : `allowed once, until ${localTime(a.until)}`}`);
   const chats = chatsAt(host, e.person);
   lines.push(chats.on ? `Your Claude chats: open, since ${localTime(chats.at)}. atelier connect chats off closes them.`
     : 'Your Claude chats: closed. You open them on your Profile page, under Connected devices, or as atelier connect starts at a terminal.');
   const stays = await stayState(stayOf());
   lines.push(stays.said ?? stays.why);
   const done = lately(host, MACHINE_STATUS_LINES);
-  if (done.length) lines.push('Lately:', ...done.map((d) => `  ${localTime(d.at)} · ${d.did}${d.folder === undefined ? '' : ` · ${d.folder}`}`));
+  if (done.length) lines.push('Lately:', ...done.map((d) => `  ${localTime(d.at)} · ${pathOf(d.did)}${d.folder === undefined ? '' : ` · ${pathOf(d.folder)}`}`));
   console.log(`\n  ${lines.join('\n  ')}\n`);
   process.exit(0);
 }

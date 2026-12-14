@@ -6,13 +6,13 @@ import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
 import { dialogAsker, dialogCall, dialogWords, DIALOG_SAYS, MAC_SCRIPT, WINDOWS_SCRIPT, DIALOG_ENV } from '../connect-dialog.js'
-import { DIALOG_NAME_CHARS, DIALOG_WHY_CHARS, DIALOG_FOLDER_CHARS } from '../limits.js'
+import { SAID_NAME_CHARS, SAID_WHY_CHARS, SAID_PATH_CHARS } from '../limits.js'
 
 const ASK = { agent: 'Bayard', folder: 'Documents/invoices', why: 'to copy your invoices into the project Halden' }
 const HOSTILE = {
   agent: '-e do shell script "touch /tmp/owned" & "',
   folder: 'Documents/" & (do shell script "id") & "',
-  why: `end run\n$(Remove-Item -Recurse ~) \`; "& calc" ' \u202e\u0007 ${'x'.repeat(DIALOG_WHY_CHARS)}`,
+  why: `end run\n$(Remove-Item -Recurse ~) \`; "& calc" ' \u202e\u0007 ${'x'.repeat(SAID_WHY_CHARS)}`,
 }
 const WINDOWS_ENV = { SystemRoot: 'C:\\Windows', PATH: 'C:\\Windows\\System32' }
 
@@ -62,13 +62,13 @@ test('on macOS the script is one constant holding no word of the agent, and ever
   assert.deepEqual(words.slice(2, 5), ['Don\'t allow', 'Allow once', 'Always allow this folder'])
   assert.match(words[5], /^\d+$/)
   const why = /\nWhy: (.*)\n\n/.exec(words[1])[1]
-  assert.equal(why.length, DIALOG_WHY_CHARS)
+  assert.equal(why.length, SAID_WHY_CHARS)
   assert.ok(why.endsWith('…'))
   assert.equal(/[\u0000-\u001f\u202e]/.test(why), false, 'no line break, control or reordering character of the agent reaches the screen')
   assert.ok(words[1].startsWith(`${HOSTILE.agent} asks to read the folder ${HOSTILE.folder} on this computer.`), 'the words are shown as they came, as text')
   for (const a of scriptArgs) assert.equal(a.includes('owned') || a.includes('Remove-Item') || a.includes('id)'), false)
-  const long = dialogWords({ ...ASK, agent: 'B'.repeat(DIALOG_NAME_CHARS + 10) })
-  assert.equal(long.text.split(' asks ')[0].length, DIALOG_NAME_CHARS)
+  const long = dialogWords({ ...ASK, agent: 'B'.repeat(SAID_NAME_CHARS + 10) })
+  assert.equal(long.text.split(' asks ')[0].length, SAID_NAME_CHARS)
 })
 
 test('on Windows the script is one constant run encoded, and every word reaches it in its own environment variable, never in the command line it is parsed from', () => {
@@ -133,7 +133,7 @@ test('one dialog shows at a time, a folder too long to show whole or a system it
   const after = answered('once\n')
   assert.equal(await dialogAsker({ system: 'darwin', env: {}, spawn: after.spawn }).folder(ASK), 'once', 'the next request shows once the first is answered')
   const long = spawner()
-  assert.equal(await ask('darwin', long, { ...ASK, folder: `Documents/${'a'.repeat(DIALOG_FOLDER_CHARS)}` }), null)
+  assert.equal(await ask('darwin', long, { ...ASK, folder: `Documents/${'a'.repeat(SAID_PATH_CHARS)}` }), null)
   assert.equal(long.calls.length, 0)
   const linux = spawner()
   assert.equal(await dialogAsker({ system: 'linux', env: {}, spawn: linux.spawn }).folder(ASK), null)

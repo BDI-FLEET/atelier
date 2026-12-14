@@ -9,19 +9,19 @@
  * The dialog's script is one constant that holds no word from elsewhere. Every word it shows reaches it as data: on
  * macOS as osascript's arguments, read by `on run argv`, after a first one of the program's own so none is read as an
  * option; on Windows in environment variables of its own, read by a script handed over encoded, so no command line
- * holds them. The agent's name and its line why are made one line and cut to their bounds; a folder is shown whole or
- * not at all. Don't allow is the first press and the default, as on her page. Only the script's own word for a press,
+ * holds them. The agent's name and its line why are made one line and cut to their bounds (outsideLine); a folder is
+ * shown whole or not at all (wholeLine). Don't allow is the first press and the default, as on her page. Only the script's own word for a press,
  * printed alone with a clean end, is an answer: closing it, its wait running out, an error, no screen to show it on, a
  * request ended first, or a second request while one dialog shows answer null.
  */
 import { spawn as childSpawn } from 'node:child_process';
 import path from 'node:path';
-import { shown } from './machine.js';
-import { DIALOG_WAIT_MS, DIALOG_GRACE_MS, DIALOG_NAME_CHARS, DIALOG_WHY_CHARS, DIALOG_FOLDER_CHARS, DIALOG_ANSWER_BYTES } from './limits.js';
+import { outsideLine, wholeLine } from './terminal-select.js';
+import { DIALOG_WAIT_MS, DIALOG_GRACE_MS, SAID_NAME_CHARS, SAID_WHY_CHARS, SAID_PATH_CHARS, DIALOG_ANSWER_BYTES } from './limits.js';
 
 /* The settings a dialog holds to, each named in limits.js. */
 export const DIALOG_SETTINGS = Object.freeze({
-  waitMs: DIALOG_WAIT_MS, graceMs: DIALOG_GRACE_MS, nameChars: DIALOG_NAME_CHARS, whyChars: DIALOG_WHY_CHARS, folderChars: DIALOG_FOLDER_CHARS, answerBytes: DIALOG_ANSWER_BYTES,
+  waitMs: DIALOG_WAIT_MS, graceMs: DIALOG_GRACE_MS, nameChars: SAID_NAME_CHARS, whyChars: SAID_WHY_CHARS, folderChars: SAID_PATH_CHARS, answerBytes: DIALOG_ANSWER_BYTES,
 });
 
 /* What the dialog says: the press words her page's request card says. */
@@ -118,16 +118,12 @@ try {
 }
 `;
 
-const cut = (text, most) => (text.length > most ? `${text.slice(0, most - 1)}…` : text);
-/* Words from elsewhere as one line on a screen, cut to `most`. */
-const oneLine = (words, most) => cut(shown(words).replace(/\s+/g, ' '), most);
-
-/* The words a dialog shows for `ask`, or null when it is not to be asked here: a folder too long to show whole, or no
- * agent, folder or line why to show. */
+/* The words a dialog shows for `ask`, or null when it is not to be asked here: a folder that cannot be shown whole on
+ * one line (terminal-select.js wholeLine), or no agent, folder or line why to show. */
 export function dialogWords({ agent, folder, why } = {}, settings = {}) {
   const S = { ...DIALOG_SETTINGS, ...settings };
-  const name = oneLine(agent, S.nameChars), place = oneLine(folder, Infinity), because = oneLine(why, S.whyChars);
-  if (!name || !place || !because || place.length > S.folderChars) return null;
+  const name = outsideLine(agent, S.nameChars), place = wholeLine(folder, S.folderChars), because = outsideLine(why, S.whyChars);
+  if (!name || !place || !because) return null;
   return { title: DIALOG_SAYS.title, text: DIALOG_SAYS.asks(name, place, because), no: DIALOG_SAYS.no, once: DIALOG_SAYS.once, always: DIALOG_SAYS.always };
 }
 
