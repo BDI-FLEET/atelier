@@ -8,10 +8,12 @@ import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
+import net from 'node:net'
+import os from 'node:os'
 import path from 'node:path'
 import { PassThrough } from 'node:stream'
 import { folderDigest, MACHINE_SYSTEMS } from '../machine.js'
-import { LINE_SAYS } from '../connect-line.js'
+import { LINE_SAYS, holdLine } from '../connect-line.js'
 import { dialogAsker } from '../connect-dialog.js'
 import { backgroundLog } from '../connect-stay.js'
 import { holding, bootedAt, changeEntry } from '../connect-state.js'
@@ -180,6 +182,83 @@ test('a background waiting for a run in a window is ended with it by off, so off
     assert.equal(keptAt(w, host.url).waiting, undefined)
     assert.equal(host.opened(), 0, 'it never took the line')
   } finally { await host.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+/* A run's door as the test makes one: a local socket that answers `token` and ends, the record kept for it in the file. */
+async function doorOf(token) {
+  const door = path.join(os.tmpdir(), `atelier-test-${token}.sock`)
+  const server = net.createServer((c) => c.end(token))
+  await new Promise((ok) => server.listen(door, ok))
+  return { token, door, close: () => new Promise((ok) => server.close(() => ok())) }
+}
+const statusOf = async (w, url) => (await atelier(['connect', 'status', '--host', url], envOf(w))).out
+
+test('who holds the line is read from the run itself, never from a pid alone nor the clock alone: a live pid with no answering run holds nothing, and a run that answers holds it whatever time it says it started', { skip: !MACHINE_SYSTEMS.includes(process.platform) }, async () => {
+  const w = world(), url = 'http://127.0.0.1:1'
+  process.env.XDG_CONFIG_HOME = w.config
+  const door = await doorOf('5e7a'.repeat(6))
+  try {
+    heldBy(w, url, { pid: process.pid, since: new Date().toISOString(), connected: true, joined: true, agent: 'Bayard' })
+    assert.match(await statusOf(w, url), /Not connected/, 'a pid now another program\'s, as after a hard kill, holds nothing')
+    heldBy(w, url, { pid: 1, since: '1970-01-01T00:00:00.000Z', connected: true, joined: true, agent: 'Bayard', token: door.token, door: door.door })
+    assert.match(await statusOf(w, url), /Connected to Bayard/, 'a run that answers holds the line, though its time reads as before this computer started')
+    heldBy(w, url, { pid: process.pid, since: new Date().toISOString(), connected: true, joined: true, agent: 'Bayard', token: 'f00d'.repeat(6), door: door.door })
+    assert.match(await statusOf(w, url), /Not connected/, 'a door that answers another run\'s token')
+  } finally { await door.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('two starts at once cannot both take the line: one holds it and the other ends at once saying it runs already here', async () => {
+  const w = world()
+  process.env.XDG_CONFIG_HOME = w.config
+  const host = await machineHost({ key: OURS_PEM })
+  changeEntry(host.url, (e) => { e.machine = MACHINE })
+  const ac = new AbortController(), ended = []
+  const start = () => holdLine({ host: host.url, session: SESSION, expires: '2027-01-11T10:00:00.000Z', person: PERSON, name: 'Ana\'s MacBook', system: 'darwin', home: w.home,
+    say: () => {}, signal: ac.signal, settings: { retryFirstMs: 10, retryMaxMs: 40, watchMs: 20 } }).then((r) => { ended.push(r); return r })
+  const both = [start(), start()]
+  try {
+    await new Promise((r) => setTimeout(r, 500))
+    assert.equal(ended.length, 1, 'one start ended')
+    assert.equal(ended[0].held, true, `it ended because the other holds the line: ${JSON.stringify(ended[0])}`)
+    assert.equal(host.opened(), 1, 'one line opened')
+  } finally { ac.abort(); await Promise.all(both); await host.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('an error nothing caught in the background is written to its log before it ends', { skip: !MACHINE_SYSTEMS.includes(process.platform) }, async () => {
+  const w = world(), host = await machineHost({ key: OURS_PEM })
+  process.env.XDG_CONFIG_HOME = w.config
+  signedIn(w, host.url)
+  fs.mkdirSync(path.join(w.config, 'atelier', 'machine.json'))
+  const log = backgroundLog(path.join(w.config, 'atelier'), host.url)
+  try {
+    const done = await atelier(['connect', 'background', '--host', host.url], envOf(w))
+    assert.notEqual(done.code, 0)
+    const logged = fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : ''
+    assert.match(logged, /error/, `its log says it ended on an error: ${logged}`)
+  } finally { await host.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('a second Ctrl-C while the run ends never skips its end: the line is left as no run holding it', { skip: !MACHINE_SYSTEMS.includes(process.platform) }, async () => {
+  const w = world(), host = await machineHost({ key: OURS_PEM })
+  process.env.XDG_CONFIG_HOME = w.config
+  signedIn(w, host.url)
+  const run = spawn(process.execPath, [CLI, 'connect', '--host', host.url], { env: envOf(w), stdio: ['ignore', 'pipe', 'pipe'] })
+  const exit = new Promise((r) => run.on('exit', (code, signal) => r({ code, signal })))
+  let out = ''
+  run.stdout.on('data', (d) => { out += d })
+  const lock = path.join(w.config, 'atelier', 'machine.json.lock')
+  try {
+    await host.open()
+    await within(new Promise((ok) => { const look = () => (out.includes(LINE_SAYS.waiting) ? ok() : setTimeout(look, 5)); look() }), 'the line said open')
+    fs.mkdirSync(lock)
+    run.kill('SIGINT')
+    await new Promise((r) => setTimeout(r, 300))
+    run.kill('SIGINT')
+    await new Promise((r) => setTimeout(r, 200))
+    fs.rmSync(lock, { recursive: true, force: true })
+    assert.deepEqual(await within(exit, 'the run\'s end'), { code: 0, signal: null })
+    assert.equal(keptAt(w, host.url).running, undefined, 'its end ran: no run is kept as holding the line')
+  } finally { if (run.exitCode === null && run.signalCode === null) run.kill(); fs.rmSync(lock, { recursive: true, force: true }); await host.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
 test('atelier connect stay takes on, off or status, and stay on asks nothing of the system before she is signed in', async () => {

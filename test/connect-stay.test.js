@@ -101,6 +101,34 @@ test('on macOS staying on writes one LaunchAgent of the user in her own home and
   } finally { w.done() }
 })
 
+test('staying on over a setup that runs waits until macOS has unloaded it before loading the new one, and a load that fails sets up again what was there', async () => {
+  const w = world()
+  try {
+    const plist = path.join(w.home, 'Library', 'LaunchAgents', `${LABEL}.plist`)
+    await stayOn(mac(w), runner())
+    const before = fs.readFileSync(plist, 'utf8')
+    const other = path.join(w.top, 'lib', 'other.js')
+    fs.writeFileSync(other, '')
+    let stillLoaded = 2
+    const r = runner((cmd, args) => (args[0] === 'print' ? (stillLoaded-- > 0 ? 0 : 113) : 0))
+    assert.deepEqual(await stayOn(mac(w, { cli: other }), { ...r, pause: async () => {} }), { said: STAY_SAYS.on('portal.example.com') })
+    const said = r.said().map((c) => c[1])
+    const out = said.indexOf('bootout'), lastLook = said.lastIndexOf('print'), load = said.indexOf('bootstrap')
+    assert.ok(out >= 0 && said.indexOf('print') > out, `a look after the unload: ${said}`)
+    assert.ok(load > lastLook, `the load only after a look found it gone: ${said}`)
+    assert.equal(said.filter((x) => x === 'print').length, 3, 'looked until it was gone')
+    assert.ok(fs.readFileSync(plist, 'utf8').includes(other), 'the new setup')
+    const failed = runner((cmd, args) => (args[0] === 'print' ? 113 : args[0] === 'bootstrap' && fs.readFileSync(plist, 'utf8').includes('broken.js') ? 5 : 0))
+    const broken = path.join(w.top, 'lib', 'broken.js')
+    fs.writeFileSync(broken, '')
+    const kept = fs.readFileSync(plist, 'utf8')
+    assert.match((await stayOn(mac(w, { cli: broken }), { ...failed, pause: async () => {} })).why, /code 5/)
+    assert.equal(fs.readFileSync(plist, 'utf8'), kept, 'what was set up before is there again, never nothing')
+    assert.equal(failed.said().filter((c) => c[1] === 'bootstrap').length, 2, 'and loaded again')
+    assert.notEqual(before, kept)
+  } finally { w.done() }
+})
+
 test('staying off on macOS unloads the LaunchAgent from her session and removes its file, and says so plainly when it was never set', async () => {
   const w = world()
   try {
