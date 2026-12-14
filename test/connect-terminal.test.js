@@ -63,7 +63,7 @@ test('a request answered at the terminal goes up as her press of that kind, so D
       assert.equal((await asked(l.host, FOLDER, idOf(c))).ok, true)
       await t.shows(TERMINAL_SAYS.alsoThere)
       const screen = t.text()
-      for (const words of [TERMINAL_SAYS.request('Bayard', FOLDER), '3 files, 9 B', 'to copy your invoices into the project Halden', '❯ Don\'t allow', 'Allow once', 'Always allow this folder'])
+      for (const words of [TERMINAL_SAYS.request('Bayard', FOLDER), 'to copy your invoices into the project Halden', '❯ Don\'t allow', 'Allow once', 'Always allow this folder'])
         assert.ok(screen.includes(words), words)
       t.press(...keys, enter)
       assert.deepEqual(await l.host.nextOp(had), { op: opOf(idOf(c)), machine: NAME }, 'the op the portal\'s button sends, on her own computer')
@@ -177,7 +177,7 @@ test('the usual places are offered without opening or listing any of them, and a
 /* Her agent's request asked at `t` by the terminal's asker alone, as the line hands it over: → its answer. */
 function askedHere(t, ask, signal) {
   const ui = terminalUi(t.input, t.screen, { env: {}, settleMs: 0 })
-  return terminalAsker(ui).folder({ agent: 'Bayard', folder: FOLDER, files: 3, bytes: 9, more: false, ...ask }, signal)
+  return terminalAsker(ui).folder({ agent: 'Bayard', folder: FOLDER, ...ask }, signal)
 }
 const ANSWER_ROWS = TERMINAL_SAYS.answers
 /* Each answer drawn exactly once as a row of its own, the title once, and every row of the agent's words marked apart. */

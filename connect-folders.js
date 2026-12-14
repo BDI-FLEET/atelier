@@ -6,7 +6,7 @@
  * again against the places no press allows, with the real home folder; every name below it is looked at without
  * following it, and a link refuses the whole path; the path resolved must be the path named, inside the allowed folder
  * resolved (a name the disk writes otherwise, in another case or a short or trailing-dot spelling, is refused with the
- * spelling the disk writes, only when that spelling is no place a press never allows), and is checked once more. What a look, a count or a copy lists leaves out a name beginning with a dot, a link (never
+ * spelling the disk writes, only when that spelling is no place a press never allows), and is checked once more. What a look or a copy lists leaves out a name beginning with a dot, a link (never
  * followed), anything but a plain file or folder, and a file of a kind never copied. A file is opened without following
  * a link and must be the file looked at.
  *
@@ -136,8 +136,8 @@ function throughLink(abs) {
 }
 
 /**
- * A folder of this machine, as an ask names it, resolved and checked before anything of it is counted (folderHere), and
- * asked by its own name, so her card and what she allows carry that name alone: one named through a link is refused as
+ * A folder of this machine, as an ask names it, resolved and checked by its names alone (folderHere: where each name
+ * leads, never what the folder holds, so nothing of it is opened or listed before her answer), and asked by its own name, so her card and what she allows carry that name alone: one named through a link is refused as
  * such, where it leads never said; one named otherwise (another case, a second name of the disk) is refused with its own
  * spelling. `ctx` = { system, home }, `home` the real home folder. → { folder, real }, or { refused, own? }, `own` the
  * folder's own name for her lately line when it is a folder that may be given.
@@ -212,11 +212,11 @@ export function reach(wanted, allowed, ctx) {
   return { root, real, rel, stat };
 }
 
-/* A name a look, a count or a copy shows: never one beginning with a dot, never a link nor anything but a plain file or
+/* A name a look or a copy shows: never one beginning with a dot, never a link nor anything but a plain file or
  * folder, never a file of a kind never copied. */
 const shownEntry = (e) => !e.name.startsWith('.') && !e.isSymbolicLink() && (e.isDirectory() || (e.isFile() && !neverCopied(e.name)));
 
-/* The names of a folder, read one by one, at most `most`: → { entries (Dirents shown), read, more }. */
+/* The names of a folder, read one by one, at most `most`: → { entries (Dirents shown), more }. */
 function namesOf(dir, most) {
   const d = fs.opendirSync(dir), entries = [];
   let read = 0, more = false;
@@ -227,7 +227,7 @@ function namesOf(dir, most) {
       if (shownEntry(e)) entries.push(e);
     }
   } finally { d.closeSync(); }
-  return { entries, read, more };
+  return { entries, more };
 }
 
 /* A look into a folder: its names as a folder of Storage lists them (FilesListed), folders first, each kind newest
@@ -240,24 +240,6 @@ export function look(dir, { after = 0, pageEntries, folderEntries }) {
   }).sort((a, b) => (a.folder ? 0 : 1) - (b.folder ? 0 : 1) || b.ms - a.ms);
   const from = Number.isInteger(after) && after > 0 ? after : 0;
   return { entries: listed.slice(from, from + pageEntries).map(({ ms, ...e }) => e), of: listed.length, more };
-}
-
-/* What a folder holds, as her request card says it: its plain files and their bytes, folders inside it included, at
- * most `folderEntries` names read in all (`more`: it holds more). */
-export function count(dir, folderEntries) {
-  let files = 0, bytes = 0, read = 0, more = false;
-  for (const queue = [dir]; queue.length && !more;) {
-    const at = queue.shift(), left = folderEntries - read;
-    const n = namesOf(at, left);
-    read += n.read;
-    more = n.more;
-    for (const e of n.entries) {
-      const p = path.join(at, e.name);
-      if (e.isDirectory()) queue.push(p);
-      else { files++; bytes += fs.lstatSync(p).size; }
-    }
-  }
-  return { files, bytes, more };
 }
 
 /* A file's sha256, read in pieces. */

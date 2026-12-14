@@ -9,8 +9,9 @@
  * wait twice the one before up to a ceiling; a session the host no longer takes ends it (`signedOut`), and so does
  * another line of the same sign-in opened (LINE_REPLACED): two runs never knock each other off in turn.
  *
- * What the computer sends is obeyed only as machine.js and connect-folders.js allow: an ask is counted here and goes to
- * her page alone; an allowance only after checkWord; a look and a copy only through `reach`. What leaves is checked at
+ * What the computer sends is obeyed only as machine.js and connect-folders.js allow: an ask is checked by where its
+ * folder is (askedFolder), nothing of it opened, listed or counted before her answer, and goes to her page alone; an
+ * allowance only after checkWord; a look and a copy only through `reach`. What leaves is checked at
  * the moment it leaves: an answer made in one step against the folders allowed in that step, one made across a wait (a
  * copy's list, a chat's answer) against them again once the wait is over. Her Claude chats
  * (connect-chats.js) only while her switch is on, and only in the folders allowed now, read fresh from the file at each frame: switched on only after
@@ -33,7 +34,7 @@ import { lineTyped } from './value-in.js';
 import {
   FOLDER_ASK_ID, checkWord, checkChats, argsOf, folderDigest, folderPath, MACHINE_SYSTEMS, MACHINE_CANS, WORD_SAYS, CHATS_SAYS, DID_WITHOUT_FOLDER,
 } from './machine.js';
-import { askedFolder, givenFolder, reach, look, count, copyList, pieceOf, privacyRefused, FOLDER_SAYS } from './connect-folders.js';
+import { askedFolder, givenFolder, reach, look, copyList, pieceOf, privacyRefused, FOLDER_SAYS } from './connect-folders.js';
 import { chatsDoor, CHATS_SYSTEMS, DOOR_SAYS } from './connect-chats.js';
 import { changeEntry, changeAs, OTHER_PERSON, openDoor, claim, machineAt, allowedNow, allowIn, allowedOut, chatsAt, chatsOpened, chatsClosed, logLine, lately, readState, statePath } from './connect-state.js';
 import { opDone } from './ops.js';
@@ -170,7 +171,7 @@ export function givingAt({ host, person, ctx, now = Date.now, chats = null }) {
  * whatever is kept and is her act on a key other than the one kept (keyConfirmedAt): { taken: true } takes it, { why }
  * ends the run with nothing changed. `home` is the real home folder, `person` the id the host signed this machine in as,
  * `expires` its session's. `give(g, signal)`, given at a terminal (connect-terminal.js setupAt), is her setup, run once
- * the key is settled and before the line opens. `asker` = { folder({ agent, folder, why, files, bytes, more }, signal) →
+ * the key is settled and before the line opens. `asker` = { folder({ agent, folder, why }, signal) →
  * 'once' | 'always' | 'no' | null } asks her each ask where she is, in place of the notice: an answer goes up as her press,
  * null leaves her page the place. `background` marks the run as one the system started. `door` is this run's door
  * (connect-state.js openDoor), opened here when not given. The line is claimed first, in one step (claim): when another
@@ -250,7 +251,7 @@ export async function holdLine(o) {
     const r = {
       machine, name: o.name, system,
       allowed: allowed().map(({ folder, kind, at }) => ({ folder, kind, at })),
-      asks: [...asks.values()].map(({ id, folder, files, bytes, more, agent: by, why, at }) => ({ id, folder, files, bytes, more, agent: by, why, at })),
+      asks: [...asks.values()].map(({ id, folder, agent: by, why, at }) => ({ id, folder, agent: by, why, at })),
       lately: lately(host, S.lately),
       ...(door ? { chats: chatsAt(host, person) } : {}),
     };
@@ -290,9 +291,9 @@ export async function holdLine(o) {
     const ask = asks.get(id);
     if (!ask) { void askNext(); return; }
     asking = { id, stop: new AbortController(), pressing: false };
-    const { agent: by, folder, why, files, bytes, more } = ask;
+    const { agent: by, folder, why } = ask;
     let answer = null;
-    try { answer = await o.asker.folder({ agent: by, folder, why, files, bytes, more }, asking.stop.signal); } catch {}
+    try { answer = await o.asker.folder({ agent: by, folder, why }, asking.stop.signal); } catch {}
     const kind = PRESS_OF[answer];
     if (kind && asks.has(id) && !stop.signal.aborted) {
       asking.pressing = true;
@@ -333,8 +334,7 @@ export async function holdLine(o) {
     if (!why) return { refused: LINE_SAYS.noAnswerWhy };
     const f = askedFolder(a.folder, ctx);
     if (f.refused) { did('refused', f.own ?? folderPath(a.folder), f.refused); return { refused: f.refused }; }
-    const counted = count(f.real, sizes.folderEntries);
-    const ask = { id: a.id, folder: f.folder, ...counted, agent, why, at: iso(now()) };
+    const ask = { id: a.id, folder: f.folder, agent, why, at: iso(now()) };
     asks.set(a.id, ask);
     did('asked', f.folder);
     if (o.asker) { queued.push(a.id); void askNext(); } else notice(null, LINE_SAYS.asked(agent, named(f.folder)));

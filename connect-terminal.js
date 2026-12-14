@@ -14,7 +14,6 @@
  * While the line is held: her agent's request for a folder asked here (terminalAsker), the asker connect-line.js asks
  * one at a time, Don't allow first; what she picks goes up as her press, the very op the portal's buttons send.
  */
-import { sizeWords } from './ops.js';
 import { outsideLine, wholeLine } from './terminal-select.js';
 import { SAID_NAME_CHARS, SAID_WHY_CHARS, SAID_PATH_CHARS } from './limits.js';
 
@@ -40,7 +39,6 @@ export const TERMINAL_SAYS = Object.freeze({
   gives: 'This computer gives your agent:',
   givesNothing: 'Nothing for now. Your agent may still ask you for a folder, here or on your Profile page.',
   request: (agent, folder) => `${agent} asks to read the folder ${folder}`,
-  counted: ({ files, bytes, more }) => `${more ? 'more than ' : ''}${files} ${files === 1 ? 'file' : 'files'}, ${sizeWords(bytes)}`,
   answers: Object.freeze(["Don't allow", 'Allow once', 'Always allow this folder']),
   sent: (request, answer) => `${request} · ${answer}: sent, and it counts once your computer hands it back here`,
   alsoThere: 'You can also answer on your Profile page.',
@@ -172,9 +170,9 @@ export const setupAt = (ui, { cwd, stay = null, system = process.platform, rows 
   return true;
 };
 
-/* Her agent's request asked at the terminal, as connect-line.js's asker: what the machine counted of the folder and the
- * agent's line why, drawn apart as words from outside, then her three answers, Don't allow first; her answer is left
- * as sent, and the line says it taken once her word came back and was obeyed (connect-line.js). The agent's name and
+/* Her agent's request asked at the terminal, as connect-line.js's asker: the folder and the agent's line why, drawn
+ * apart as words from outside, then her three answers, Don't allow first; nothing of the folder is read before she
+ * answers. Her answer is left as sent, and the line says it taken once her word came back and was obeyed (connect-line.js). The agent's name and
  * its why are one bounded line each; a folder that cannot be shown whole, or a question that cannot be drawn whole on
  * the screen, is not asked here. → 'no', 'once', 'always', or null when nothing was picked here. */
 export const terminalAsker = (ui) => ({
@@ -182,9 +180,8 @@ export const terminalAsker = (ui) => ({
     const folder = wholeLine(ask.folder, SAID_PATH_CHARS);
     if (!folder) return null;
     const agent = outsideLine(ask.agent, SAID_NAME_CHARS) || '?', why = outsideLine(ask.why, SAID_WHY_CHARS);
-    const counted = Number.isInteger(ask.files) ? [TERMINAL_SAYS.counted(ask)] : [];
     const title = TERMINAL_SAYS.request(agent, folder);
-    const pick = await ui.one({ title, outside: true, whole: true, pending: true, lines: counted, quoted: why ? [why] : [],
+    const pick = await ui.one({ title, outside: true, whole: true, pending: true, quoted: why ? [why] : [],
       choices: TERMINAL_SAYS.answers, help: TERMINAL_SAYS.alsoThere, said: (i) => TERMINAL_SAYS.sent(title, TERMINAL_SAYS.answers[i]) }, signal);
     return pick === null ? null : ASKER_ANSWERS[pick];
   },
