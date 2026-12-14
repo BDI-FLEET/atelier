@@ -1,0 +1,288 @@
+// connect-stay.js: "this computer stays connected", set up for the user alone with the system's own way of starting a
+// program at log in: a LaunchAgent on macOS, a task at logon on Windows. Nothing here calls launchctl or schtasks or
+// writes under the real home folder: the home is a folder made here, every call goes to a stand-in that records it, and
+// the test reads the files and arguments each system would get.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { stayOn, stayOff, stayState, stayPlan, stayName, backgroundEnd, backgroundSay, backgroundLog, stableNode, STAY_SAYS } from '../connect-stay.js'
+import { STAY_THROTTLE_S } from '../limits.js'
+
+const HOST = 'https://portal.example.com'
+const MAC_NODE = '/opt/node/bin/node', MAC_CLI = '/opt/lib/node_modules/atelier/cli.js'
+const WIN_NODE = 'C:\\Program Files\\nodejs\\node.exe', WIN_CLI = 'C:\\Users\\ana\\AppData\\Roaming\\npm\\node_modules\\atelier\\cli.js'
+const WIN_ENV = { SystemRoot: 'C:\\Windows', USERDOMAIN: 'HALDEN', USERNAME: 'ana', PATH: 'C:\\Windows\\System32' }
+
+/* A home folder and a state folder made here, and the paths a real install would name, which exist in it. */
+function world() {
+  const top = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-stay-')))
+  const home = path.join(top, 'home'), state = path.join(home, '.config', 'atelier'), bin = path.join(top, 'bin'), lib = path.join(top, 'lib')
+  for (const d of [home, bin, lib]) fs.mkdirSync(d, { recursive: true })
+  const node = path.join(bin, 'node'), cli = path.join(lib, 'cli.js')
+  fs.writeFileSync(node, '')
+  fs.writeFileSync(cli, '')
+  return { top, home, state, node, cli, done: () => fs.rmSync(top, { recursive: true, force: true }) }
+}
+
+/* A stand-in for the system's tools: each call recorded with what any file it names held at that moment, answered by `codes`. */
+function runner(codes = () => 0) {
+  const calls = []
+  const run = async (cmd, args) => {
+    const held = Object.fromEntries(args.filter((a) => typeof a === 'string' && fs.existsSync(a) && fs.statSync(a).isFile()).map((a) => [a, fs.readFileSync(a)]))
+    calls.push({ cmd, args, held })
+    return { code: codes(cmd, args), out: '', err: '' }
+  }
+  return { run, calls, said: () => calls.map(({ cmd, args }) => [cmd, ...args]) }
+}
+
+const mac = (w, o = {}) => ({ system: 'darwin', host: HOST, home: w.home, uid: 501, node: w.node, cli: w.cli, stateDir: w.state,
+  env: { PATH: '/opt/node/bin:/usr/bin', XDG_CONFIG_HOME: path.join(w.home, '.config'), CLAUDE_CONFIG_DIR: 'relative/claude', ATELIER_HOST: 'https://elsewhere.example.com', SOME_TOKEN: 'never carried' }, ...o })
+const win = (w, o = {}) => ({ system: 'win32', host: HOST, home: 'C:\\Users\\ana', node: WIN_NODE, cli: WIN_CLI, stateDir: w.state, env: WIN_ENV, ...o })
+const filesUnder = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir, { recursive: true }).map((f) => path.join(dir, f)).filter((f) => fs.statSync(f).isFile()).sort() : [])
+
+const LABEL = 'atelier.connect.portal.example.com'
+const plistOf = (w) => `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+\t<key>Label</key>
+\t<string>${LABEL}</string>
+\t<key>ProgramArguments</key>
+\t<array>
+\t\t<string>${w.node}</string>
+\t\t<string>${w.cli}</string>
+\t\t<string>connect</string>
+\t\t<string>background</string>
+\t\t<string>--host</string>
+\t\t<string>${HOST}</string>
+\t</array>
+\t<key>EnvironmentVariables</key>
+\t<dict>
+\t\t<key>PATH</key>
+\t\t<string>/opt/node/bin:/usr/bin</string>
+\t\t<key>XDG_CONFIG_HOME</key>
+\t\t<string>${path.join(w.home, '.config')}</string>
+\t</dict>
+\t<key>WorkingDirectory</key>
+\t<string>${w.home}</string>
+\t<key>RunAtLoad</key>
+\t<true/>
+\t<key>KeepAlive</key>
+\t<dict>
+\t\t<key>Crashed</key>
+\t\t<true/>
+\t</dict>
+\t<key>ThrottleInterval</key>
+\t<integer>${STAY_THROTTLE_S}</integer>
+\t<key>LimitLoadToSessionType</key>
+\t<string>Aqua</string>
+</dict>
+</plist>
+`
+
+test('on macOS staying on writes one LaunchAgent of the user in her own home and loads it into her own session, with no administrator and no other file', async () => {
+  const w = world()
+  try {
+    const r = runner(), plist = path.join(w.home, 'Library', 'LaunchAgents', `${LABEL}.plist`)
+    const done = await stayOn(mac(w), r)
+    assert.deepEqual(done, { said: STAY_SAYS.on('portal.example.com') })
+    assert.deepEqual(filesUnder(w.home), [plist])
+    assert.equal(fs.readFileSync(plist, 'utf8'), plistOf(w))
+    assert.equal(fs.statSync(plist).mode & 0o777, 0o644)
+    assert.deepEqual(r.said(), [
+      ['/bin/launchctl', 'bootout', `gui/501/${LABEL}`],
+      ['/bin/launchctl', 'enable', `gui/501/${LABEL}`],
+      ['/bin/launchctl', 'bootstrap', 'gui/501', plist],
+    ])
+    assert.equal(String(r.calls[2].held[plist]), plistOf(w), 'the file is whole before it is loaded')
+    assert.equal(r.calls.some(({ args }) => args.some((a) => /sudo|system\/|\/Library\/LaunchDaemons/.test(a))), false)
+  } finally { w.done() }
+})
+
+test('staying off on macOS unloads the LaunchAgent from her session and removes its file, and says so plainly when it was never set', async () => {
+  const w = world()
+  try {
+    await stayOn(mac(w), runner())
+    const r = runner()
+    assert.deepEqual(await stayOff(mac(w), r), { said: STAY_SAYS.off })
+    assert.deepEqual(r.said(), [['/bin/launchctl', 'bootout', `gui/501/${LABEL}`]])
+    assert.deepEqual(filesUnder(w.home), [])
+    assert.deepEqual(await stayOff(mac(w), runner(() => 3)), { said: STAY_SAYS.wasOff })
+  } finally { w.done() }
+})
+
+test('the state on macOS reads the file and the user\'s session and changes nothing: off, on, on from the next log in, or on but starting a program that is gone or another', async () => {
+  const w = world()
+  try {
+    const off = runner(() => 113)
+    assert.deepEqual(await stayState(mac(w), off), { on: false, said: STAY_SAYS.notOn })
+    await stayOn(mac(w), runner())
+    const before = filesUnder(w.home).map((f) => [f, fs.readFileSync(f, 'utf8')])
+    const r = runner()
+    assert.deepEqual(await stayState(mac(w), r), { on: true, said: STAY_SAYS.on('portal.example.com') })
+    assert.deepEqual(r.said(), [['/bin/launchctl', 'print', `gui/501/${LABEL}`]])
+    assert.deepEqual(filesUnder(w.home).map((f) => [f, fs.readFileSync(f, 'utf8')]), before, 'nothing changed')
+    assert.deepEqual(await stayState(mac(w), runner(() => 113)), { on: true, said: STAY_SAYS.nextLogIn })
+    assert.deepEqual(await stayState(mac(w, { cli: path.join(w.top, 'other', 'cli.js') }), runner()), { on: true, said: STAY_SAYS.other }, 'another copy of atelier than the one asking')
+    fs.rmSync(w.node)
+    assert.deepEqual(await stayState(mac(w), runner()), { on: true, said: STAY_SAYS.gone }, 'node moved or updated away')
+  } finally { w.done() }
+})
+
+const taskOf = () => `<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo>
+    <Description>atelier connect: this computer stays connected to portal.example.com</Description>
+  </RegistrationInfo>
+  <Triggers>
+    <LogonTrigger>
+      <Enabled>true</Enabled>
+      <UserId>HALDEN\\ana</UserId>
+    </LogonTrigger>
+  </Triggers>
+  <Principals>
+    <Principal id="Author">
+      <UserId>HALDEN\\ana</UserId>
+      <LogonType>InteractiveToken</LogonType>
+      <RunLevel>LeastPrivilege</RunLevel>
+    </Principal>
+  </Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <AllowHardTerminate>true</AllowHardTerminate>
+    <StartWhenAvailable>false</StartWhenAvailable>
+    <RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>
+    <IdleSettings>
+      <StopOnIdleEnd>false</StopOnIdleEnd>
+      <RestartOnIdle>false</RestartOnIdle>
+    </IdleSettings>
+    <AllowStartOnDemand>true</AllowStartOnDemand>
+    <Enabled>true</Enabled>
+    <Hidden>false</Hidden>
+    <RunOnlyIfIdle>false</RunOnlyIfIdle>
+    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+  </Settings>
+  <Actions Context="Author">
+    <Exec>
+      <Command>${WIN_NODE}</Command>
+      <Arguments>${WIN_CLI} connect background --host ${HOST}</Arguments>
+      <WorkingDirectory>C:\\Users\\ana</WorkingDirectory>
+    </Exec>
+  </Actions>
+</Task>
+`
+const utf16 = (text) => Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(text.replaceAll('\n', '\r\n'), 'utf16le')])
+
+test('on Windows staying on registers one task of the user at her logon from a file of its own, with no administrator, no time limit and no battery stop, and removes that file', async () => {
+  const w = world()
+  try {
+    const r = runner(), xml = path.join(w.state, 'stay-portal.example.com.xml')
+    assert.deepEqual(await stayOn(win(w), r), { said: STAY_SAYS.on('portal.example.com') })
+    assert.deepEqual(r.said(), [['C:\\Windows\\System32\\schtasks.exe', '/Create', '/TN', 'Atelier connect portal.example.com', '/XML', xml, '/F']])
+    assert.deepEqual(r.calls[0].held[xml], utf16(taskOf()))
+    assert.deepEqual(filesUnder(w.state), [], 'the task\'s file is removed once the system took it')
+    assert.equal(r.calls[0].args.some((a) => /\/RL|HIGHEST|\/RU|SYSTEM/i.test(a)), false)
+  } finally { w.done() }
+})
+
+test('on Windows staying off ends the task\'s run and deletes the task, and the state asks the system and changes nothing', async () => {
+  const w = world()
+  try {
+    const r = runner()
+    assert.deepEqual(await stayOff(win(w), r), { said: STAY_SAYS.off })
+    assert.deepEqual(r.said(), [
+      ['C:\\Windows\\System32\\schtasks.exe', '/End', '/TN', 'Atelier connect portal.example.com'],
+      ['C:\\Windows\\System32\\schtasks.exe', '/Delete', '/TN', 'Atelier connect portal.example.com', '/F'],
+    ])
+    assert.deepEqual(await stayOff(win(w), runner(() => 1)), { said: STAY_SAYS.wasOff })
+    const q = runner()
+    assert.deepEqual(await stayState(win(w), q), { on: true, said: STAY_SAYS.on('portal.example.com') })
+    assert.deepEqual(q.said(), [['C:\\Windows\\System32\\schtasks.exe', '/Query', '/TN', 'Atelier connect portal.example.com']])
+    assert.deepEqual(await stayState(win(w), runner(() => 1)), { on: false, said: STAY_SAYS.notOn })
+  } finally { w.done() }
+})
+
+test('a path with spaces, quotes or markup reaches the plist and the task as text, never as markup or as a second argument', async () => {
+  const w = world()
+  try {
+    const odd = path.join(w.top, 'a & b <c> "d"'), node = path.join(odd, 'node'), cli = path.join(odd, 'cli.js')
+    fs.mkdirSync(odd)
+    fs.writeFileSync(node, '')
+    fs.writeFileSync(cli, '')
+    const text = stayPlan(mac(w, { node, cli })).text
+    assert.ok(text.includes(`<string>${odd.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')}/node</string>`))
+    assert.equal(text.includes('<c>'), false)
+    const winCli = 'C:\\Users\\ana\\a & b\\say "hi"\\cli.js'
+    const task = stayPlan(win(w, { cli: winCli })).text
+    assert.ok(task.includes('<Arguments>&quot;C:\\Users\\ana\\a &amp; b\\say \\&quot;hi\\&quot;\\cli.js&quot; connect background --host https://portal.example.com</Arguments>'))
+    assert.equal(stayName('http://localhost:4350'), 'localhost-4350')
+  } finally { w.done() }
+})
+
+test('staying on refuses a copy of atelier that would be gone, a host that is no address, a system other than macOS and Windows, and a failed load, leaving nothing set up', async () => {
+  const w = world()
+  try {
+    const npx = path.join(w.home, '.npm', '_npx', 'f00d', 'node_modules', 'atelier', 'cli.js')
+    for (const [o, why] of [[mac(w, { cli: npx }), STAY_SAYS.temporary], [mac(w, { host: 'portal.example.com' }), STAY_SAYS.notAHost], [mac(w, { system: 'linux' }), STAY_SAYS.system],
+      [mac(w, { node: 'node' }), STAY_SAYS.notWhole], [win(w, { env: { SystemRoot: 'C:\\Windows' } }), STAY_SAYS.noUser]]) {
+      const r = runner()
+      assert.deepEqual(await stayOn(o, r), { why })
+      assert.deepEqual(r.calls, [])
+    }
+    const failed = runner((cmd, args) => (args[0] === 'bootstrap' ? 5 : 0))
+    assert.deepEqual(await stayOn(mac(w), failed), { why: STAY_SAYS.failed(5) })
+    assert.deepEqual(filesUnder(w.home), [], 'the file written for it is removed again')
+    const winFailed = runner(() => 1)
+    assert.deepEqual(await stayOn(win(w), winFailed), { why: STAY_SAYS.failed(1) })
+    assert.deepEqual(filesUnder(w.state), [])
+  } finally { w.done() }
+})
+
+test('every end the line meets in the background is final, so neither system starts it again, and only a crash of the program itself is started again by macOS', () => {
+  for (const result of [{ code: 0 }, { code: 1, why: 'another atelier connect signed in as you opened its line in place of this one: this one ends' }, { code: 3, why: 'your sign-in ended' }, { code: 1, why: 'the system\'s key changed' }])
+    assert.deepEqual(backgroundEnd(result), { exit: 0, why: result.why ?? null }, JSON.stringify(result))
+  const w = world()
+  try {
+    const text = stayPlan(mac(w)).text
+    assert.match(text, /<key>KeepAlive<\/key>\n\t<dict>\n\t\t<key>Crashed<\/key>\n\t\t<true\/>\n\t<\/dict>/)
+    assert.equal(/SuccessfulExit|<key>KeepAlive<\/key>\n\t<true\/>/.test(text), false, 'an exit is never a reason to start again')
+    assert.equal(/RestartOnFailure|<Repetition>/.test(stayPlan(win(w)).text), false)
+  } finally { w.done() }
+})
+
+test('the background\'s lines go to a log of its own in Atelier\'s state folder, readable by the user alone and moved aside past its bound, so it never grows without end', () => {
+  const w = world()
+  try {
+    const file = backgroundLog(w.state, HOST)
+    assert.equal(file, path.join(w.state, 'background-portal.example.com.log'))
+    const say = backgroundSay({ file, bytes: 60, now: () => Date.parse('2026-12-14T10:00:00.000Z') })
+    say('The line is open.')
+    assert.equal(fs.readFileSync(file, 'utf8'), '2026-12-14T10:00:00.000Z · The line is open.\n')
+    assert.equal(fs.statSync(file).mode & 0o777, 0o600)
+    assert.equal(fs.statSync(w.state).mode & 0o777, 0o700)
+    say('Connected to Bayard. Nothing is allowed yet.')
+    say('Disconnected.')
+    assert.equal(fs.readFileSync(`${file}.1`, 'utf8').split('\n').length - 1, 2)
+    assert.equal(fs.readFileSync(file, 'utf8'), '2026-12-14T10:00:00.000Z · Disconnected.\n')
+    assert.deepEqual(fs.readdirSync(w.state).sort(), ['background-portal.example.com.log', 'background-portal.example.com.log.1'])
+  } finally { w.done() }
+})
+
+test('the node a machine stays connected with is the one on PATH that leads to the running node, so an update of node in place keeps it, else the running node itself', () => {
+  const w = world()
+  try {
+    const cellar = path.join(w.top, 'Cellar', 'node', '24.1.0', 'bin'), stable = path.join(w.top, 'homebrew', 'bin')
+    fs.mkdirSync(cellar, { recursive: true })
+    fs.mkdirSync(stable, { recursive: true })
+    fs.writeFileSync(path.join(cellar, 'node'), '')
+    fs.symlinkSync(path.join(cellar, 'node'), path.join(stable, 'node'))
+    const running = path.join(cellar, 'node')
+    assert.equal(stableNode(running, [w.home, stable].join(path.delimiter)), path.join(stable, 'node'))
+    assert.equal(stableNode(running, path.dirname(w.node)), running, 'a node on PATH that is another program is not taken')
+    assert.equal(stableNode(running, ''), running)
+  } finally { w.done() }
+})

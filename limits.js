@@ -260,3 +260,30 @@ export const CHATS_ASKS_PER_HOUR = 20;
 
 /* Whether a copy is asked with --no-session-persistence, so it writes no file at all: off until a real run shows the flag works with --resume and --fork-session; the fork's file is removed by its id either way. */
 export const CHATS_NO_SESSION_PERSISTENCE = false;
+
+/* How long a request's dialog on a connected machine's screen waits for her press before it closes as not allowed: well within MACHINE_ASK_WAIT_MS, so her page can still answer after it. */
+export const DIALOG_WAIT_MS = 5 * 60_000;
+
+/* How long past DIALOG_WAIT_MS a dialog's program may still run before it is stopped and read as not allowed. */
+export const DIALOG_GRACE_MS = 5000;
+
+/* The most characters of an agent's name a dialog shows: past them, cut with an ellipsis. */
+export const DIALOG_NAME_CHARS = 64;
+
+/* The most characters of an agent's line why a dialog shows: past them, cut with an ellipsis. */
+export const DIALOG_WHY_CHARS = 300;
+
+/* The longest folder a dialog shows, always whole: a longer one is never shown and her page alone answers it. */
+export const DIALOG_FOLDER_CHARS = 300;
+
+/* The most bytes of a dialog's answer read: its two words of allowing are far shorter, and anything longer is no answer. */
+export const DIALOG_ANSWER_BYTES = 64;
+
+/* The most bytes the log of a machine that stays connected holds before it is moved aside and a new one starts. */
+export const STAY_LOG_BYTES = 1_000_000;
+
+/* The fewest seconds between two starts macOS makes of a machine that stays connected, after a crash of its program. */
+export const STAY_THROTTLE_S = 60;
+
+/* How long a call to the system's own tool that sets up or reads a machine that stays connected may take. */
+export const STAY_SYSTEM_MS = 30_000;

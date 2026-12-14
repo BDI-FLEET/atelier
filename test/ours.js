@@ -9,7 +9,7 @@ export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
 
 export const FILES = [
   'agent-attach.js', 'agent-folder.js', 'agent-host.js', 'agent-manage.js', 'agent.js', 'agents.js', 'args.js', 'attach-client.js', 'attach-terminal.js', 'attach.js', 'backend-host.js', 'backend-imports.js', 'backend-procs.js',
-  'catalog-host.js', 'catalog.js', 'cli-package.js', 'clone.js', 'computers.js', 'config.js', 'connect.js', 'connect-chats.js', 'connect-folders.js', 'connect-line.js', 'connect-state.js', 'create.js', 'data.js', 'files.js', 'frame.jsx', 'frames.js',
+  'catalog-host.js', 'catalog.js', 'cli-package.js', 'clone.js', 'computers.js', 'config.js', 'connect.js', 'connect-chats.js', 'connect-dialog.js', 'connect-folders.js', 'connect-line.js', 'connect-state.js', 'connect-stay.js', 'create.js', 'data.js', 'files.js', 'frame.jsx', 'frames.js',
   'host-pages.jsx', 'hosted.js', 'install.js', 'page-at.js', 'page-drawn.js', 'login-screen.js', 'login.js', 'logout.js', 'logs.js', 'machine.js', 'module-frame.jsx',
   'module-json.js', 'module-serve.js', 'modules-git.js', 'ops.js', 'ps.js', 'push.js', 'releases.js', 'remote.js',
   'repo.js', 'restart.js', 'router.js', 'run.js', 'sandbox.js', 'session.js', 'user-modules.js', 'value-in.js', 'whoami.js', 'ws-bridge.js',

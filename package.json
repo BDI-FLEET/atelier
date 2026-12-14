@@ -47,6 +47,8 @@
     "connect-chats.js",
     "connect-folders.js",
     "connect-state.js",
+    "connect-stay.js",
+    "connect-dialog.js",
     "machine.js",
     "artifacts.js",
     "apps.js",
