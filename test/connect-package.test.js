@@ -8,7 +8,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 import { ROOT, read } from './ours.js'
 import { CONNECT_VERBS, connectFiles, packConnect } from '../connect-package.js'
@@ -102,4 +102,33 @@ test('a verb that is not in this copy, a module word and a bare start are each r
   const bare = run()
   assert.equal(bare.status, 0, bare.stderr)
   assert.match(bare.stdout, /^ {2}atelier login /m)
+})
+
+/* What atelier connect reaches beside its own file: the setup at a terminal, the system's dialog, staying connected, the
+ * line and its file, the folders and her chats; an uninstall runs atelier connect stay off from the copy it removes. */
+const CONNECT_REACHES = ['connect.js', 'connect-line.js', 'connect-state.js', 'connect-folders.js', 'connect-chats.js', 'connect-terminal.js', 'terminal-select.js',
+  'connect-dialog.js', 'connect-stay.js', 'machine.js', 'limits.js', 'session.js', 'ops.js']
+
+test('the package carries every file atelier connect reaches, among them the setup at a terminal, the system\'s dialog and staying connected', () => {
+  const listed = execFileSync('tar', ['-tzf', made], { encoding: 'utf8' }).trim().split('\n')
+  for (const f of CONNECT_REACHES) {
+    assert.ok(connectFiles(ROOT).includes(f), `${f} is reached by the import walk`)
+    assert.ok(listed.includes(`package/${f}`), `${f} is in the package`)
+  }
+})
+
+test('unpacked, its atelier connect off runs in a home of its own, and its staying connected ends and removes what was set up, the system\'s tool a stand-in', async () => {
+  const off = run('connect', 'off', '--host', 'https://portal.example')
+  assert.equal(off.status, 0, off.stderr)
+  assert.match(off.stdout, /atelier connect is not running here/)
+  const { stayOff, STAY_SAYS } = await import(pathToFileURL(path.join(UNPACKED, 'connect-stay.js')).href)
+  const home = path.join(SCRATCH, 'stay-home'), calls = []
+  const plist = path.join(home, 'Library', 'LaunchAgents', 'atelier.connect.portal.example.plist')
+  fs.mkdirSync(path.dirname(plist), { recursive: true })
+  fs.writeFileSync(plist, 'set up before')
+  const o = { system: 'darwin', host: 'https://portal.example', home, uid: 501, node: process.execPath, cli: path.join(UNPACKED, 'cli.js'), env: {}, stateDir: path.join(home, 'state') }
+  const r = await stayOff(o, { run: async (cmd, args) => { calls.push([cmd, ...args]); return { code: 0, out: '', err: '' } } })
+  assert.deepEqual(r, { said: STAY_SAYS.off })
+  assert.deepEqual(calls, [['/bin/launchctl', 'bootout', 'gui/501/atelier.connect.portal.example']])
+  assert.equal(fs.existsSync(plist), false, 'what was set up is removed')
 })
