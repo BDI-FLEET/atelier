@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
-import { folderDigest, NEVER_SAID, MACHINE_SYSTEMS, notAFolder } from '../machine.js'
+import { folderDigest, NEVER_SAID, MACHINE_SYSTEMS, WORD_SAYS, notAFolder } from '../machine.js'
 import { FOLDER_SAYS, givenFolder, privacyRefused } from '../connect-folders.js'
 import { LINE_SAYS, givingAt } from '../connect-line.js'
 import { STAY_SAYS } from '../connect-stay.js'
@@ -240,6 +240,45 @@ test('an agent\'s name taken from the line is one bounded line in everything the
   } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
+test('an answer at the terminal is said taken only once her word came back and was obeyed here, and a word refused here is said in one calm sentence', async () => {
+  const w = world(), t = fakeTerminal({ columns: 200 })
+  const { run } = atTerminal(w, t, { give: false })
+  const l = await run
+  l.host.onOp = async ({ op }) => { await l.host.send({ word: orderOf({ args: op, person: PERSON, privateKey: OURS, at: '2026-12-12T09:00:00.000Z' }) }); return { code: 0 } }
+  try {
+    await asked(l.host, FOLDER, idOf('0'))
+    await t.shows(TERMINAL_SAYS.alsoThere)
+    t.press(down, down, enter)
+    await l.host.nextOp(0)
+    await within(new Promise((ok) => { const look = () => (l.host.ups.some((u) => u.refused === WORD_SAYS.expired) ? ok() : setTimeout(look, 5)); look() }), 'the word refused here')
+    await new Promise((r) => setTimeout(r, 50))
+    const screen = t.text()
+    assert.equal(screen.split('\n').some((r) => r.startsWith('✔') && r.includes('Always allow this folder')), false, `nothing is said taken: ${screen}`)
+    assert.ok(screen.includes(WORD_SAYS.expired), 'why it was not obeyed, on the screen')
+    assert.match(screen, /Profile page/)
+    assert.deepEqual(l.host.lastReport().allowed, [])
+  } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('a press whose op never ends frees the terminal within its bound, says her page holds the request, and the next request is asked', async () => {
+  const w = world(), t = fakeTerminal({ columns: 200 })
+  fs.mkdirSync(path.join(w.home, 'Documents', 'reports'))
+  const { run } = atTerminal(w, t, { give: false, settings: { pressMs: 100 } })
+  const l = await run
+  l.host.onOp = () => new Promise(() => {})
+  try {
+    await asked(l.host, FOLDER, idOf('a'))
+    await t.shows(TERMINAL_SAYS.alsoThere)
+    t.press(down, enter)
+    await l.host.nextOp(0)
+    await asked(l.host, 'Documents/reports', idOf('b'))
+    await new Promise((r) => setTimeout(r, 400))
+    const screen = t.text()
+    assert.ok(screen.includes(TERMINAL_SAYS.request('Bayard', 'Documents/reports')), `the next request is asked: ${screen}`)
+    assert.match(screen, /not taken.*Profile page/)
+  } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
 test('two requests waiting are asked one at a time, in the order they came', async () => {
   const w = world(), t = fakeTerminal()
   fs.mkdirSync(path.join(w.home, 'Documents', 'reports'))
@@ -363,6 +402,22 @@ test('her Claude chats opened as connect starts are said open in the hello and t
     const screen = t.text()
     for (const words of [`${TERMINAL_SAYS.chats} · Yes, until atelier connect ends`, `✔ ${TERMINAL_SAYS.chatsOpen}`]) assert.ok(screen.includes(words), words)
   } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('her chats offered while the background holds the line say they stay open until this computer is disconnected, as that line keeps them', async () => {
+  const w = world(), t = fakeTerminal({ columns: 200 })
+  process.env.XDG_CONFIG_HOME = w.config
+  try {
+    const ui = terminalUi(t.input, t.screen, { env: {}, settleMs: 0 })
+    const opened = []
+    const chats = { on: () => opened.length > 0, open: () => { opened.push(true); return { code: 0 } }, lasts: 'background' }
+    const gave = setupAt(ui, { cwd: w.inv })({ ...givingAt({ host: 'http://127.0.0.1:1', person: PERSON, ctx: w.ctx }), chats })
+    await t.answer([[TERMINAL_SAYS.another, enter], [TERMINAL_SAYS.chats, down, enter]])
+    assert.equal(await gave, true)
+    const screen = t.text()
+    assert.ok(screen.includes('Yes, until this computer is disconnected'), screen)
+    assert.equal(screen.includes('until atelier connect ends'), false, 'never the window\'s run, which the background outlives')
+  } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
 test('a second run shows what is given in a few lines and one question, and Enter alone keeps it without asking anything more', async () => {
