@@ -207,8 +207,8 @@ export const MACHINE_WATCH_MS = 1000;
 /* The random bytes of the token a running atelier connect answers at its door, so another run can tell it still runs: 24 hex, short enough for a socket's path. */
 export const MACHINE_TOKEN_BYTES = 12;
 
-/* How long one run waits for another's door to answer its token before it counts that run as ended. */
-export const MACHINE_DOOR_MS = 1000;
+/* How long one run waits for another's door to answer its token before it counts that run as ended: a run that ended refuses at once, so only a live run busy past this long, as with a count of a folder of many names, is waited for. */
+export const MACHINE_DOOR_MS = 10_000;
 
 /* How long a lock on a connected machine's file is held at most before it counts as left behind by a process that ended. */
 export const MACHINE_LOCK_STALE_MS = 10_000;

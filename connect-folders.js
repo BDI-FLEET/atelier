@@ -59,8 +59,8 @@ const sameFile = (a, b) => { try { const x = fs.statSync(a), y = fs.statSync(b);
 
 /**
  * Where a path of this machine's disk really is, in the one spelling every check reads: its links followed and its
- * names as the system itself spells them (fs.realpathSync.native, realpath(3) on macOS, GetFinalPathNameByHandle on
- * Windows: the names' own case, a short 8.3 name's long one). On macOS a path below DATA_VOLUME is read without it when
+ * names as the system itself spells them (fs.realpathSync.native: on macOS realpath(3), which gives each name its own
+ * case and the form the disk keeps it in). On macOS a path below DATA_VOLUME is read without it when
  * both name one folder on the disk (the same device and inode), and is no spelling at all otherwise. → { real }, or
  * { why } 'none' when nothing is there, 'second' when it is reached only by a second name.
  */

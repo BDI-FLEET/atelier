@@ -29,7 +29,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { credentialsDir } from './session.js';
 import { newMachineId, DID_WITHOUT_FOLDER } from './machine.js';
-import { MACHINE_LOG_BYTES, MACHINE_LOCK_STALE_MS, MACHINE_LOCK_TRY_MS, MACHINE_TOKEN_BYTES, MACHINE_DOOR_MS } from './limits.js';
+import { outsideLine } from './terminal-select.js';
+import { SAID_PATH_CHARS, SAID_HOST_CHARS, MACHINE_LOG_BYTES, MACHINE_LOCK_STALE_MS, MACHINE_LOCK_TRY_MS, MACHINE_TOKEN_BYTES, MACHINE_DOOR_MS } from './limits.js';
 
 export const statePath = () => path.join(credentialsDir(), 'machine.json');
 export const logPath = () => path.join(credentialsDir(), 'connect.log');
@@ -131,12 +132,15 @@ export function chatsClosed(entry, at) {
 /* Her Claude chats opened in `entry` at `at`. */
 export const chatsOpened = (entry, at) => { entry.chats = { on: true, at }; };
 
-/* One line of the log: what was done, on which folder (null: what was refused named none; none for DID_WITHOUT_FOLDER), and why when it was refused. */
+/* One line of the log: what was done, on which folder (null: what was refused named none; none for DID_WITHOUT_FOLDER), and
+ * why when it was refused; the folder and the why, which may hold what the agent named, each one bounded line
+ * (terminal-select.js outsideLine). */
 export function logLine(host, did, folder, at, why) {
   const file = logPath();
   fs.mkdirSync(credentialsDir(), { recursive: true, mode: 0o700 });
   try { if (fs.statSync(file).size > MACHINE_LOG_BYTES) fs.renameSync(file, `${file}.1`); } catch {}
-  fs.appendFileSync(file, JSON.stringify({ at, host, did, folder, ...(why ? { why } : {}) }) + '\n', { mode: 0o600 });
+  const place = typeof folder === 'string' ? outsideLine(folder, SAID_PATH_CHARS) : folder;
+  fs.appendFileSync(file, JSON.stringify({ at, host, did, folder: place, ...(why ? { why: outsideLine(why, SAID_HOST_CHARS) } : {}) }) + '\n', { mode: 0o600 });
 }
 
 /* What was done lately at a host, newest first, at most `most` lines. */

@@ -48,6 +48,7 @@ export const STAY_SAYS = Object.freeze({
   noUser: 'Windows did not say who is logged in here (USERDOMAIN and USERNAME), so nothing was set up.',
   failed: (code) => `the system did not take it (code ${code}), so nothing was left set up.`,
   failedKept: (code) => `the system did not take it (code ${code}), so what was set up before is set up again.`,
+  failedBack: (code) => `the system did not take it (code ${code}); what was set up before is back in place, and starts from the next time you log in.`,
   stillLoaded: 'macOS did not finish ending what was set up before, so it was left as it is: type atelier connect stay on again in a moment.',
   fault: (why) => `atelier connect stopped on an error it did not expect: ${why}. It starts again at the next log in, or with atelier connect stay on.`,
 });
@@ -254,8 +255,8 @@ export async function stayOn(o, r = {}) {
     if (loaded === 0) return { said: STAY_SAYS.on(plan.name) };
     if (before === null) { fs.rmSync(plan.file, { force: true }); return { why: STAY_SAYS.failed(loaded) }; }
     writePlist(plan.file, before);
-    await runAll(plan.on, run);
-    return { why: STAY_SAYS.failedKept(loaded) };
+    const [, again] = await runAll(plan.on, run);
+    return { why: (again === 0 ? STAY_SAYS.failedKept : STAY_SAYS.failedBack)(loaded) };
   }
   fs.writeFileSync(plan.file, utf16(plan.text), { mode: 0o600 });
   try {

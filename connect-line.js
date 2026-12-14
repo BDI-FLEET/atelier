@@ -369,7 +369,7 @@ export async function holdLine(o) {
     if (checked.why) {
       const ask = isObject(args) && typeof args.ask === 'string' ? asks.get(args.ask) : undefined;
       did('refused', ask?.folder ?? null, checked.why);
-      if (ask) notice(null, LINE_SAYS.notObeyed(named(ask.folder), checked.why));
+      if (ask && asking?.id === ask.id && asking.pressing) notice(null, LINE_SAYS.notObeyed(named(ask.folder), checked.why));
       return { refused: checked.why };
     }
     const { args: a, ask, until } = checked, at = now();
