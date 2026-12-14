@@ -14,6 +14,7 @@ import {
 } from '../machine.js'
 import { PIECE } from '../limits.js'
 import { orderOf } from './connect-host.js'
+import { SECRET_SAMPLES, NAMED_ANTHROPIC_SAMPLE } from './secret-samples.js'
 
 const FIXTURE = JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'connect-order.json'), 'utf8'))
 
@@ -106,12 +107,7 @@ test('an order the core\'s own code signed checks with the copy, and the same or
 })
 
 test('each shape of a secret hides one example of its own and counts it, and plain words, a path and a short word like token pass unchanged', () => {
-  const examples = [
-    '-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA\n-----END OPENSSH PRIVATE KEY-----', 'sk-ant-api03-AbCdEfGhIjKlMnOpQrStUvWx', 'ghp_AbCdEfGhIjKlMnOpQrStUvWxYz0123456789',
-    'github_pat_AbCdEfGhIjKlMnOpQrStUv_0123', 'glpat-AbCdEfGhIjKlMnOpQrStUv', 'xoxb-1234567890-abcdefghijkl', 'AKIAABCDEFGHIJKLMNOP', `AIza${'B'.repeat(35)}`, `npm_${'c'.repeat(36)}`,
-    'sk_live_AbCdEfGhIjKl', 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dBjftJeZ4CVPmB92K27uhbUJU1p1r_wW1gFWFOEjXk', 'api_key=abcd1234efgh',
-    '"apiToken": "abcd1234efgh"', 'DB_PASSWORD: abcd1234efgh', 'postgres://ana:hunter22@',
-  ]
+  const examples = SECRET_SAMPLES
   assert.equal(SECRET_FLAGS, 'g')
   assert.equal(SECRET_SHAPES.length, examples.length, 'one example for each shape')
   SECRET_SHAPES.forEach((source, i) => assert.equal(examples[i].replace(new RegExp(source, SECRET_FLAGS), ''), '', `shape ${i} matches all of its example`))
@@ -123,7 +119,7 @@ test('each shape of a secret hides one example of its own and counts it, and pla
   const plain = 'We kept the token budget low, renamed Documents/invoices and the key decision was to ship on Friday.'
   assert.deepEqual(hideSecrets(plain), { text: plain, hidden: 0 })
   assert.deepEqual(hideSecrets(`${examples[1]} ${examples[6]}`), { text: `${SECRET_HIDDEN} ${SECRET_HIDDEN}`, hidden: 2 })
-  assert.deepEqual(hideSecrets('set ANTHROPIC_API_KEY=sk-ant-api03-AbCdEfGhIjKlMnOpQrStUvWx then run'), { text: `set ${SECRET_HIDDEN} then run`, hidden: 1 },
+  assert.deepEqual(hideSecrets(`set ${NAMED_ANTHROPIC_SAMPLE} then run`), { text: `set ${SECRET_HIDDEN} then run`, hidden: 1 },
     'a named key whose value has a shape of its own is hidden once, whole')
 })
 

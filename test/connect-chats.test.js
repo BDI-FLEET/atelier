@@ -9,6 +9,7 @@ import path from 'node:path'
 import { listChats, chatsDoor, runArgs, walled, runCopy, claudeRoot, CHATS_INSTRUCTIONS, DOOR_SAYS } from '../connect-chats.js'
 import { askedFolder } from '../connect-folders.js'
 import { fakeClaude } from './fake-claude.js'
+import { AWS_SAMPLE, ANTHROPIC_SAMPLE } from './secret-samples.js'
 import { CHATS_SAYS, SECRET_HIDDEN, NEVER_SAID } from '../machine.js'
 import { LINE_SAYS } from '../connect-line.js'
 import {
@@ -44,7 +45,7 @@ function world() {
     [IDS.printed, at('code', 'scripts'), [said(at('code', 'scripts'), 'a run made with -p', { entrypoint: 'sdk-cli' })]],
     [IDS.broken, null, 'this is not JSON at all\n{"half":'],
     [IDS.homeChat, home, [said(home, 'A chat started in the home folder itself')]],
-    [IDS.secret, at('code', 'keys'), [said(at('code', 'keys'), 'Rotate AKIAABCDEFGHIJKLMNOP today')]],
+    [IDS.secret, at('code', 'keys'), [said(at('code', 'keys'), `Rotate ${AWS_SAMPLE} today`)]],
     [IDS.noCwd, null, [{ type: 'user', message: { role: 'user', content: 'no working folder recorded' } }]],
   ]
   const files = {}
@@ -180,7 +181,7 @@ test('a run that reports the chat\'s own id, no id, or the id of a chat that was
 test('a secret in the answer is hidden and counted before the answer is cut to its bound', async () => {
   const w = world()
   try {
-    fakeClaude(w, { result: `The key was sk-ant-api03-AbCdEfGhIjKlMnOpQrStUvWx and ${'y'.repeat(100)}` })
+    fakeClaude(w, { result: `The key was ${ANTHROPIC_SAMPLE} and ${'y'.repeat(100)}` })
     const r = await doorOf(w).ask(IDS.halden, 'which key?', { ...SIZES, answerChars: 60 })
     assert.equal(r.hidden, 1)
     assert.equal(r.answer.startsWith(`The key was ${SECRET_HIDDEN} and `), true)
