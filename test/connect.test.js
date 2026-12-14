@@ -10,10 +10,11 @@ import os from 'node:os'
 import path from 'node:path'
 import { PassThrough } from 'node:stream'
 import { fileURLToPath } from 'node:url'
-import { checkWord, folderDigest, WORD_SAYS, NEVER_SAID, MACHINE_SYSTEMS } from '../machine.js'
+import { checkWord, folderDigest, WORD_SAYS, NEVER_SAID, MACHINE_SYSTEMS, CHATS_SAYS } from '../machine.js'
 import { askedFolder, reach, look, copyList, pieceOf, FOLDER_SAYS } from '../connect-folders.js'
 import { holdLine, keyConfirmedAt, LINE_SAYS } from '../connect-line.js'
 import { machineHost, orderOf, SESSION, within } from './connect-host.js'
+import { fakeClaude } from './fake-claude.js'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const CLI = path.resolve(HERE, '..', 'cli.js')
@@ -43,9 +44,16 @@ function world() {
   fs.symlinkSync(outside, path.join(inv, 'link-out'))
   fs.symlinkSync(path.join(home, 'Library', 'Mail'), path.join(home, 'Documents', 'mail'))
   fs.symlinkSync(home, path.join(home, 'Documents', 'up'))
-  return { top, home, inv, outside, config: path.join(top, 'config'), ctx: { system: 'darwin', home } }
+  const root = path.join(top, 'claude-config'), chatDir = path.join(root, 'projects', '-home-code-halden-site'), bin = path.join(top, 'bin')
+  fs.mkdirSync(chatDir, { recursive: true })
+  fs.mkdirSync(bin)
+  const chatFile = path.join(chatDir, `${CHAT}.jsonl`)
+  fs.writeFileSync(chatFile, JSON.stringify({ type: 'user', cwd: path.join(home, 'code', 'halden-site'), message: { role: 'user', content: 'Plan the launch of the Halden site' } }) + '\n')
+  return { top, home, inv, outside, config: path.join(top, 'config'), ctx: { system: 'darwin', home },
+    root, bin, chatFile, plan: path.join(top, 'plan.json'), record: path.join(top, 'record.jsonl'), signals: path.join(top, 'signals.txt') }
 }
 
+const CHAT = '11111111-1111-4111-8111-111111111111'
 const ctxOf = (o = {}) => ({ key: FIXTURE_KEY, person: PERSON, machine: MACHINE, asks: new Map([[ASK, { folder: FOLDER }]]), now: AT + 30_000, marginMs: MARGIN,
   system: 'darwin', home: '/Users/ana', seen: () => false, ...o })
 const allow = (o = {}) => ({ verb: 'machine-allow', machine: MACHINE, ask: ASK, kind: 'once', folderDigest: folderDigest(FOLDER), ...o })
@@ -137,7 +145,7 @@ test('a copy lists only plain files and gives bytes only of a file it listed, an
 })
 
 /* One run of the line against a stand-in host, in a home and a config folder of its own; the machine's id the fixture's. */
-async function line(w, { key = FIXTURE.publicKey, settings = {}, clock = { at: AT + 30_000 }, seedMachine = true, expires = '2027-01-11T10:00:00.000Z', signedOut = false, early = false, confirmKey } = {}) {
+async function line(w, { key = FIXTURE.publicKey, settings = {}, clock = { at: AT + 30_000 }, seedMachine = true, expires = '2027-01-11T10:00:00.000Z', signedOut = false, early = false, confirmKey, person = PERSON } = {}) {
   process.env.XDG_CONFIG_HOME = w.config
   const host = await machineHost({ key })
   if (seedMachine) {
@@ -151,26 +159,28 @@ async function line(w, { key = FIXTURE.publicKey, settings = {}, clock = { at: A
   }
   if (signedOut) host.signOut()
   const said = [], ac = new AbortController()
-  const done = holdLine({ host: host.url, session: SESSION, expires, person: PERSON, name: 'Ana\'s MacBook', system: 'darwin', home: w.home,
-    say: (t) => said.push(t), signal: ac.signal, now: () => clock.at, confirmKey, settings: { retryFirstMs: 10, retryMaxMs: 40, watchMs: 20, ...settings } })
+  const done = holdLine({ host: host.url, session: SESSION, expires, person, name: 'Ana\'s MacBook', system: 'darwin', home: w.home,
+    say: (t) => said.push(t), signal: ac.signal, now: () => clock.at, confirmKey, settings: { retryFirstMs: 10, retryMaxMs: 40, watchMs: 20, ...settings },
+    chats: { root: w.root, env: { PATH: w.bin, FAKE_CLAUDE_PLAN: w.plan } } })
   if (signedOut || early) return { host, said, done, abort: () => ac.abort() }
   await host.open()
   host.join()
-  const joined = await host.send({ joined: { agent: 'Bayard', pageEntries: 50, folderEntries: 1000 } })
+  const joined = await host.send({ joined: { agent: 'Bayard', pageEntries: 50, folderEntries: 1000, chats: CHAT_BOUNDS } })
   return { host, said, done, joined, clock, stop: async () => { ac.abort(); const r = await done; await host.close(); return r } }
 }
 
+const CHAT_BOUNDS = { pageEntries: 50, questionChars: 2000, answerChars: 4000, titleChars: 120, runMs: 180_000 }
 const asked = (h, folder = FOLDER, id = ASK) => h.send({ ask: { id, folder, why: 'to copy your invoices into the project Halden' } })
 
 test('connected, the machine says once that it is connected and nothing is allowed, tells its computer only its name and system, and opens its line again by itself', async () => {
   const w = world()
   const l = await line(w)
   try {
-    assert.deepEqual(l.joined, { n: 1, hello: { name: 'Ana\'s MacBook', system: 'darwin' } })
+    assert.deepEqual(l.joined, { n: 1, hello: { name: 'Ana\'s MacBook', system: 'darwin', can: ['chats'], on: [] } })
     assert.deepEqual(l.said, [LINE_SAYS.waiting, 'Connected to Bayard. Nothing is allowed yet.'])
     assert.deepEqual(l.host.lines, [{ machine: MACHINE, name: 'Ana\'s MacBook' }], 'the line names the machine by its id and its own name, nothing more')
     const r = l.host.lastReport()
-    assert.deepEqual({ machine: r.machine, name: r.name, system: r.system, allowed: r.allowed, asks: r.asks }, { machine: MACHINE, name: 'Ana\'s MacBook', system: 'darwin', allowed: [], asks: [] })
+    assert.deepEqual({ machine: r.machine, name: r.name, system: r.system, allowed: r.allowed, asks: r.asks, chats: r.chats }, { machine: MACHINE, name: 'Ana\'s MacBook', system: 'darwin', allowed: [], asks: [], chats: { on: false, at: null } })
     l.host.drop()
     await l.host.open(1)
     assert.equal(l.host.opened(), 2, 'the line opened again')
@@ -469,7 +479,7 @@ test('atelier connect again with no terminal takes nothing and changes nothing, 
 test('atelier connect holds the line as the person signed in, atelier connect status says so, and atelier connect off ends it', { skip: !MACHINE_SYSTEMS.includes(process.platform) }, async () => {
   const w = world()
   const host = await machineHost({ key: FIXTURE.publicKey })
-  const env = { ...process.env, XDG_CONFIG_HOME: w.config, ATELIER_HOST: '' }
+  const env = { ...process.env, XDG_CONFIG_HOME: w.config, ATELIER_HOST: '', CLAUDE_CONFIG_DIR: w.root, PATH: w.bin }
   fs.mkdirSync(path.join(w.config, 'atelier'), { recursive: true })
   fs.writeFileSync(path.join(w.config, 'atelier', 'credentials'), JSON.stringify({ [host.url]: { session: SESSION, expires: '2027-01-11T10:00:00.000Z', person: { id: PERSON, name: 'Ana' } } }), { mode: 0o600 })
   const run = spawn(process.execPath, [CLI, 'connect', '--host', host.url], { env, stdio: ['ignore', 'pipe', 'pipe'] })
@@ -484,6 +494,7 @@ test('atelier connect holds the line as the person signed in, atelier connect st
     for (let i = 0; !/Connected to Bayard/.test(status()) && i < 50; i++) await new Promise((r) => setTimeout(r, 20))
     assert.match(status(), /Connected to Bayard · since/)
     assert.match(status(), /Nothing is allowed\./)
+    assert.match(status(), /Your Claude chats: closed\. You open them on your Profile page, under Connected devices\./)
     const off = spawnSync(process.execPath, [CLI, 'connect', 'off', '--host', host.url], { env, encoding: 'utf8' })
     assert.equal(off.status, 0, off.stderr)
     assert.match(off.stdout, /Disconnected: nothing of this machine can be read now\./)
@@ -496,4 +507,95 @@ test('atelier connect holds the line as the person signed in, atelier connect st
     await host.close()
     fs.rmSync(w.top, { recursive: true, force: true })
   }
+})
+
+const chatsOn = (o = {}) => orderOf({ args: { verb: 'machine-chats', machine: MACHINE, on: true }, person: PERSON, privateKey: OURS, ...o })
+const chatsOff = () => orderOf({ args: { verb: 'machine-chats', machine: MACHINE, on: false }, person: PERSON, privateKey: OURS })
+const fakeRuns = (w) => (fs.existsSync(w.record) ? fs.readFileSync(w.record, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((r) => !r.version) : [])
+
+test('her Claude chats are closed until her switch: closed, nothing is listed or asked, and a switch not signed for her, this machine or now is refused', async () => {
+  const w = world()
+  fakeClaude(w)
+  const l = await line(w, { key: OURS_PEM })
+  try {
+    assert.deepEqual(await l.host.send({ chats: {} }), { n: 2, refused: CHATS_SAYS.off })
+    assert.deepEqual(await l.host.send({ chatAsk: { session: CHAT, question: 'what did we decide?' } }), { n: 3, refused: CHATS_SAYS.off })
+    assert.deepEqual(fakeRuns(w), [], 'no copy ran')
+    const other = crypto.generateKeyPairSync('ed25519')
+    assert.equal((await l.host.send({ word: chatsOn({ privateKey: other.privateKey }) })).refused, WORD_SAYS.unsigned)
+    assert.equal((await l.host.send({ word: orderOf({ args: { verb: 'machine-chats', machine: `mc-${'0'.repeat(32)}`, on: true }, person: PERSON, privateKey: OURS }) })).refused, WORD_SAYS.otherMachine)
+    assert.equal((await l.host.send({ word: chatsOn({ stamp: { word: 'person:0000000000000000' } }) })).refused, WORD_SAYS.otherPerson)
+    l.clock.at = Date.parse('2026-12-12T10:05:00.000Z')
+    assert.equal((await l.host.send({ word: chatsOn() })).refused, WORD_SAYS.expired)
+    assert.equal((await l.host.send({ chats: {} })).refused, CHATS_SAYS.off, 'still closed')
+    assert.equal(l.host.lastReport().chats.on, false)
+  } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('her switch opens her chats: the list and a question are answered, she is told in one calm line, the row says what was done, and her off closes them at once', async () => {
+  const w = world()
+  fakeClaude(w)
+  const l = await line(w, { key: OURS_PEM })
+  try {
+    const on = chatsOn()
+    assert.deepEqual(await l.host.send({ word: on }), { n: 2, ok: true })
+    assert.equal(l.said.at(-1), LINE_SAYS.chatsOn('Bayard'))
+    assert.equal((await l.host.send({ word: on })).refused, WORD_SAYS.seen, 'the same press is never obeyed twice')
+    assert.equal((await l.host.reportWhere((r) => r.chats?.on === true)).chats.at, new Date(AT + 30_000).toISOString())
+    const listed = await l.host.send({ chats: {} })
+    assert.deepEqual(listed.sessions.map((s) => [s.id, s.project, s.title]), [[CHAT, 'code/halden-site', 'Plan the launch of the Halden site']])
+    assert.equal(l.said.at(-1), LINE_SAYS.chatsListed('Bayard'))
+    const before = fs.readFileSync(w.chatFile)
+    const answer = await l.host.send({ chatAsk: { session: CHAT, question: 'what did we decide?' } })
+    assert.deepEqual(answer, { n: 5, answer: 'We decided to launch on Friday.', hidden: 0, project: 'code/halden-site' })
+    assert.deepEqual(fs.readFileSync(w.chatFile), before)
+    assert.equal(l.said.at(-1), 'Bayard asked your Claude chat in code/halden-site a question: a copy of it answered, and the chat itself is unchanged.')
+    const lately = (await l.host.reportWhere((r) => r.lately.some((x) => x.did === 'chat-asked'))).lately
+    assert.deepEqual(lately.slice(0, 2).map(({ did, folder }) => ({ did, folder })), [{ did: 'chat-asked', folder: 'code/halden-site' }, { did: 'chats-listed', folder: undefined }])
+    assert.equal(JSON.stringify(lately).includes('what did we decide'), false, 'never the question')
+    assert.equal(JSON.stringify(lately).includes('Friday'), false, 'never the answer')
+    assert.deepEqual(await l.host.send({ word: chatsOff() }), { n: 6, ok: true })
+    assert.equal(l.said.at(-1), LINE_SAYS.chatsOff)
+    assert.equal((await l.host.send({ chats: {} })).refused, CHATS_SAYS.off)
+  } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('her chats opened in one run are closed when it ends, so the next run starts closed, and a run signed in as another person starts closed too', async () => {
+  const w = world()
+  fakeClaude(w)
+  const l = await line(w, { key: OURS_PEM })
+  try { assert.deepEqual(await l.host.send({ word: chatsOn() }), { n: 2, ok: true }) } finally { await l.stop() }
+  const next = await line(w, { key: OURS_PEM })
+  try {
+    assert.deepEqual(next.joined.hello.on, [])
+    assert.equal((await next.host.send({ chats: {} })).refused, CHATS_SAYS.off)
+  } finally { await next.stop() }
+  const file = path.join(w.config, 'atelier', 'machine.json'), kept = JSON.parse(fs.readFileSync(file, 'utf8'))
+  for (const e of Object.values(kept)) e.chats = { on: true, at: FIXTURE.order.at }
+  fs.writeFileSync(file, JSON.stringify(kept))
+  const someone = await line(w, { key: OURS_PEM, person: 'person:0000000000000000' })
+  try {
+    assert.deepEqual(someone.joined.hello.on, [])
+    assert.equal((await someone.host.send({ chats: {} })).refused, CHATS_SAYS.off)
+  } finally { await someone.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('atelier connect chats off closes her chats at once, also for a running atelier connect, and atelier connect status says whether they are open', async () => {
+  const w = world()
+  fakeClaude(w)
+  const l = await line(w, { key: OURS_PEM })
+  const env = { ...process.env, XDG_CONFIG_HOME: w.config, ATELIER_HOST: '' }
+  const cli = (...args) => spawnSync(process.execPath, [CLI, 'connect', ...args, '--host', l.host.url], { env, encoding: 'utf8' })
+  try {
+    await l.host.send({ word: chatsOn() })
+    fs.mkdirSync(path.join(w.config, 'atelier'), { recursive: true })
+    assert.match(cli('status').stdout, /Your Claude chats: open, since /)
+    const off = cli('chats', 'off')
+    assert.equal(off.status, 0, off.stderr)
+    assert.match(off.stdout, /Your Claude chats on this computer are closed: your agent can no longer see them or ask them\./)
+    assert.equal((await l.host.send({ chats: {} })).refused, CHATS_SAYS.off, 'the running line lists nothing')
+    assert.match(cli('status').stdout, /Your Claude chats: closed\./)
+    assert.match(cli('chats', 'off').stdout, /Your Claude chats on this computer were not open\./)
+    assert.notEqual(cli('chats', 'on').status, 0, 'only her switch on her page opens them')
+  } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })

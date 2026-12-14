@@ -9,10 +9,12 @@
  *   atelier connect status [--host <url>]           connected or not, what is allowed, the last things done
  *   atelier connect off [--host <url>]              end the line a running atelier connect holds
  *   atelier connect forget <folder> [--host <url>]  a folder allowed is allowed no more
+ *   atelier connect chats off [--host <url>]        your Claude chats here closed to your agent at once
  *
  * Connecting allows nothing: your agent may ask to read one folder, and you answer on your Profile page, under
- * Connected devices. Only a folder you allowed is read, only to read; nothing on this machine is changed. The line,
- * its checks and what is kept are connect-line.js, connect-folders.js and connect-state.js.
+ * Connected devices. Only a folder you allowed is read, only to read; nothing on this machine is changed. Your Claude
+ * chats here are listed and a copy of one asked only while you switched them on there, and never past this run. The
+ * line, its checks and what is kept are connect-line.js, connect-folders.js, connect-chats.js and connect-state.js.
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -20,21 +22,22 @@ import { failer, hostOf, sessionAt, machineName, inSandbox } from './ops.js';
 import { NO_LOGIN_IN_SANDBOX, localTime } from './session.js';
 import { readArgs, helpOf, HOST } from './args.js';
 import { holdLine, keyConfirmedAt, LINE_SAYS } from './connect-line.js';
+import { claudeRoot } from './connect-chats.js';
 import { atTerminal } from './value-in.js';
-import { readState, changeEntry, allowedNow, lately, logLine, alive } from './connect-state.js';
+import { readState, changeEntry, allowedNow, chatsAt, chatsClosed, lately, logLine, alive } from './connect-state.js';
 import { folderPath, notAFolder } from './machine.js';
 import { MACHINE_STATUS_LINES, MACHINE_OFF_WAIT_MS, MACHINE_WATCH_MS } from './limits.js';
 
-const SUBS = ['again', 'status', 'off', 'forget'];
+const SUBS = ['again', 'status', 'off', 'forget', 'chats'];
 const SPEC = {
-  usage: 'atelier connect [again] [--host <url>]\n       atelier connect status | off [--host <url>]\n       atelier connect forget <folder> [--host <url>]',
-  words: [['<folder>', 'as it is shown, from your home folder: Documents/invoices']],
+  usage: 'atelier connect [again] [--host <url>]\n       atelier connect status | off [--host <url>]\n       atelier connect forget <folder> [--host <url>]\n       atelier connect chats off [--host <url>]',
+  words: [['<folder>', 'as it is shown, from your home folder: Documents/invoices'], ['off', 'chats: your Claude chats here closed to your agent; only your switch on your Profile page opens them']],
   options: [HOST],
 };
 const fail = failer('connect');
 const argv = process.argv.slice(2);
 const sub = SUBS.includes(argv[0]) ? argv.shift() : null;
-const { opts, words } = readArgs(argv, { ...SPEC, sub, most: sub === 'forget' ? 1 : 0 }, fail);
+const { opts, words } = readArgs(argv, { ...SPEC, sub, most: sub === 'forget' || sub === 'chats' ? 1 : 0 }, fail);
 if (inSandbox()) fail(NO_LOGIN_IN_SANDBOX, 1);
 const host = hostOf(opts.host, fail);
 if (sub === 'again' && !atTerminal(process.stdin, process.stdout)) fail(LINE_SAYS.keyAtTerminal, 1);
@@ -59,6 +62,15 @@ if (sub === 'forget') {
   process.exit(0);
 }
 
+if (sub === 'chats') {
+  if (words[0] !== 'off') fail(`chats takes off: only your switch on your Profile page opens them\n\n${helpOf(SPEC)}`);
+  const at = new Date().toISOString();
+  const was = changeEntry(host, (e) => chatsClosed(e, at));
+  if (was) logLine(host, 'chats-off', null, at);
+  console.log(`\n  ${was ? LINE_SAYS.chatsClosedHere : LINE_SAYS.chatsNotOpen}\n`);
+  process.exit(0);
+}
+
 if (sub === 'status') {
   const r = runningHere(), e = readState()[host] ?? {};
   const allowed = allowedNow(host, e.person, Date.now());
@@ -67,8 +79,11 @@ if (sub === 'status') {
       : r.connected ? 'The line is open: your computer joins it once it is awake' : 'Running, not connected now: the line is opened again by itself'];
   lines.push(allowed.length ? 'Allowed:' : 'Nothing is allowed.');
   for (const a of allowed) lines.push(`  ${a.folder} · ${a.kind === 'always' ? `always allowed, since ${localTime(a.at)}` : `allowed once, until ${localTime(a.until)}`}`);
+  const chats = chatsAt(host, e.person);
+  lines.push(chats.on ? `Your Claude chats: open, since ${localTime(chats.at)}. atelier connect chats off closes them.`
+    : 'Your Claude chats: closed. You open them on your Profile page, under Connected devices.');
   const done = lately(host, MACHINE_STATUS_LINES);
-  if (done.length) lines.push('Lately:', ...done.map((d) => `  ${localTime(d.at)} · ${d.did} · ${d.folder}`));
+  if (done.length) lines.push('Lately:', ...done.map((d) => `  ${localTime(d.at)} · ${d.did}${d.folder === undefined ? '' : ` · ${d.folder}`}`));
   console.log(`\n  ${lines.join('\n  ')}\n`);
   process.exit(0);
 }
@@ -88,9 +103,10 @@ const entry = sessionAt(host, fail);
 if (runningHere()) fail(`atelier connect runs already here for ${host}`, 1);
 const ac = new AbortController();
 for (const sig of ['SIGINT', 'SIGTERM']) process.once(sig, () => ac.abort());
+const home = fs.realpathSync(os.userInfo().homedir);
 const result = await holdLine({
   host, session: entry.session, expires: entry.expires, person: entry.person?.id, name: machineName().replace(/\.local$/, ''),
-  system: process.platform, home: fs.realpathSync(os.userInfo().homedir), say, signal: ac.signal,
+  system: process.platform, home, say, signal: ac.signal, chats: { root: claudeRoot(process.env, home), env: process.env },
   confirmKey: sub === 'again' ? keyConfirmedAt(process.stdin, process.stdout) : undefined,
 });
 if (result.why) fail(result.why, result.code);

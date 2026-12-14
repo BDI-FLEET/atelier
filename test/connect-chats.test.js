@@ -8,6 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { listChats, chatsDoor, runArgs, walled, runCopy, claudeRoot, CHATS_INSTRUCTIONS, DOOR_SAYS } from '../connect-chats.js'
 import { askedFolder } from '../connect-folders.js'
+import { fakeClaude } from './fake-claude.js'
 import { CHATS_SAYS, SECRET_HIDDEN, NEVER_SAID } from '../machine.js'
 import {
   CHATS_MAX_TURNS, CHATS_MAX_BUDGET_USD, CLAUDE_VERSION_FLOOR, CHATS_TITLE_CHARS, CHATS_RUN_MS, CHATS_STOP_GRACE_MS, CHATS_QUESTION_CHARS, CHATS_ANSWER_CHARS,
@@ -59,39 +60,6 @@ function world() {
   fs.writeFileSync(path.join(path.dirname(files[IDS.halden]), 'not-a-chat.txt'), 'x')
   const record = path.join(top, 'record.jsonl'), signals = path.join(top, 'signals.txt'), plan = path.join(top, 'plan.json')
   return { top, home, root, bin, empty, files, record, signals, plan, ctx: { system: 'darwin', home } }
-}
-
-/* The fake `claude`: node by its own path, never a shell, so an empty argument is kept as it is. */
-function fakeClaude(w, plan = {}) {
-  fs.writeFileSync(w.plan, JSON.stringify({ version: '2.1.300', sid: IDS.fork, result: 'We decided to launch on Friday.', writeFork: true, root: w.root, record: w.record, signals: w.signals, ...plan }))
-  const file = path.join(w.bin, 'claude')
-  fs.writeFileSync(file, `#!${process.execPath}
-const fs = require('fs'), path = require('path')
-const plan = JSON.parse(fs.readFileSync(process.env.FAKE_CLAUDE_PLAN, 'utf8'))
-const args = process.argv.slice(2)
-if (args[0] === '--version') { fs.appendFileSync(plan.record, JSON.stringify({ version: true }) + '\\n'); console.log(plan.version + ' (Claude Code)'); process.exit(0) }
-let stdin = ''
-process.stdin.on('data', (d) => { stdin += d })
-process.stdin.on('end', () => {
-  fs.appendFileSync(plan.record, JSON.stringify({ args, stdin, cwd: process.cwd(), cwdEntries: fs.readdirSync(process.cwd()) }) + '\\n')
-  if (plan.slow) {
-    process.on('SIGINT', () => fs.appendFileSync(plan.signals, 'SIGINT\\n'))
-    process.on('SIGTERM', () => { fs.appendFileSync(plan.signals, 'SIGTERM\\n'); process.exit(143) })
-    setInterval(() => {}, 1000)
-    return
-  }
-  const sid = plan.sid === 'same' ? args[args.indexOf('--resume') + 1] : plan.sid
-  if (plan.writeFork && sid) {
-    const dir = path.join(plan.root, 'projects', fs.realpathSync(process.cwd()).replace(/[^A-Za-z0-9]/g, '-'))
-    fs.mkdirSync(dir, { recursive: true })
-    fs.writeFileSync(path.join(dir, sid + '.jsonl'), JSON.stringify({ type: 'user', cwd: process.cwd(), message: { content: stdin } }) + '\\n')
-  }
-  if (plan.stderr) process.stderr.write(plan.stderr)
-  process.stdout.write(JSON.stringify({ type: 'result', subtype: plan.subtype ?? 'success', is_error: !!plan.isError, result: plan.result, ...(sid ? { session_id: sid } : {}) }))
-  process.exit(plan.code ?? 0)
-})
-`, { mode: 0o755 })
-  return file
 }
 
 const envOf = (w, o = {}) => ({ PATH: w.bin, FAKE_CLAUDE_PLAN: w.plan, ...o })
