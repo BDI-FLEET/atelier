@@ -148,7 +148,7 @@ export const NEVER_SAID = Object.freeze({
   hidden: (folder) => `${folder} is never allowed: a name beginning with a dot is hidden, where keys and sign-ins are kept`,
 });
 /* A path as one line, as the contract's cutToLine makes it, every character a screen hides first made a space. */
-const cutToLine = (words) => { const one = shown(words).replace(/\s+/g, ' ').trim(); return one.length > MACHINE_SAID_CHARS ? `${one.slice(0, MACHINE_SAID_CHARS - 3)}…` : one; };
+export const cutToLine = (words) => { const one = shown(words).replace(/\s+/g, ' ').trim(); return one.length > MACHINE_SAID_CHARS ? `${one.slice(0, MACHINE_SAID_CHARS - 3)}…` : one; };
 export const notAFolder = (path) => `"${cutToLine(path)}" is not a folder's path: name it from the home folder, like Documents/invoices`;
 export function folderRefused(path, system, home) {
   const folder = folderPath(path);

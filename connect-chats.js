@@ -18,28 +18,26 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { CLAUDE_DIR } from './agent-folder.js';
-import { CHAT_SESSION_ID, CHATS_SAYS, folderPath, neverAllowed, hideSecrets, shown } from './machine.js';
+import { CHAT_SESSION_ID, CHATS_SAYS, folderPath, neverAllowed, hideSecrets, shown, cutToLine } from './machine.js';
 import { diskPath, insideOf, placeOnDisk } from './connect-folders.js';
 import {
   CHATS_FILES, CHATS_HEAD_BYTES, CHATS_TAIL_BYTES, CHATS_RUN_MS, CHATS_STOP_GRACE_MS, CHATS_MAX_TURNS, CHATS_OUTPUT_BYTES,
-  CHATS_VERSION_MS, CLAUDE_VERSION_FLOOR, CHATS_ASKS_PER_HOUR, MACHINE_ASKS_WINDOW_MS, CHATS_NO_SESSION_PERSISTENCE, MACHINE_SAID_CHARS, CHATS_CHAT_BYTES,
+  CHATS_VERSION_MS, CLAUDE_VERSION_FLOOR, CHATS_ASKS_PER_HOUR, MACHINE_ASKS_WINDOW_MS, CHATS_NO_SESSION_PERSISTENCE, CHATS_CHAT_BYTES,
 } from './limits.js';
 
 /* The systems whose Claude Code folder and project names this door knows. */
 export const CHATS_SYSTEMS = Object.freeze(['darwin']);
 
 const cut = (text, most) => (text.length > most ? `${text.slice(0, most - 1)}…` : text);
-/* Words as one line of at most MACHINE_SAID_CHARS, as the computer passes a refusal on. */
-const oneLine = (words) => cut(shown(words).replace(/\s+/g, ' '), MACHINE_SAID_CHARS);
 
 /* What the door says beside the contract's CHATS_SAYS, for what only this machine meets, one sentence each, each one
- * line of at most MACHINE_SAID_CHARS. */
+ * line of at most MACHINE_SAID_CHARS, cut as the contract's cutToLine cuts what comes up. */
 export const DOOR_SAYS = Object.freeze({
   system: 'her Claude chats are reached on macOS only for now',
   noQuestion: 'a question to a chat is one to a few lines of words',
   limit: 'her Claude usage limit on that computer is reached: ask again once it resets',
   notFound: 'Claude Code on that computer did not find that chat: list her chats again',
-  otherAccount: (said) => oneLine(`that chat belongs to another Claude account on that computer, and Claude Code said: ${said}`),
+  otherAccount: (said) => cutToLine(`that chat belongs to another Claude account on that computer, and Claude Code said: ${said}`),
   failed: 'Claude Code on that computer did not answer that question: ask again later',
 });
 
