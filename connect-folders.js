@@ -9,6 +9,10 @@
  * spelling the disk writes, only when that spelling is no place a press never allows), and is checked once more. What a look, a count or a copy lists leaves out a name beginning with a dot, a link (never
  * followed), anything but a plain file or folder, and a file of a kind never copied. A file is opened without following
  * a link and must be the file looked at.
+ *
+ * A folder is allowed, asked and kept under one name alone, its own: where it really is on the disk, in its one form from
+ * the real home folder (ownForm). Given at a terminal by another name (a link's, another case, a second name of the
+ * disk) it is given by its own; asked by another name it is refused, the refusal saying its own name.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -27,6 +31,7 @@ export const FOLDER_SAYS = Object.freeze({
   privacy: (folder) => `Allow atelier in System Settings, Privacy & Security, Files and Folders: macOS keeps ${folder} closed to it on this computer`,
   secondName: (folder) => `${folder} is reached by a second name of this computer's disk, which is never read: ask for the folder by its own name`,
   otherSpelling: (folder, asWritten) => `name it as this computer's disk writes it, ${asWritten}: ${folder} is another spelling of it, which is never read`,
+  ownName: (folder, own) => `ask for it by its own name on this computer's disk, ${own}: ${folder} is another name of that folder`,
 });
 
 /* Whether a read was refused by the system's privacy, not by the folder itself: on macOS, its Files and Folders settings. */
@@ -95,37 +100,64 @@ export function placeOnDisk(p, system) {
   }
 }
 
-/**
- * A folder of this machine, as an ask names it, resolved and checked before anything of it is counted: its one form,
- * never a place no press allows (as written, then resolved with the real home folder), and a folder on the disk.
- * `ctx` = { system, home }, `home` the real home folder. → { folder, real } or { refused }.
- */
-export function askedFolder(asked, ctx) {
-  const folder = folderPath(asked);
-  if (folder === null) return { refused: notAFolder(String(asked)) };
+/* A path of this disk in the one form a folder has (machine.js folderPath), from the real home folder `home`: `~`, its
+ * names below it, or the whole path when it is outside it. */
+export function homeForm(abs, home) {
+  const rel = path.relative(home, abs);
+  if (!rel) return '~';
+  if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) return folderPath(abs);
+  return folderPath(rel.split(path.sep).join('/'));
+}
+
+/* A folder of this machine resolved and checked: its one form as named, never a place no press allows (as written, then
+ * resolved with the real home folder), a folder on the disk, and its own name there (homeForm of where it really is).
+ * → { folder, own, real } or { refused }. */
+function folderHere(named, ctx) {
+  const folder = folderPath(named);
+  if (folder === null) return { refused: notAFolder(String(named)) };
   const why = neverAllowed(folder, ctx.system, folderPath(ctx.home) ?? undefined);
   if (why) return { refused: NEVER_SAID[why](folder) };
   const at = onDisk(diskPath(folder, ctx.home), ctx.system);
   if (at.why === 'second') return { refused: FOLDER_SAYS.secondName(folder) };
   if (at.why || !fs.statSync(at.real).isDirectory()) return { refused: FOLDER_SAYS.notThere(folder) };
   const again = neverOnDisk(at.real, folder, ctx);
-  return again ? { refused: again } : { folder, real: at.real };
+  return again ? { refused: again } : { folder, own: homeForm(formed(at.real), formed(ctx.home)), real: at.real };
+}
+
+/**
+ * A folder of this machine, as an ask names it, resolved and checked before anything of it is counted (folderHere), and
+ * asked by its own name: one named otherwise is refused with its own name, so her card and what she allows carry that
+ * name alone. `ctx` = { system, home }, `home` the real home folder. → { folder, real } or { refused }.
+ */
+export function askedFolder(asked, ctx) {
+  const f = folderHere(asked, ctx);
+  if (f.refused) return f;
+  return f.own === f.folder ? { folder: f.own, real: f.real } : { refused: FOLDER_SAYS.ownName(f.folder, f.own) };
+}
+
+/* A folder allowed in the name it is kept under: its own name now, or as kept when it is no folder that may be given here
+ * now (gone, or a place no press allows), so a row is still found by the name it was kept with. */
+export function ownForm(folder, ctx) {
+  const f = folderHere(folder, ctx);
+  return f.refused ? folder : f.own;
 }
 
 /**
  * A folder she gives at a terminal on this machine, as she typed it: named from the home folder when it lies inside it,
- * as her agent names it, then checked as an ask's folder is (askedFolder) and, unless `open` is false, opened once to be
- * sure it can be read; a folder only offered is not opened, so nothing asks the system for it before she picks it.
- * `ctx` = { system, home }. → { folder, real } or { refused }.
+ * checked as an ask's folder is (folderHere) and given by its own name, as her agent then names it; unless `open` is
+ * false, opened once to be sure it can be read; a folder only offered is not opened, so nothing asks the system for it
+ * before she picks it. `ctx` = { system, home }. → { folder, real } or { refused }.
  */
 export function givenFolder(typed, ctx, { open = true } = {}) {
   const form = folderPath(typed), home = folderPath(ctx.home);
   if (form === null) return { refused: notAFolder(String(typed)) };
   const named = home && form === home ? '~' : home && form.startsWith(`${home}/`) ? form.slice(home.length + 1) : form;
-  const f = askedFolder(named, ctx);
-  if (f.refused || !open) return f;
-  try { fs.opendirSync(f.real).closeSync(); } catch (e) { return { refused: (privacyRefused(e, ctx.system) ? FOLDER_SAYS.privacy : FOLDER_SAYS.unreadable)(f.folder) }; }
-  return f;
+  const f = folderHere(named, ctx);
+  if (f.refused) return f;
+  if (open) {
+    try { fs.opendirSync(f.real).closeSync(); } catch (e) { return { refused: (privacyRefused(e, ctx.system) ? FOLDER_SAYS.privacy : FOLDER_SAYS.unreadable)(f.own) }; }
+  }
+  return { folder: f.own, real: f.real };
 }
 
 /**

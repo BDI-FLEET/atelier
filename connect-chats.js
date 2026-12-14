@@ -20,7 +20,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { CLAUDE_DIR } from './agent-folder.js';
 import { CHAT_SESSION_ID, CHATS_SAYS, folderPath, neverAllowed, hideSecrets, shown, cutToLine } from './machine.js';
-import { diskPath, insideOf, placeOnDisk } from './connect-folders.js';
+import { diskPath, insideOf, placeOnDisk, homeForm } from './connect-folders.js';
 import {
   CHATS_FILES, CHATS_HEAD_BYTES, CHATS_TAIL_BYTES, CHATS_RUN_MS, CHATS_STOP_GRACE_MS, CHATS_MAX_TURNS, CHATS_OUTPUT_BYTES,
   CHATS_VERSION_MS, CLAUDE_VERSION_FLOOR, CHATS_ASKS_PER_HOUR, MACHINE_ASKS_WINDOW_MS, CHATS_NO_SESSION_PERSISTENCE, CHATS_CHAT_BYTES,
@@ -126,14 +126,6 @@ function chatOf(file, st, S) {
   return cwd === null ? null : { cwd, title: last(RECORD.customTitle) ?? last(RECORD.summary) ?? first(RECORD.firstWords) ?? '' };
 }
 
-/* A working folder in the one form a folder has (machine.js folderPath): from the home folder when it is inside it. */
-export function projectOf(cwd, home) {
-  const rel = path.relative(home, cwd);
-  if (!rel) return '~';
-  if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) return folderPath(cwd);
-  return folderPath(rel.split(path.sep).join('/'));
-}
-
 /* Whether a chat is left out by its project: a folder a copy of the program's own ran in; a place no press allows as
  * hidden or as apps' data (a wide one is not: a chat run in the home folder itself is listed). One hidden pair is read
  * as if it were not there, here alone and never for a folder: `.claude/worktrees/<name>`, Claude Code's own worktrees. */
@@ -175,7 +167,7 @@ function chatsOf(root, ctx, S, cache, within) {
     }
     const place = chat && !ids.has(id) ? placeOnDisk(chat.cwd, ctx.system) : null;
     if (place === null || !places.some((p) => insideOf(p, place))) continue;
-    const project = projectOf(place, home);
+    const project = homeForm(place, home);
     if (project === null || leftOut(project, ctx)) continue;
     ids.add(id);
     listed.push({ id, project, title: chat.title, at: new Date(st.mtimeMs).toISOString(), bytes: st.size });
