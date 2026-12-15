@@ -51,6 +51,7 @@
     "terminal-select.js",
     "connect-stay.js",
     "connect-dialog.js",
+    "connect-window.js",
     "machine.js",
     "artifacts.js",
     "apps.js",

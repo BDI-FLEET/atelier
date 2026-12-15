@@ -35,7 +35,8 @@ import { terminalUi, outsideLine } from './terminal-select.js';
 import { claudeRoot, CHATS_SYSTEMS } from './connect-chats.js';
 import { onDisk, ownForm } from './connect-folders.js';
 import { atTerminal } from './value-in.js';
-import { readState, changeEntry, changeAs, isOwn, allowedNow, allowedOut, chatsAt, chatsClosed, lately, logLine, liveAt, openDoor, claim, machineAt } from './connect-state.js';
+import { readState, changeEntry, changeAs, isOwn, allowedNow, allowedOut, chatsAt, chatsClosed, lately, logLine, liveAt, machineAt } from './connect-state.js';
+import { backgroundRun, windowRun } from './connect-window.js';
 import { folderPath, notAFolder } from './machine.js';
 import { MACHINE_STATUS_LINES, MACHINE_OFF_WAIT_MS, MACHINE_WATCH_MS, SAID_LINE_CHARS, SAID_NAME_CHARS, SAID_PATH_CHARS } from './limits.js';
 
@@ -162,27 +163,13 @@ if (sub === 'off') {
 for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => ac.abort());
 const line = { host, name: machineName().replace(/\.local$/, ''), system: process.platform, home, say, signal: ac.signal, chats: { root: claudeRoot(process.env, home), env: process.env } };
 
-/* The run the system starts: it waits while another run holds the line, said once, kept as `waiting` with its door,
- * then holds the line itself; an error nothing caught is written to its log before it ends (backgroundFault). */
+/* The run the system starts (connect-window.js backgroundRun); an error nothing caught is written to its log before it
+ * ends (backgroundFault). */
 async function background() {
   const entry = sessionFor(readCredentials(), host);
   if (!entry) { say(notSignedIn(host)); process.exit(0); }
-  const door = await openDoor(), since = new Date().toISOString(), offSince = () => readState()[host]?.offAt >= since;
-  const unwait = () => changeEntry(host, (e) => { if (e.waiting?.token === door.token) delete e.waiting; });
-  let result = { code: 0 }, told = false;
-  for (; !ac.signal.aborted && !offSince(); await pause()) {
-    if (await runningHere()) {
-      if (readState()[host]?.waiting?.token !== door.token) await claim(host, 'waiting', { token: door.token, door: door.door, pid: process.pid, since });
-      if (!told) { told = true; say(LINE_SAYS.backgroundWaits); }
-      continue;
-    }
-    unwait();
-    result = await holdLine({ ...line, session: entry.session, expires: entry.expires, person: entry.person?.id, door,
-      asker: dialogAsker({ system: process.platform, env: process.env }), background: true });
-    if (!result.held) break;
-  }
-  unwait();
-  door.close();
+  const result = await backgroundRun({ host, say, signal: ac.signal, pause, hold: (door) => holdLine({ ...line, session: entry.session, expires: entry.expires,
+    person: entry.person?.id, door, asker: dialogAsker({ system: process.platform, env: process.env }), background: true }) });
   const e = backgroundEnd(result);
   say(e.why ?? LINE_SAYS.disconnected);
   process.exit(e.exit);
@@ -211,24 +198,24 @@ async function stayHere() {
   return stay;
 }
 
-let given = false;
 if (held) {
   if (!isOwn(readState()[host], person)) { console.log(`\n  ${LINE_SAYS.otherPerson}\n`); process.exit(0); }
   if (!ui) { console.log(`\n  ${LINE_SAYS.backgroundRuns}\n`); process.exit(0); }
+}
+
+/* The setup at a terminal while the background holds the line: her chats opened as her press, which that line obeys. */
+async function heldSetup() {
   const opened = { verb: 'machine-chats', machine: machineAt(host), on: true };
   const chats = CHATS_SYSTEMS.includes(process.platform)
     ? { on: () => chatsAt(host, person).on, open: () => opDone(host, entry.session, opened, { machine: line.name, signal: ac.signal }), lasts: 'background' } : null;
-  const gave = await setupAt(ui, { cwd: process.cwd(), stay: await stayHere(), system: process.platform })(givingAt({ host, person, ctx: here, chats }), ac.signal);
-  if (!gave || await runningHere()) { if (gave) say(LINE_SAYS.backgroundHolds); process.exit(0); }
-  given = true;
+  return setupAt(ui, { cwd: process.cwd(), stay: await stayHere(), system: process.platform })(givingAt({ host, person, ctx: here, chats }), ac.signal);
 }
 
-const heldFrom = new Date().toISOString();
-const result = await holdLine({
+const result = await windowRun({ host, held, heldSetup, hold: async ({ setup }) => holdLine({
   ...line, session: entry.session, expires: entry.expires, person,
   confirmKey: sub === 'again' ? keyConfirmedAt(process.stdin, process.stdout) : undefined,
-  ...(ui ? { ...(given ? {} : { give: setupAt(ui, { cwd: process.cwd(), stay: await stayHere(), system: process.platform }) }), asker: terminalAsker(ui) } : {}),
-});
+  ...(ui ? { ...(setup ? { give: setupAt(ui, { cwd: process.cwd(), stay: await stayHere(), system: process.platform }) } : {}), asker: terminalAsker(ui) } : {}),
+}) });
 if (result.why) fail(result.why, result.code);
-say((await waitingHere()) && !(readState()[host]?.offAt >= heldFrom) ? LINE_SAYS.handedOver : LINE_SAYS.disconnected);
+if (result.said) say(result.said);
 process.exit(0);
