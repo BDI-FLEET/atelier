@@ -215,7 +215,7 @@ const stay = ui ? await stayHere() : null;
 const result = await windowRun({ host, held, stay, heldSetup, say, signal: ac.signal, hold: ({ setup, handsOver }) => holdLine({
   ...line, session: entry.session, expires: entry.expires, person, handsOver,
   confirmKey: sub === 'again' ? keyConfirmedAt(process.stdin, process.stdout) : undefined,
-  ...(ui ? { ...(setup ? { give: setupAt(ui, { cwd: process.cwd(), stay, system: process.platform }) } : {}), asker: terminalAsker(ui) } : {}),
+  ...(ui ? { ...(setup ? { give: setupAt(ui, { cwd: process.cwd(), stay, system: process.platform }) } : {}), asker: terminalAsker(ui, { dialog: dialogAsker({ system: process.platform, env: process.env }) }) } : {}),
 }) });
 if (result.why) fail(result.why, result.code);
 if (result.said) say(result.said);

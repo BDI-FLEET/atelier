@@ -12,7 +12,9 @@
  * holds them. The agent's name and its line why are made one line and cut to their bounds (outsideLine); a folder is
  * shown whole or not at all (wholeLine). Don't allow is the first press and the default, as on her page. Only the script's own word for a press,
  * printed alone with a clean end, is an answer: closing it, its wait running out, an error, no screen to show it on, a
- * request ended first, or a second request while one dialog shows answer null.
+ * request ended first, or a second request while one dialog shows answer null. A dialog that could not be shown (its
+ * program did not start, or it ended on an error) raises the system's notice on macOS instead, saying who asks for which
+ * folder and that her Profile page holds the request, so no request waits unseen.
  */
 import { spawn as childSpawn } from 'node:child_process';
 import path from 'node:path';
@@ -30,6 +32,7 @@ export const DIALOG_SAYS = Object.freeze({
   asks: (agent, folder, why) => `${agent} asks to read the folder ${folder} on this computer.\n\nWhy: ${why}\n\n`
     + 'Only this folder is read, and only to read: nothing on this computer is changed. You can also answer on your Profile page, under Connected devices.',
   no: 'Don\'t allow', once: 'Allow once', always: 'Always allow this folder',
+  notice: (agent, folder) => `${agent} asks to read the folder ${folder}. Answer on your Profile page, under Connected devices.`,
 });
 
 /* The systems whose own dialog this file knows. */
@@ -37,6 +40,8 @@ export const DIALOG_SYSTEMS = Object.freeze(['darwin', 'win32']);
 
 /* The answers a dialog's script prints, each alone on its line. */
 const ANSWERS = new Set(['once', 'always', 'no']);
+/* What a dialog's script prints when the dialog could not be shown. */
+const FAILED = 'failed';
 
 const OSASCRIPT = '/usr/bin/osascript';
 
@@ -50,7 +55,7 @@ export const MAC_SCRIPT = Object.freeze([
   'set pressed to display dialog theText with title theTitle buttons {saidNo, saidOnce, saidAlways} default button 1 cancel button 1 giving up after (theWait as integer) with icon caution',
   'on error number n',
   'if n is -128 then return "no"',
-  'return ""',
+  `return "${FAILED}"`,
   'end try',
   'if gave up of pressed then return ""',
   'if button returned of pressed is saidOnce then return "once"',
@@ -114,7 +119,7 @@ try {
   [void]$f.ShowDialog()
   [Console]::Out.Write([string]$f.Tag)
 } catch {
-  [Console]::Out.Write('')
+  [Console]::Out.Write('${FAILED}')
 }
 `;
 
@@ -144,7 +149,22 @@ export function dialogCall(system, words, { env = {}, settings = {} } = {}) {
   return null;
 }
 
-/* One dialog run as a child of this process and read: its own word for a press, or null. */
+/* macOS's notice: argv is the title and the text. */
+export const MAC_NOTICE = Object.freeze(['on run argv', 'display notification (item 2 of argv) with title (item 1 of argv)', 'end run']);
+
+/* The system's notice for `ask` where its dialog could not be shown: macOS's, run and not waited for; none elsewhere. */
+function noticed(system, ask, spawn, S) {
+  if (system !== 'darwin') return;
+  const name = outsideLine(ask.agent, S.nameChars), place = wholeLine(ask.folder, S.folderChars);
+  if (!name || !place) return;
+  try {
+    const c = spawn(OSASCRIPT, [...MAC_NOTICE.flatMap((line) => ['-e', line]), DIALOG_SAYS.title, DIALOG_SAYS.notice(name, place)], { shell: false, stdio: 'ignore', windowsHide: true });
+    c.on?.('error', () => {});
+  } catch {}
+}
+
+/* One dialog run as a child of this process and read: its own word for a press, FAILED when it could not be shown, or
+ * null. */
 function shownOnce(call, signal, spawn, S) {
   return new Promise((resolve) => {
     let child, out = '', done = false, timer = null;
@@ -158,15 +178,15 @@ function shownOnce(call, signal, spawn, S) {
     const stop = () => { try { child?.kill('SIGTERM'); } catch {} end(null); };
     try {
       child = spawn(call.cmd, call.args, { env: call.env, shell: false, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
-    } catch { return end(null); }
+    } catch { return end(FAILED); }
     signal?.addEventListener('abort', stop, { once: true });
     timer = setTimeout(stop, S.waitMs + S.graceMs);
-    child.on('error', () => end(null));
+    child.on('error', () => end(FAILED));
     child.stdout?.setEncoding('utf8');
     child.stdout?.on('data', (d) => { out += d; if (Buffer.byteLength(out) > S.answerBytes) stop(); });
     child.on('close', (code, sig) => {
       const said = out.replace(/\r?\n$/, '');
-      end(code === 0 && sig === null && ANSWERS.has(said) ? said : null);
+      end(code === 0 && sig === null && (ANSWERS.has(said) || said === FAILED) ? said : sig === null && code !== 0 ? FAILED : null);
     });
   });
 }
@@ -185,7 +205,11 @@ export function dialogAsker(o) {
       const call = words && dialogCall(o.system, words, { env: o.env, settings: S });
       if (!call) return null;
       showing = true;
-      try { return await shownOnce(call, signal, spawn, S); } finally { showing = false; }
+      let answer;
+      try { answer = await shownOnce(call, signal, spawn, S); } finally { showing = false; }
+      if (answer !== FAILED) return answer;
+      noticed(o.system, ask, spawn, S);
+      return null;
     },
   };
 }
