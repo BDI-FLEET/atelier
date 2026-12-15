@@ -47,6 +47,12 @@ function portalOf(l, pressed = new Set()) {
   l.host.onOp = (body) => press(body.op)
   return { pressed, press }
 }
+/* The kept entry of every host of the world's machine file changed by `change`. */
+function changeEntryAt(w, change) {
+  const file = path.join(w.config, 'atelier', 'machine.json'), kept = JSON.parse(fs.readFileSync(file, 'utf8'))
+  for (const e of Object.values(kept)) change(e)
+  fs.writeFileSync(file, JSON.stringify(kept))
+}
 const allowOp = (id, kind) => ({ verb: 'machine-allow', machine: MACHINE, ask: id, kind, folderDigest: folderDigest(FOLDER) })
 const declineOp = (id) => ({ verb: 'machine-forget', machine: MACHINE, folderDigest: folderDigest(FOLDER), ask: id })
 const shownAsks = (l) => l.host.lastReport().asks.map((a) => a.id)
@@ -623,6 +629,51 @@ test('her Claude chats opened as connect starts are said open in the hello and t
     const screen = t.text()
     for (const words of [`${TERMINAL_SAYS.chats} · Yes, until atelier connect ends`, `✔ ${TERMINAL_SAYS.chatsOpen('window')}`]) assert.ok(screen.includes(words), words)
   } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('the setup says plainly that her chats close when this computer stops being connected, as when it restarts, and a later run says that is why they read closed', async () => {
+  const w = world(), t = fakeTerminal({ columns: 200 })
+  const { run } = atTerminal(w, t)
+  const answering = t.answer([[TERMINAL_SAYS.another, down, space, enter], [TERMINAL_SAYS.chatsWhat, down, enter]])
+  const l = await run
+  try {
+    await answering
+    const screen = t.flowing()
+    assert.match(screen, /Yes, until this computer stops being connected, as when it restarts/)
+    assert.match(screen, /Your Claude chats in the folders you give, until this computer stops being connected, as when it restarts/)
+    assert.doesNotMatch(screen, /until atelier connect ends|until this computer is disconnected/)
+  } finally { await l.stop() }
+  const later = fakeTerminal({ columns: 200 }), again = atTerminal(w, later)
+  const keeping = later.answer([[TERMINAL_SAYS.keep, enter]])
+  const l2 = await again.run
+  try {
+    await keeping
+    assert.match(later.flowing(), /Your Claude chats: closed\. They close each time this computer stops being connected, as when it restarts\./)
+    assert.equal(l2.host.lastReport().chats.on, false, 'closed as the earlier run ended, as today')
+  } finally { await l2.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('where this computer\'s own setting keeps her chats, they stay open across a new run until she closes them, and the setup says so', async () => {
+  const w = world(), t = fakeTerminal({ columns: 200 })
+  process.env.XDG_CONFIG_HOME = w.config
+  fs.mkdirSync(path.join(w.config, 'atelier'), { recursive: true })
+  fs.writeFileSync(path.join(w.config, 'atelier', 'machine.json'), JSON.stringify({}))
+  const { run } = atTerminal(w, t)
+  const answering = (async () => { await t.shows(TERMINAL_SAYS.another); changeEntryAt(w, (e) => { e.chatsKept = true }); await t.answer([[TERMINAL_SAYS.another, down, space, enter], [TERMINAL_SAYS.chatsWhat, down, enter]]) })()
+  const l = await run
+  try {
+    await answering
+    assert.match(t.flowing(), /Yes, until you close them/)
+  } finally { await l.stop() }
+  const later = fakeTerminal({ columns: 200 }), again = atTerminal(w, later)
+  const keeping = later.answer([[TERMINAL_SAYS.keep, enter]])
+  const l2 = await again.run
+  try {
+    await keeping
+    assert.equal(l2.host.lastReport().chats.on, true, 'still open in the new run')
+    assert.deepEqual(l2.joined.hello.on, ['chats'])
+    assert.match(later.flowing(), /Your Claude chats in the folders you give, until you close them/)
+  } finally { await l2.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
 test('at a terminal eighty columns wide the question for her chats is read whole: her chat files stay on this computer, and only what the list shows and the answers reach her agent', async () => {
