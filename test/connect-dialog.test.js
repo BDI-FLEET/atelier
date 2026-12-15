@@ -142,3 +142,18 @@ test('one dialog shows at a time, a folder too long to show whole or a system it
   assert.equal(await ask('darwin', empty, { ...ASK, why: ' \n ' }), null, 'a request with no line why is not asked')
   assert.equal(empty.calls.length, 0)
 })
+
+test('a dialog that cannot be shown, its program failing to start or ending on an error, raises the system\'s notice naming who asks and the folder, while one shown and left unanswered raises none', async () => {
+  for (const s of [spawner((c) => c.emit('error', new Error('spawn ENOENT'))), spawner((c) => c.answer('failed\n'))]) {
+    assert.equal(await ask('darwin', s), null, 'no answer')
+    assert.equal(s.calls.length, 2, 'the dialog, then the notice')
+    const notice = s.calls[1]
+    assert.equal(notice.cmd, '/usr/bin/osascript')
+    assert.ok(notice.args.some((a) => /display notification/.test(a)), 'the system\'s notice')
+    assert.ok(notice.args.includes(DIALOG_SAYS.notice(ASK.agent, ASK.folder)), 'its words reach it as an argument')
+    assert.match(DIALOG_SAYS.notice(ASK.agent, ASK.folder), /Bayard asks to read the folder Documents\/invoices/)
+  }
+  const silent = spawner()
+  assert.equal(await ask('darwin', silent, ASK, undefined, { waitMs: 20, graceMs: 10 }), null)
+  assert.equal(silent.calls.length, 1, 'a dialog shown and left unanswered raises no notice')
+})

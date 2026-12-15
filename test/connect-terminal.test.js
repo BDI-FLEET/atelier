@@ -5,6 +5,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
+import { EventEmitter } from 'node:events'
+import { PassThrough } from 'node:stream'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -13,7 +15,7 @@ import { FOLDER_SAYS, givenFolder, privacyRefused, insideOf } from '../connect-f
 import { LINE_SAYS, givingAt } from '../connect-line.js'
 import { STAY_SAYS } from '../connect-stay.js'
 import { setupAt, terminalAsker, TERMINAL_SAYS, GIVEN_ROWS, USUAL_PLACES } from '../connect-terminal.js'
-import { dialogWords } from '../connect-dialog.js'
+import { dialogWords, dialogAsker } from '../connect-dialog.js'
 import { opDone } from '../ops.js'
 import { terminalUi } from '../terminal-select.js'
 import { machineHost, orderOf, SESSION, within } from './connect-host.js'
@@ -179,6 +181,41 @@ function askedHere(t, ask, signal) {
   const ui = terminalUi(t.input, t.screen, { env: {}, settleMs: 0 })
   return terminalAsker(ui).folder({ agent: 'Bayard', folder: FOLDER, ...ask }, signal)
 }
+/* A spawn standing in for the system's dialog: each child kept, answered by `then` unless it is left open. */
+function dialogSpawn(then = () => {}) {
+  const calls = []
+  const spawn = (cmd, args) => {
+    const c = Object.assign(new EventEmitter(), { stdout: new PassThrough(), killed: [] })
+    c.answer = (out) => { c.stdout.end(out); setImmediate(() => c.emit('close', 0, null)) }
+    c.kill = (signal = 'SIGTERM') => { c.killed.push(signal); setImmediate(() => c.emit('close', null, signal)); return true }
+    calls.push({ cmd, args, child: c })
+    setImmediate(() => then(c))
+    return c
+  }
+  return { spawn, calls }
+}
+
+test('a request in a window is asked in the system\'s dialog too: an answer there is hers, the window\'s question withdrawn saying so, and an answer in the window closes the dialog', async () => {
+  const t = fakeTerminal(), d = dialogSpawn((c) => c.answer('always\n'))
+  const ui = terminalUi(t.input, t.screen, { env: {}, settleMs: 0 })
+  const asking = terminalAsker(ui, { dialog: dialogAsker({ system: 'darwin', env: {}, spawn: d.spawn }) }).folder({ agent: 'Bayard', folder: FOLDER, why: 'to copy your invoices' })
+  await t.shows(TERMINAL_SAYS.request('Bayard', FOLDER))
+  await new Promise((r) => setTimeout(r, 50))
+  if (!d.calls.length) t.press(enter)
+  assert.equal(d.calls.length, 1, 'the dialog was shown')
+  const fromDialog = await within(asking, 'the answer')
+  assert.equal(fromDialog, 'always', 'the dialog\'s answer is hers')
+  assert.ok(t.text().includes(TERMINAL_SAYS.answeredInDialog(TERMINAL_SAYS.request('Bayard', FOLDER), TERMINAL_SAYS.answers[2])), t.text())
+  assert.equal(t.visible().some((r) => r.includes('Don\'t allow')), false, 'the window\'s question is withdrawn')
+  const t2 = fakeTerminal(), open = dialogSpawn()
+  const ui2 = terminalUi(t2.input, t2.screen, { env: {}, settleMs: 0 })
+  const here = terminalAsker(ui2, { dialog: dialogAsker({ system: 'darwin', env: {}, spawn: open.spawn }) }).folder({ agent: 'Bayard', folder: FOLDER, why: 'to copy your invoices' })
+  await t2.shows('❯ Don\'t allow')
+  t2.press(down, enter)
+  assert.equal(await within(here, 'the answer'), 'once')
+  assert.deepEqual(open.calls[0]?.child.killed, ['SIGTERM'], 'the dialog is closed')
+})
+
 const ANSWER_ROWS = TERMINAL_SAYS.answers
 /* Each answer drawn exactly once as a row of its own, the title once, and every row of the agent's words marked apart. */
 function drawnApart(rows, words) {
