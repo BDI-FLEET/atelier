@@ -734,16 +734,23 @@ test('a chat listed while its folder is allowed once is refused as not listed wh
   } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
-test('her chats opened in one run are closed when it ends, so the next run starts closed, and a run signed in as another person starts closed too', async () => {
+test('her chats opened in one run stay open as given in the next run until she closes them, while a run signed in as another person starts closed', async () => {
   const w = world()
   fakeClaude(w)
   const l = await line(w, { key: OURS_PEM })
-  try { assert.deepEqual(await l.host.send({ word: chatsOn() }), { n: 2, ok: true }) } finally { await l.stop() }
+  try {
+    assert.deepEqual(await l.host.send({ word: chatsOn() }), { n: 2, ok: true })
+    assert.equal(l.said.at(-1), LINE_SAYS.chatsOn('Bayard'))
+    assert.match(LINE_SAYS.chatsOn('Bayard'), /until you switch them off\.$/)
+  } finally { await l.stop() }
   const next = await line(w, { key: OURS_PEM })
   try {
-    assert.deepEqual(next.joined.hello.on, [])
-    assert.equal((await next.host.send({ chats: {} })).refused, CHATS_SAYS.off)
+    assert.deepEqual(next.joined.hello.on, ['chats'], 'a new run, as after a restart, finds them open')
+    assert.ok(Array.isArray((await next.host.send({ chats: {} })).sessions))
+    await next.host.send({ word: chatsOff() })
   } finally { await next.stop() }
+  const closed = await line(w, { key: OURS_PEM })
+  try { assert.deepEqual(closed.joined.hello.on, [], 'closed by her, closed in the next run too') } finally { await closed.stop() }
   const file = path.join(w.config, 'atelier', 'machine.json'), kept = JSON.parse(fs.readFileSync(file, 'utf8'))
   for (const e of Object.values(kept)) e.chats = { on: true, at: FIXTURE.order.at }
   fs.writeFileSync(file, JSON.stringify(kept))

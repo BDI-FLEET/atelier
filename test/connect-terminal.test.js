@@ -47,12 +47,6 @@ function portalOf(l, pressed = new Set()) {
   l.host.onOp = (body) => press(body.op)
   return { pressed, press }
 }
-/* The kept entry of every host of the world's machine file changed by `change`. */
-function changeEntryAt(w, change) {
-  const file = path.join(w.config, 'atelier', 'machine.json'), kept = JSON.parse(fs.readFileSync(file, 'utf8'))
-  for (const e of Object.values(kept)) change(e)
-  fs.writeFileSync(file, JSON.stringify(kept))
-}
 const allowOp = (id, kind) => ({ verb: 'machine-allow', machine: MACHINE, ask: id, kind, folderDigest: folderDigest(FOLDER) })
 const declineOp = (id) => ({ verb: 'machine-forget', machine: MACHINE, folderDigest: folderDigest(FOLDER), ask: id })
 const shownAsks = (l) => l.host.lastReport().asks.map((a) => a.id)
@@ -523,7 +517,7 @@ test('with her chats open and no folder given, the setup says them open as they 
   } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
-test('a later run\'s summary says her chats read closed because they close each time this computer connects again', async () => {
+test('a later run\'s summary says her chats, not given in the first run, are closed until she opens them', async () => {
   const w = world()
   const first = fakeTerminal(), one = atTerminal(w, first)
   const firstAnswers = first.answer([[TERMINAL_SAYS.another, down, space, enter], [TERMINAL_SAYS.chats, enter]])
@@ -535,7 +529,7 @@ test('a later run\'s summary says her chats read closed because they close each 
   const again = await two.run
   try {
     await answering
-    assert.match(t.flowing(), /Your Claude chats: closed\. They close each time this computer stops being connected, as when it restarts\./)
+    assert.match(t.flowing(), /Your Claude chats: closed until you open them\./)
   } finally { await again.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
@@ -631,7 +625,7 @@ test('her Claude chats opened as connect starts are said open in the hello and t
   } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
-test('the setup says plainly that her chats close when this computer stops being connected, as when it restarts, and a later run says that is why they read closed', async () => {
+test('her chats given at the setup stay open as given across a new run until she closes them, the setup saying so, and a later run says since when and how to close them', async () => {
   const w = world(), t = fakeTerminal({ columns: 200 })
   const { run } = atTerminal(w, t)
   const answering = t.answer([[TERMINAL_SAYS.another, down, space, enter], [TERMINAL_SAYS.chatsWhat, down, enter]])
@@ -639,31 +633,9 @@ test('the setup says plainly that her chats close when this computer stops being
   try {
     await answering
     const screen = t.flowing()
-    assert.match(screen, /Yes, until this computer stops being connected, as when it restarts/)
-    assert.match(screen, /Your Claude chats in the folders you give, until this computer stops being connected, as when it restarts/)
-    assert.doesNotMatch(screen, /until atelier connect ends|until this computer is disconnected/)
-  } finally { await l.stop() }
-  const later = fakeTerminal({ columns: 200 }), again = atTerminal(w, later)
-  const keeping = later.answer([[TERMINAL_SAYS.keep, enter]])
-  const l2 = await again.run
-  try {
-    await keeping
-    assert.match(later.flowing(), /Your Claude chats: closed\. They close each time this computer stops being connected, as when it restarts\./)
-    assert.equal(l2.host.lastReport().chats.on, false, 'closed as the earlier run ended, as today')
-  } finally { await l2.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
-})
-
-test('where this computer\'s own setting keeps her chats, they stay open across a new run until she closes them, and the setup says so', async () => {
-  const w = world(), t = fakeTerminal({ columns: 200 })
-  process.env.XDG_CONFIG_HOME = w.config
-  fs.mkdirSync(path.join(w.config, 'atelier'), { recursive: true })
-  fs.writeFileSync(path.join(w.config, 'atelier', 'machine.json'), JSON.stringify({}))
-  const { run } = atTerminal(w, t)
-  const answering = (async () => { await t.shows(TERMINAL_SAYS.another); changeEntryAt(w, (e) => { e.chatsKept = true }); await t.answer([[TERMINAL_SAYS.another, down, space, enter], [TERMINAL_SAYS.chatsWhat, down, enter]]) })()
-  const l = await run
-  try {
-    await answering
-    assert.match(t.flowing(), /Yes, until you close them/)
+    assert.match(screen, /Yes, until you close them/)
+    assert.match(screen, /Your Claude chats in the folders you give, until you close them/)
+    assert.doesNotMatch(screen, /stops being connected|until atelier connect ends|until this computer is disconnected/)
   } finally { await l.stop() }
   const later = fakeTerminal({ columns: 200 }), again = atTerminal(w, later)
   const keeping = later.answer([[TERMINAL_SAYS.keep, enter]])
@@ -672,7 +644,7 @@ test('where this computer\'s own setting keeps her chats, they stay open across 
     await keeping
     assert.equal(l2.host.lastReport().chats.on, true, 'still open in the new run')
     assert.deepEqual(l2.joined.hello.on, ['chats'])
-    assert.match(later.flowing(), /Your Claude chats in the folders you give, until you close them/)
+    assert.match(later.flowing(), /Your Claude chats: open, since [^.]+\. atelier connect chats off closes them\./)
   } finally { await l2.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
