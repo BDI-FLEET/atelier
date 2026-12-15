@@ -2,6 +2,16 @@
 
 Still pre-1.0 — anything in the shell surface (URLs, ctx shape, config schema) can move between minor versions until 1.0. The pace will slow as real users land, but for now: assume any 0.x bump may break a module that hardcoded an internal.
 
+## 0.23.0
+
+**Where this computer stays connected, a window never holds the line once its setup is done.** A setup that switches staying connected on hands the line to the connection without a window (started, then looked for until it holds the line) with what it gave, your chats among it, and the window ends with `This computer is connected and stays connected. You can close this window.`; a window started where it stays connected and nothing holds the line starts that connection first and gives through it. Only where it does not come in time does the window hold the line, saying so, and closed or ended with Ctrl-C it starts that connection on its way out ([docs/CLI.md](./docs/CLI.md#a-machine-connected-to-her-own-computer)).
+
+**A request in a window is asked in the system's dialog too**, so it is seen when the window is not: your first answer, in either, counts, and the other question is withdrawn. On macOS a dialog that cannot be shown raises the system's notice instead.
+
+**When your Claude chats close is said plainly**: until this computer stops being connected, as when it restarts, alike in a window and without one. One setting of this computer's own state (`chatsKept`) keeps them open until you close them instead; nothing sets it yet.
+
+**The version the welcome line shows is package.json's, read in one place**, in the whole package and the connect-only one alike, and it is raised with every publish.
+
 ## 0.22.0
 
 **A connect-only package for a computer that has nothing installed.** `node connect-package.js <folder>` writes `atelier-connect.tgz`: `cli.js`, every file `atelier login`, `whoami`, `logout` and `connect` reach through their imports (followed at each pack), a package.json of its own and `ws` carried inside it, so a computer installs it by unpacking it beside a node of its own, with no npm and nothing fetched. A host whose copy folder holds it hands it out at `/_atelier/cli/atelier-connect.tgz` as it hands out the package file, to a person signed in and to a GET its `cliTicket(req)` opens. A copy that holds only some files lists only the verbs it holds, and any other word is `not in this copy of atelier` (exit 2) ([docs/CLI.md](./docs/CLI.md#getting-the-command-from-the-host)).

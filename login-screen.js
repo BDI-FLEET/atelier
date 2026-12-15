@@ -5,11 +5,17 @@
  *
  * Pure functions, so a test can draw the screen without a terminal:
  *   screen({ version, host, link, code, opened, canCopy, art })  the text up to "waiting …"
+ *   programVersion()                                              the version its title shows: package.json's, beside it
  *   drawScene(depth)                                              the scene, as lines with ANSI colours
  *   openBrowser(url) / copyText(text)                             best effort; never throw
  */
 import { spawn, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
 import { OPENER_MS } from './limits.js';
+
+/* This program's version, as the package.json beside it names it: raised with every publish, in the whole package and in
+ * the connect-only one alike (connect-package.js writes the tree's into its own). */
+export const programVersion = () => JSON.parse(fs.readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version;
 
 /* The scene, one letter per pixel. Two pixel rows share one terminal row
  * (the upper half block ▀ in the top pixel's colour on the bottom pixel's

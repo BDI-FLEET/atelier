@@ -31,8 +31,7 @@
  */
 import readline from 'node:readline/promises';
 import os from 'node:os';
-import fs from 'node:fs';
-import { screen, openBrowser, copyText, colourDepth, SCENE_WIDTH } from './login-screen.js';
+import { screen, openBrowser, copyText, colourDepth, programVersion, SCENE_WIDTH } from './login-screen.js';
 import { readCredentials, askHost, sessionFor, keepSession, sentenceOf, hostAnswered, unreachable, localTime } from './session.js';
 import { failer, hostOf, INTERRUPTED } from './ops.js';
 import { LOGIN_ASK_MS, LOGIN_CODE_MS, SPINNER_MS } from './limits.js';
@@ -104,8 +103,7 @@ async function activate() {
   const art = !plain && !!process.stdout.isTTY && (!process.stdout.columns || process.stdout.columns >= SCENE_WIDTH);
   const keys = !!process.stdin.isTTY && typeof process.stdin.setRawMode === 'function';
   const opened = !noBrowser && openBrowser(link);
-  const version = JSON.parse(fs.readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version;
-  process.stdout.write(screen({ version, host, link, code: shown, opened, canCopy: keys, art, depth: colourDepth() }) + '\n');
+  process.stdout.write(screen({ version: programVersion(), host, link, code: shown, opened, canCopy: keys, art, depth: colourDepth() }) + '\n');
   const wait = waiting(art);
   // c copies the link; Ctrl-C ends with one line. Raw mode (needed to read one key) also swallows the terminal's own
   // Ctrl-C, so it is read here as the byte 0x03; SIGINT covers the case without a terminal on stdin.
