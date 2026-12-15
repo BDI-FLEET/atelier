@@ -511,7 +511,7 @@ test('with her chats open and no folder given, the setup says them open as they 
   process.env.XDG_CONFIG_HOME = w.config
   try {
     const ui = terminalUi(t.input, t.screen, { env: {}, settleMs: 0 })
-    const chats = { on: () => true, open: () => ({ code: 0 }), lasts: 'background' }
+    const chats = { on: () => true, open: () => ({ code: 0 }) }
     const gave = setupAt(ui, { cwd: w.inv })({ ...givingAt({ host: 'http://127.0.0.1:1', person: PERSON, ctx: w.ctx }), chats })
     await t.answer([[TERMINAL_SAYS.keep, down, enter], [TERMINAL_SAYS.another, enter]])
     await toTheSummary(t)
@@ -519,7 +519,7 @@ test('with her chats open and no folder given, the setup says them open as they 
     const screen = t.text()
     assert.equal(screen.includes(TERMINAL_SAYS.chats), false, 'no question for her chats')
     const asked = screen.slice(screen.indexOf(`${TERMINAL_SAYS.folders} · none`), screen.lastIndexOf(TERMINAL_SAYS.gives))
-    assert.ok(asked.includes(TERMINAL_SAYS.chatsOpen('background')), asked)
+    assert.ok(asked.includes(TERMINAL_SAYS.chatsOpen(false)), asked)
   } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
@@ -535,7 +535,7 @@ test('a later run\'s summary says her chats read closed because they close each 
   const again = await two.run
   try {
     await answering
-    assert.match(t.flowing(), /Your Claude chats: closed\. They close each time this computer connects again\./)
+    assert.match(t.flowing(), /Your Claude chats: closed\. They close each time this computer stops being connected, as when it restarts\./)
   } finally { await again.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
@@ -627,7 +627,7 @@ test('her Claude chats opened as connect starts are said open in the hello and t
     assert.equal((await l.host.reportWhere((r) => r.chats?.on === true)).chats.on, true)
     assert.ok(Array.isArray((await l.host.send({ chats: {} })).sessions), 'her chats are listed')
     const screen = t.text()
-    for (const words of [`${TERMINAL_SAYS.chats} · Yes, until atelier connect ends`, `✔ ${TERMINAL_SAYS.chatsOpen('window')}`]) assert.ok(screen.includes(words), words)
+    for (const words of [`${TERMINAL_SAYS.chats} · Yes, until this computer stops being connected, as when it restarts`, `✔ ${TERMINAL_SAYS.chatsOpen(false)}`]) assert.ok(screen.includes(words), words)
   } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
@@ -691,19 +691,18 @@ test('at a terminal eighty columns wide the question for her chats is read whole
   } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
-test('her chats offered while the background holds the line say they stay open until this computer is disconnected, as that line keeps them', async () => {
+test('her chats offered while the background holds the line are said to close when this computer stops being connected, in the same words as in a window', async () => {
   const w = world(), t = fakeTerminal({ columns: 200 })
   process.env.XDG_CONFIG_HOME = w.config
   try {
     const ui = terminalUi(t.input, t.screen, { env: {}, settleMs: 0 })
     const opened = []
-    const chats = { on: () => opened.length > 0, open: () => { opened.push(true); return { code: 0 } }, lasts: 'background' }
+    const chats = { on: () => opened.length > 0, open: () => { opened.push(true); return { code: 0 } } }
     const gave = setupAt(ui, { cwd: w.inv })({ ...givingAt({ host: 'http://127.0.0.1:1', person: PERSON, ctx: w.ctx }), chats })
     await t.answer([[TERMINAL_SAYS.another, down, space, enter], [TERMINAL_SAYS.chats, down, enter]])
     assert.equal(await gave, true)
     const screen = t.text()
-    assert.ok(screen.includes('Yes, until this computer is disconnected'), screen)
-    assert.equal(screen.includes('until atelier connect ends'), false, 'never the window\'s run, which the background outlives')
+    assert.ok(screen.includes('Yes, until this computer stops being connected, as when it restarts'), screen)
   } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 

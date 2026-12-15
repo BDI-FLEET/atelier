@@ -5,7 +5,9 @@
  *                  seen: { <order id>: <ms> }, chats?: { on, at }, running?: { token, door, pid, since, connected, agent,
  *                  off?, background? }, waiting?: { token, door, pid, since }, a background waiting to take the line,
  *                  offAt?, when an off last ended it, handedOver?, a window's line given to the background with
- *                  what its setup gave, her chats among it, kept for the run that takes the line }
+ *                  what its setup gave, her chats among it, kept for the run that takes the line, chatsKept?, this
+ *                  computer's own setting: her chats stay open across runs until she closes them, else they close
+ *                  each time a run that holds the line ends or starts }
  *   connect.log    one JSON line for each thing done: { at, host, did, folder, why? }, a line whose folder is null left
  *                  out of what is reported, and a list of her chats (DID_WITHOUT_FOLDER) kept with none; past
  *                  MACHINE_LOG_BYTES it is moved to connect.log.1 and a new one starts
@@ -142,6 +144,10 @@ export function chatsAt(host, person) {
   const e = readState()[host];
   return e && e.person === person && e.chats?.on === true ? { on: true, at: e.chats.at ?? null } : { on: false, at: e?.chats?.at ?? null };
 }
+
+/* Whether this computer keeps her chats open across runs until she closes them (`chatsKept`), else they close each
+ * time a run that holds the line ends or starts. */
+export const chatsKeptAt = (host) => readState()[host]?.chatsKept === true;
 
 /* Her Claude chats closed in `entry` at `at`, said whether they were open. */
 export function chatsClosed(entry, at) {
