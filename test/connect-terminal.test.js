@@ -513,7 +513,7 @@ test('with her chats open and no folder given, the setup says them open as they 
     const screen = t.text()
     assert.equal(screen.includes(TERMINAL_SAYS.chats), false, 'no question for her chats')
     const asked = screen.slice(screen.indexOf(`${TERMINAL_SAYS.folders} · none`), screen.lastIndexOf(TERMINAL_SAYS.gives))
-    assert.ok(asked.includes(TERMINAL_SAYS.chatsOpen(false)), asked)
+    assert.ok(asked.includes(TERMINAL_SAYS.chatsOpen()), asked)
   } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
@@ -621,7 +621,7 @@ test('her Claude chats opened as connect starts are said open in the hello and t
     assert.equal((await l.host.reportWhere((r) => r.chats?.on === true)).chats.on, true)
     assert.ok(Array.isArray((await l.host.send({ chats: {} })).sessions), 'her chats are listed')
     const screen = t.text()
-    for (const words of [`${TERMINAL_SAYS.chats} · Yes, until this computer stops being connected, as when it restarts`, `✔ ${TERMINAL_SAYS.chatsOpen(false)}`]) assert.ok(screen.includes(words), words)
+    for (const words of [`${TERMINAL_SAYS.chats} · Yes, until you close them`, '✔ Your Claude chats: open, since ']) assert.ok(screen.includes(words), words)
   } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
@@ -634,7 +634,7 @@ test('her chats given at the setup stay open as given across a new run until she
     await answering
     const screen = t.flowing()
     assert.match(screen, /Yes, until you close them/)
-    assert.match(screen, /Your Claude chats in the folders you give, until you close them/)
+    assert.match(screen, /Your Claude chats: open, since [^.]+\. atelier connect chats off closes them\./)
     assert.doesNotMatch(screen, /stops being connected|until atelier connect ends|until this computer is disconnected/)
   } finally { await l.stop() }
   const later = fakeTerminal({ columns: 200 }), again = atTerminal(w, later)
@@ -663,7 +663,7 @@ test('at a terminal eighty columns wide the question for her chats is read whole
   } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
-test('her chats offered while the background holds the line are said to close when this computer stops being connected, in the same words as in a window', async () => {
+test('her chats offered while the background holds the line are said to stay open until she closes them, in the same words as in a window', async () => {
   const w = world(), t = fakeTerminal({ columns: 200 })
   process.env.XDG_CONFIG_HOME = w.config
   try {
@@ -674,7 +674,7 @@ test('her chats offered while the background holds the line are said to close wh
     await t.answer([[TERMINAL_SAYS.another, down, space, enter], [TERMINAL_SAYS.chats, down, enter]])
     assert.equal(await gave, true)
     const screen = t.text()
-    assert.ok(screen.includes('Yes, until this computer stops being connected, as when it restarts'), screen)
+    assert.ok(screen.includes('Yes, until you close them'), screen)
   } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 

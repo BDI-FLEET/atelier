@@ -16,6 +16,7 @@
  */
 import { outsideLine, wholeLine } from './terminal-select.js';
 import { SAID_NAME_CHARS, SAID_WHY_CHARS, SAID_PATH_CHARS } from './limits.js';
+import { localTime } from './session.js';
 
 /* The usual places of a person's computer, offered to tick where each is there and may be given. */
 export const USUAL_PLACES = Object.freeze(['Documents', 'Desktop', 'Downloads']);
@@ -35,9 +36,9 @@ export const TERMINAL_SAYS = Object.freeze({
   folderGiven: ({ folder, kind }) => `${outsideLine(folder, SAID_PATH_CHARS)} · ${kind === 'once' ? 'allowed once' : 'always allowed'}`,
   chats: 'Let your agent ask your Claude chats in the folders you give?',
   chatsWhat: 'It could see the list of your Claude chats whose project is in a folder you give here, and ask a copy of one a question. Your chat files stay on this computer: only their titles, folders, dates and sizes and the copies\' answers reach your agent. The copies use your own Claude.',
-  chatsChoices: (kept) => ['No', `Yes, ${chatsLast(kept)}`],
-  chatsOpen: (kept) => `Your Claude chats in the folders you give, ${chatsLast(kept)}`,
-  chatsClosed: (kept) => (kept ? 'Your Claude chats: closed until you open them.' : `Your Claude chats: closed. They close each time this computer stops being connected, ${CHATS_LAST.restarts}.`),
+  chatsChoices: Object.freeze(['No', 'Yes, until you close them']),
+  chatsOpen: (since) => `Your Claude chats: open${since ? `, since ${localTime(since)}` : ''}. atelier connect chats off closes them.`,
+  chatsClosed: 'Your Claude chats: closed until you open them.',
   chatsOnceAFolder: 'Your Claude chats can be given once a folder is.',
   gives: 'This computer gives your agent:',
   givesNothing: 'No folder is given. Your agent may still ask you for one, here or on your Profile page.',
@@ -56,11 +57,6 @@ export const TERMINAL_SAYS = Object.freeze({
   chatsNotOpened: (said) => `Your Claude chats were not opened: ${said}. You can open them on your Profile page.`,
   notGiven: (folder) => `${folder} was not given: this computer's line is signed in as another person.`,
 });
-
-/* How long her chats stay open, by this computer's own setting (connect-state.js chatsKeptAt): until she closes them,
- * or until the run that holds the line ends, a window's or the background's, as a restart ends it. */
-const CHATS_LAST = Object.freeze({ kept: 'until you close them', restarts: 'as when it restarts' });
-const chatsLast = (kept) => (kept ? CHATS_LAST.kept : `until this computer stops being connected, ${CHATS_LAST.restarts}`);
 
 /* Her three answers to a request, in the order they are offered, as an asker answers them: the portal's three buttons. */
 export const ASKER_ANSWERS = Object.freeze(['no', 'once', 'always']);
@@ -107,12 +103,11 @@ const FOLDERS = {
 
 const CHATS = {
   gives: (g) => !!g.chats?.on(),
-  lines: (g) => (!g.chats ? [] : [(g.chats.on() ? TERMINAL_SAYS.chatsOpen : TERMINAL_SAYS.chatsClosed)(!!g.chats.kept?.())]),
+  lines: (g) => (!g.chats ? [] : [g.chats.on() ? TERMINAL_SAYS.chatsOpen(g.chats.since?.()) : TERMINAL_SAYS.chatsClosed]),
   async ask(ui, g, signal, { folders }) {
     if (!g.chats) return false;
-    const kept = !!g.chats.kept?.();
-    if (!folders.length) { ui.note(g.chats.on() ? TERMINAL_SAYS.chatsOpen(kept) : TERMINAL_SAYS.chatsOnceAFolder); return false; }
-    const yes = await ui.one({ title: TERMINAL_SAYS.chats, lines: [TERMINAL_SAYS.chatsWhat], choices: TERMINAL_SAYS.chatsChoices(kept) }, signal);
+    if (!folders.length) { ui.note(g.chats.on() ? TERMINAL_SAYS.chatsOpen(g.chats.since?.()) : TERMINAL_SAYS.chatsOnceAFolder); return false; }
+    const yes = await ui.one({ title: TERMINAL_SAYS.chats, lines: [TERMINAL_SAYS.chatsWhat], choices: TERMINAL_SAYS.chatsChoices }, signal);
     return yes === null ? null : yes === 1;
   },
   async apply(g, open) {
@@ -149,8 +144,8 @@ export const GIVEN_ROWS = Object.freeze([FOLDERS, CHATS, STAY]);
 /**
  * The setup at the terminal, as holdLine's `give(g, signal)`: `g` is what the run gives with, { folders() the folders
  * allowed now, check(path) → { folder } or { refused }, offered(path) the same but for opening it, give(folder),
- * take(folder), chats: { on(), open(), kept?() } or null } (connect-line.js givingAt), `kept()` whether this computer
- * keeps her chats open until she closes them. `cwd` is the folder atelier connect was started in, offered beside the usual places; `stay` = { on, well, set(want) → { said } or { why } } where this computer
+ * take(folder), chats: { on(), open(), since?() } or null } (connect-line.js givingAt), `since()` when they were last
+ * opened or closed. `cwd` is the folder atelier connect was started in, offered beside the usual places; `stay` = { on, well, set(want) → { said } or { why } } where this computer
  * can stay connected, else none, `well` whether what is set up would start as it is; `system` the machine's. → true once applied, null when she stopped and nothing changed.
  */
 export const setupAt = (ui, { cwd, stay = null, system = process.platform, rows = GIVEN_ROWS }) => async (giving, signal) => {

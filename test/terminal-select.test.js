@@ -44,7 +44,7 @@ test('Ctrl-C at a question answers nothing, tells the run it was stopped, and gi
   const t = fakeTerminal()
   let stopped = 0
   const ui = uiOf(t, { interrupted: () => { stopped++ } })
-  const chosen = ui.one({ title: TERMINAL_SAYS.chats, choices: TERMINAL_SAYS.chatsChoices(false) })
+  const chosen = ui.one({ title: TERMINAL_SAYS.chats, choices: TERMINAL_SAYS.chatsChoices })
   await t.shows('❯ No')
   t.press(KEYS.down, KEYS.ctrlC)
   assert.equal(await chosen, null)

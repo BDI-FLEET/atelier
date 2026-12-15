@@ -35,7 +35,7 @@ import { terminalUi, outsideLine } from './terminal-select.js';
 import { claudeRoot, CHATS_SYSTEMS } from './connect-chats.js';
 import { onDisk, ownForm } from './connect-folders.js';
 import { atTerminal } from './value-in.js';
-import { readState, changeEntry, changeAs, isOwn, allowedNow, allowedOut, chatsAt, chatsClosed, chatsKeptAt, lately, logLine, liveAt, machineAt } from './connect-state.js';
+import { readState, changeEntry, changeAs, isOwn, allowedNow, allowedOut, chatsAt, chatsClosed, lately, logLine, liveAt, machineAt } from './connect-state.js';
 import { backgroundRun, windowRun } from './connect-window.js';
 import { folderPath, notAFolder } from './machine.js';
 import { MACHINE_STATUS_LINES, MACHINE_OFF_WAIT_MS, MACHINE_WATCH_MS, SAID_LINE_CHARS, SAID_NAME_CHARS, SAID_PATH_CHARS } from './limits.js';
@@ -207,7 +207,7 @@ if (held) {
 async function heldSetup() {
   const opened = { verb: 'machine-chats', machine: machineAt(host), on: true };
   const chats = CHATS_SYSTEMS.includes(process.platform)
-    ? { on: () => chatsAt(host, person).on, kept: () => chatsKeptAt(host), open: () => opDone(host, entry.session, opened, { machine: line.name, signal: ac.signal }) } : null;
+    ? { on: () => chatsAt(host, person).on, since: () => chatsAt(host, person).at, open: () => opDone(host, entry.session, opened, { machine: line.name, signal: ac.signal }) } : null;
   return setupAt(ui, { cwd: process.cwd(), stay, system: process.platform })(givingAt({ host, person, ctx: here, chats }), ac.signal);
 }
 

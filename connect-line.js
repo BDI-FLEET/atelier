@@ -36,7 +36,7 @@ import {
 } from './machine.js';
 import { askedFolder, givenFolder, reach, look, copyList, pieceOf, privacyRefused, FOLDER_SAYS } from './connect-folders.js';
 import { chatsDoor, CHATS_SYSTEMS, DOOR_SAYS } from './connect-chats.js';
-import { changeEntry, changeAs, OTHER_PERSON, openDoor, claim, machineAt, allowedNow, allowIn, allowedOut, chatsAt, chatsOpened, chatsClosed, chatsKeptAt, logLine, lately, readState, statePath } from './connect-state.js';
+import { changeEntry, changeAs, OTHER_PERSON, openDoor, claim, machineAt, allowedNow, allowIn, allowedOut, chatsAt, chatsOpened, chatsClosed, logLine, lately, readState, statePath } from './connect-state.js';
 import { opDone } from './ops.js';
 import { outsideLine } from './terminal-select.js';
 import {
@@ -85,7 +85,7 @@ export const LINE_SAYS = Object.freeze({
   removed: (folder) => `${folder} is no longer allowed.`,
   looked: (agent, folder) => `${agent} looked into ${folder}.`,
   copied: (agent, folder) => `${agent} copied from ${folder}. Nothing on this machine was changed.`,
-  chatsOn: (agent, kept = false) => `${agent} may now see the list of your Claude chats in the folders you gave this computer and ask a copy of one a question, until you switch them off${kept ? '' : ' or this computer stops being connected'}.`,
+  chatsOn: (agent) => `${agent} may now see the list of your Claude chats in the folders you gave this computer and ask a copy of one a question, until you switch them off.`,
   chatsOff: 'Your Claude chats on this computer are closed again.',
   chatsClosedHere: 'Your Claude chats on this computer are closed: your agent can no longer see them or ask them.',
   chatsNotOpen: 'Your Claude chats on this computer were not open.',
@@ -174,8 +174,7 @@ export function givingAt({ host, person, ctx, now = Date.now, chats = null }) {
  * ends the run with nothing changed. `home` is the real home folder, `person` the id the host signed this machine in as,
  * `expires` its session's. `give(g, signal)`, given at a terminal (connect-terminal.js setupAt), is her setup, run once
  * the key is settled and before the line opens; `handsOver()`, asked once that setup is done, says the line goes to the
- * background instead (connect-window.js): the run then ends { code: 0, handedOver: true } with no line opened, and what
- * the setup gave, her chats among it, is left for the run that takes the line. `asker` = { folder({ agent, folder, why }, signal) →
+ * background instead (connect-window.js): the run then ends { code: 0, handedOver: true } with no line opened. `asker` = { folder({ agent, folder, why }, signal) →
  * 'once' | 'always' | 'no' | null } asks her each ask where she is, in place of the notice: an answer goes up as her press,
  * null leaves her page the place. `background` marks the run as one the system started. `door` is this run's door
  * (connect-state.js openDoor), opened here when not given. The line is claimed first, in one step (claim): when another
@@ -192,10 +191,8 @@ export async function holdLine(o) {
   const runDoor = o.door ?? await openDoor(), ownDoor = !o.door;
   const claimed = await claim(host, 'running', { token: runDoor.token, door: runDoor.door, pid: process.pid, since: iso(now()), connected: false, agent: null,
     ...(o.background ? { background: true } : {}) }, (e) => {
-    if (e.person !== person) { e.person = person; e.allowed = []; e.seen = {}; delete e.handedOver; }
+    if (e.person !== person) { e.person = person; e.allowed = []; e.seen = {}; chatsClosed(e, iso(now())); }
     e.allowed = (e.allowed ?? []).filter((a) => a.kind === 'always');
-    if (!e.handedOver && !e.chatsKept) chatsClosed(e, iso(now()));
-    delete e.handedOver;
   });
   if (!claimed) { if (ownDoor) runDoor.close(); return { code: 1, why: LINE_SAYS.runsAlready(host), held: true }; }
   const stop = new AbortController();
@@ -322,7 +319,7 @@ export async function holdLine(o) {
   }
 
   const giving = givingAt({ host, person, ctx, now,
-    chats: door ? { on: () => chatsOpen(), kept: () => chatsKeptAt(host), open: () => { if (gives((e) => chatsOpened(e, iso(now()))) !== OTHER_PERSON) did('chats-on', null); } } : null });
+    chats: door ? { on: () => chatsOpen(), since: () => chatsAt(host, person).at, open: () => { if (gives((e) => chatsOpened(e, iso(now()))) !== OTHER_PERSON) did('chats-on', null); } } : null });
 
   function onAsk(a) {
     if (agent === null) return { refused: LINE_SAYS.notJoined };
@@ -365,7 +362,7 @@ export async function holdLine(o) {
     });
     if (opened === OTHER_PERSON) { did('refused', null, WORD_SAYS.otherPerson); return { refused: WORD_SAYS.otherPerson }; }
     did('chats-on', null);
-    notice(null, LINE_SAYS.chatsOn(agent ?? '?', chatsKeptAt(host)));
+    notice(null, LINE_SAYS.chatsOn(agent ?? '?'));
     return { ok: true };
   }
 
@@ -596,8 +593,6 @@ export async function holdLine(o) {
     changeEntry(host, (e) => {
       if (e.running && e.running.token !== runDoor.token) return;
       e.allowed = (e.allowed ?? []).filter((a) => a.kind === 'always');
-      if (result.handedOver) e.handedOver = true;
-      else if (e.person === person && !e.chatsKept) chatsClosed(e, iso(now()));
       delete e.running;
     });
     if (ownDoor) runDoor.close();

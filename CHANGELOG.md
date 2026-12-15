@@ -8,7 +8,7 @@ Still pre-1.0 — anything in the shell surface (URLs, ctx shape, config schema)
 
 **A request in a window is asked in the system's dialog too**, so it is seen when the window is not: your first answer, in either, counts, and the other question is withdrawn. On macOS a dialog that cannot be shown raises the system's notice instead.
 
-**When your Claude chats close is said plainly**: until this computer stops being connected, as when it restarts, alike in a window and without one. One setting of this computer's own state (`chatsKept`) keeps them open until you close them instead; nothing sets it yet.
+**Your Claude chats stay open as you gave them**, across reconnects and restarts, until you close them (`atelier connect chats off`, or your switch on your Profile page). The setup says `Yes, until you close them`, and a later run says since when they are open and how to close them, or that they are closed until you open them.
 
 **The version the welcome line shows is package.json's, read in one place**, in the whole package and the connect-only one alike, and it is raised with every publish.
 
