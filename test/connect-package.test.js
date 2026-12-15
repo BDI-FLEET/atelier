@@ -132,3 +132,14 @@ test('unpacked, its atelier connect off runs in a home of its own, and its stayi
   assert.deepEqual(calls, [['/bin/launchctl', 'bootout', 'gui/501/atelier.connect.portal.example']])
   assert.equal(fs.existsSync(plist), false, 'what was set up is removed')
 })
+
+test('the version the welcome line shows is the one package.json names, in this tree and in the connect-only package unpacked, and the changelog\'s newest heading is that version', async () => {
+  const own = JSON.parse(read('package.json')).version
+  const unpacked = await import(pathToFileURL(path.join(UNPACKED, 'login-screen.js')).href)
+  assert.equal(typeof unpacked.programVersion, 'function', 'one reader of the version, carried in the package')
+  assert.equal(unpacked.programVersion(), own, 'the package says the version of the tree it was packed from')
+  assert.equal(JSON.parse(fs.readFileSync(path.join(UNPACKED, 'package.json'), 'utf8')).version, own)
+  assert.match(unpacked.screen({ version: unpacked.programVersion(), host: 'https://portal.example', link: 'https://portal.example/activate', code: 'ABCDE-FGHIJ', opened: false, canCopy: false, art: false }), new RegExp(`Welcome to the atelier · ${own.replaceAll('.', '\\.')}`))
+  assert.match(read('login.js'), /programVersion\(\)/, 'atelier login reads it through that reader alone')
+  assert.equal(/^## (\S+)/m.exec(read('CHANGELOG.md'))?.[1], own, 'a change written in the changelog is written under the version it is published as')
+})
