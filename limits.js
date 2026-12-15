@@ -219,6 +219,9 @@ export const MACHINE_LOCK_TRY_MS = 20;
 /* How long a press made where she is (her answer at the terminal or in the dialog, her chats opened at a terminal) waits for its op to end: past it the machine stops waiting and leaves the request to her page. */
 export const MACHINE_PRESS_MS = 60_000;
 
+/* How long a window hands the line to the background where this computer stays connected: the background started, then looked for until it holds the line, connected; past it the window holds the line itself. */
+export const MACHINE_HANDOVER_MS = 30_000;
+
 /* How long atelier connect off waits for the running one to end before it says it did not. */
 export const MACHINE_OFF_WAIT_MS = 10_000;
 

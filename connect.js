@@ -183,8 +183,8 @@ if (sub === 'background') {
 const entry = sessionAt(host, fail), person = entry.person?.id, held = await runningHere();
 if (held && !(held.background && sub === null)) fail(LINE_SAYS.runsAlready(host), 1);
 
-/* Staying connected as the setup asks it, where this computer can: whether it is on, whether what is set up would start
- * as it is, and how it is switched. */
+/* Staying connected as the setup asks it and the window's run reads it, where this computer can: whether it is on,
+ * whether what is set up would start as it is, how it is switched, and its background started now. */
 async function stayHere() {
   if (!STAY_SYSTEMS.includes(process.platform)) return null;
   const now = await stayState(stayOf());
@@ -194,7 +194,7 @@ async function stayHere() {
     const r = await (want ? stayUp() : stayDown());
     if (!r.why) Object.assign(stay, { on: want, well: true });
     return r;
-  } };
+  }, start: () => stayStart(stayOf()) };
   return stay;
 }
 
@@ -208,13 +208,14 @@ async function heldSetup() {
   const opened = { verb: 'machine-chats', machine: machineAt(host), on: true };
   const chats = CHATS_SYSTEMS.includes(process.platform)
     ? { on: () => chatsAt(host, person).on, open: () => opDone(host, entry.session, opened, { machine: line.name, signal: ac.signal }), lasts: 'background' } : null;
-  return setupAt(ui, { cwd: process.cwd(), stay: await stayHere(), system: process.platform })(givingAt({ host, person, ctx: here, chats }), ac.signal);
+  return setupAt(ui, { cwd: process.cwd(), stay, system: process.platform })(givingAt({ host, person, ctx: here, chats }), ac.signal);
 }
 
-const result = await windowRun({ host, held, heldSetup, hold: async ({ setup }) => holdLine({
-  ...line, session: entry.session, expires: entry.expires, person,
+const stay = ui ? await stayHere() : null;
+const result = await windowRun({ host, held, stay, heldSetup, say, signal: ac.signal, hold: ({ setup, handsOver }) => holdLine({
+  ...line, session: entry.session, expires: entry.expires, person, handsOver,
   confirmKey: sub === 'again' ? keyConfirmedAt(process.stdin, process.stdout) : undefined,
-  ...(ui ? { ...(setup ? { give: setupAt(ui, { cwd: process.cwd(), stay: await stayHere(), system: process.platform }) } : {}), asker: terminalAsker(ui) } : {}),
+  ...(ui ? { ...(setup ? { give: setupAt(ui, { cwd: process.cwd(), stay, system: process.platform }) } : {}), asker: terminalAsker(ui) } : {}),
 }) });
 if (result.why) fail(result.why, result.code);
 if (result.said) say(result.said);

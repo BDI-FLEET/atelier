@@ -51,7 +51,7 @@ export const TERMINAL_SAYS = Object.freeze({
   stayOnChoices: Object.freeze(['Yes, keep it connected', 'No, only while atelier connect runs in a window']),
   stays: 'This computer stays connected after this window closes and after a restart',
   stayMend: 'This computer is set to stay connected, but it would not start as it is: change what this computer gives and pick Yes to set it up again',
-  stayYes: 'This computer now stays connected: you can close this window whenever you like, and the line goes on without it.',
+  stayYes: 'This computer now stays connected, also without this window.',
   chatsNotOpened: (said) => `Your Claude chats were not opened: ${said}. You can open them on your Profile page.`,
   notGiven: (folder) => `${folder} was not given: this computer's line is signed in as another person.`,
 });

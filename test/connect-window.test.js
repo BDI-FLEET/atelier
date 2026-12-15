@@ -15,7 +15,7 @@ import { machineHost, SESSION, within } from './connect-host.js'
 import { PERSON, MACHINE, OURS_PEM, world } from './connect-world.js'
 import { fakeTerminal, KEYS } from './terminal-screen.js'
 
-const { down, enter, ctrlC } = KEYS
+const { down, space, enter, ctrlC } = KEYS
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const QUICK = { retryFirstMs: 10, retryMaxMs: 40, watchMs: 20 }
 /* Whether `promise` settles within `ms`. */
@@ -65,7 +65,7 @@ test('a window whose setup switches staying connected on hands the line to the b
     await b.t.answer([[TERMINAL_SAYS.another, enter], [TERMINAL_SAYS.stay, down, enter]])
     assert.equal(await settles(run, 3000), true, 'the window ends once the background holds the line')
     assert.deepEqual(await run, { code: 0, said: LINE_SAYS.staysConnected })
-    assert.ok(b.t.text().includes(LINE_SAYS.staysConnected), b.t.text())
+    assert.deepEqual(b.said.window, [], 'the window said nothing of a line of its own')
     assert.ok(await holder(b.host.url, (r) => r.background && r.connected), 'the background holds the line, connected')
     assert.equal(b.host.opened(), 1, 'only the background opened a line')
   } finally { await b.end(run) }
@@ -118,5 +118,17 @@ test('a window that holds the line where this computer stays connected, because 
     assert.equal(await settles(run, 3000), true, 'the window ends')
     assert.deepEqual(await run, { code: 0, said: LINE_SAYS.handedOver })
     assert.ok(await holder(b.host.url, (r) => r.background), 'the background holds the line once the window ended')
+  } finally { await b.end(run) }
+})
+
+test('her chats and a folder given in the setup that hands the line over are open and given on the background\'s line, as she chose them', async () => {
+  const b = await bench()
+  const run = b.window()
+  try {
+    await b.t.answer([[TERMINAL_SAYS.another, down, space, enter], [TERMINAL_SAYS.chats, down, enter], [TERMINAL_SAYS.stay, down, enter]])
+    assert.deepEqual((await within(run, 'the window\'s end')).said, LINE_SAYS.staysConnected)
+    const r = await within(b.host.reportWhere((x) => x.allowed.length === 1), 'the background\'s report')
+    assert.deepEqual(r.allowed.map((a) => a.folder), ['Documents/invoices'])
+    assert.equal(r.chats.on, true, 'her chats stay open across the hand-over')
   } finally { await b.end(run) }
 })

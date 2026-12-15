@@ -74,10 +74,12 @@ export const LINE_SAYS = Object.freeze({
   askEnded: (agent, folder) => `${agent}'s request to read ${folder} ended with no answer: nothing was allowed.`,
   notTaken: (said) => `Your answer was not taken${said ? `: ${said}` : ''}. You can answer on your Profile page.`,
   notObeyed: (folder, why) => `Your answer for ${folder} was not obeyed on this computer: ${why}. You can answer on your Profile page.`,
-  backgroundHolds: 'This computer stays connected without a window, and that line goes on: what you gave here reaches it at once.',
   backgroundWaits: 'atelier connect runs in a window here: this one takes the line once that one ends.',
   backgroundRuns: 'This computer stays connected without a window, and that line goes on: there is nothing more to start here.',
   handedOver: 'This window\'s line ended: this computer stays connected without a window, and that run takes the line now.',
+  staysConnected: 'This computer is connected and stays connected. You can close this window.',
+  staysOpening: 'This computer stays connected: its line opens by itself once the host answers. You can close this window.',
+  notHandedOver: 'The connection without a window did not start, so this window holds the line: keep it open until it does.',
   stayNotEnded: 'the background atelier connect did not end, so staying connected was left as it is',
   otherPerson: 'This computer stays connected without a window as another person, the one signed in here before you, so nothing you give here would be yours and nothing was asked. To use it as you, end that line with atelier connect off, then type atelier connect again.',
   removed: (folder) => `${folder} is no longer allowed.`,
@@ -171,7 +173,9 @@ export function givingAt({ host, person, ctx, now = Date.now, chats = null }) {
  * whatever is kept and is her act on a key other than the one kept (keyConfirmedAt): { taken: true } takes it, { why }
  * ends the run with nothing changed. `home` is the real home folder, `person` the id the host signed this machine in as,
  * `expires` its session's. `give(g, signal)`, given at a terminal (connect-terminal.js setupAt), is her setup, run once
- * the key is settled and before the line opens. `asker` = { folder({ agent, folder, why }, signal) →
+ * the key is settled and before the line opens; `handsOver()`, asked once that setup is done, says the line goes to the
+ * background instead (connect-window.js): the run then ends { code: 0, handedOver: true } with no line opened, and what
+ * the setup gave, her chats among it, is left for the run that takes the line. `asker` = { folder({ agent, folder, why }, signal) →
  * 'once' | 'always' | 'no' | null } asks her each ask where she is, in place of the notice: an answer goes up as her press,
  * null leaves her page the place. `background` marks the run as one the system started. `door` is this run's door
  * (connect-state.js openDoor), opened here when not given. The line is claimed first, in one step (claim): when another
@@ -188,9 +192,10 @@ export async function holdLine(o) {
   const runDoor = o.door ?? await openDoor(), ownDoor = !o.door;
   const claimed = await claim(host, 'running', { token: runDoor.token, door: runDoor.door, pid: process.pid, since: iso(now()), connected: false, agent: null,
     ...(o.background ? { background: true } : {}) }, (e) => {
-    if (e.person !== person) { e.person = person; e.allowed = []; e.seen = {}; }
+    if (e.person !== person) { e.person = person; e.allowed = []; e.seen = {}; delete e.handedOver; }
     e.allowed = (e.allowed ?? []).filter((a) => a.kind === 'always');
-    chatsClosed(e, iso(now()));
+    if (!e.handedOver) chatsClosed(e, iso(now()));
+    delete e.handedOver;
   });
   if (!claimed) { if (ownDoor) runDoor.close(); return { code: 1, why: LINE_SAYS.runsAlready(host), held: true }; }
   const stop = new AbortController();
@@ -529,6 +534,7 @@ export async function holdLine(o) {
       gaveAt = true;
       await o.give(giving, stop.signal);
       if (stop.signal.aborted) return 'dropped';
+      if (o.handsOver?.()) return end({ code: 0, handedOver: true });
     }
     let res;
     try {
@@ -590,7 +596,8 @@ export async function holdLine(o) {
     changeEntry(host, (e) => {
       if (e.running && e.running.token !== runDoor.token) return;
       e.allowed = (e.allowed ?? []).filter((a) => a.kind === 'always');
-      if (e.person === person) chatsClosed(e, iso(now()));
+      if (result.handedOver) e.handedOver = true;
+      else if (e.person === person) chatsClosed(e, iso(now()));
       delete e.running;
     });
     if (ownDoor) runDoor.close();
