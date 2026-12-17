@@ -1,0 +1,273 @@
+// A command the agent asks to run on her machine, on the sealed line (connect-line.js, connect-run.js): switched on only
+// by her typing this computer's name at a terminal, never by a flag, a variable or an edit of its file; said in the
+// hello and the report only on a sealed joining; classed, asked, pressed and run as the contract says; one act at a
+// time; Turn off, a lower level and Don't run obeyed as they come; her answer here only where the wall holds; one line
+// of the log per command, never what it printed. The door, ssh, the kernel's key and the program that starts a command
+// are stand-ins (machine-door.js, fake-spawn.js): no command and no sandbox-exec is run, and every folder is a fixture.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
+import { spawnSync } from 'node:child_process'
+import { holdLine, givingAt } from '../connect-line.js'
+import { keepLineSignin } from '../connect-signin.js'
+import { machineKey } from '../connect-key.js'
+import { lineKeyOf, MACHINES_DOOR_PATH } from '../machine-line.js'
+import { runDigest, RUN_SAYS, RUN_REFUSED_SAYS } from '../machine.js'
+import { runAt, runSwitchedOn, changeAs, changeEntry, logPath, runKeyPath } from '../connect-state.js'
+import { runGiving, COMMAND_SAYS } from '../connect-run.js'
+import { setupAt, terminalAsker, TERMINAL_SAYS } from '../connect-terminal.js'
+import { SECRET_HIDDEN } from '../machine.js'
+import { CLI, fixtureEnv, world, PERSON, MACHINE, AT, OURS } from './connect-world.js'
+import { within, orderOf } from './connect-host.js'
+import { fakeKeygen, publicLine } from './fake-ssh-keygen.js'
+import { machinesDoor, fakeSsh, vouchOf, LINE_SESSION } from './machine-door.js'
+import { OURS_PEM } from './connect-world.js'
+import { fakeSpawn } from './fake-spawn.js'
+import { NAMED_ANTHROPIC_SAMPLE } from './secret-samples.js'
+
+const COMPUTER = 'computer:1a2b3c4d5e6f7a8b', EXPIRES = '2027-01-11T10:00:00.000Z', NAME = 'Ana\'s MacBook'
+const hostKey = lineKeyOf(publicLine(crypto.randomBytes(32), 'root@computer'))
+const ASK = `ra-${'cd'.repeat(16)}`, ASK2 = `ra-${'ef'.repeat(16)}`
+const waitFor = (what, holds) => within((async () => { while (!holds()) await new Promise((r) => setTimeout(r, 5)) })(), what)
+
+/* Her commands switched on as her typing the name at the terminal does it, for the line at `url`. */
+const switchedOn = (url) => changeAs(url, PERSON, { gives: true }, (e) => runSwitchedOn(e, new Date(AT).toISOString()))
+
+/* One run of the sealed line with commands: the door, the machine's own key and sign-in, the fake ssh, and holdLine
+ * with `run` (the stand-in spawn, the group's end and the wall's start check) and `held`; `before(url)` is done on the
+ * kept file before the line starts. */
+async function sealed(w, { wall = { holds: false }, script, held = {}, before = () => {}, clock = { at: AT + 30_000 } } = {}) {
+  process.env.XDG_CONFIG_HOME = w.config
+  const door = await machinesDoor({ key: OURS_PEM })
+  fs.mkdirSync(path.join(w.config, 'atelier'), { recursive: true })
+  fs.writeFileSync(path.join(w.config, 'atelier', 'machine.json'), JSON.stringify({ [door.url]: { machine: MACHINE, person: PERSON, allowed: [{ folder: 'Documents/invoices', kind: 'always', at: new Date(AT).toISOString() }] } }))
+  keepLineSignin(door.url, { session: LINE_SESSION, expires: EXPIRES, person: { id: PERSON, name: 'Ana' } })
+  const keygen = fakeKeygen({ bin: path.join(w.top, 'keygen'), planFile: path.join(w.top, 'keygen.json'), record: path.join(w.top, 'keygen.jsonl') })
+  assert.equal((await machineKey({ host: door.url, env: keygen, system: 'darwin' })).why, undefined)
+  before(door.url)
+  const bin = fakeSsh({ bin: path.join(w.top, 'ssh-bin'), record: path.join(w.top, 'ssh.jsonl') })
+  const fake = fakeSpawn(script), said = [], ac = new AbortController()
+  const done = holdLine({ host: door.url, sealedAt: MACHINES_DOOR_PATH, session: LINE_SESSION, expires: EXPIRES, person: PERSON, name: NAME, system: 'darwin', home: w.home,
+    say: (t) => said.push(t), signal: ac.signal, now: () => clock.at, env: { PATH: bin }, settings: { retryFirstMs: 10, retryMaxMs: 40, watchMs: 20 },
+    chats: { root: w.root, env: { PATH: w.bin, FAKE_CLAUDE_PLAN: w.plan } }, run: { spawn: fake.spawn, killGroup: fake.killGroup, starts: async () => wall }, ...held })
+  await door.open()
+  const j = door.joined(vouchOf({ privateKey: OURS, person: PERSON, computer: COMPUTER, hostKey, at: new Date(clock.at).toISOString() }))
+  const end = await j.dialled()
+  end.hostKey(hostKey)
+  return { door, end, said, fake, clock, url: door.url, stop: async () => { ac.abort(); const r = await within(done, 'the line ended'); await door.close(); return r } }
+}
+const joined = (s, more = {}) => { s.end.send({ n: 1, joined: { agent: 'Bayard', pageEntries: 50, folderEntries: 1000, here: true, ...more } }); return s.end.next() }
+const runAsk = (s, n, { id = ASK, command = 'ls', folder = 'Documents/invoices', why = 'to see your invoices' } = {}) => { s.end.send({ n, run: { id, command, folder, why } }); return s.end.next() }
+const press = (s, o = {}) => orderOf({ args: { verb: 'machine-run', machine: MACHINE, ask: ASK, answer: 'once', commandDigest: runDigest(ASK, 'Documents/invoices', 'ls'), ...o }, person: PERSON, privateKey: OURS, at: new Date(s.clock.at).toISOString() })
+const word = (s, n, order) => { s.end.send({ n, runWord: order }); return s.end.next() }
+const logLines = () => fs.readFileSync(logPath(), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))
+const cleanup = async (s, w) => { await s.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+
+test('commands are switched on only by typing this computer\'s name at the terminal, and stay off for another word, for No and for Ctrl-C', async () => {
+  const w = world()
+  process.env.XDG_CONFIG_HOME = w.config
+  const host = 'http://127.0.0.1:9'
+  changeEntry(host, (e) => { e.machine = MACHINE; e.person = PERSON })
+  const giving = () => givingAt({ host, person: PERSON, ctx: { system: 'darwin', home: w.home }, run: runGiving({ host, person: PERSON, name: NAME, wall: { holds: true }, token: () => 'tok', did: () => {} }) })
+  const uiOf = (picks, typed) => ({ one: async () => picks.shift() ?? null, many: async ({ choices }) => choices.map(() => false), line: async () => typed.shift() ?? null, note: () => {}, done: () => {}, print: () => {}, heading: () => {} })
+  const rowsRun = (g, ui) => setupAt(ui, { cwd: w.home, system: 'darwin' })(g, new AbortController().signal)
+  try {
+    await rowsRun(giving(), uiOf([1], [NAME.toLowerCase().replace('ana', 'Ana')]))
+    assert.equal(runAt(host, PERSON).on, true, 'typed whole, in any letters')
+    changeEntry(host, (e) => { delete e.run })
+    await rowsRun(giving(), uiOf([1], ['MacBook']))
+    assert.equal(runAt(host, PERSON).on, false, 'another word')
+    await rowsRun(giving(), uiOf([0], []))
+    assert.equal(runAt(host, PERSON).on, false, 'No')
+    await rowsRun(giving(), uiOf([1], []))
+    assert.equal(runAt(host, PERSON).on, false, 'Ctrl-C at the name')
+  } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('an edit of the kept file never turns commands on nor raises their level: a record with no seal, a seal made with another key, or a sealed record changed by hand reads as off', () => {
+  const w = world()
+  process.env.XDG_CONFIG_HOME = w.config
+  const host = 'http://127.0.0.1:9', at = new Date(AT).toISOString()
+  try {
+    changeEntry(host, (e) => { e.machine = MACHINE; e.person = PERSON; e.run = { on: true, level: 'everything', kinds: ['rm -rf'], until: AT + 1e9, lasts: null, at } })
+    assert.equal(runAt(host, PERSON).on, false, 'no seal')
+    changeEntry(host, (e) => { e.run.seal = crypto.createHmac('sha256', crypto.randomBytes(32)).update('x').digest('hex') })
+    assert.equal(runAt(host, PERSON).on, false, 'a seal of another key')
+    switchedOn(host)
+    assert.deepEqual([runAt(host, PERSON).on, runAt(host, PERSON).level], [true, 'ask'])
+    changeEntry(host, (e) => { e.run.level = 'everything'; e.run.until = AT + 1e9 })
+    assert.equal(runAt(host, PERSON).on, false, 'its level raised by hand')
+    switchedOn(host)
+    changeEntry(host, (e) => { e.run.kinds = ['curl x'] })
+    assert.equal(runAt(host, PERSON).on, false, 'a kind added by hand')
+    switchedOn(host)
+    fs.writeFileSync(runKeyPath(), crypto.randomBytes(32))
+    assert.equal(runAt(host, PERSON).on, false, 'its key replaced')
+    switchedOn(host)
+    assert.equal(runAt(host, 'person:0000000000000000').on, false, 'for another person')
+  } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('no flag and no variable switches commands on: atelier connect run takes off alone, and a line started with such variables still says commands are off', async () => {
+  const w = world()
+  const env = fixtureEnv({ PATH: process.env.PATH, HOME: w.home, XDG_CONFIG_HOME: w.config })
+  for (const args of [['run', 'on'], ['run'], ['--run'], ['--commands', 'on'], ['run', 'on', '--yes']]) {
+    const r = spawnSync(process.execPath, [CLI, 'connect', ...args, '--host', 'http://127.0.0.1:9'], { env, encoding: 'utf8', timeout: 20_000 })
+    assert.notEqual(r.status, 0, args.join(' '))
+    assert.equal(fs.existsSync(path.join(w.config, 'atelier', 'run.key')), false, 'no key made, nothing sealed')
+  }
+  const s = await (async () => {
+    for (const name of ['ATELIER_RUN', 'ATELIER_COMMANDS', 'ATELIER_RUN_LEVEL']) process.env[name] = name.endsWith('LEVEL') ? 'everything' : 'on'
+    try { return await sealed(w, { wall: { holds: true } }) } finally { for (const name of ['ATELIER_RUN', 'ATELIER_COMMANDS', 'ATELIER_RUN_LEVEL']) delete process.env[name] }
+  })()
+  try {
+    assert.deepEqual((await joined(s)).hello.on, [])
+    assert.deepEqual(await runAsk(s, 2), { n: 2, refused: RUN_SAYS.off })
+    assert.equal(s.fake.calls.length, 0)
+  } finally { await cleanup(s, w) }
+})
+
+test('the hello says it can run on a sealed joining, and that its own word counts only where the wall holds; the report says commands, their level held at ask without the wall', async () => {
+  for (const holds of [true, false]) {
+    const w = world(), s = await sealed(w, { wall: { holds }, before: switchedOn })
+    try {
+      assert.deepEqual((await joined(s)).hello, { name: NAME, system: 'darwin', can: ['chats', 'run', ...(holds ? ['run-here'] : [])], on: ['run'] })
+      assert.deepEqual(await runAsk(s, 2, { command: 'sudo ls' }), { n: 2, refused: RUN_REFUSED_SAYS.admin('sudo'), why: 'admin' })
+      await waitFor('the report after it', () => s.door.reports.at(-1)?.lately?.some((l) => l.did === 'run-refused'))
+      const r = s.door.reports.at(-1).run
+      assert.deepEqual([r.on, r.here, r.level, r.until], [true, holds, 'ask', null])
+      assert.deepEqual(s.door.reports.at(-1).lately[0], { at: s.door.reports.at(-1).lately[0].at, did: 'run-refused', command: 'sudo ls' }, 'a refused line names no folder and no exit')
+    } finally { await cleanup(s, w) }
+  }
+})
+
+test('a command refused is answered with the contract\'s sentence and why, nothing run, and its line kept; one asked waits as one act, a second refused as busy', async () => {
+  const w = world(), s = await sealed(w, { before: switchedOn })
+  try {
+    await joined(s)
+    assert.deepEqual(await runAsk(s, 2, { command: 'sudo ls' }), { n: 2, refused: RUN_REFUSED_SAYS.admin('sudo'), why: 'admin' })
+    assert.deepEqual(await runAsk(s, 3, { folder: 'Downloads' }), { n: 3, refused: RUN_REFUSED_SAYS.folder(), why: 'folder' })
+    assert.deepEqual(await runAsk(s, 4), { n: 4, asked: { id: ASK, kind: 'ls', asks: null } })
+    assert.deepEqual(await runAsk(s, 5, { id: ASK2 }), { n: 5, refused: RUN_SAYS.busy })
+    const report = await waitFor('the ask reported', () => s.door.reports.some((r) => r.runAsk)).then(() => s.door.reports.findLast((r) => r.runAsk))
+    assert.deepEqual({ ...report.runAsk, at: undefined }, { id: ASK, command: 'ls', folder: 'Documents/invoices', why: 'to see your invoices', agent: 'Bayard', at: undefined, kind: 'ls', asks: null })
+    assert.equal(s.fake.calls.length, 0)
+    assert.deepEqual(logLines().filter((l) => l.did.startsWith('run')).map((l) => [l.did, l.command]), [['run-refused', 'sudo ls'], ['run-refused', 'ls'], ['run-asked', 'ls']])
+  } finally { await cleanup(s, w) }
+})
+
+test('without the wall her signed press runs the command once, with the shell alone and the bare environment, and a kind is refused as this computer cannot keep it', async () => {
+  const w = world(), s = await sealed(w, { before: switchedOn, script: (child) => { child.stdout.write(`total 2 ${NAMED_ANTHROPIC_SAMPLE}`); child.end(0) } })
+  try {
+    await joined(s)
+    await runAsk(s, 2)
+    assert.deepEqual(await word(s, 3, press(s, { answer: 'kind' })), { n: 3, refused: RUN_SAYS.noWall })
+    const ran = await word(s, 4, press(s))
+    assert.deepEqual({ ...ran.ran, ms: 0 }, { exit: 0, ended: 'exit', output: `total 2 ${SECRET_HIDDEN}`, hidden: 1, cut: false, ms: 0, by: 'press' })
+    const [call] = s.fake.calls
+    assert.deepEqual([call.file, ...call.args], ['/bin/sh', '-c', 'ls'])
+    assert.equal(call.options.cwd, path.join(w.home, 'Documents', 'invoices'))
+    assert.deepEqual(Object.keys(call.options.env).sort(), ['HOME', 'PATH', 'TMPDIR'])
+    const line = logLines().find((l) => l.did === 'ran')
+    assert.deepEqual({ ...line, at: undefined, host: undefined, ms: undefined }, { at: undefined, host: undefined, did: 'ran', folder: 'Documents/invoices', command: 'ls', by: 'press', exit: 0, ended: 'exit', ms: undefined })
+    assert.ok(Number.isInteger(line.ms))
+    assert.ok(!fs.readFileSync(logPath(), 'utf8').includes('total 2'), 'never what it printed')
+    assert.deepEqual(await word(s, 5, press(s)), { n: 5, refused: RUN_SAYS.notWaiting }, 'the same press again: its ask is no longer waiting')
+  } finally { await cleanup(s, w) }
+})
+
+test('with the wall a kind she pressed is kept and runs the next time by her level, under sandbox-exec, and a command always asked is still asked', async () => {
+  const w = world(), s = await sealed(w, { wall: { holds: true }, before: switchedOn })
+  try {
+    await joined(s)
+    await runAsk(s, 2)
+    assert.equal((await word(s, 3, press(s, { answer: 'kind' }))).ran.by, 'press')
+    assert.deepEqual([runAt(s.url, PERSON).level, runAt(s.url, PERSON).kinds], ['kind', ['ls']])
+    const again = await runAsk(s, 4, { id: ASK2 })
+    assert.equal(again.ran.by, 'level')
+    assert.equal(s.fake.calls[1].file, '/usr/bin/sandbox-exec')
+    assert.deepEqual(s.fake.calls[1].args.slice(2), ['/bin/sh', '-c', 'ls'])
+    assert.deepEqual(await runAsk(s, 5, { id: `ra-${'aa'.repeat(16)}`, command: 'rm notes.txt' }), { n: 5, asked: { id: `ra-${'aa'.repeat(16)}`, kind: null, asks: 'deletes' } })
+  } finally { await cleanup(s, w) }
+})
+
+test('Turn off is obeyed as it comes: the ask waiting dropped, commands off and kept off, and the next ask refused; her page only lowers the level, a raise refused', async () => {
+  const w = world(), s = await sealed(w, { wall: { holds: true }, before: (url) => { switchedOn(url); changeAs(url, PERSON, { gives: true }, (e) => { e.run = { ...e.run } }) } })
+  try {
+    await joined(s)
+    const lvl = (level) => orderOf({ args: { verb: 'machine-run-level', machine: MACHINE, level }, person: PERSON, privateKey: OURS, at: new Date(s.clock.at).toISOString() })
+    assert.deepEqual(await word(s, 2, lvl('kind')), { n: 2, refused: RUN_SAYS.raise })
+    await runAsk(s, 3)
+    const off = orderOf({ args: { verb: 'machine-run-off', machine: MACHINE }, person: PERSON, privateKey: OURS, at: new Date(s.clock.at).toISOString() })
+    assert.deepEqual(await word(s, 4, { ...off, stamp: { ...off.stamp, sig: 'x' } }), { n: 4, ok: true }, 'it only closes, so it needs no proof')
+    assert.equal(runAt(s.url, PERSON).on, false)
+    assert.deepEqual(await word(s, 5, press(s)), { n: 5, refused: RUN_SAYS.notWaiting })
+    assert.deepEqual(await runAsk(s, 6, { id: ASK2 }), { n: 6, refused: RUN_SAYS.off })
+    assert.equal(s.fake.calls.length, 0)
+  } finally { await cleanup(s, w) }
+})
+
+test('Don\'t run is obeyed as it comes and its line kept, and a stop ends the command running by its process group', async () => {
+  const w = world(), s = await sealed(w, { before: switchedOn, script: () => {} })
+  try {
+    await joined(s)
+    await runAsk(s, 2)
+    assert.deepEqual(await word(s, 3, press(s, { answer: 'declined', commandDigest: 'e'.repeat(64) })), { n: 3, ok: true })
+    assert.ok(logLines().some((l) => l.did === 'run-declined' && l.command === 'ls'))
+    await runAsk(s, 4, { id: ASK2 })
+    s.end.send({ n: 5, runWord: orderOf({ args: { verb: 'machine-run', machine: MACHINE, ask: ASK2, answer: 'once', commandDigest: runDigest(ASK2, 'Documents/invoices', 'ls') }, person: PERSON, privateKey: OURS, at: new Date(s.clock.at).toISOString() }) })
+    await waitFor('the command started', () => s.fake.calls.length === 1)
+    const fake = s.fake
+    s.end.send({ n: 6, runStop: ASK2 })
+    assert.deepEqual(await s.end.next(), { n: 6, ok: true })
+    assert.deepEqual(fake.groups[0], [fake.calls[0].child.pid, 'SIGTERM'])
+    fake.calls[0].child.end(null, 'SIGTERM')
+    const ran = await s.end.next()
+    assert.deepEqual([ran.n, ran.ran.ended, ran.ran.exit], [5, 'stopped', null])
+    assert.ok(logLines().some((l) => l.did === 'run-stopped' && l.by === 'press'))
+  } finally { await cleanup(s, w) }
+})
+
+test('at the terminal the ask shows the command whole, Don\'t run first, how many files are closed to it, and her answer there runs it and goes up as the machine\'s own word only where the wall holds', async () => {
+  for (const holds of [true, false]) {
+    const w = world()
+    fs.linkSync(path.join(w.inv, 'a.pdf'), path.join(w.home, 'Documents', 'a-copy.pdf'))
+    let seen = null, answer
+    const s = await sealed(w, { wall: { holds }, before: switchedOn, held: { asker: { folder: async () => null, run: (view) => { seen = view; return new Promise((r) => { answer = r }) } } } })
+    try {
+      await joined(s)
+      await runAsk(s, 2)
+      await waitFor('asked at the terminal', () => !!seen)
+      assert.equal(seen.command, 'ls')
+      assert.equal(seen.here, holds)
+      assert.deepEqual(seen.notes, [COMMAND_SAYS.closed(1)])
+      answer(holds ? 'once' : null)
+      if (holds) {
+        const up = await s.end.next()
+        assert.deepEqual({ ...up.here.run, result: { ...up.here.run.result, ms: 0 } }, { ask: ASK, answer: 'once', commandDigest: runDigest(ASK, 'Documents/invoices', 'ls'),
+          result: { exit: 0, ended: 'exit', output: '', hidden: 0, cut: false, ms: 0, by: 'here' } })
+        assert.ok(s.fake.calls[0].args[1].includes(`(deny file-read* file-write* (literal "${path.join(w.inv, 'a.pdf')}"))`))
+      } else {
+        await waitFor('left to her page', () => s.said.includes(COMMAND_SAYS.asked('Bayard', 'ls')))
+        assert.equal(s.fake.calls.length, 0)
+      }
+    } finally { await cleanup(s, w) }
+  }
+  const lines = [], ui = { one: async (q) => { lines.push(q); return 0 }, note: () => {} }
+  assert.equal(await terminalAsker(ui).run({ agent: 'Bayard', command: 'df -h', folder: null, why: 'your disk', kind: 'df -h', asks: null, asksSaid: null, here: true, notes: [] }), 'no')
+  assert.deepEqual([lines[0].choices, lines[0].quoted[0], lines[0].wholeQuoted, lines[0].whole], [["Don't run", 'Run once', 'Always allow df -h'], 'df -h', true, true])
+  assert.equal(TERMINAL_SAYS.runIn(null), 'in an empty folder of its own')
+})
+
+test('on a joining that is not sealed nothing of a run is offered, and a run frame there is not known', async () => {
+  const { line } = await import('./connect-world.js')
+  const w = world()
+  const h = await line(w, { held: { run: { spawn: fakeSpawn().spawn, killGroup: () => {}, starts: async () => ({ holds: true }) } } })
+  try {
+    assert.deepEqual(h.joined.hello.can, ['chats'])
+    const r = await h.host.send({ run: { id: ASK, command: 'ls', folder: null, why: 'x' } })
+    assert.ok(r.refused)
+  } finally { await h.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})

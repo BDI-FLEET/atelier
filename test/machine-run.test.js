@@ -1,0 +1,96 @@
+// machine-run.js and the run's part of machine.js are the CLI's copy of the core's contract for a command run on her
+// machine (contract/machine-run.ts, contract/machine.ts): every value below is the contract's own, taken from its test,
+// so a copy that drifts is red here. Then her press on a run, checked by checkRun before anything runs, each refusal in
+// the contract's order with its own sentence.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
+import {
+  runClass, runDigest, runRefusedSaid, checkRun, REFUSED, ALWAYS_ASKS, ASKED_BY_WORD, RUN_SHELL, RUN_OWN_PLACES, RUN_SAYS, RUN_ASKS_SAID, RUN_REFUSED_SAYS, WORD_SAYS,
+  RUN_ASK_ID, RUN_LEVELS, RUN_LEVEL_START, PAGE_RUN_LEVELS, RUN_ANSWERS, RUN_BY, RUN_ASKS_WHYS, RUN_CANS, RUN_DIDS, MACHINE_CANS, MACHINE_DIDS, cutToLine,
+} from '../machine.js'
+import { orderOf } from './connect-host.js'
+
+const HOME = ['', 'Users', 'ana'].join('/')
+const MOST = 1000
+const AT = { system: 'darwin', home: HOME, given: ['Documents', '/Volumes/Photos/2025'], folder: 'Documents', most: MOST }
+const classOf = (command, at = {}) => runClass(command, { ...AT, ...at })
+const ASK = `ra-${'cd'.repeat(16)}`
+
+test('the run\'s ids, levels, answers, who let it run, why it asks, the abilities and the lines of what was done are the contract\'s', () => {
+  assert.equal(RUN_ASK_ID.source, '^ra-[0-9a-f]{8}(?:[0-9a-f]{24})?$')
+  assert.deepEqual([[...RUN_LEVELS], RUN_LEVEL_START, [...PAGE_RUN_LEVELS], [...RUN_ANSWERS], [...RUN_BY]], [['ask', 'kind', 'everything'], 'ask', ['ask', 'kind'], ['once', 'kind', 'declined'], ['press', 'level', 'here']])
+  assert.deepEqual([...RUN_ASKS_WHYS], ['deletes', 'sends', 'installs', 'script', 'claude', 'runsAnother', 'changes', 'notGiven', 'signs', 'env', 'path'])
+  assert.deepEqual([[...MACHINE_CANS], [...RUN_CANS]], [['chats', 'run', 'run-here'], ['run', 'run-here']])
+  assert.deepEqual([...RUN_DIDS], ['run-asked', 'ran', 'run-declined', 'run-unanswered', 'run-refused', 'run-stopped'])
+  assert.deepEqual(MACHINE_DIDS.slice(-RUN_DIDS.length), [...RUN_DIDS])
+  assert.deepEqual(RUN_SHELL, { darwin: ['/bin/sh', '-c'] })
+  assert.deepEqual(RUN_OWN_PLACES, { darwin: ['~/.atelier', '~/.config/atelier'] })
+  for (const table of [REFUSED, ALWAYS_ASKS, ASKED_BY_WORD]) assert.deepEqual(Object.keys(table), ['darwin'])
+})
+
+test('a command is classed as the contract classes it: refused by group, place or shape, always asked by its reason, or a plain kind, and on no other system than darwin', () => {
+  for (const [command, said] of [
+    ['ls', { kind: 'ls' }], ['df -h', { kind: 'df -h' }], ['LS -la', { kind: 'ls -la' }], ['git status', { kind: 'git status' }], ['git push', { asks: 'sends' }], ['git -C invoices status', { asks: 'changes' }],
+    ['find . -delete', { asks: 'deletes' }], ['find . -name invoice.pdf', { kind: 'find .' }], ['man -P cat ls', { asks: 'runsAnother' }], ['rm notes.txt', { asks: 'deletes' }],
+    ['python3.11 x.py', { asks: 'script' }], ['claude -p hi', { asks: 'claude' }], ['ls $(echo x)', { asks: 'signs' }], ['X=1 ls', { asks: 'env' }], ['/bin/ls', { asks: 'path' }],
+    ['ls ~/Downloads', { asks: 'notGiven' }], ['sort -o/tmp/x notes.txt', { asks: 'notGiven' }], ['cat sudo.txt', { kind: 'cat sudo.txt' }],
+    ['sudo ls', { refused: 'admin', word: 'sudo' }], ['s\\udo ls', { refused: 'admin', word: 'sudo' }], ['grep security notes.txt', { refused: 'passwords', word: 'security' }],
+    ['ls|osascript', { refused: 'scripting', word: 'osascript' }], ['sudo2 ls', { refused: 'admin', word: 'sudo' }], ['cat ~/.ssh/id_x', { refused: 'hidden' }],
+    ['cat ~/.atelier/session', { refused: 'own' }], ['cat ~/Documents/../.atelier/x', { refused: 'own' }], ['ls ~/library/mail', { refused: 'apps' }], ['ls /', { refused: 'wide' }],
+    ['ls ../../..', { refused: 'wide' }], ['ls\nsudo ls', { refused: 'unseen' }], ['', { refused: 'empty' }], [`ls ${'a'.repeat(MOST)}`, { refused: 'size' }]])
+    assert.deepEqual(classOf(command), said, JSON.stringify(command))
+  assert.deepEqual(classOf('ls', { folder: 'Downloads' }), { refused: 'folder' })
+  assert.deepEqual(classOf('ls invoices/x', { folder: null }), { asks: 'notGiven' })
+  assert.deepEqual(classOf('cat /opt/conf/atelier/credentials', { own: ['/opt/conf/atelier'] }), { refused: 'own' })
+  for (const system of ['win32', 'linux', '__proto__', undefined]) assert.deepEqual(classOf('ls', { system }), { refused: 'system' }, String(system))
+})
+
+test('the digest her press names is the contract\'s, pinned, and every sentence of a run is the contract\'s and fits one line', () => {
+  assert.equal(runDigest(ASK, 'Documents', 'df -h'), '0835cb54ba66e5700a38ce1be14ff9ecfdaf60ff8ae391fe3057255c28b16630')
+  assert.equal(runDigest(ASK, '~/Documents/', 'df -h'), runDigest(ASK, 'Documents', 'df -h'))
+  assert.equal(runDigest(ASK, null, 'df -h'), crypto.createHash('sha256').update(`machine-run\n${ASK}\n\ndf -h`).digest('hex'))
+  assert.equal(runDigest(ASK, 'Documents/../x', 'df -h'), null)
+  assert.equal(RUN_SAYS.noWall, 'this computer cannot yet keep an allowance safe from a command, so each command is asked and answered on her Profile page')
+  assert.equal(RUN_ASKS_SAID.deletes, 'deletes, overwrites or changes files: always asked')
+  assert.equal(runRefusedSaid({ refused: 'admin', word: 'sudo' }), "sudo is never run there: it acts as the computer's administrator")
+  assert.deepEqual(Object.keys(RUN_SAYS), ['off', 'onlyPrimary', 'noWarrant', 'busy', 'tooMany', 'asked', 'unanswered', 'declined', 'stopped', 'timeout', 'cut', 'alwaysAsks', 'noWall', 'raise', 'otherCommand', 'notWaiting'])
+  for (const said of [...Object.values(RUN_SAYS), ...Object.values(RUN_ASKS_SAID), ...Object.values(RUN_REFUSED_SAYS).map((f) => f('osascript'))]) assert.equal(cutToLine(said), said)
+})
+
+/* Her press on the run ask `ask`, as the kernel signs it with `privateKey`. */
+const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519')
+const PERSON = 'person:1a2b3c4d5e6f7a8b', MACHINE = `mc-${'ab'.repeat(16)}`, AT_ISO = '2026-12-17T10:00:00.000Z'
+const held = { id: ASK, folder: 'Documents', command: 'df -h' }
+const pressOf = ({ args = {}, ...o } = {}) => orderOf({ args: { verb: 'machine-run', machine: MACHINE, ask: ASK, answer: 'once', commandDigest: runDigest(ASK, 'Documents', 'df -h'), ...args }, person: PERSON, privateKey, at: AT_ISO, ...o })
+const ctxOf = (o = {}) => ({ key: publicKey, person: PERSON, machine: MACHINE, asks: new Map([[ASK, held]]), seen: () => false, now: Date.parse(AT_ISO) + 1000, marginMs: 120_000,
+  classOf: (command, folder) => classOf(command, { folder }), here: true, ...o })
+
+test('her press on a run is obeyed only once every check the contract lists passed, in its order, each refusal its own sentence', () => {
+  const good = pressOf(), passed = checkRun(good, ctxOf())
+  assert.equal(passed.why, undefined)
+  assert.equal(passed.ask, held)
+  assert.equal(passed.until, Date.parse(good.stamp.expires) + 120_000)
+  const other = crypto.generateKeyPairSync('ed25519')
+  const refusals = [
+    ['signed by another key than the kernel\'s kept', pressOf({ privateKey: other.privateKey }), ctxOf(), WORD_SAYS.unsigned],
+    ['its body changed after signing', { ...good, body: good.body.replace('once', 'kind') }, ctxOf(), WORD_SAYS.otherBody],
+    ['another verb', pressOf({ args: { verb: 'machine-allow' } }), ctxOf(), WORD_SAYS.notARun],
+    ['Don\'t run never checked as a run', pressOf({ args: { answer: 'declined' } }), ctxOf(), WORD_SAYS.notARun],
+    ['asked by another person', pressOf({ stamp: { word: 'person:0000000000000000' } }), ctxOf(), WORD_SAYS.otherPerson],
+    ['for another machine', pressOf({ args: { machine: `mc-${'0'.repeat(32)}` } }), ctxOf(), WORD_SAYS.otherMachine],
+    ['an ask not held', good, ctxOf({ asks: new Map() }), RUN_SAYS.notWaiting],
+    ['another command\'s digest', pressOf({ args: { commandDigest: runDigest(ASK, 'Documents', 'df  -h') } }), ctxOf(), RUN_SAYS.otherCommand],
+    ['another folder\'s digest', pressOf({ args: { commandDigest: runDigest(ASK, null, 'df -h') } }), ctxOf(), RUN_SAYS.otherCommand],
+    ['expired', good, ctxOf({ now: passed.until }), WORD_SAYS.expired],
+    ['seen before', good, ctxOf({ seen: (id) => id === good.id }), WORD_SAYS.seen],
+    ['the command refused when classed again', good, ctxOf({ classOf: () => ({ refused: 'folder' }) }), RUN_REFUSED_SAYS.folder()],
+    ['a kind for a command always asked', pressOf({ args: { answer: 'kind' } }), ctxOf({ classOf: () => ({ asks: 'deletes' }) }), RUN_SAYS.alwaysAsks],
+    ['a kind where this machine\'s own word does not count', pressOf({ args: { answer: 'kind' } }), ctxOf({ here: false }), RUN_SAYS.noWall],
+  ]
+  for (const [what, order, ctx, why] of refusals) assert.equal(checkRun(order, ctx).why, why, what)
+  assert.equal(checkRun(pressOf({ args: { answer: 'kind' } }), ctxOf()).why, undefined, 'a kind of a plain command where its own word counts')
+  assert.equal(checkRun(good, ctxOf({ here: false })).why, undefined, 'once is obeyed where its own word does not count: her signed press is the wall')
+  assert.equal(checkRun(pressOf({ privateKey: other.privateKey, args: { machine: `mc-${'0'.repeat(32)}` } }), ctxOf()).why, WORD_SAYS.unsigned, 'the signature first')
+  assert.equal(checkRun(pressOf({ args: { commandDigest: 'e'.repeat(64) } }), ctxOf({ now: passed.until })).why, RUN_SAYS.otherCommand, 'the digest before the time')
+})

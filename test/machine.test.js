@@ -91,8 +91,9 @@ test('the stamp\'s signed bytes, the digest of an order\'s marks, the shapes of 
   assert.match(made, /^mc-[0-9a-f]{32}$/, 'made with 32 hex, the long form of the shape')
   assert.notEqual(newMachineId(), made, 'made at random')
   assert.deepEqual([...ALLOW_KINDS], ['once', 'always'])
-  assert.deepEqual([...MACHINE_DIDS], ['asked', 'allowed', 'declined', 'removed', 'looked', 'copied', 'refused', 'chats-listed', 'chat-asked'])
-  assert.deepEqual([...MACHINE_CANS], ['chats'])
+  assert.deepEqual([...MACHINE_DIDS], ['asked', 'allowed', 'declined', 'removed', 'looked', 'copied', 'refused', 'chats-listed', 'chat-asked',
+    'run-asked', 'ran', 'run-declined', 'run-unanswered', 'run-refused', 'run-stopped'])
+  assert.deepEqual([...MACHINE_CANS], ['chats', 'run', 'run-here'])
   for (const id of ['0b6c1f9e-3a2d-4e5f-8a7b-9c0d1e2f3a4b']) assert.match(id, CHAT_SESSION_ID)
   for (const id of ['0B6C1F9E-3A2D-4E5F-8A7B-9C0D1E2F3A4B', '0b6c1f9e3a2d4e5f8a7b9c0d1e2f3a4b', '--fork-session', '../0b6c1f9e-3a2d-4e5f-8a7b-9c0d1e2f3a4b', '0b6c1f9e-3a2d-4e5f-8a7b-9c0d1e2f3a4b.jsonl'])
     assert.doesNotMatch(id, CHAT_SESSION_ID, id)

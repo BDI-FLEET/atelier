@@ -3,14 +3,22 @@
  * The CLI cannot import the core, so this file carries its copy of what the core's contract/machine.ts and
  * contract/stamp.ts say a machine reads: a folder's one form and its digest, the places no press allows, the kinds of
  * file never copied, the shapes of the ids, the stamp's signed bytes, what a machine can do beyond folders, the shape of
- * a Claude Code chat's id, and the shapes of a secret hidden from what leaves it. test/machine.test.js holds each copy to
- * the contract's values. Then the checks a machine makes on her word before it obeys it: an allowance (checkWord), and
- * her switch for her Claude chats (checkChats).
+ * a Claude Code chat's id, the shapes of a secret hidden from what leaves it, and what a run of a command reads (its
+ * ids, levels, answers and lines, beside the copy of contract/machine-run.ts in machine-run.js, which this file names
+ * too). test/machine.test.js and test/machine-run.test.js hold each copy to the contract's values. Then the checks a
+ * machine makes on her word before it obeys it: an allowance (checkWord), her switch for her Claude chats (checkChats),
+ * and her press on a run (checkRun).
  *
- * Kept free of packages (node builtins and limits.js).
+ * Kept free of packages (node builtins, limits.js and machine-run.js).
  */
 import crypto from 'node:crypto';
 import { MACHINE_ID_BYTES, MACHINE_SAID_CHARS } from './limits.js';
+import { RUN_SAYS, runDigest, runRefusedSaid } from './machine-run.js';
+
+export {
+  REFUSED_GROUPS, RUN_REFUSED_WHYS, REFUSED, ALWAYS_ASKS, ASKED_BY_WORD, RUN_SHELL, RUN_OWN_PLACES, runClass, RUN_REFUSED_SAYS, runRefusedSaid, RUN_ASKS_SAID, RUN_SAYS,
+  runDigest, RUN_ENDS,
+} from './machine-run.js';
 
 /* A machine by its id, made once at random by the program on it: `mc-` and hex, the contract's idShape('mc'). */
 export const MACHINE_ID = /^mc-[0-9a-f]{8}(?:[0-9a-f]{24})?$/;
@@ -20,9 +28,30 @@ export const newMachineId = () => `mc-${crypto.randomBytes(MACHINE_ID_BYTES).toS
 
 export const ALLOW_KINDS = Object.freeze(['once', 'always']);
 export const MACHINE_SYSTEMS = Object.freeze(['darwin', 'win32']);
-export const MACHINE_DIDS = Object.freeze(['asked', 'allowed', 'declined', 'removed', 'looked', 'copied', 'refused', 'chats-listed', 'chat-asked']);
-/* What a machine can do beyond folders, said in its hello: list her Claude Code chats in the folders she gave and ask one a question. */
-export const MACHINE_CANS = Object.freeze(['chats']);
+/* What a run did, as its row lists it, each with the command's words and never what it printed: asked, ran, declined,
+ * no answer in time, refused by the machine, stopped. */
+export const RUN_DIDS = Object.freeze(['run-asked', 'ran', 'run-declined', 'run-unanswered', 'run-refused', 'run-stopped']);
+export const MACHINE_DIDS = Object.freeze(['asked', 'allowed', 'declined', 'removed', 'looked', 'copied', 'refused', 'chats-listed', 'chat-asked', ...RUN_DIDS]);
+/* What a machine can do beyond folders, said in its hello where it does each: list her Claude Code chats in the folders
+ * she gave and ask one a question; run a command at the agent's ask; and say that its own word for a run counts, only
+ * where its system's wall keeps a command from the program's own files. */
+export const MACHINE_CANS = Object.freeze(['chats', 'run', 'run-here']);
+/* The abilities of a run, which a program older than them does not say. */
+export const RUN_CANS = Object.freeze(['run', 'run-here']);
+/* A run ask by the id its computer's supervisor gives it: idShape('ra'). */
+export const RUN_ASK_ID = /^ra-[0-9a-f]{8}(?:[0-9a-f]{24})?$/;
+/* How much runs on her machine without her answer each time, lowest first: every command asked (the start), a kind she
+ * allowed always unasked, everything unasked for a set time. */
+export const RUN_LEVELS = Object.freeze(['ask', 'kind', 'everything']);
+export const RUN_LEVEL_START = 'ask';
+/* The levels her page may set, lower only. */
+export const PAGE_RUN_LEVELS = Object.freeze(['ask', 'kind']);
+/* Her answer to a run ask: once, always this kind, or don't run. */
+export const RUN_ANSWERS = Object.freeze(['once', 'kind', 'declined']);
+/* Who let a command run: her press on her page, her level, or her answer at the machine itself. */
+export const RUN_BY = Object.freeze(['press', 'level', 'here']);
+/* Why a command always asks, whatever her level. */
+export const RUN_ASKS_WHYS = Object.freeze(['deletes', 'sends', 'installs', 'script', 'claude', 'runsAnother', 'changes', 'notGiven', 'signs', 'env', 'path']);
 /* A Claude Code chat by its session id: a UUID, as Claude Code writes it. */
 export const CHAT_SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -77,7 +106,7 @@ export function hideSecrets(text) {
 }
 
 /* A character a screen hides or reorders: a control character, a soft hyphen, a direction mark, embedding or isolate, a zero-width one, a line or paragraph separator. */
-const UNSEEN = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/u;
+export const UNSEEN = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/u;
 const UNSEEN_ALL = new RegExp(UNSEEN.source, 'gu');
 const DISK = /^[A-Za-z]:$/;
 
@@ -182,6 +211,7 @@ export const WORD_SAYS = Object.freeze({
   otherFolder: 'that order names another folder than the one this machine showed',
   expired: 'that order has expired',
   seen: 'that order was obeyed already',
+  notARun: 'that order does not answer a run with once or always this kind',
 });
 const ORDER_KEYS = new Set(['id', 'kind', 'body', 'at', 'stamp']);
 const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -261,4 +291,35 @@ export function checkChats(order, ctx) {
   const other = notOurs(op, ctx);
   if (other) return { why: other };
   return inTime(order, ctx);
+}
+
+/**
+ * Her press on a run, Run once or Always allow this kind, checked here before anything runs, in this order: the kernel's
+ * signature with the key kept when this machine was connected; that the stamp is an op's and covers this order's id,
+ * body and time; that the op is `machine-run` answering once or kind (Don't run never reaches this check: it only
+ * closes); that the person who asked is the one this machine is signed in as, and the machine named is this one; that the
+ * ask is one it holds and waiting; that the digest is that ask's (runDigest of its id, folder and command); that the
+ * order has not expired, with `marginMs` for this clock and no more, and was never obeyed before; that the command,
+ * classed again now, is not refused; that a kind is never pressed for a command always asked, nor where this machine's
+ * own word does not count (`here` false), since a kind is kept here. `ctx` = { key, person, machine, asks: Map(id → {
+ * id, folder, command }), seen(id), now, marginMs, classOf(command, folder), here }. Answers { why } or { args, ask,
+ * class, until }, `until` how long its id is kept as seen.
+ */
+export function checkRun(order, ctx) {
+  const op = signedOp(order, ctx.key);
+  if (op.why) return op;
+  const { args } = op;
+  if (!args || args.verb !== 'machine-run' || !['once', 'kind'].includes(args.answer)) return { why: WORD_SAYS.notARun };
+  const other = notOurs(op, ctx);
+  if (other) return { why: other };
+  const ask = typeof args.ask === 'string' ? ctx.asks.get(args.ask) : undefined;
+  if (!ask) return { why: RUN_SAYS.notWaiting };
+  if (args.commandDigest !== runDigest(ask.id, ask.folder, ask.command)) return { why: RUN_SAYS.otherCommand };
+  const time = inTime(order, ctx);
+  if (time.why) return time;
+  const c = ctx.classOf(ask.command, ask.folder);
+  if (c.refused) return { why: runRefusedSaid(c) };
+  if (args.answer === 'kind' && c.asks) return { why: RUN_SAYS.alwaysAsks };
+  if (args.answer === 'kind' && !ctx.here) return { why: RUN_SAYS.noWall };
+  return { args, ask, class: c, until: time.until };
 }

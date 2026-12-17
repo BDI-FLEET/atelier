@@ -1,0 +1,173 @@
+/* atelier connect · one command run on this Mac, and the check that the wall around it starts (connect-run.js asks both).
+ *
+ * A command runs in the shell of RUN_SHELL with its line as the shell's last word, from a throwaway folder made for it
+ * alone by its exact name and removed by that name once it ended, with a bare environment (commandEnv: the system's
+ * PATH, a HOME and a TMPDIR inside that folder, nothing of the program's own environment), its standard input closed, in
+ * a process group of its own, ended by that group at its time and at a stop. Where the wall holds it runs under
+ * sandbox-exec with the profile machine-wall.js makes for the folders given now, read only, the throwaway folder its
+ * one place to write, the network denied (an ask carries no word that would open it), and every file of those folders
+ * with another name on the disk denied by its own path (linkedFiles), looked for again just before it starts. What it
+ * printed, its two streams in the order they came, is read up to a bound, its secrets hidden, then cut.
+ *
+ * The program that starts it (`spawn`) and the end of its group (`killGroup`) are handed in, so a test proves what would
+ * run without running it.
+ */
+import { spawn as nodeSpawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { RUN_SHELL, hideSecrets } from './machine.js';
+import { SANDBOX, wallProfile, notPlain, verifiedOn } from './machine-wall.js';
+import { RUN_COMMAND_MS, RUN_OUTPUT_CHARS, RUN_OUTPUT_BYTES, RUN_STOP_GRACE_MS, RUN_WALK_ENTRIES, RUN_CLOSED_FILES, WALL_START_MS } from './limits.js';
+
+/* The settings a run holds to, each named in limits.js; a run's own bounds the lower of these and her computer's. */
+export const RUNNER_SETTINGS = Object.freeze({
+  runMs: RUN_COMMAND_MS, outputChars: RUN_OUTPUT_CHARS, outputBytes: RUN_OUTPUT_BYTES, stopGraceMs: RUN_STOP_GRACE_MS,
+  walkEntries: RUN_WALK_ENTRIES, closedFiles: RUN_CLOSED_FILES, startMs: WALL_START_MS,
+});
+
+/* The places the system keeps its own programs, the only PATH a command is given. */
+export const SYSTEM_PATH = '/usr/bin:/bin:/usr/sbin:/sbin';
+/* The program the wall's start check runs: it only starts and ends. */
+export const START_CHECK = '/usr/bin/true';
+/* Where macOS says which version it is. */
+export const SYSTEM_VERSION_FILE = '/System/Library/CoreServices/SystemVersion.plist';
+/* The start of a throwaway folder's name, the rest made at random. */
+const THROWAWAY = 'atelier-command-';
+const PARTS = Object.freeze({ home: 'home', tmp: 'tmp', here: 'here' });
+
+/* The environment a command runs with, `temp` its throwaway folder: nothing else, so no variable of the program's own
+ * environment, hers among them, reaches it. */
+export const commandEnv = (temp) => ({ PATH: SYSTEM_PATH, HOME: path.join(temp, PARTS.home), TMPDIR: path.join(temp, PARTS.tmp) });
+
+/* A throwaway folder for one command, made under the system's temporary folder by a name of its own, and its parts: its
+ * home, its temporary folder and `here`, the empty folder a command with no working folder runs in. `remove()` removes
+ * it by that exact name. */
+export function throwaway(base = os.tmpdir()) {
+  const at = fs.realpathSync(fs.mkdtempSync(path.join(base, THROWAWAY)));
+  const parts = Object.fromEntries(Object.entries(PARTS).map(([k, name]) => [k, path.join(at, name)]));
+  for (const p of Object.values(parts)) fs.mkdirSync(p, { mode: 0o700 });
+  return { at, ...parts, remove: () => fs.rmSync(at, { recursive: true, force: true }) };
+}
+
+/* The end of a process group by its leader's pid, as the system's own kill does it: a group already gone is no error. */
+export const killGroup = (pid, signal) => { try { process.kill(-pid, signal); } catch {} };
+
+/**
+ * The files of `folders` (whole paths on the disk, links already followed) that have another name on the disk, a hard
+ * link, which a wall that matches paths would read by the name inside the folder: every entry below each folder looked
+ * at in turn, a link never followed, at most `walkEntries` a folder, a plain file's link count read by lstat. → { closed,
+ * left }: `closed` the whole path of each such file, `left` each folder left out of the command whole, with why: `large`,
+ * past its entries; `many`, its files with another name past `closedFiles` in all; `name`, such a file whose path the
+ * profile cannot carry (notPlain), so it cannot be denied by its name; `unreadable`, a folder of it that could not be
+ * read, so it was not looked at whole.
+ */
+export function linkedFiles(folders, { walkEntries, closedFiles }) {
+  const closed = [], left = [];
+  for (const folder of folders) {
+    const found = [];
+    let seen = 0, why = null;
+    for (const queue = [folder]; queue.length && !why;) {
+      const at = queue.pop();
+      let d;
+      try { d = fs.opendirSync(at); } catch { why = 'unreadable'; break; }
+      try {
+        for (let e = d.readSync(); e; e = d.readSync()) {
+          if (++seen > walkEntries) { why = 'large'; break; }
+          const p = path.join(at, e.name);
+          if (e.isDirectory()) queue.push(p);
+          else if (e.isFile() && fs.lstatSync(p).nlink > 1) found.push(p);
+        }
+      } catch { why = 'unreadable'; } finally { d.closeSync(); }
+    }
+    if (!why && found.some((p) => notPlain(p))) why = 'name';
+    if (!why && closed.length + found.length > closedFiles) why = 'many';
+    if (why) left.push({ folder, why });
+    else closed.push(...found);
+  }
+  return { closed, left };
+}
+
+/**
+ * One command: `o` = { command, cwd (a whole path on the disk inside a folder of `read`, or null for the throwaway
+ * folder's own empty one), read (the whole paths of the folders given to it), closed (its files with another name),
+ * walled (whether it runs under the wall), home, own (atelier's own folders, whole paths), spawn, killGroup, settings,
+ * now }. → { stop(), done }, `done` → { exit, ended, output, hidden, cut, ms } once it ended and its throwaway folder is
+ * removed, or { failed } when it could not start, nothing having run.
+ */
+export function runCommand(o) {
+  const S = { ...RUNNER_SETTINGS, ...o.settings }, now = o.now ?? Date.now, spawn = o.spawn ?? nodeSpawn, endGroup = o.killGroup ?? killGroup;
+  let stopped = false, stopNow = () => { stopped = true; };
+  const done = (async () => {
+    const t = throwaway();
+    try {
+      const cwd = o.cwd ?? t.here, shell = [...RUN_SHELL.darwin, o.command];
+      let argv;
+      try {
+        argv = o.walled ? [SANDBOX, '-p', wallProfile({ read: o.read, write: [], cwd, temp: t.at, home: o.home, own: o.own, closed: o.closed }), ...shell] : shell;
+      } catch (e) { return { failed: e.message }; }
+      if (stopped) return { exit: null, ended: 'stopped', output: '', hidden: 0, cut: false, ms: 0 };
+      return await new Promise((resolve) => {
+        const started = now(), chunks = [];
+        let bytes = 0, over = false, timedOut = false, code = null, grace = null;
+        const child = spawn(argv[0], argv.slice(1), { cwd, env: commandEnv(t.at), stdio: ['ignore', 'pipe', 'pipe'], detached: true, shell: false });
+        const end = () => { endGroup(child.pid, 'SIGTERM'); grace ??= setTimeout(() => endGroup(child.pid, 'SIGKILL'), S.stopGraceMs); };
+        const timer = setTimeout(() => { timedOut = true; end(); }, S.runMs);
+        stopNow = () => { stopped = true; end(); };
+        const take = (d) => {
+          if (over) return;
+          if (bytes + d.length > S.outputBytes) { chunks.push(d.subarray(0, S.outputBytes - bytes)); bytes = S.outputBytes; over = true; return; }
+          chunks.push(d);
+          bytes += d.length;
+        };
+        child.stdout?.on('data', take);
+        child.stderr?.on('data', take);
+        child.on('exit', (c) => { code = c; endGroup(child.pid, 'SIGKILL'); });
+        child.on('error', (e) => { clearTimeout(timer); clearTimeout(grace); resolve({ failed: e.message }); });
+        child.on('close', (c, signal) => {
+          clearTimeout(timer);
+          clearTimeout(grace);
+          const ended = stopped ? 'stopped' : timedOut ? 'timeout' : 'exit', exitCode = code ?? c;
+          const { text, hidden } = hideSecrets(Buffer.concat(chunks).toString('utf8'));
+          const cut = over || text.length > S.outputChars;
+          resolve({ exit: ended === 'exit' && signal === null && Number.isInteger(exitCode) ? exitCode : null, ended,
+            output: text.length > S.outputChars ? text.slice(0, S.outputChars) : text, hidden, cut, ms: now() - started });
+        });
+      });
+    } finally { t.remove(); }
+  })();
+  return { stop: () => stopNow(), done };
+}
+
+/* The macOS version as its own file says it, `27.2.1`, or null where it cannot be read. */
+export function systemVersion(file = SYSTEM_VERSION_FILE) {
+  try { return /<key>ProductVersion<\/key>\s*<string>([^<]+)<\/string>/.exec(fs.readFileSync(file, 'utf8'))?.[1] ?? null; } catch { return null; }
+}
+
+/**
+ * Whether the wall holds on this machine now, asked once as it connects: only on darwin; the system the one the wall
+ * was verified on or a later one (machine-wall.js verifiedOn, `version()` its version); and the start check, one run of
+ * /usr/bin/true under the wall as built for a command given no folder, in a throwaway folder of its own, with the bare
+ * environment, ending by itself with 0 within `startMs`. `o` = { system, home, own, spawn, killGroup, version, settings }.
+ * → { holds: true } or { holds: false, why }.
+ */
+export async function wallStarts(o) {
+  const S = { ...RUNNER_SETTINGS, ...o.settings }, spawn = o.spawn ?? nodeSpawn, endGroup = o.killGroup ?? killGroup;
+  if (o.system !== 'darwin') return { holds: false, why: 'the wall is built for macOS alone' };
+  const version = (o.version ?? systemVersion)();
+  if (!verifiedOn(version)) return { holds: false, why: `macOS ${version ?? 'of an unknown version'} is not one the wall was verified on` };
+  const t = throwaway();
+  try {
+    let profile;
+    try { profile = wallProfile({ read: [], write: [], cwd: t.here, temp: t.at, home: o.home, own: o.own }); } catch (e) { return { holds: false, why: e.message }; }
+    return await new Promise((resolve) => {
+      const child = spawn(SANDBOX, ['-p', profile, START_CHECK], { cwd: t.here, env: commandEnv(t.at), stdio: ['ignore', 'ignore', 'ignore'], detached: true, shell: false });
+      const timer = setTimeout(() => { endGroup(child.pid, 'SIGKILL'); resolve({ holds: false, why: 'the start check did not end in time' }); }, S.startMs);
+      child.on('error', (e) => { clearTimeout(timer); resolve({ holds: false, why: e.message }); });
+      child.on('close', (code, signal) => {
+        clearTimeout(timer);
+        resolve(code === 0 ? { holds: true } : { holds: false, why: `the start check ended ${signal ? `by ${signal}` : `with ${code}`}` });
+      });
+    });
+  } finally { t.remove(); }
+}

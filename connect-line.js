@@ -35,8 +35,11 @@ import fs from 'node:fs';
 import { askHost, hostAnswered, MACHINES_PATH } from './session.js';
 import { lineTyped } from './value-in.js';
 import {
-  FOLDER_ASK_ID, checkWord, checkChats, argsOf, folderDigest, folderPath, folderRefused, MACHINE_SYSTEMS, MACHINE_CANS, WORD_SAYS, CHATS_SAYS, DID_WITHOUT_FOLDER,
+  FOLDER_ASK_ID, RUN_ASK_ID, checkWord, checkChats, argsOf, folderDigest, folderPath, folderRefused, MACHINE_SYSTEMS, WORD_SAYS, CHATS_SAYS, DID_WITHOUT_FOLDER,
+  RUN_REFUSED_SAYS,
 } from './machine.js';
+import { commandsDoor, runGiving, ownPlaces, RUN_SYSTEMS, COMMAND_SAYS } from './connect-run.js';
+import { credentialsDir } from './session.js';
 import { machinesPathOf, doorPathOf, checkVouch, isDoorRefusal, JOINING_ID } from './machine-line.js';
 import { sealedJoining, SSH_SAYS } from './connect-ssh.js';
 import { keptKey, KEY_SAYS } from './connect-key.js';
@@ -200,7 +203,7 @@ const samePress = (op, args) => ['verb', 'machine', 'ask', 'kind', 'folderDigest
  * always (only on her own entry, changeAs: → whether it was given) or taken back, each a line of the log as her press
  * makes it, and `chats` as the caller opens them, or null.
  */
-export function givingAt({ host, person, ctx, now = Date.now, chats = null }) {
+export function givingAt({ host, person, ctx, now = Date.now, chats = null, run = null }) {
   const did = (what, folder) => logLine(host, what, folder, new Date(now()).toISOString());
   return {
     folders: () => allowedNow(host, person, now(), ctx),
@@ -213,6 +216,7 @@ export function givingAt({ host, person, ctx, now = Date.now, chats = null }) {
     },
     take: (folder) => { for (const x of changeAs(host, person, { gives: false }, (e) => allowedOut(e, (a) => a.folder === folder, ctx))) did('removed', x.folder); },
     chats,
+    run,
   };
 }
 
@@ -251,9 +255,17 @@ export async function holdLine(o) {
   const door = o.chats && CHATS_SYSTEMS.includes(system)
     ? chatsDoor({ root: o.chats.root, env: o.chats.env, ctx, agent: () => agent ?? '?', within: () => allowed().map((a) => a.folder), settings: o.chats.settings, now }) : null;
   const runDoor = o.door ?? await openDoor(), ownDoor = !o.door;
+  /* Whether the wall around a command holds here, asked once before the line opens (connect-runner.js wallStarts). */
+  const wall = { holds: false };
+  let chatAsking = false;
+  const runs = o.run && sealedAt && RUN_SYSTEMS.includes(system) ? commandsDoor({ host, person, machine, ctx, token: runDoor.token, wall,
+    here: () => here && !!joining, allowed: () => allowed().map((a) => a.folder), own: ownPlaces(credentialsDir()), spawn: o.run.spawn, killGroup: o.run.killGroup,
+    settings: o.run.settings, now, agent: () => agent ?? '?', busy: () => chatAsking, key: () => key, notice: (text) => notice(null, text), report: () => report(),
+    queue: (id) => { if (o.asker) { queued.push(id); void askNext(); } else { const v = runs.askOf(id); if (v) notice(null, COMMAND_SAYS.asked(v.agent, v.command)); } },
+    unqueue: (id) => unasked(id), sendHere: (run) => { if (here && joining) joining.send({ here: { run } }); } }) : null;
   const claimed = await claim(host, 'running', { token: runDoor.token, door: runDoor.door, pid: process.pid, since: iso(now()), connected: false, agent: null,
     ...(o.background ? { background: true } : {}), ...(sealedAt ? { sealed: true } : {}) }, (e) => {
-    if (e.person !== person) { e.person = person; e.allowed = []; e.seen = {}; delete e.computer; chatsClosed(e, iso(now())); }
+    if (e.person !== person) { e.person = person; e.allowed = []; e.seen = {}; delete e.computer; delete e.run; chatsClosed(e, iso(now())); }
     e.allowed = (e.allowed ?? []).filter((a) => a.kind === 'always');
   });
   if (!claimed) { if (ownDoor) runDoor.close(); return { code: 1, why: LINE_SAYS.runsAlready(host), held: true }; }
@@ -306,7 +318,7 @@ export async function holdLine(o) {
       const act = await o.confirmKey(host, stop.signal);
       if (act?.taken !== true) return end({ code: 1, why: act?.why ?? LINE_SAYS.keyNotConfirmed });
     }
-    changeEntry(host, (e) => { e.key = pem; e.keyFor = keyFor; if (sealedAt) e.door = doorPath; if (!same) { e.allowed = []; delete e.computer; chatsClosed(e, iso(now())); } });
+    changeEntry(host, (e) => { e.key = pem; e.keyFor = keyFor; if (sealedAt) e.door = doorPath; if (!same) { e.allowed = []; delete e.computer; delete e.run; chatsClosed(e, iso(now())); } });
     if (!same) o.say(LINE_SAYS.keyTaken);
     else if (again && kept.key) o.say(LINE_SAYS.keySame(hostName(host)));
     return k;
@@ -320,6 +332,7 @@ export async function holdLine(o) {
       asks: [...asks.values()].map(({ id, folder, agent: by, why, at }) => ({ id, folder, agent: by, why, at })),
       lately: lately(host, S.lately),
       ...(door ? { chats: chatsAt(host, person) } : {}),
+      ...(runs ? runs.reportOf() : {}),
     };
     const said = JSON.stringify(r);
     if (!force && said === lastReport) return;
@@ -337,17 +350,21 @@ export async function holdLine(o) {
     if (a.status === 401) signedOut();
   };
 
+  /* An ask taken off the terminal: out of the queue, and its question withdrawn where it is asked now. → whether it was. */
+  function unasked(id) {
+    const queuedAt = queued.indexOf(id);
+    if (queuedAt >= 0) queued.splice(queuedAt, 1);
+    if (asking?.id !== id || asking.pressing) return false;
+    asking.stop.abort();
+    return true;
+  }
+
   /* An ask no longer waiting: 'pressed', her press reached it, or 'over', it ended with none. */
   function dropAsk(id, why) {
     const ask = asks.get(id);
     if (!ask) return ask;
     asks.delete(id);
-    const queuedAt = queued.indexOf(id);
-    if (queuedAt >= 0) queued.splice(queuedAt, 1);
-    if (asking?.id === id && !asking.pressing) {
-      asking.stop.abort();
-      o.say((why === 'pressed' ? LINE_SAYS.answeredThere : LINE_SAYS.askEnded)(ask.agent, named(ask.folder)));
-    }
+    if (unasked(id)) o.say((why === 'pressed' ? LINE_SAYS.answeredThere : LINE_SAYS.askEnded)(ask.agent, named(ask.folder)));
     return ask;
   }
 
@@ -358,6 +375,7 @@ export async function holdLine(o) {
     if (asking || !o.asker || stop.signal.aborted) return;
     const id = queued.shift();
     if (id === undefined) return;
+    if (RUN_ASK_ID.test(id)) { await askRun(id); return; }
     const ask = asks.get(id);
     if (!ask) { void askNext(); return; }
     asking = { id, stop: new AbortController(), pressing: false };
@@ -370,6 +388,24 @@ export async function holdLine(o) {
       const sent = await pressed(id, kind), mark = pressedHere.get(id);
       if (!sent.ok && !mark?.said) { if (mark) mark.said = true; o.say(LINE_SAYS.notTaken(sent.said)); }
     } else if (asks.has(id) && !stop.signal.aborted) notice(null, LINE_SAYS.asked(by, named(folder)));
+    asking = null;
+    void askNext();
+  }
+
+  /* A run ask asked at the terminal, as the folder asks are, one at a time with them: her answer there done here and said
+   * up the line where this machine's own word counts (connect-run.js answeredHere); else the ask is shown and left to her
+   * Profile page. */
+  async function askRun(id) {
+    const view = runs?.askOf(id);
+    if (!view) { void askNext(); return; }
+    asking = { id, stop: new AbortController(), pressing: false };
+    let answer = null;
+    try { answer = o.asker.run ? await o.asker.run(view, asking.stop.signal) : null; } catch {}
+    if (answer && runs.askOf(id) && !stop.signal.aborted) {
+      asking.pressing = true;
+      const r = await runs.answeredHere(id, answer);
+      if (!r.ok) o.say(LINE_SAYS.notTaken(r.said));
+    } else if (runs.askOf(id) && !stop.signal.aborted) notice(null, COMMAND_SAYS.asked(view.agent, view.command));
     asking = null;
     void askNext();
   }
@@ -423,7 +459,8 @@ export async function holdLine(o) {
   }
 
   const giving = givingAt({ host, person, ctx, now,
-    chats: door ? { on: () => chatsOpen(), since: () => chatsAt(host, person).at, open: () => { if (gives((e) => chatsOpened(e, iso(now()))) !== OTHER_PERSON) did('chats-on', null); } } : null });
+    chats: door ? { on: () => chatsOpen(), since: () => chatsAt(host, person).at, open: () => { if (gives((e) => chatsOpened(e, iso(now()))) !== OTHER_PERSON) did('chats-on', null); } } : null,
+    run: runs ? runGiving({ host, person, name: o.name, wall, token: () => runDoor.token, now, did: (what) => did(what, null) }) : null });
 
   function onAsk(a) {
     if (agent === null) return { refused: LINE_SAYS.notJoined };
@@ -509,6 +546,7 @@ export async function holdLine(o) {
 
   function onOver(id) {
     if (typeof id !== 'string') return { refused: LINE_SAYS.notAnAsk };
+    if (RUN_ASK_ID.test(id)) { runs?.onOver(id); return { ok: true }; }
     dropAsk(id, 'over');
     closes((e) => allowedOut(e, (x) => x.kind === 'once' && x.ask === id, ctx));
     return { ok: true };
@@ -575,14 +613,27 @@ export async function holdLine(o) {
   }
 
   async function onChatAsk(a) {
-    const shut = chatsShut();
+    const shut = chatsShut() ?? (runs?.busy() ? CHATS_SAYS.busy : null);
     if (shut) { did('refused', null, shut); return { refused: shut }; }
-    const r = isObject(a) ? await door.ask(a.session, a.question, chatSizes) : { refused: CHATS_SAYS.notListed };
+    chatAsking = true;
+    let r;
+    try { r = isObject(a) ? await door.ask(a.session, a.question, chatSizes) : { refused: CHATS_SAYS.notListed }; } finally { chatAsking = false; }
     const closed = r.refused ?? (chatsOpen() ? null : CHATS_SAYS.off);
     if (closed) { did('refused', r.project ?? null, closed); return { refused: closed }; }
     did('chat-asked', r.project);
     notice(null, LINE_SAYS.chatAsked(agent, named(r.project)));
     return { answer: r.answer, hidden: r.hidden, project: r.project };
+  }
+
+  /* A frame of a run, taken on a sealed joining alone (the contract's SEALED_ONLY): refused as not offered on a system
+   * with no commands, or by a run that holds none. */
+  async function onRunFrame(f, via) {
+    if (!sealedAt || !via) return { refused: LINE_SAYS.unknown };
+    if (agent === null) return { refused: LINE_SAYS.notJoined };
+    if (!runs) return 'runStop' in f ? { ok: true } : { refused: RUN_REFUSED_SAYS.system(), ...('run' in f ? { why: 'system' } : {}) };
+    if ('run' in f) return runs.onRun(f.run);
+    if ('runWord' in f) return runs.onWord(f.runWord);
+    return runs.onStop(f.runStop);
   }
 
   async function onFrame(f, via) {
@@ -594,10 +645,13 @@ export async function holdLine(o) {
         sizes = { pageEntries: lower(S.pageEntries, f.joined.pageEntries), folderEntries: lower(S.folderEntries, f.joined.folderEntries) };
         const theirs = isObject(f.joined.chats) ? f.joined.chats : {};
         chatSizes = Object.fromEntries(Object.entries(S.chats).map(([k, own]) => [k, lower(own, theirs[k])]));
+        runs?.bounds(f.joined.run);
         running({ agent });
         if (!saidConnected) { saidConnected = true; o.say(LINE_SAYS.connected(agent, allowed().map((a) => ({ ...a, folder: named(a.folder) })))); }
-        answer = { hello: { name: o.name, system, ...(door ? { can: [...MACHINE_CANS], on: chatsOpen() ? [...MACHINE_CANS] : [] } : {}) } };
+        const can = [...(door ? ['chats'] : []), ...(runs ? runs.can() : [])], on = [...(door && chatsOpen() ? ['chats'] : []), ...(runs?.on() ? ['run'] : [])];
+        answer = { hello: { name: o.name, system, ...(can.length ? { can, on } : {}) } };
       } else if ('given' in f) answer = { gives: { allowed: allowed().map(({ folder, kind }) => ({ folder, kind })), ...(door ? { chats: chatsOpen() } : {}) } };
+      else if ('run' in f || 'runWord' in f || 'runStop' in f) answer = await onRunFrame(f, via);
       else if ('ask' in f) answer = onAsk(f.ask);
       else if ('word' in f) answer = onWord(f.word);
       else if ('over' in f) answer = onOver(f.over);
@@ -647,7 +701,7 @@ export async function holdLine(o) {
       if (!o.asker?.computer) { toldOther.add(v.computer); o.say(LINE_SAYS.otherComputer(hostName(host))); return; }
       if (!actOn.has(v.computer)) actOn.set(v.computer, o.asker.computer(host, stop.signal).then((act) => {
         if (act?.taken !== true) { toldOther.add(v.computer); if (!stop.signal.aborted) o.say(act?.why ?? LINE_SAYS.computerNotConfirmed); return false; }
-        changeEntry(host, (e) => { e.computer = { id: v.computer, key: v.key }; e.allowed = []; chatsClosed(e, iso(now())); });
+        changeEntry(host, (e) => { e.computer = { id: v.computer, key: v.key }; e.allowed = []; delete e.run; chatsClosed(e, iso(now())); });
         did('computer-other', null);
         o.say(LINE_SAYS.computerTaken);
         return true;
@@ -682,13 +736,14 @@ export async function holdLine(o) {
   }
 
   /* One line, open until it drops: → 'dropped', or the end it met. Her setup at a terminal comes first, once. */
-  let gaveAt = false;
+  let gaveAt = false, wallAsked = false;
   async function oneLine() {
     if (!key) {
       const k = await kernelKey();
       if (!(k instanceof crypto.KeyObject)) return 'dropped';
       key = k;
     }
+    if (runs && !wallAsked) { wallAsked = true; Object.assign(wall, await o.run.starts()); }
     if (o.give && !gaveAt) {
       gaveAt = true;
       await o.give(giving, stop.signal);
@@ -738,7 +793,7 @@ export async function holdLine(o) {
   watched = () => {
     const e = readState()[host];
     if (e?.running?.off === runDoor.token) end({ code: 0 });
-    else { void report(); hereChats(); }
+    else { void report(); hereChats(); runs?.watch(); }
   };
   fs.watchFile(statePath(), { interval: S.watchMs }, watched);
 
@@ -760,6 +815,7 @@ export async function holdLine(o) {
     queued.length = 0;
     asking?.stop.abort();
     door?.end();
+    runs?.end();
     changeEntry(host, (e) => {
       if (e.running && e.running.token !== runDoor.token) return;
       e.allowed = (e.allowed ?? []).filter((a) => a.kind === 'always');

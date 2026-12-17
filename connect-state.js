@@ -2,19 +2,25 @@
  * user alone:
  *
  *   machine.json   per host: { machine, key, keyFor, person, allowed: [{ folder, kind, at, ask?, until? }],
- *                  seen: { <order id>: <ms> }, chats?: { on, at }, running?: { token, door, pid, since, connected, agent,
- *                  off?, background? }, waiting?: { token, door, pid, since }, a background waiting to take the line,
- *                  offAt?, when an off last ended it }
+ *                  seen: { <order id>: <ms> }, chats?: { on, at }, run?: { on, level, kinds, until, lasts, at, seal },
+ *                  running?: { token, door, pid, since, connected, agent, off?, background? }, waiting?: { token, door,
+ *                  pid, since }, a background waiting to take the line, offAt?, when an off last ended it }
+ *   run.key        the key her commands' switch is sealed with (runAt), made the first time she switches them on
  *   connect.log    one JSON line for each thing done: { at, host, did, folder, why? }, a line whose folder is null left
- *                  out of what is reported, and a list of her chats (DID_WITHOUT_FOLDER) kept with none; past
- *                  MACHINE_LOG_BYTES it is moved to connect.log.1 and a new one starts
+ *                  out of what is reported, and a list of her chats (DID_WITHOUT_FOLDER) kept with none; a command's
+ *                  line (runLine) { at, host, did, folder, command, by?, exit?, ended?, ms?, why? }, never what it
+ *                  printed; past MACHINE_LOG_BYTES it is moved to connect.log.1 and a new one starts
  *
  * `machine` is made once at random and kept; `key` is the kernel's public key the host gave this sign-in (`keyFor`);
  * `allowed` are the folders she allowed: always until removed, once until `until` or until its computer says the ask
  * is over, never past the run that obeyed it. `chats` is her switch for her Claude chats: on only once she switched it
  * on and the line checked it, or she opened them at the terminal as the run started, for the person signed in, and
  * open as given across runs and restarts until she closes them (her switch, atelier connect chats off), or another
- * person or another key of the system's takes this computer; `at` when it last changed.
+ * person or another key of the system's takes this computer; `at` when it last changed. `run` is her switch for
+ * commands, her level and the kinds she allowed always: on only as she switched it on by typing this computer's name at
+ * a terminal here, sealed then with run.key, so an edit of this file never turns it on, raises its level or adds a kind
+ * (a record that does not check reads as off); its off is kept plain, and closes it whoever writes it. Allow everything
+ * lasts until `until` and only while the run that held the line when she set it (`lasts`, its token) still holds it.
  * machine.json is written whole through a temp file renamed into place, under a lock every writer takes, so a folder
  * forgotten or her chats closed in one terminal is never lost to a write in another.
  *
@@ -30,13 +36,14 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { credentialsDir } from './session.js';
-import { newMachineId, DID_WITHOUT_FOLDER } from './machine.js';
+import { newMachineId, DID_WITHOUT_FOLDER, RUN_DIDS, RUN_LEVELS, RUN_LEVEL_START, cutToLine } from './machine.js';
 import { outsideLine } from './terminal-select.js';
 import { ownForm } from './connect-folders.js';
-import { SAID_PATH_CHARS, SAID_HOST_CHARS, MACHINE_LOG_BYTES, MACHINE_LOCK_STALE_MS, MACHINE_LOCK_TRY_MS, MACHINE_TOKEN_BYTES, MACHINE_DOOR_MS } from './limits.js';
+import { SAID_PATH_CHARS, SAID_HOST_CHARS, MACHINE_LOG_BYTES, MACHINE_LOCK_STALE_MS, MACHINE_LOCK_TRY_MS, MACHINE_TOKEN_BYTES, MACHINE_DOOR_MS, RUN_SEAL_KEY_BYTES } from './limits.js';
 
 export const statePath = () => path.join(credentialsDir(), 'machine.json');
 export const logPath = () => path.join(credentialsDir(), 'connect.log');
+export const runKeyPath = () => path.join(credentialsDir(), 'run.key');
 const lockPath = () => `${statePath()}.lock`;
 
 export function readState() {
@@ -153,6 +160,54 @@ export function chatsClosed(entry, at) {
 /* Her Claude chats opened in `entry` at `at`. */
 export const chatsOpened = (entry, at) => { entry.chats = { on: true, at }; };
 
+/* The key her commands' switch is sealed with, or null where none was made; `make` makes one where there is none. */
+function runSealKey({ make = false } = {}) {
+  try { const k = fs.readFileSync(runKeyPath()); if (k.length === RUN_SEAL_KEY_BYTES) return k; } catch {}
+  if (!make) return null;
+  fs.mkdirSync(credentialsDir(), { recursive: true, mode: 0o700 });
+  const k = crypto.randomBytes(RUN_SEAL_KEY_BYTES), tmp = `${runKeyPath()}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, k, { mode: 0o600 });
+  fs.renameSync(tmp, runKeyPath());
+  return k;
+}
+const sealOf = (key, entry, r) => crypto.createHmac('sha256', key)
+  .update(JSON.stringify([entry.person, entry.machine ?? null, r.on, r.level, r.kinds, r.until, r.lasts, r.at])).digest('hex');
+const sealed = (key, entry, r) => typeof r.seal === 'string' && r.seal.length === 64 && crypto.timingSafeEqual(Buffer.from(sealOf(key, entry, r)), Buffer.from(r.seal));
+const isRecord = (r) => r.on === true && RUN_LEVELS.includes(r.level) && Array.isArray(r.kinds) && r.kinds.every((k) => typeof k === 'string')
+  && (r.until === null || Number.isFinite(r.until)) && (r.lasts === null || typeof r.lasts === 'string') && typeof r.at === 'string';
+
+/* Her commands at a host for `person` as kept in `entry`: { on, level, kinds, until, lasts, at }, read as off for anyone
+ * else, where nothing is kept, and wherever the record does not check against run.key. */
+export function runOf(entry, person) {
+  const r = entry?.run, off = { on: false, level: RUN_LEVEL_START, kinds: [], until: null, lasts: null, at: typeof r?.at === 'string' ? r.at : null };
+  if (!entry || entry.person !== person || !r || typeof r !== 'object' || !isRecord(r)) return off;
+  const key = runSealKey();
+  return key && sealed(key, entry, r) ? { on: true, level: r.level, kinds: [...r.kinds], until: r.until, lasts: r.lasts, at: r.at } : off;
+}
+export const runAt = (host, person) => runOf(readState()[host], person);
+
+/* Her commands switched on in `entry` at `at`, by her typing this computer's name at a terminal here alone: at Ask every
+ * time, no kind kept, sealed with run.key, made now where there is none. Only on her own entry (changeAs gives). */
+export function runSwitchedOn(entry, at) {
+  const r = { on: true, level: RUN_LEVEL_START, kinds: [], until: null, lasts: null, at };
+  entry.run = { ...r, seal: sealOf(runSealKey({ make: true }), entry, r) };
+}
+/* Her commands, still on, given `change` ({ level?, until?, lasts?, kinds? }) at `at`, sealed again; nothing changed
+ * where they are off. → whether they were changed. */
+export function runChanged(entry, person, change, at) {
+  const now = runOf(entry, person), key = runSealKey();
+  if (!now.on || !key) return false;
+  const r = { on: true, level: now.level, kinds: now.kinds, until: now.until, lasts: now.lasts, ...change, at };
+  entry.run = { ...r, seal: sealOf(key, entry, r) };
+  return true;
+}
+/* Her commands switched off in `entry` at `at`, kept plain: → whether they were on for `person`. */
+export function runSwitchedOff(entry, person, at) {
+  const was = runOf(entry, person).on;
+  if (was || entry.run?.on !== false) entry.run = { on: false, at: was ? at : null };
+  return was;
+}
+
 /* One line of the log: what was done, on which folder (null: what was refused named none; none for DID_WITHOUT_FOLDER), and
  * why when it was refused; the folder and the why, which may hold what the agent named, each one bounded line
  * (terminal-select.js outsideLine). */
@@ -164,6 +219,24 @@ export function logLine(host, did, folder, at, why) {
   fs.appendFileSync(file, JSON.stringify({ at, host, did, folder: place, ...(why ? { why: outsideLine(why, SAID_HOST_CHARS) } : {}) }) + '\n', { mode: 0o600 });
 }
 
+/* One line of the log for a command: what was done (RUN_DIDS), its working folder in its one form or null for the
+ * machine's own, the command's words (a refused one with every character a screen hides made a space and cut to a line,
+ * none for an empty one), who let it run, its exit, how it ended and how long it ran, and why it was refused; never what
+ * it printed. */
+export function runLine(host, { did, folder, command, by, exit, ended, ms, why }, at) {
+  const file = logPath();
+  fs.mkdirSync(credentialsDir(), { recursive: true, mode: 0o700 });
+  try { if (fs.statSync(file).size > MACHINE_LOG_BYTES) fs.renameSync(file, `${file}.1`); } catch {}
+  const words = did === 'run-refused' ? cutToLine(command) : command;
+  fs.appendFileSync(file, JSON.stringify({ at, host, did, folder: folder ?? null, ...(words ? { command: words } : {}), ...(by ? { by } : {}),
+    ...(exit !== undefined ? { exit } : {}), ...(ended ? { ended } : {}), ...(ms !== undefined ? { ms } : {}), ...(why ? { why: outsideLine(why, SAID_HOST_CHARS) } : {}) }) + '\n', { mode: 0o600 });
+}
+
+/* A command's line of the log as her page reads it: the command, its folder where it had one, its exit and who let it
+ * run where it ran, who had let it where it was stopped. */
+const ranOf = (x) => ({ at: x.at, did: x.did, ...(typeof x.folder === 'string' ? { folder: x.folder } : {}), ...(typeof x.command === 'string' ? { command: x.command } : {}),
+  ...(x.did === 'ran' ? { exit: Number.isSafeInteger(x.exit) ? x.exit : null, by: x.by } : {}), ...(x.did === 'run-stopped' ? { by: x.by } : {}) });
+
 /* What was done lately at a host, newest first, at most `most` lines. */
 export function lately(host, most) {
   const lines = [];
@@ -173,7 +246,8 @@ export function lately(host, most) {
     for (const l of text.split('\n')) {
       try {
         const x = JSON.parse(l);
-        if (x && x.host === host && x.did === DID_WITHOUT_FOLDER) lines.push({ at: x.at, did: x.did });
+        if (x && x.host === host && RUN_DIDS.includes(x.did)) lines.push(ranOf(x));
+        else if (x && x.host === host && x.did === DID_WITHOUT_FOLDER) lines.push({ at: x.at, did: x.did });
         else if (x && x.host === host && typeof x.folder === 'string') lines.push({ at: x.at, did: x.did, folder: x.folder });
       } catch {}
     }

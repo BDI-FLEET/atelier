@@ -1,0 +1,224 @@
+/* atelier · a command the agent of her own 1:1 asks to run on her own machine, in the contract's own words.
+ *
+ * The CLI cannot import the core, so this file carries its copy of the core's contract/machine-run.ts: the programs
+ * never run and those always asked, by system; the programs asked by what they are told; the shell a command runs in;
+ * the program's own places; how a command is classed (runClass); the sentences said of a refusal, an ask and a run; and
+ * the digest her press names (runDigest). The function is a help, not a wall: a text check cannot see every way a shell
+ * reads a line, and only the system's own wall around a command (machine-wall.js) holds one that slipped through it.
+ * test/machine-run.test.js holds each copy to the contract's values, and the core's contract/machine-atelier.test.ts to
+ * the contract itself.
+ *
+ * Kept free of packages (node builtins and machine.js).
+ */
+import crypto from 'node:crypto';
+import { folderPath, neverAllowed, UNSEEN } from './machine.js';
+
+/* The groups of programs never run, whatever she answers: acting as the computer's administrator, reaching her passwords
+ * and keys, changing what starts by itself, changing the computer's protection, power or system settings, acting in her
+ * apps, her screen or her clipboard. */
+export const REFUSED_GROUPS = Object.freeze(['admin', 'passwords', 'startup', 'settings', 'scripting']);
+/* Why a command is refused before any ask, each with its sentence (RUN_REFUSED_SAYS). */
+export const RUN_REFUSED_WHYS = Object.freeze(['system', 'empty', 'size', 'unseen', 'folder', ...REFUSED_GROUPS, 'wide', 'apps', 'hidden', 'own']);
+
+/* The programs never run, by system and group, matched against every word of the line, wherever it stands and however it
+ * is reached, case folded. */
+export const REFUSED = Object.freeze({
+  darwin: Object.freeze({
+    admin: Object.freeze(['sudo', 'su', 'doas', 'visudo', 'dscl', 'dseditgroup', 'sysadminctl']),
+    passwords: Object.freeze(['security']),
+    startup: Object.freeze(['launchctl', 'launchd', 'crontab']),
+    settings: Object.freeze(['tccutil', 'pmset', 'systemsetup', 'nvram', 'csrutil', 'spctl', 'fdesetup', 'kmutil', 'kextload']),
+    scripting: Object.freeze(['osascript', 'osacompile', 'shortcuts', 'automator', 'screencapture', 'pbcopy', 'pbpaste']),
+  }),
+});
+/* The programs that always ask, whatever her level, by system and why, matched as the line's program, case folded. */
+export const ALWAYS_ASKS = Object.freeze({
+  darwin: Object.freeze({
+    deletes: Object.freeze(['rm', 'rmdir', 'unlink', 'mv', 'cp', 'ln', 'dd', 'shred', 'srm', 'truncate', 'tee', 'ditto', 'install', 'chmod', 'chown', 'chgrp', 'chflags', 'xattr',
+      'touch', 'mkdir', 'sed', 'tar', 'zip', 'unzip', 'gzip', 'gunzip', 'bzip2', 'bunzip2', 'xz', 'unxz', 'diskutil', 'hdiutil', 'tmutil']),
+    sends: Object.freeze(['curl', 'wget', 'ssh', 'scp', 'sftp', 'rsync', 'nc', 'ncat', 'netcat', 'telnet', 'ftp', 'tftp', 'open', 'mail', 'mailx', 'sendmail', 'socat', 'aria2c',
+      'ping', 'dig', 'nslookup', 'host', 'whois', 'traceroute', 'networkquality']),
+    installs: Object.freeze(['brew', 'npm', 'npx', 'pnpm', 'yarn', 'pip', 'pip3', 'pipx', 'gem', 'cargo', 'go', 'uv', 'uvx', 'softwareupdate', 'installer', 'port', 'mas', 'conda', 'bundle', 'composer']),
+    script: Object.freeze(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish', 'csh', 'tcsh', 'python', 'python3', 'node', 'ruby', 'perl', 'php', 'lua', 'tclsh', 'awk', 'gawk', 'swift', 'deno', 'bun',
+      'pwsh', 'irb', 'jshell', 'java', 'rscript', 'julia', 'expect', 'vi', 'vim', 'nvim', 'emacs', 'ed', 'ex', 'make', 'xcodebuild', 'sqlite3']),
+    claude: Object.freeze(['claude']),
+    runsAnother: Object.freeze(['env', 'exec', 'command', 'builtin', 'eval', 'source', 'xargs', 'nohup', 'nice', 'time', 'timeout', 'caffeinate', 'watch', 'script', 'arch', 'sandbox-exec', 'parallel', 'stdbuf',
+      'screen', 'tmux', 'xcrun', 'ssh-agent']),
+    changes: Object.freeze(['defaults', 'networksetup', 'scutil', 'shutdown', 'reboot', 'halt', 'kill', 'killall', 'pkill', 'renice']),
+  }),
+});
+/* A program that asks by what it is told, by system: `words`, a word anywhere after it that makes it ask, by why;
+ * `reads`, the only first words that leave it a plain kind, any other first word asking `otherwise`. */
+export const ASKED_BY_WORD = Object.freeze({
+  darwin: Object.freeze({
+    find: Object.freeze({ words: Object.freeze({ deletes: Object.freeze(['-delete', '-fprint', '-fprint0', '-fprintf', '-fls']), runsAnother: Object.freeze(['-exec', '-execdir', '-ok', '-okdir']) }) }),
+    man: Object.freeze({ words: Object.freeze({ runsAnother: Object.freeze(['-P', '--pager', '-H', '--html']) }) }),
+    git: Object.freeze({ words: Object.freeze({ sends: Object.freeze(['push', 'fetch', 'pull', 'clone', 'ls-remote', 'send-email', 'request-pull', 'submodule', 'remote']) }),
+      reads: Object.freeze(['status', 'log', 'diff', 'show', 'blame', 'ls-files', 'describe', 'shortlog', 'rev-parse']), otherwise: 'changes' }),
+  }),
+});
+/* The shell a command's line is run in, by system, the line as its last word: one that reads none of her own startup files. */
+export const RUN_SHELL = Object.freeze({ darwin: Object.freeze(['/bin/sh', '-c']) });
+/* The program's own places, by system, in folderPath's form, beside any the machine knows of itself. */
+export const RUN_OWN_PLACES = Object.freeze({ darwin: Object.freeze(['~/.atelier', '~/.config/atelier']) });
+
+/* A sign that joins commands, hides a word, redirects, expands or names a place inside a word, at which a line is cut into the words the refused scan reads. */
+const CUT_AT = /[\s|;&<>()`$={}[\],:]+/;
+/* The characters of a plain word: letters and digits of any script and `- _ . / : , = + @ % ~`. */
+const PLAIN = /^[\p{L}\p{N}\p{M}_./:,=+@%~-]+$/u;
+/* A program's name, plain: ASCII letters and digits first, then those and `. _ + -`. */
+const PROGRAM = /^[a-z0-9][a-z0-9._+-]*$/i;
+const hasOwn = (table, key) => typeof key === 'string' && Object.hasOwn(table, key);
+/* A system's own entry of a table by system, or undefined for a system it has none for, never another's. */
+const tableOf = (table, system) => (hasOwn(table, system) ? table[system] : undefined);
+
+/* A path's names from the root, the home folder's names first for a path from it (`~` where the home folder is not known); null for no path. */
+function wholeOf(path, home) {
+  const form = folderPath(path);
+  if (form === null) return null;
+  const homeForm = home === undefined ? null : folderPath(home);
+  const homeNames = homeForm !== null && homeForm.startsWith('/') ? ['/', ...homeForm.split('/').filter(Boolean)] : ['~'];
+  if (form.startsWith('/')) return ['/', ...form.split('/').filter(Boolean)];
+  if (/^[A-Za-z]:\//.test(form)) return form.split('/').filter(Boolean);
+  return form === '~' ? homeNames : [...homeNames, ...form.split('/')];
+}
+/* A word's names from the root as a shell would walk them before any link: from the root, from the home folder, or from
+ * the working folder (null where there is none), each `..` a step up, never above its start. */
+function walked(word, cwd, home) {
+  const parts = word.split('/'), from = word.startsWith('/') ? ['/'] : parts[0] === '~' ? [...home] : cwd ? [...cwd] : null;
+  if (from === null) return null;
+  for (const part of word.startsWith('/') || parts[0] === '~' ? parts.slice(1) : parts)
+    if (part === '..') { if (from.length > 1) from.pop(); }
+    else if (part !== '' && part !== '.') from.push(part);
+  return from;
+}
+/* Names from the root as a path in folderPath's form: from the root, or from the home folder where they start at `~`. */
+const pathOf = (names) => (names[0] === '/' ? `/${names.slice(1).join('/')}` : names[0] === '~' ? (names.length > 1 ? names.slice(1).join('/') : '~') : names.join('/'));
+/* A program's name and, where it ends in a version (`python3.11`, `pip3.12`), its name without it. */
+const namesOfProgram = (name) => { const bare = name.replace(/[\d.]+$/, ''); return bare && bare !== name ? [name, bare] : [name]; };
+/* Whether names are a place's or inside it, case as written or folded. */
+const within = (names, place, fold) =>
+  names.length >= place.length && place.every((p, i) => (fold ? p.toLowerCase() === names[i].toLowerCase() : p === names[i]));
+
+/**
+ * How a command is classed on her machine, before anything runs, as the contract's runClass: refused ({ refused, word? }),
+ * always asked ({ asks }) or a plain kind ({ kind }). `at` = { system, home?, given, folder, own?, most }.
+ */
+export function runClass(command, at) {
+  const refused = tableOf(REFUSED, at.system), asks = tableOf(ALWAYS_ASKS, at.system), byWord = tableOf(ASKED_BY_WORD, at.system), ownPlaces = tableOf(RUN_OWN_PLACES, at.system);
+  if (!refused || !asks || !byWord || !ownPlaces) return { refused: 'system' };
+  const system = at.system, home = at.home;
+  if (typeof command !== 'string' || !command.trim()) return { refused: 'empty' };
+  if (command.length > at.most) return { refused: 'size' };
+  if (UNSEEN.test(command)) return { refused: 'unseen' };
+  const given = at.given.map((g) => wholeOf(g, home)).filter((g) => g !== null);
+  const cwd = at.folder === null ? null : folderPath(at.folder), cwdNames = cwd === null ? null : wholeOf(cwd, home);
+  if (at.folder !== null && (cwd === null || cwdNames === null || neverAllowed(cwd, system, home) || !given.some((g) => within(cwdNames, g, false)))) return { refused: 'folder' };
+
+  const words = command.replace(/['"\\]/g, '').split(CUT_AT).filter(Boolean);
+  for (const word of words)
+    for (const name of namesOfProgram((word.split('/').at(-1) ?? '').toLowerCase())) {
+      const group = REFUSED_GROUPS.find((g) => refused[g].includes(name));
+      if (group) return { refused: group, word: name };
+    }
+  const homeNames = wholeOf('~', home) ?? ['~'];
+  const own = [...ownPlaces, ...at.own ?? []].map((p) => wholeOf(p, home)).filter((p) => p !== null);
+  for (const word of words) {
+    const names = walked(word, cwdNames, homeNames);
+    if (names && own.some((o) => within(names, o, true))) return { refused: 'own' };
+    if (word.split('/').some((n) => n.startsWith('.') && n !== '.' && n !== '..')) return { refused: 'hidden' };
+    const never = names === null ? null : neverAllowed(pathOf(names), system, home);
+    if (never) return { refused: never };
+  }
+
+  const line = command.trim().split(/ +/);
+  if (!line.every((w) => PLAIN.test(w))) return { asks: 'signs' };
+  const [first, ...rest] = line;
+  if (first.includes('=')) return { asks: 'env' };
+  if (first.includes('/') || !PROGRAM.test(first)) return { asks: 'path' };
+  const program = first.toLowerCase(), named = namesOfProgram(program);
+  for (const [why, list] of Object.entries(asks)) if (named.some((n) => list.includes(n))) return { asks: why };
+  const ruled = named.find((n) => hasOwn(byWord, n));
+  if (ruled !== undefined) {
+    const rule = byWord[ruled];
+    for (const [why, list] of Object.entries(rule.words ?? {})) if (rest.some((w) => list.includes(w))) return { asks: why };
+    if (rule.reads && rule.otherwise && !rule.reads.includes(rest[0])) return { asks: rule.otherwise };
+  }
+  const isGiven = (word) => {
+    const flag = word.startsWith('-'), value = flag ? (word.includes('=') ? word.slice(word.indexOf('=') + 1) : /[/~]/.test(word) ? null : '') : word;
+    if (value === null) return false;
+    if (value.startsWith('~') && value !== '~' && !value.startsWith('~/')) return false;
+    if (!value.includes('/') && value !== '..' && !value.startsWith('~')) return true;
+    const absolute = value.startsWith('/') || value.startsWith('~');
+    if (!absolute && cwd === null) return false;
+    const names = wholeOf(absolute ? value : `${cwd}/${value}`, home);
+    return names !== null && given.some((g) => within(names, g, false));
+  };
+  if (!rest.every(isGiven)) return { asks: 'notGiven' };
+  return { kind: rest.length ? `${program} ${rest[0]}` : program };
+}
+
+/* The sentence the agent is told where a command is refused before any ask, which it passes on to her; for a refused program, its name. */
+export const RUN_REFUSED_SAYS = Object.freeze({
+  system: () => 'commands are not offered on this system yet',
+  empty: () => 'a command is one line of words, and none was given',
+  size: () => 'the command is longer than her machine takes: ask for a shorter one',
+  unseen: () => 'the command holds a character a screen hides or reorders, so she could not read it as it would run',
+  folder: () => 'a command runs in a folder she gave on that computer, or in none',
+  admin: (word) => `${word} is never run there: it acts as the computer's administrator`,
+  passwords: (word) => `${word} is never run there: it reaches her passwords and keys`,
+  startup: (word) => `${word} is never run there: it changes what starts by itself on her computer`,
+  settings: (word) => `${word} is never run there: it changes her computer's protection, power or system settings`,
+  scripting: (word) => `${word} is never run there: it acts in her apps, her screen or her clipboard, which commands do not reach`,
+  wide: () => 'the command names a place too wide to reach: name the one folder inside it that you need',
+  apps: () => 'the command names where apps keep sign-ins, browsers, mail, messages and passwords, which no command reaches',
+  hidden: () => 'the command names a hidden place, a name beginning with a dot, where keys and sign-ins are kept, which no command reaches',
+  own: () => "the command names the atelier program's own files, which no command reaches",
+});
+/* The sentence of a refused command. */
+export const runRefusedSaid = (c) => RUN_REFUSED_SAYS[c.refused](c.word ?? '');
+/* What her request card and the agent say of a command always asked, after the command itself. */
+export const RUN_ASKS_SAID = Object.freeze({
+  deletes: 'deletes, overwrites or changes files: always asked',
+  sends: 'sends to the internet: always asked',
+  installs: 'installs software: always asked',
+  script: 'runs a script, a shell or an interpreter: always asked',
+  claude: 'starts Claude: always asked',
+  runsAnother: 'runs another program: always asked',
+  changes: 'may change your files, your settings or what runs: always asked',
+  notGiven: 'names a place you did not give: always asked',
+  signs: 'joins commands or hides words in signs: always asked',
+  env: 'sets what the program runs with: always asked',
+  path: 'runs a program by its path or by a name in other letters: always asked',
+});
+/* What is said of a run beside a refusal before any ask, each one sentence: to the agent, which passes it on to her, and,
+ * for a press the machine does not obey, in her computer's log. */
+export const RUN_SAYS = Object.freeze({
+  off: 'commands are off on that computer: she switches them on there, where atelier connect runs, by typing its name; tell her so, with no link',
+  onlyPrimary: 'only the main agent of her own chat runs commands on her computer',
+  noWarrant: 'a command is asked only on a message of hers in her own chat sent a short time ago: ask her first',
+  busy: 'another act is running on that computer: wait until it ends, then ask',
+  tooMany: 'too many commands were asked in the last hour: no more until an hour has passed since the first of them',
+  asked: 'a request waits on that computer or on her Profile page, under Connected devices: tell her so, with no link',
+  unanswered: 'no answer came in time, so it did not run: ask again only if she asks again',
+  declined: 'she chose not to run it',
+  stopped: 'it was stopped before it ended',
+  timeout: 'it ran out of its time and was ended',
+  cut: 'what it printed was longer than an answer holds, and the rest was cut',
+  alwaysAsks: 'that command is always asked, so it is allowed once or not at all, never as a kind',
+  noWall: 'this computer cannot yet keep an allowance safe from a command, so each command is asked and answered on her Profile page',
+  raise: 'her page only lowers how much runs without asking: she raises it on that computer',
+  otherCommand: 'that press names another command than the one this machine showed',
+  notWaiting: 'that request is not waiting on this machine',
+});
+
+const sha256Hex = (text) => crypto.createHash('sha256').update(text, 'utf8').digest('hex');
+/* The digest of a run ask her press names: sha256 of `machine-run`, the ask's id, its working folder in its one form or
+ * nothing for the machine's own, and the command, a line break between each; null for a folder that names none. */
+export const runDigest = (ask, folder, command) => {
+  const at = folder === null ? '' : folderPath(folder);
+  return at === null ? null : sha256Hex(`machine-run\n${ask}\n${at}\n${command}`);
+};
+
+/* How a command ended: it exited by itself, it was stopped, or it ran out of its time. */
+export const RUN_ENDS = Object.freeze(['exit', 'stopped', 'timeout']);

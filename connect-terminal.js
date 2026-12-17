@@ -11,8 +11,13 @@
  * Yes sets it up as `atelier connect stay on` does, and the system starts the background at once; it finds this run
  * holding the line and takes it over once this window is closed, so nothing changes under her eyes.
  *
+ * Commands are a row of their own (RUN): switched on only here, by her typing this computer's name, never by a flag, a
+ * variable or a file; once on, her level is chosen here, above Ask every time only where the wall holds, and Turn off
+ * is here too.
+ *
  * While the line is held: her agent's request for a folder asked here (terminalAsker), the asker connect-line.js asks
- * one at a time, Don't allow first; what she picks goes up as her press, the very op the portal's buttons send.
+ * one at a time, Don't allow first; what she picks goes up as her press, the very op the portal's buttons send. A
+ * request to run a command is asked the same way, the command whole or not asked here, Don't run first.
  */
 import { outsideLine, wholeLine } from './terminal-select.js';
 import { SAID_NAME_CHARS, SAID_WHY_CHARS, SAID_PATH_CHARS } from './limits.js';
@@ -58,6 +63,30 @@ export const TERMINAL_SAYS = Object.freeze({
   stayYes: 'This computer now stays connected, also without this window.',
   chatsNotOpened: (said) => `Your Claude chats were not opened: ${said}. You can open them on your Profile page.`,
   notGiven: (folder) => `${folder} was not given: this computer's line is signed in as another person.`,
+  runs: 'Let your agent run commands on this computer?',
+  runsWhat: Object.freeze([
+    'Once you let your agent run commands on your computer, it can do on that computer most of what you can do in a terminal. We hold it back three ways. It asks you first for anything that deletes, sends, installs or runs a script. It is refused your passwords, keys and logged-in sessions, where your computer lets us enforce that. You can see and stop everything it did.',
+    'What we cannot promise. A message, web page or file your agent reads can try to talk it into something. If you say yes to a command you did not read, or set it to run everything without asking, that command runs as you. Whatever a command shows your agent can leave your computer. Your approval is only as safe as your phone, your Signal account and our servers.',
+    'Read each request before you answer it. Keep "Allow everything" for moments you are watching.',
+  ]),
+  runsChoices: Object.freeze(['No', 'Yes']),
+  runsType: (name) => `To switch it on, type this computer's name: ${name}`,
+  runsOtherWord: (name) => `That is not ${name}: commands stay off.`,
+  runsOn: 'Your agent can run commands here as you. Each one is asked unless you allowed it.',
+  runsOff: 'Commands: off.',
+  runsLevel: (level, until) => `Commands: on · ${level === 'everything' ? `Allow everything until ${localTime(new Date(until).toISOString())}` : level === 'kind' ? 'Always allow kinds you chose' : 'Ask every time'}`,
+  runsNoWall: 'Each command is asked here: this computer cannot yet keep an allowance safe from a command.',
+  runsChange: 'Commands on this computer',
+  runsKeep: 'Keep it as it is',
+  runsLevels: Object.freeze({ ask: 'Ask every time', kind: 'Always allow kinds you chose', everything: 'Allow everything for an hour, while this connection runs' }),
+  runsTurnOff: 'Turn off',
+  runsNotOn: 'Commands were not switched on: this computer\'s line is signed in as another person.',
+  run: (agent) => `${agent} asks to run a command on this computer`,
+  runIn: (folder) => (folder === null ? 'in an empty folder of its own' : `in ${folder}`),
+  runAnswers: Object.freeze(["Don't run", 'Run once']),
+  runKind: (kind) => `Always allow ${kind}`,
+  runWaits: 'Your answer waits on your Profile page, under Connected devices.',
+  runSent: (title, answer) => `${title} · ${answer}: done on this computer, and said to your computer`,
 });
 
 /* Her three answers to a request, in the order they are offered, as an asker answers them: the portal's three buttons. */
@@ -119,6 +148,37 @@ const CHATS = {
   },
 };
 
+/* Commands: off until she types this computer's name here; once on, her level (above Ask every time only where the wall
+ * holds) or Turn off. */
+const RUN = {
+  gives: (g) => !!g.run?.on(),
+  lines: (g) => (!g.run ? [] : g.run.on() ? [TERMINAL_SAYS.runsLevel(g.run.level(), g.run.until()), TERMINAL_SAYS.runsOn, ...(g.run.here() ? [] : [TERMINAL_SAYS.runsNoWall])] : [TERMINAL_SAYS.runsOff]),
+  async ask(ui, g, signal) {
+    if (!g.run) return false;
+    if (!g.run.on()) {
+      const yes = await ui.one({ title: TERMINAL_SAYS.runs, lines: TERMINAL_SAYS.runsWhat, choices: TERMINAL_SAYS.runsChoices }, signal);
+      if (yes === null) return null;
+      if (yes !== 1) return false;
+      const typed = await ui.line({ title: TERMINAL_SAYS.runsType(g.run.name) }, signal);
+      if (typed === null) return null;
+      if (typed.toLowerCase() !== g.run.name.toLowerCase()) { ui.note(TERMINAL_SAYS.runsOtherWord(g.run.name)); return false; }
+      return { on: true };
+    }
+    const levels = g.run.here() ? Object.keys(TERMINAL_SAYS.runsLevels) : [];
+    const choices = [TERMINAL_SAYS.runsKeep, ...levels.map((l) => TERMINAL_SAYS.runsLevels[l]), TERMINAL_SAYS.runsTurnOff];
+    const pick = await ui.one({ title: TERMINAL_SAYS.runsChange, lines: g.run.here() ? [] : [TERMINAL_SAYS.runsNoWall], choices }, signal);
+    if (pick === null) return null;
+    return pick === 0 ? false : pick === choices.length - 1 ? { off: true } : { level: levels[pick - 1] };
+  },
+  apply(g, choice) {
+    if (!choice) return [];
+    if (choice.on) return g.run.switchOn() ? [] : [TERMINAL_SAYS.runsNotOn];
+    if (choice.off) { g.run.off(); return []; }
+    g.run.setLevel(choice.level);
+    return [];
+  },
+};
+
 const STAY = {
   gives: (g) => g.stay?.on === true,
   lines: (g) => (!g.stay?.on ? [] : [g.stay.well ? TERMINAL_SAYS.stays : TERMINAL_SAYS.stayMend]),
@@ -141,7 +201,7 @@ const STAY = {
  * which answers the lines it has to say; `after(choice)`, where a row has it, what its choice means for the rows asked
  * after it, read in their `at`; `none`, where a row has it, the line the closing summary says when it gives nothing. One
  * more kind is one more row; the setup that reads them does not change. */
-export const GIVEN_ROWS = Object.freeze([FOLDERS, CHATS, STAY]);
+export const GIVEN_ROWS = Object.freeze([FOLDERS, CHATS, RUN, STAY]);
 
 /**
  * The setup at the terminal, as holdLine's `give(g, signal)`: `g` is what the run gives with, { folders() the folders
@@ -192,6 +252,24 @@ const terminalQuestion = (ui, sealed) => ({
       choices: TERMINAL_SAYS.answers, help: TERMINAL_SAYS.alsoThere, said: (i) => (sealed ? TERMINAL_SAYS.sealedSent : TERMINAL_SAYS.sent)(title, TERMINAL_SAYS.answers[i]) }, signal);
     return pick === null ? null : ASKER_ANSWERS[pick];
   },
+  /* Her agent's request to run a command: the command whole on its own, where it runs, the agent's line why as its words,
+   * why it is always asked, the files closed to it and the folders not given to it; Don't run first. Where this
+   * computer's own word does not count, it is shown and left to her Profile page, nothing asked. → 'no', 'once', 'kind'
+   * or null. */
+  async run(ask, signal) {
+    const agent = outsideLine(ask.agent, SAID_NAME_CHARS) || '?', why = outsideLine(ask.why, SAID_WHY_CHARS), title = TERMINAL_SAYS.run(agent);
+    const folder = ask.folder === null ? null : wholeLine(ask.folder, SAID_PATH_CHARS);
+    if (ask.folder !== null && !folder) return null;
+    const lines = [TERMINAL_SAYS.runIn(folder), ...(ask.asksSaid ? [ask.asksSaid] : []), ...ask.notes];
+    if (!ask.here) {
+      for (const l of [title, ask.command, ...(why ? [why] : []), ...lines, TERMINAL_SAYS.runWaits]) ui.note(l);
+      return null;
+    }
+    const choices = [...TERMINAL_SAYS.runAnswers, ...(ask.kind ? [TERMINAL_SAYS.runKind(ask.kind)] : [])], answers = ['no', 'once', 'kind'];
+    const pick = await ui.one({ title, quoted: [ask.command, ...(why ? [why] : [])], after: lines, whole: true, wholeQuoted: true, pending: true,
+      choices, help: TERMINAL_SAYS.alsoThere, said: (i) => TERMINAL_SAYS.runSent(title, choices[i]) }, signal);
+    return pick === null ? null : answers[pick];
+  },
 });
 
 /* Her agent's request asked at the terminal, as connect-line.js's asker: the folder and the agent's line why, drawn
@@ -227,5 +305,6 @@ export const terminalAsker = (ui, { dialog = null, sealed = false } = {}) => {
         });
       } finally { signal?.removeEventListener('abort', stop); }
     },
+    run: here.run,
   };
 };

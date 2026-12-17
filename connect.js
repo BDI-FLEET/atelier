@@ -12,6 +12,9 @@
  *   atelier connect off [--host <url>]              end the line a running atelier connect holds
  *   atelier connect forget <folder> [--host <url>]  a folder allowed is allowed no more
  *   atelier connect chats off [--host <url>]        your Claude chats here closed to your agent at once
+ *   atelier connect run off [--host <url>]          commands here switched off at once: a command running ended, a
+ *                                                   request dropped; they are switched on only at a terminal as
+ *                                                   atelier connect starts, by typing this computer's name
  *   atelier connect stay on|off|status [--host <url>]  this computer connected without a window, each time you log in
  *   atelier connect background [--host <url>]       the run the system starts for that, its lines in its own log
  *   atelier connect key [again] [--host <url>]      this computer's own key for the host, its fingerprint; again: a new one,
@@ -52,7 +55,9 @@ import { terminalUi, outsideLine } from './terminal-select.js';
 import { claudeRoot, CHATS_SYSTEMS } from './connect-chats.js';
 import { onDisk, ownForm } from './connect-folders.js';
 import { atTerminal } from './value-in.js';
-import { readState, changeEntry, changeAs, isOwn, allowedNow, allowedOut, chatsAt, chatsClosed, chatsOpened, lately, logLine, liveAt, machineAt, OTHER_PERSON } from './connect-state.js';
+import { readState, changeEntry, changeAs, isOwn, allowedNow, allowedOut, chatsAt, chatsClosed, chatsOpened, lately, logLine, liveAt, machineAt, runAt, runSwitchedOff, OTHER_PERSON } from './connect-state.js';
+import { runGiving, ownPlaces, RUN_SYSTEMS, RUN_OFF_SAYS } from './connect-run.js';
+import { wallStarts } from './connect-runner.js';
 import { backgroundRun, windowRun } from './connect-window.js';
 import { folderPath, notAFolder } from './machine.js';
 import { MACHINE_STATUS_LINES, MACHINE_OFF_WAIT_MS, MACHINE_WATCH_MS, MACHINE_RETRY_FIRST_MS, MACHINE_RETRY_MAX_MS, SAID_LINE_CHARS, SAID_NAME_CHARS, SAID_PATH_CHARS } from './limits.js';
@@ -60,12 +65,13 @@ import { MACHINE_STATUS_LINES, MACHINE_OFF_WAIT_MS, MACHINE_WATCH_MS, MACHINE_RE
 /* The program the system starts to keep this computer connected: this package's own launcher. */
 const LAUNCHER = fileURLToPath(new URL('./cli.js', import.meta.url));
 
-const SUBS = ['again', 'status', 'off', 'forget', 'chats', 'stay', 'background', 'key', 'logout'];
+const SUBS = ['again', 'status', 'off', 'forget', 'chats', 'run', 'stay', 'background', 'key', 'logout'];
 const STAY_WORDS = ['on', 'off', 'status'];
 const KEY_WORDS = ['again'];
 const SPEC = {
-  usage: 'atelier connect [again] [--host <url>]\n       atelier connect status | off | logout [--host <url>]\n       atelier connect forget <folder> [--host <url>]\n       atelier connect chats off [--host <url>]\n       atelier connect stay on | off | status [--host <url>]\n       atelier connect key [again] [--host <url>]',
+  usage: 'atelier connect [again] [--host <url>]\n       atelier connect status | off | logout [--host <url>]\n       atelier connect forget <folder> [--host <url>]\n       atelier connect chats off [--host <url>]\n       atelier connect run off [--host <url>]\n       atelier connect stay on | off | status [--host <url>]\n       atelier connect key [again] [--host <url>]',
   words: [['<folder>', 'as it is shown, from your home folder: Documents/invoices'], ['off', 'chats: your Claude chats here closed to your agent; your switch on your Profile page opens them, or your answer as atelier connect starts at a terminal'],
+    ['run off', 'commands here switched off at once; you switch them on only at a terminal as atelier connect starts, by typing this computer\'s name'],
     ['on | off | status', 'stay: this computer connected without a window each time you log in, no longer, or whether it is'],
     ['again', 'key: a new key for this computer, made once you typed the host\'s name at a terminal; your computer then asks you to approve this computer again'],
     ['logout', 'this computer\'s own sign-in signed out and its line closed; atelier login\'s sign-in is untouched']],
@@ -74,7 +80,7 @@ const SPEC = {
 const fail = failer('connect');
 const argv = process.argv.slice(2);
 const sub = SUBS.includes(argv[0]) ? argv.shift() : null;
-const { opts, words } = readArgs(argv, { ...SPEC, sub, most: ['forget', 'chats', 'stay', 'key'].includes(sub) ? 1 : 0 }, fail);
+const { opts, words } = readArgs(argv, { ...SPEC, sub, most: ['forget', 'chats', 'run', 'stay', 'key'].includes(sub) ? 1 : 0 }, fail);
 if (inSandbox()) fail(NO_LOGIN_IN_SANDBOX, 1);
 const host = hostOf(opts.host, fail);
 if (sub === 'again' && !atTerminal(process.stdin, process.stdout)) fail(LINE_SAYS.keyAtTerminal, 1);
@@ -161,6 +167,15 @@ if (sub === 'chats') {
   process.exit(0);
 }
 
+if (sub === 'run') {
+  if (words[0] !== 'off') fail(`run takes off: commands are switched on only at a terminal as atelier connect starts, by typing this computer's name\n\n${helpOf(SPEC)}`);
+  const at = new Date().toISOString(), person = personHere();
+  const was = changeAs(host, person, { gives: false }, (e) => runSwitchedOff(e, person, at));
+  if (was) logLine(host, 'run-off', null, at);
+  console.log(`\n  ${was ? RUN_OFF_SAYS.off : RUN_OFF_SAYS.notOn}\n`);
+  process.exit(0);
+}
+
 if (sub === 'stay') {
   if (!STAY_WORDS.includes(words[0])) fail(`stay takes on, off or status\n\n${helpOf(SPEC)}`);
   if (words[0] === 'on' && !lineSigninAt(host)) sessionAt(host, fail);
@@ -181,6 +196,8 @@ if (sub === 'status') {
   const chats = chatsAt(host, e.person);
   lines.push(chats.on ? `Your Claude chats: open, since ${localTime(chats.at)}. atelier connect chats off closes them.`
     : 'Your Claude chats: closed. You open them on your Profile page, under Connected devices, or as atelier connect starts at a terminal.');
+  const run = runAt(host, e.person);
+  lines.push(run.on ? 'Commands: on. atelier connect run off switches them off.' : 'Commands: off. You switch them on at a terminal as atelier connect starts.');
   const stays = await stayState(stayOf());
   lines.push(stays.said ?? stays.why);
   const done = lately(host, MACHINE_STATUS_LINES);
@@ -206,7 +223,10 @@ if (sub === 'off') {
 }
 
 for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => ac.abort());
-const line = { host, name: machineName().replace(/\.local$/, ''), system: process.platform, home, say, signal: ac.signal, chats: { root: claudeRoot(process.env, home), env: process.env } };
+/* The wall around a command on this machine, asked as it connects (connect-runner.js wallStarts). */
+const wallHere = () => wallStarts({ system: process.platform, home, own: ownPlaces(credentialsDir()) });
+const line = { host, name: machineName().replace(/\.local$/, ''), system: process.platform, home, say, signal: ac.signal, chats: { root: claudeRoot(process.env, home), env: process.env },
+  run: { starts: wallHere } };
 
 /* Which road this run takes: the door's where this computer holds its own sign-in, never another; else as the host's
  * door answers (roadAt), asked again after each wait while nothing answers, said once. → 'door', 'portal', or null once
@@ -308,7 +328,9 @@ function chatsOpenedHere() {
 async function heldSetup() {
   const chats = CHATS_SYSTEMS.includes(process.platform)
     ? { on: () => chatsAt(host, person).on, since: () => chatsAt(host, person).at, open: chatsOpenedHere } : null;
-  return setupAt(ui, { cwd: process.cwd(), stay, system: process.platform })(givingAt({ host, person, ctx: here, chats }), ac.signal);
+  const run = way === 'door' && RUN_SYSTEMS.includes(process.platform) ? runGiving({ host, person, name: line.name, wall: await wallHere(),
+    token: () => readState()[host]?.running?.token ?? null, did: (what) => logLine(host, what, null, new Date().toISOString()) }) : null;
+  return setupAt(ui, { cwd: process.cwd(), stay, system: process.platform })(givingAt({ host, person, ctx: here, chats, run }), ac.signal);
 }
 
 const stay = ui ? await stayHere() : null;

@@ -348,3 +348,36 @@ export const STAY_LOOK_MS = 200;
 
 /* How long a call to the system's own tool that sets up or reads a machine that stays connected may take. */
 export const STAY_SYSTEM_MS = 30_000;
+
+/* How long a run ask waits on a connected machine for her answer before it is dropped, when its computer never said it was over: past its computer's own wait. */
+export const RUN_ASK_WAIT_MS = 10 * 60_000;
+
+/* The longest one command runs on a connected machine, whatever her computer asks for, before its process group is ended: her computer asks for less. */
+export const RUN_COMMAND_MS = 5 * 60_000;
+
+/* How long a command's process group, sent SIGTERM at its end, has before it is sent SIGKILL. */
+export const RUN_STOP_GRACE_MS = 5000;
+
+/* The most characters of what a command printed that leave the machine, secrets hidden first, then cut, whatever her computer asks for: her computer asks for fewer. */
+export const RUN_OUTPUT_CHARS = 16_000;
+
+/* The most bytes of what a command prints that are read before its secrets are hidden and it is cut: past them the rest is drained unread, so a command that prints without end holds no more of the machine's memory. */
+export const RUN_OUTPUT_BYTES = 1024 * 1024;
+
+/* The longest command line a connected machine takes, whatever her computer asks for: her card shows the whole line, so it stays readable. */
+export const RUN_COMMAND_CHARS = 1000;
+
+/* The longest allow everything lasts on a connected machine once she sets it at its terminal, whatever her computer asks for. */
+export const RUN_EVERYTHING_MS = 60 * 60_000;
+
+/* The most entries of one given folder looked at for files with another name on the disk before each command, one lstat each: a folder holding more is not given to commands, since a file in it that the wall would read by a second name could not be found in time. */
+export const RUN_WALK_ENTRIES = 20_000;
+
+/* The most files with another name one command's wall denies one by one, each a line of the profile its argument carries: a folder holding more is not given to that command. */
+export const RUN_CLOSED_FILES = 500;
+
+/* How long the wall's start check, one run of /usr/bin/true under the profile as built, may take before the wall is said not to start. */
+export const WALL_START_MS = 10_000;
+
+/* The random bytes of the key a connected machine seals her commands' switch, level and kinds with, so an edit of its file never turns them on or raises them. */
+export const RUN_SEAL_KEY_BYTES = 32;
