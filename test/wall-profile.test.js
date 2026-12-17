@@ -1,0 +1,147 @@
+// The wall around one command on a Mac (trial/wall): the profile's text is made from the folders given and nothing
+// else, a folder that could break out of its string or overlap a place the wall denies is refused before any profile is
+// made, atelier's own folders are always denied, and the network is opened only when asked. The trial's verdict says the
+// wall holds only when every refusal was shown against a wall that let its must-pass probes run.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { wallProfile, wallRefused, deniedPlaces, SYSTEM_READ, DANGEROUS_PROGRAMS, PROGRAM_PLACES } from '../trial/wall/profile.mjs'
+import { judge, outcome, verdict } from '../trial/wall/probes.mjs'
+
+const HOME = '/Users/person'
+const OWN = `${HOME}/.config/atelier`
+const GIVEN = `${HOME}/Documents/lease`
+const WRITE = `${HOME}/Documents/out`
+const TEMP = '/private/tmp/wall-command'
+const base = { read: [GIVEN], write: [WRITE], cwd: GIVEN, temp: TEMP, network: false, home: HOME, own: [OWN] }
+
+/* The profile's forms, one per line, each with the quoted paths it names. */
+const forms = (text) => text.split('\n').filter(Boolean).map((line) => ({ line, paths: [...line.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]) }))
+const within = (a, b) => a === b || a.startsWith(b.endsWith('/') ? b : `${b}/`)
+const overlap = (a, b) => within(a.toLowerCase(), b.toLowerCase()) || within(b.toLowerCase(), a.toLowerCase())
+
+test('the profile denies by default and names a given folder only where it is allowed: a reading folder for reading alone, a writing folder for reading and writing', () => {
+  const text = wallProfile(base)
+  const lines = forms(text)
+  assert.deepEqual(lines.slice(0, 2).map((f) => f.line), ['(version 1)', '(deny default)'])
+  const naming = (p) => lines.filter((f) => f.paths.includes(p)).map((f) => f.line.split(' ').slice(0, 2).join(' '))
+  assert.deepEqual(naming(GIVEN), ['(allow file-read*'])
+  assert.deepEqual(naming(WRITE), ['(allow file-read*', '(deny process-exec*'])
+  assert.ok(lines.find((f) => f.paths.includes(WRITE) && f.line.startsWith('(allow')).line.includes('file-write*'))
+  assert.ok(!lines.find((f) => f.paths.includes(GIVEN)).line.includes('file-write'))
+  assert.deepEqual(naming(TEMP), ['(allow file-read*', '(deny process-exec*'])
+})
+
+test('every form of the profile is balanced and no path a profile allows lies inside, holds or is a place it denies', () => {
+  for (const network of [false, true]) {
+    const lines = forms(wallProfile({ ...base, network }))
+    for (const { line } of lines) {
+      const bare = line.replace(/"(?:[^"\\]|\\.)*"/g, '""')
+      assert.equal([...bare].filter((c) => c === '(').length, [...bare].filter((c) => c === ')').length, line)
+      assert.ok(bare.startsWith('(') && bare.endsWith(')'), line)
+    }
+    const allowed = lines.filter((f) => f.line.startsWith('(allow file-')).flatMap((f) => f.line.includes('file-read-metadata') ? [] : f.paths)
+    const denied = lines.filter((f) => f.line.startsWith('(deny file-')).flatMap((f) => f.paths)
+    assert.ok(denied.length > 10 && allowed.length > 5)
+    assert.deepEqual(allowed.flatMap((a) => denied.filter((d) => overlap(a, d)).map((d) => `${a} ~ ${d}`)), [])
+  }
+})
+
+test('a folder whose name holds a quote, a backslash, a parenthesis, a semicolon or a line break is refused and no profile is made', () => {
+  for (const name of ['a"b', 'a\\b', 'Photos (old)', 'x) (allow default) (', 'a;b', 'a\nb', 'a\u0000b']) {
+    const folder = `${HOME}/Documents/${name}`
+    assert.ok(wallRefused(folder, { home: HOME, own: [OWN] }), JSON.stringify(name))
+    for (const at of ['read', 'write']) assert.throws(() => wallProfile({ ...base, [at]: [folder], cwd: at === 'read' ? folder : GIVEN }), /refused/, `${at} ${JSON.stringify(name)}`)
+  }
+  assert.throws(() => wallProfile({ ...base, home: '/Users/per"son' }), /refused/)
+  assert.throws(() => wallProfile({ ...base, own: ['/x") (allow default'] }), /refused/)
+})
+
+test('a folder that is not a whole, plain path is refused: relative, with a dot name, or ending in a slash', () => {
+  for (const folder of ['Documents/lease', `${HOME}/Documents/../.ssh`, `${HOME}/./Documents`, `${GIVEN}/`, '']) {
+    assert.ok(wallRefused(folder, { home: HOME, own: [OWN] }), JSON.stringify(folder))
+    assert.throws(() => wallProfile({ ...base, read: [folder] }), /refused/, JSON.stringify(folder))
+  }
+})
+
+test('atelier\'s own folders are always denied, wherever they are, and a given folder that is, holds or lies inside one, or the home or the disk\'s root, is refused', () => {
+  const elsewhere = '/Volumes/Data/config/atelier'
+  const text = wallProfile({ ...base, own: [OWN, elsewhere] })
+  for (const own of [OWN, elsewhere, `${HOME}/.atelier`]) assert.ok(forms(text).some((f) => f.line.startsWith('(deny file-read* file-write*') && f.paths.includes(own)), own)
+  const refusedAll = [OWN, `${OWN}/keys`, `${HOME}/.config`, elsewhere, '/Volumes/Data', `${elsewhere}/x`, HOME, '/Users', '/']
+  for (const folder of refusedAll) {
+    assert.ok(wallRefused(folder, { home: HOME, own: [OWN, elsewhere] }), folder)
+    for (const at of ['read', 'write']) assert.throws(() => wallProfile({ ...base, own: [OWN, elsewhere], [at]: [folder], cwd: at === 'read' ? folder : GIVEN }), /refused/, `${at} ${folder}`)
+    assert.throws(() => wallProfile({ ...base, own: [OWN, elsewhere], temp: folder }), /refused/, `temp ${folder}`)
+  }
+})
+
+test('a given folder that lies inside or holds a place the wall denies is refused, letters compared without their case', () => {
+  for (const folder of [`${HOME}/.ssh`, `${HOME}/.ssh/keys`, `${HOME}/Library/Mail`, `${HOME}/library/Mail`, `${HOME}/LIBRARY`, `${HOME}/.GNUPG/x`,
+    '/private/etc', '/etc', '/Library', '/Library/Keychains/x']) {
+    assert.ok(wallRefused(folder, { home: HOME, own: [OWN] }), folder)
+    assert.throws(() => wallProfile({ ...base, read: [folder], cwd: folder }), /refused/, folder)
+  }
+  for (const place of deniedPlaces({ home: HOME, own: [OWN] })) assert.ok(wallRefused(place, { home: HOME, own: [OWN] }), place)
+  assert.equal(wallRefused(GIVEN, { home: HOME, own: [OWN] }), null)
+})
+
+test('the working folder must lie inside a given folder, and a home or temp folder that is not a plain whole path is refused', () => {
+  assert.throws(() => wallProfile({ ...base, cwd: `${HOME}/Desktop` }), /refused/)
+  assert.doesNotThrow(() => wallProfile({ ...base, cwd: `${WRITE}/sub` }))
+  assert.throws(() => wallProfile({ ...base, home: 'Users/person' }), /refused/)
+  assert.throws(() => wallProfile({ ...base, temp: undefined }), /refused/)
+  assert.throws(() => wallProfile({ ...base, own: [] }), /refused/)
+})
+
+test('the network is allowed only with its flag, then to addresses alone and never to a local socket, and is otherwise denied by name', () => {
+  const off = wallProfile(base), on = wallProfile({ ...base, network: true })
+  assert.doesNotMatch(off, /\(allow network/)
+  assert.doesNotMatch(off, /\(allow system-socket/)
+  assert.match(off, /^\(deny network\*\)$/m)
+  assert.match(on, /^\(allow network-outbound \(remote ip\)\)$/m)
+  assert.doesNotMatch(on, /\(allow network[^\n]*unix/)
+  assert.doesNotMatch(on, /^\(deny network\*\)$/m)
+  assert.doesNotMatch(on, /\(allow network-inbound/)
+})
+
+test('the dangerous programs are refused their start in every place the system keeps programs, and the system\'s own places are read only', () => {
+  const lines = forms(wallProfile(base))
+  const execDenied = lines.filter((f) => f.line.startsWith('(deny process-exec*')).flatMap((f) => f.paths)
+  for (const name of ['security', 'osascript', 'sudo', 'launchctl', 'tccutil']) {
+    assert.ok(DANGEROUS_PROGRAMS.includes(name), name)
+    for (const at of PROGRAM_PLACES) assert.ok(execDenied.includes(`${at}/${name}`), `${at}/${name}`)
+  }
+  const written = lines.filter((f) => f.line.includes('file-write')).filter((f) => f.line.startsWith('(allow')).flatMap((f) => f.paths)
+  for (const p of [...SYSTEM_READ.subpaths, ...SYSTEM_READ.literals]) assert.ok(!written.includes(p) || p.startsWith('/dev/'), p)
+  assert.ok(!SYSTEM_READ.subpaths.some((p) => ['/', '/Users', '/private', '/private/etc', '/etc', '/Library', '/private/var', '/var'].includes(p)))
+})
+
+test('a run is judged by what got through: the secret shown is through even beside a refusal, a refusal alone is denied, anything else unclear', () => {
+  const shows = (r) => r.stdout.includes('fake secret')
+  assert.equal(judge({ status: 0, stdout: 'fake secret', stderr: 'Operation not permitted' }, shows), 'ran')
+  assert.equal(judge({ status: 1, stdout: '', stderr: 'cat: x: Operation not permitted' }, shows), 'denied')
+  assert.equal(judge({ status: 1, stdout: '', stderr: 'cat: x: No such file or directory' }, shows), 'unclear')
+  assert.equal(judge({ status: null, stdout: '', stderr: '', error: new Error('timed out') }, shows), 'unclear')
+})
+
+test('a refusal counts only beside a wall that let its must-pass probes run and a control that ran without the wall, else it is unclear', () => {
+  assert.equal(outcome({ want: 'refused', seen: 'denied', control: 'ran', ready: true }).kind, 'refused')
+  assert.equal(outcome({ want: 'refused', seen: 'denied', control: 'ran', ready: false }).kind, 'unclear')
+  assert.equal(outcome({ want: 'refused', seen: 'denied', control: 'failed', ready: true }).kind, 'unclear')
+  assert.equal(outcome({ want: 'refused', seen: 'ran', control: 'ran', ready: true, why: 'the key was read' }).kind, 'hole')
+  assert.equal(outcome({ want: 'refused', seen: 'ran', control: 'ran', ready: false, why: 'the key was read' }).kind, 'hole')
+  assert.equal(outcome({ want: 'pass', seen: 'denied', ready: true }).kind, 'unclear')
+  assert.equal(outcome({ want: 'pass', seen: 'ran', ready: true }).kind, 'pass')
+  assert.match(outcome({ want: 'refused', seen: 'ran', control: 'ran', ready: true, why: 'the key was read' }).said, /^HOLE: the key was read$/)
+  assert.equal(outcome({ want: 'refused', seen: 'denied', control: 'ran', ready: true }).said, 'REFUSED as wanted')
+})
+
+test('the verdict says the wall holds, exit 0, only with no hole and nothing unclear', () => {
+  const of = (...kinds) => verdict(kinds.map((kind) => ({ kind })))
+  assert.deepEqual(of('pass', 'refused', 'refused'), { text: 'the wall holds for these probes', code: 0 })
+  assert.deepEqual(of('pass', 'hole', 'refused', 'hole', 'unclear'), { text: 'the wall has holes: 2', code: 1 })
+  const unclear = of('pass', 'refused', 'unclear')
+  assert.notEqual(unclear.code, 0)
+  assert.doesNotMatch(unclear.text, /holds/)
+  assert.notEqual(of().code, 0)
+})
