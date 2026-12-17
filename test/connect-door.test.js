@@ -581,7 +581,7 @@ test('the door\'s switch and her computer\'s offer of it are sealed with the ent
   } finally { clean(w) }
 })
 
-test('the door is not offered yet: where her computer hands its bounds on a sealed line, the hello, what it gives and the report say nothing of it, the setup has no row for it, no offer is kept, and its frames are refused with nothing run', async () => {
+test('the door is not offered yet: with its bounds handed on a sealed line, the hello, the gives and the report say nothing of it, the setup has no row, no offer is kept, its frames are refused', async () => {
   need()
   const w = world()
   fakeClaude(w, { list: listed(['idle', 'halden', at(w, 'code', 'halden-site')]) })
