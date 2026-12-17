@@ -19,6 +19,8 @@ const FILES = JSON.parse(read('package.json')).files
 const shipped = (rel) => ALWAYS_SHIPPED.includes(rel) || FILES.some((entry) => rel === entry || rel.startsWith(entry + '/'))
 // The verbs that ask a host, each by its file: what a copy handed out by a host must carry.
 const HOST_VERBS = ['push', 'clone', 'catalog', 'install', 'login', 'files', 'agent', 'attach']
+// What a person tries on a real machine before anything is built on it: never in the package.
+const TRIALS = 'trial'
 
 test('every file the page imports from client.jsx and frame.jsx, and every file the shell names beside itself, is in package.json files', async () => {
   const loaded = (await Promise.all(SCRIPTS.map(([url, file]) => staticImports(url, path.join(ROOT, file))))).flat().filter((i) => i.file).map((i) => path.relative(ROOT, i.file))
@@ -27,7 +29,7 @@ test('every file the page imports from client.jsx and frame.jsx, and every file 
   assert.deepEqual([...new Set([...loaded, ...named])].filter((f) => !shipped(f)), [])
 })
 
-test('the file npm pack makes holds every file cli.js reaches through its imports and the verbs it names, and the host verbs push, clone, catalog, install, login, files, agent and attach', async () => {
+test('the file npm pack makes holds every file cli.js reaches through its imports and the verbs it names, and the host verbs push, clone, catalog, install, login, files, agent and attach, and no trial', async () => {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-pack-'))
   try {
     const [{ files }] = JSON.parse(execFileSync('npm', ['pack', '--dry-run', '--json', '--ignore-scripts', '--cache', scratch], { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }))
@@ -43,6 +45,7 @@ test('the file npm pack makes holds every file cli.js reaches through its import
     assert.deepEqual(reached.filter((f) => !packed.has(f)), [])
     const usage = /const USAGE = `([^`]*)`/.exec(cli)[1]
     assert.deepEqual(HOST_VERBS.filter((verb) => !packed.has(`${verb}.js`) || !usage.includes(`atelier ${verb} `)), [])
+    assert.deepEqual([...packed].filter((f) => f.startsWith(`${TRIALS}/`)), [], 'a trial is not shipped')
   } finally {
     fs.rmSync(scratch, { recursive: true, force: true })
   }

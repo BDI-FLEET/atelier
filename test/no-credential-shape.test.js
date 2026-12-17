@@ -23,11 +23,12 @@ const IMAGE_SHAPES = [
 const filesUnder = (dir) => fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })
   .flatMap((e) => (e.isDirectory() ? filesUnder(path.join(dir, e.name)) : e.isFile() ? [path.join(dir, e.name)] : []))
 
-test('no file the package ships and no file of its tests holds a literal with the shape of a real credential', () => {
+test('no file the package ships, no file of its tests and no file of its trials holds a literal with the shape of a real credential', () => {
   const shipped = [...JSON.parse(read('package.json')).files, 'package.json', 'README.md']
     .flatMap((entry) => (fs.statSync(path.join(ROOT, entry)).isDirectory() ? filesUnder(entry) : [entry]))
-  const files = [...new Set([...shipped, ...filesUnder('test')])]
+  const files = [...new Set([...shipped, ...filesUnder('test'), ...filesUnder('trial')])]
   assert.ok(files.includes('machine.js') && files.includes(path.join('test', 'machine.test.js')) && files.includes(path.join('docs', 'CLI.md')))
+  assert.ok(files.includes(path.join('trial', 'wall', 'probes.mjs')))
   const found = files.flatMap((f) => {
     const text = fs.readFileSync(path.join(ROOT, f), 'latin1')
     return IMAGE_SHAPES.filter((s) => s.test(text)).map((s) => `${f}: ${s.source.slice(0, 12)}…`)
