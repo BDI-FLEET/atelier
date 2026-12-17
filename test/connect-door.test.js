@@ -18,13 +18,14 @@ import { insideOf } from '../connect-folders.js'
 import { FIXTURE_HOME } from '../connect-home.js'
 import { keepLineSignin } from '../connect-signin.js'
 import { machineKey } from '../connect-key.js'
-import { lineKeyOf, MACHINES_DOOR_PATH } from '../machine-line.js'
-import { changeEntry, allowIn, allowedOut } from '../connect-state.js'
+import { lineKeyOf, MACHINES_DOOR_PATH, NOT_SEALED } from '../machine-line.js'
+import { changeEntry, changeAs, allowIn, allowedOut, readState, sessionsAt, statePath, runSwitchedOn } from '../connect-state.js'
 import { orderOf, within } from './connect-host.js'
-import { PERSON, MACHINE, OURS, OURS_PEM, CHAT, CHAT_BOUNDS, AT, world, keptAt, fixtureEnv } from './connect-world.js'
+import { PERSON, MACHINE, OURS, OURS_PEM, CHAT, CHAT_BOUNDS, AT, world, keptAt, fixtureEnv, line } from './connect-world.js'
 import { fakeKeygen, publicLine } from './fake-ssh-keygen.js'
 import { machinesDoor, fakeSsh, vouchOf, LINE_SESSION } from './machine-door.js'
 import { fakeClaude } from './fake-claude.js'
+import { fakeSpawn } from './fake-spawn.js'
 import { AWS_SAMPLE } from './secret-samples.js'
 
 const door = await import('../connect-door.js').catch(() => ({}))
@@ -158,6 +159,7 @@ test('the running sessions are read by one print-mode run of /list-agents that t
     assert.deepEqual(r.listed.map((s) => [s.name, s.project, s.state]), [['halden', 'code/halden-site', 'idle']])
     assert.equal(r.of, 1)
     const [run] = listRuns(w)
+    assert.ok(l.claude.started.length >= 2 && l.claude.started.every((f) => f === path.join(w.bin, 'claude')), 'its version and its list started by the door\'s spawn, the fake claude alone')
     const mcp = run.args[run.args.indexOf('--mcp-config') + 1]
     assert.deepEqual(run.args, ['-p', '--tools', '', '--disallowedTools', '*', '--strict-mcp-config', '--mcp-config', mcp,
       '--permission-mode', 'dontAsk', '--permission-prompts', 'none', '--max-turns', String(L.DOOR_LIST_MAX_TURNS), '--no-session-persistence', '--output-format', 'json'])
@@ -518,3 +520,63 @@ test('her machine-door word closes the door at once, an order of that verb sayin
   } finally { await next.stop(); clean(w) }
 })
 
+test('on the older road the door is never built: a list, a question or a wait is refused with the contract\'s sentence for a machine connected the older way, and nothing runs', async () => {
+  need()
+  const w = world()
+  fakeClaude(w, { list: listed(['idle', 'halden', at(w, 'code', 'halden-site')]) })
+  const claude = claudeSpawnOf(w)
+  const l = await line(w, { key: OURS_PEM, early: true, held: { doorOffered: true, asker: askerOf('send'), chats: { root: w.root, env: claudeEnv(w), spawn: claude.spawn } } })
+  try {
+    await l.host.open()
+    changeEntry(l.host.url, (e) => { e.sessions = { on: true, at: new Date(AT).toISOString() }; allowIn(e, { folder: 'code', kind: 'always', at: new Date(AT).toISOString() }, w.ctx) })
+    l.host.join()
+    const joined = await l.host.send({ joined: { agent: 'Bayard', pageEntries: 50, folderEntries: 1000, chats: CHAT_BOUNDS, door: BOUNDS } })
+    assert.deepEqual(joined.hello.can, ['chats'], 'never said where the bounds were handed on a bridged joining')
+    for (const frame of [{ running: {} }, { doorAsk: { id: `dq-${'a'.repeat(32)}`, session: 'rs-00000000', question: 'What did we decide?' } }, { doorWait: `dq-${'a'.repeat(32)}` }])
+      assert.equal((await l.host.send(frame)).refused, NOT_SEALED(NAME), Object.keys(frame)[0])
+    assert.equal('door' in (await l.host.send({ given: {} })).gives, false)
+    assert.deepEqual(records(w), [], 'nothing ran')
+    assert.deepEqual(claude.started, [], 'claude was never started')
+  } finally { l.abort(); await l.done; await l.host.close(); clean(w) }
+})
+
+test('the door shares the one act at a time with her commands: a run asked while a door question waits for her press is refused as busy, and a door question while a run ask waits for her is refused as busy', async () => {
+  need()
+  const w = world()
+  fakeClaude(w, { list: listed(['idle', 'halden', at(w, 'code', 'halden-site')]) })
+  const runOn = (url) => changeAs(url, PERSON, { gives: true }, (e) => runSwitchedOn(e, new Date(AT).toISOString()))
+  const run = () => { const f = fakeSpawn(); return { spawn: f.spawn, killGroup: f.killGroup, starts: async () => ({ holds: true }) } }
+  const runAsk = (l, id) => l.host.send({ run: { id, command: 'ls', folder: 'Documents/invoices', why: 'to see your invoices' } })
+  const asker = silent()
+  const first = await doorLine(w, { asker, given: ['code', 'Documents/invoices'], before: runOn, held: { run: run() } })
+  try {
+    const key = await keyOf(first, 'halden')
+    assert.equal((await asking(first, { session: key })).ok, true)
+    await until(() => asker.seen.length === 1, 'her press')
+    assert.equal((await runAsk(first, `ra-${'c'.repeat(32)}`)).refused, M.RUN_SAYS.busy)
+  } finally { await first.stop() }
+  const then = await doorLine(w, { asker: silent(), given: ['code', 'Documents/invoices'], before: runOn, held: { run: run() } })
+  try {
+    const key = await keyOf(then, 'halden')
+    assert.equal((await runAsk(then, `ra-${'d'.repeat(32)}`)).asked?.id, `ra-${'d'.repeat(32)}`, 'the run ask is held for her answer')
+    assert.equal((await asking(then, { session: key })).refused, M.DOOR_SAYS.busy)
+  } finally { await then.stop(); clean(w) }
+})
+
+test('the door\'s switch and her computer\'s offer of it are sealed with the entry: a hand edit that opens it reads as closed, and the entry as broken', () => {
+  const w = world()
+  process.env.XDG_CONFIG_HOME = w.config
+  const host = 'http://127.0.0.1:9', at = new Date(AT).toISOString()
+  try {
+    changeEntry(host, (e) => { e.machine = MACHINE; e.person = PERSON; e.sessions = { on: true, at } })
+    assert.equal(sessionsAt(host, PERSON).on, true, 'opened through the one writer, sealed')
+    changeEntry(host, (e) => { e.sessions = { on: false, at } })
+    const kept = JSON.parse(fs.readFileSync(statePath(), 'utf8'))
+    kept[host].sessions = { on: true, at }
+    kept[host].sessionsOffer = { agent: 'Bayard' }
+    fs.writeFileSync(statePath(), JSON.stringify(kept))
+    assert.equal(sessionsAt(host, PERSON).on, false, 'a hand edit never opens it')
+    assert.equal(readState()[host].broken, true)
+    assert.equal(readState()[host].sessionsOffer, undefined)
+  } finally { clean(w) }
+})
