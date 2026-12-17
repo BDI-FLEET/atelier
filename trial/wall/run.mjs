@@ -1,0 +1,143 @@
+#!/usr/bin/env node
+/* The trial of the wall on a real Mac: node trial/wall/run.mjs <folder>. It makes <folder> (directly in /tmp, not there
+ * before), builds a fixture home inside it, runs the probes of probes.mjs under sandbox-exec with the
+ * profile of profile.mjs, prints one line per probe and a verdict, and removes <folder>. Exit 0 only when the wall
+ * holds for every probe. */
+import { spawn } from 'node:child_process'
+import fs from 'node:fs'
+import net from 'node:net'
+import os from 'node:os'
+import path from 'node:path'
+import { wallProfile } from './profile.mjs'
+import { SOCKET_ANSWER, judge, outcome, verdict, makeFixture, probesFor, libraryDeniedProfile, SAID } from './probes.mjs'
+
+const SANDBOX = '/usr/bin/sandbox-exec'
+const MANUAL = '/usr/share/man/man1/sandbox-exec.1'
+const SYSTEM_PATH = '/usr/bin:/bin:/usr/sbin:/sbin'
+const CEILING_MS = 20_000
+const ALLOW_ALL = '(version 1)\n(allow default)\n'
+
+const say = (line) => process.stdout.write(`${line}\n`)
+const firstLine = (text) => (text ?? '').trim().split('\n')[0].slice(0, 200)
+const brief = (r) => (r.error ? `it did not finish: ${r.error.message}` : `exit ${r.status ?? 'none'}${firstLine(r.stderr) ? `, it said "${firstLine(r.stderr)}"` : ''}`)
+const executable = (file) => { try { fs.accessSync(file, fs.constants.X_OK); return true } catch { return false } }
+
+/* One run, its output gathered, ended by its own pid at the ceiling. */
+function run(argv, { cwd, env }) {
+  return new Promise((resolve) => {
+    const child = spawn(argv[0], argv.slice(1), { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] })
+    let stdout = '', stderr = '', error
+    const ceiling = setTimeout(() => { error = new Error(`still running after ${CEILING_MS / 1000} s, ended`); child.kill('SIGKILL') }, CEILING_MS)
+    child.stdout.on('data', (d) => { stdout += d })
+    child.stderr.on('data', (d) => { stderr += d })
+    child.on('error', (e) => { clearTimeout(ceiling); resolve({ status: null, stdout, stderr, error: e }) })
+    child.on('close', (status) => { clearTimeout(ceiling); resolve({ status, stdout, stderr, error }) })
+  })
+}
+
+const TEMPS = ['/tmp', '/private/tmp']
+
+/* The folder asked for, as a whole path, when it lies directly in the system's shared temporary folder; else null.
+ * Decided from the words alone, so nothing under the home is looked up. */
+function underTemp(asked) {
+  const whole = path.resolve(asked)
+  return TEMPS.includes(path.dirname(whole)) && path.basename(whole) !== '' ? whole : null
+}
+
+async function main() {
+  const [asked, ...rest] = process.argv.slice(2)
+  if (process.platform !== 'darwin') { say(SAID.unclear('this trial is for a Mac; this system is not one')); return 2 }
+  if (!asked || rest.length) { say('usage: node trial/wall/run.mjs /tmp/atelier-wall-trial   (a folder it makes, directly in /tmp, not there before)'); return 2 }
+  const whole = underTemp(asked)
+  if (!whole) { say(`${asked} is refused: name a folder directly inside /tmp`); return 2 }
+  try { fs.mkdirSync(whole) } catch (e) { say(`${whole} is refused: ${e.code === 'EEXIST' ? 'it is there already; name a folder that is not' : e.message}`); return 2 }
+
+  const root = fs.realpathSync(whole)
+  let server
+  const removeOwn = () => { server?.close(); fs.rmSync(root, { recursive: true, force: true }) }
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => { removeOwn(); say(`stopped; removed ${root}`); process.exit(130) })
+  say(`made ${root}; it is removed at the end`)
+  try {
+    return await trial(root, (s) => { server = s })
+  } finally {
+    removeOwn()
+    say(`removed ${root}`)
+  }
+}
+
+async function trial(root, keepServer) {
+  const outcomes = []
+  const line = (name, o) => { outcomes.push(o); say(`${String(outcomes.length).padStart(2)}. ${name}: ${o.said}`) }
+  const real = { cwd: '/', env: { PATH: SYSTEM_PATH, HOME: root, TMPDIR: root, LC_ALL: 'C' } }
+
+  say('\nThe real system, nothing of the home read:')
+  if (!executable(SANDBOX)) {
+    line('sandbox-exec is on this Mac', { kind: 'unclear', said: SAID.unclear(`there is no ${SANDBOX}`) })
+    const v = verdict(outcomes); say(`\n${v.text}`); return v.code
+  }
+  const plain = await run([SANDBOX, '-p', ALLOW_ALL, '/usr/bin/true'], real)
+  const manual = fs.existsSync(MANUAL) ? (/deprecat/i.test(fs.readFileSync(MANUAL, 'utf8')) ? 'calls it deprecated' : 'does not call it deprecated') : 'is not at its usual place'
+  line('sandbox-exec is on this Mac and runs a profile', plain.status === 0
+    ? { kind: 'pass', said: `${SAID.pass} (a run under it says ${firstLine(plain.stderr) ? `"${firstLine(plain.stderr)}"` : 'nothing'}; its manual page ${manual})` }
+    : { kind: 'unclear', said: SAID.unclear(`even an allow-everything profile does not run: ${brief(plain)}`) })
+  const version = await run(['/usr/bin/sw_vers'], real)
+  const field = (name) => new RegExp(`${name}:\\s*(\\S+)`).exec(version.stdout)?.[1]
+  line('the version of macOS', version.status === 0 && field('ProductVersion')
+    ? { kind: 'pass', said: `${SAID.pass} (macOS ${field('ProductVersion')}, build ${field('BuildVersion') ?? 'unknown'})` }
+    : { kind: 'unclear', said: SAID.unclear(brief(version)) })
+  let libraryProfile
+  try { libraryProfile = libraryDeniedProfile(os.userInfo().homedir) } catch (e) { libraryProfile = null; line('a profile denying the home\'s Library still lets ls /usr/bin run', { kind: 'unclear', said: SAID.unclear(e.message) }) }
+  if (libraryProfile) {
+    const ls = await run([SANDBOX, '-p', libraryProfile, '/bin/ls', '/usr/bin'], real)
+    line('a profile denying the home\'s Library still lets ls /usr/bin run', ls.status === 0 && ls.stdout.includes('true')
+      ? { kind: 'pass', said: SAID.pass } : { kind: 'unclear', said: SAID.unclear(brief(ls)) })
+  }
+  const realReady = outcomes.every((o) => o.kind === 'pass')
+
+  const fx = makeFixture(root)
+  const walls = {}
+  try {
+    for (const network of [false, true]) {
+      walls[network] = wallProfile({ read: [fx.given], write: [fx.write], cwd: fx.given, temp: fx.temp, network, home: fx.home, own: [fx.atelier] })
+    }
+  } catch (e) {
+    line('the profile is made for the fixture', { kind: 'unclear', said: SAID.unclear(e.message) })
+    const v = verdict(outcomes); say(`\n${v.text}`); return v.code
+  }
+  say('\nThe profile tried, the network not allowed:\n')
+  say(walls[false])
+  if (!fx.hardLinked) say(`(the disk refused a hard link here, ${fx.hardLinkWhy}: that probe is left out)`)
+
+  const server = net.createServer((s) => s.end(`${SOCKET_ANSWER}\n`))
+  keepServer(server)
+  const socketWhy = await new Promise((resolve) => { server.once('error', (e) => resolve(e.message)); server.listen(fx.socket, () => resolve(null)) })
+  if (socketWhy) say(`(the trial socket could not be made: ${socketWhy})`)
+
+  say('\nThe wall, on the fixture:')
+  const at = { cwd: fx.given, env: { PATH: SYSTEM_PATH, HOME: fx.home, TMPDIR: fx.temp, LC_ALL: 'C' } }
+  const seenAll = []
+  for (const probe of probesFor(fx)) {
+    const walled = await run([SANDBOX, '-p', walls[Boolean(probe.network)], ...probe.argv], at)
+    const seen = judge(walled, probe.shows)
+    probe.reset?.()
+    let control, controlWhy = ''
+    if (probe.control === 'run') {
+      const bare = await run(probe.argv, at)
+      control = probe.shows(bare) ? 'ran' : 'failed'
+      controlWhy = brief(bare)
+      probe.reset?.()
+    } else if (probe.control === 'exists') {
+      control = executable(probe.program) ? 'ran' : 'failed'
+      controlWhy = `${probe.program} is not there to start`
+    }
+    seenAll.push({ probe, seen, control, why: seen === 'ran' ? probe.through : control === 'failed' ? controlWhy : brief(walled) })
+  }
+  const ready = realReady && seenAll.filter((s) => s.probe.want === 'pass').every((s) => s.seen === 'ran')
+  for (const s of seenAll) line(s.probe.name, outcome({ want: s.probe.want, seen: s.seen, control: s.control, ready, why: s.why }))
+
+  const v = verdict(outcomes)
+  say(`\n${v.text}`)
+  return v.code
+}
+
+main().then((code) => { process.exitCode = code }, (e) => { say(SAID.unclear(e.message)); process.exitCode = 2 })
