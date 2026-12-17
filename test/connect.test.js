@@ -401,13 +401,18 @@ test('a line the host refuses for a session that ended stops by itself before an
   } finally { idle.abort(); await idle.done; await idle.host.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
-test('a line closed because another of the same sign-in opened ends this run and is not opened again, so two runs never knock each other off', async () => {
-  const w = world()
-  const l = await line(w)
+test('a line closed because another of the same sign-in opened is opened again after its wait, saying so, and only so many times before this run ends, so two runs never knock each other off for ever', async () => {
+  const w = world(), heard = []
+  const l = await line(w, { settings: { replacedTries: 2 }, heard: (t) => heard.push(t) })
   try {
+    for (const time of [1, 2]) {
+      l.host.replace()
+      await l.host.open(time)
+      assert.equal(heard.filter((t) => t === LINE_SAYS.replacedAgain).length, time, `said each time, ${time}`)
+    }
     l.host.replace()
     assert.deepEqual(await within(l.done, 'the end of the line'), { code: 1, why: LINE_SAYS.replaced })
-    assert.equal(l.host.opened(), 1)
+    assert.equal(l.host.opened(), 3)
   } finally { await l.host.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
@@ -486,6 +491,24 @@ test('a new key is taken only on the host\'s name typed at a terminal, and anoth
   const q = LINE_SAYS.keyQuestion(name)
   for (const words of [name, 'not the one this computer kept', 'every folder allowed on this computer', 'only if you know why the key changed', 'the system was moved', `type ${name}`])
     assert.ok(q.includes(words), words)
+})
+
+test('a kept entry whose seal does not check never takes the host\'s key by itself: the run ends as for a changed key, and her act at a terminal takes it', async () => {
+  const w = world()
+  const first = await line(w, { key: OURS_PEM })
+  await first.stop()
+  const file = path.join(w.config, 'atelier', 'machine.json'), all = JSON.parse(fs.readFileSync(file, 'utf8'))
+  all[first.host.url].door = '/elsewhere'
+  fs.writeFileSync(file, JSON.stringify(all))
+  const broken = await line(w, { key: OURS_PEM, early: true })
+  try {
+    assert.deepEqual(await within(broken.done, 'the end of the run'), { code: 1, why: LINE_SAYS.keyChanged })
+  } finally { await broken.host.close() }
+  const taken = await line(w, { key: OURS_PEM, confirmKey: async () => ({ taken: true }) })
+  try {
+    assert.ok(taken.said.includes(LINE_SAYS.keyTaken))
+    assert.equal(keptAt(w, taken.host.url).broken, undefined)
+  } finally { await taken.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
 test('a key other than the one kept serves nothing and obeys no word until she confirms it at a terminal, which takes it and leaves no folder allowed', async () => {

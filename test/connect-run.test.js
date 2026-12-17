@@ -15,7 +15,7 @@ import { keepLineSignin } from '../connect-signin.js'
 import { machineKey } from '../connect-key.js'
 import { lineKeyOf, MACHINES_DOOR_PATH } from '../machine-line.js'
 import { runDigest, RUN_SAYS, RUN_REFUSED_SAYS } from '../machine.js'
-import { runAt, runSwitchedOn, runSwitchedOff, changeAs, changeEntry, logPath, runKeyPath } from '../connect-state.js'
+import { runAt, runSwitchedOn, runSwitchedOff, changeAs, changeEntry, readState, logPath, sealKeyPath } from '../connect-state.js'
 import { runGiving, COMMAND_SAYS } from '../connect-run.js'
 import { setupAt, terminalAsker, TERMINAL_SAYS } from '../connect-terminal.js'
 import { SECRET_HIDDEN } from '../machine.js'
@@ -125,10 +125,35 @@ test('an edit of the kept file never turns commands on nor raises their level: a
     changeEntry(host, (e) => { e.run.kinds = ['curl x'] })
     assert.equal(runAt(host, PERSON).on, false, 'a kind added by hand')
     switchedOn(host)
-    fs.writeFileSync(runKeyPath(), crypto.randomBytes(32))
+    fs.writeFileSync(sealKeyPath(), crypto.randomBytes(32))
     assert.equal(runAt(host, PERSON).on, false, 'its key replaced')
     switchedOn(host)
     assert.equal(runAt(host, 'person:0000000000000000').on, false, 'for another person')
+  } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('the kernel\'s key, her computer, the door, the orders seen and her commands are kept sealed together: one of them changed by hand reads as none of them and as broken, and an entry kept before any seal is taken as it is and sealed at its next write', () => {
+  const w = world()
+  process.env.XDG_CONFIG_HOME = w.config
+  const host = 'http://127.0.0.1:9', file = path.join(w.config, 'atelier', 'machine.json')
+  const kept = { machine: MACHINE, person: PERSON, key: OURS_PEM, keyFor: `${PERSON} x`, door: '/machines', computer: { id: 'computer:1a2b3c4d5e6f7a8b', key: 'k' }, seen: { 'op-1': AT } }
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file, JSON.stringify({ [host]: kept }))
+    assert.equal(readState()[host].key, OURS_PEM, 'kept before any seal: taken as it is')
+    changeEntry(host, (e) => { e.offAt = 'now' })
+    assert.equal(typeof JSON.parse(fs.readFileSync(file, 'utf8'))[host].seal, 'string', 'sealed at its next write')
+    switchedOn(host)
+    for (const [field, value] of [['key', '-----BEGIN PUBLIC KEY-----\nother\n-----END PUBLIC KEY-----\n'], ['computer', { id: 'computer:ffffffffffffffff', key: 'k2' }], ['door', '/elsewhere'], ['seen', {}], ['seal', undefined]]) {
+      const before = fs.readFileSync(file, 'utf8'), all = JSON.parse(before)
+      if (value === undefined) delete all[host][field]; else all[host][field] = value
+      fs.writeFileSync(file, JSON.stringify(all))
+      const e = readState()[host]
+      assert.deepEqual([e.key, e.computer, e.door, e.seen, e.run, e.broken], [undefined, undefined, undefined, undefined, undefined, true], field)
+      assert.equal(runAt(host, PERSON).on, false, `${field}: commands read as off`)
+      fs.writeFileSync(file, before)
+      assert.equal(readState()[host].key, OURS_PEM, `${field}: as it was once put back`)
+    }
   } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
@@ -138,7 +163,7 @@ test('no flag and no variable switches commands on: atelier connect run takes of
   for (const args of [['run', 'on'], ['run'], ['--run'], ['--commands', 'on'], ['run', 'on', '--yes']]) {
     const r = atelierSync(['connect', ...args, '--host', 'http://127.0.0.1:9'], env, { timeout: 20_000 })
     assert.notEqual(r.status, 0, args.join(' '))
-    assert.equal(fs.existsSync(path.join(w.config, 'atelier', 'run.key')), false, 'no key made, nothing sealed')
+    assert.equal(fs.existsSync(sealKeyPath()), false, 'no key made, nothing sealed')
   }
   const s = await (async () => {
     for (const name of ['ATELIER_RUN', 'ATELIER_COMMANDS', 'ATELIER_RUN_LEVEL']) process.env[name] = name.endsWith('LEVEL') ? 'everything' : 'on'

@@ -1,11 +1,12 @@
 /* atelier connect · what a connected machine keeps, beside its sign-in (session.js credentialsDir), readable by its
  * user alone:
  *
- *   machine.json   per host: { machine, key, keyFor, person, allowed: [{ folder, kind, at, ask?, until? }],
+ *   machine.json   per host: { machine, key, keyFor, door, computer, person, allowed: [{ folder, kind, at, ask?, until? }],
  *                  seen: { <order id>: <ms> }, chats?: { on, at }, run?: { on, level, kinds, until, lasts, at, seal },
  *                  running?: { token, door, pid, since, connected, agent, off?, background? }, waiting?: { token, door,
- *                  pid, since }, a background waiting to take the line, offAt?, when an off last ended it }
- *   run.key        the key her commands' switch is sealed with (runAt), made the first time she switches them on
+ *                  pid, since }, a background waiting to take the line, offAt?, when an off last ended it, seal,
+ *                  broken?, set where a seal did not check }
+ *   seal.key       the key the entries and her commands' switch are sealed with, made the first time one is sealed
  *   connect.log    one JSON line for each thing done: { at, host, did, folder, why? }, a line whose folder is null left
  *                  out of what is reported, and a list of her chats (DID_WITHOUT_FOLDER) kept with none; a command's
  *                  line (runLine) { at, host, did, folder, command, by?, exit?, ended?, ms?, why? }, never what it
@@ -18,9 +19,19 @@
  * open as given across runs and restarts until she closes them (her switch, atelier connect chats off), or another
  * person or another key of the system's takes this computer; `at` when it last changed. `run` is her switch for
  * commands, her level and the kinds she allowed always: on only as she switched it on by typing this computer's name at
- * a terminal here, sealed then with run.key, so an edit of this file never turns it on, raises its level or adds a kind
+ * a terminal here, sealed then with seal.key, so an edit of this file never turns it on, raises its level or adds a kind
  * (a record that does not check reads as off); its off is kept plain, and closes it whoever writes it. Allow everything
  * lasts until `until` and only while the run that held the line when she set it (`lasts`, its token) still holds it.
+ * The fields that decide whom this computer trusts and what it obeys (SEALED: the kernel's key and whose sign-in it is
+ * for, the door's path, her computer, the orders seen, her commands), with the host, the person and the machine's id,
+ * are sealed together with seal.key at every write, and checked at every read: an entry whose seal does not check
+ * reads as holding none of them and as `broken`, so the line takes no key by itself (connect-line.js kernelKey ends
+ * as for a changed key until she takes it at a terminal), pins no computer and runs nothing. An entry kept before
+ * any seal was made (no seal.key, no seal) is taken as it is and sealed at its next write. What the seal protects
+ * against: a rewrite of this file by something that does not also make the seal, a hand edit, another program's
+ * careless write, a file put back from elsewhere. What it does not: any program running as this user, which can read
+ * seal.key as atelier does and seal what it likes. What keeps a command away from both files is the wall, which
+ * denies atelier's own folders (machine-wall.js).
  * machine.json is written whole through a temp file renamed into place, under a lock every writer takes, so a folder
  * forgotten or her chats closed in one terminal is never lost to a write in another.
  *
@@ -43,14 +54,34 @@ import { SAID_PATH_CHARS, SAID_HOST_CHARS, MACHINE_LOG_BYTES, MACHINE_LOCK_STALE
 
 export const statePath = () => path.join(credentialsDir(), 'machine.json');
 export const logPath = () => path.join(credentialsDir(), 'connect.log');
-export const runKeyPath = () => path.join(credentialsDir(), 'run.key');
+export const sealKeyPath = () => path.join(credentialsDir(), 'seal.key');
 const lockPath = () => `${statePath()}.lock`;
 
+/* The fields of an entry sealed together (connect-state.js header). */
+export const SEALED = Object.freeze(['key', 'keyFor', 'door', 'computer', 'seen', 'run']);
+const isEntry = (e) => !!e && typeof e === 'object' && !Array.isArray(e);
+const entrySeal = (key, host, e) => crypto.createHmac('sha256', key)
+  .update(JSON.stringify([host, e.person ?? null, e.machine ?? null, ...SEALED.map((f) => e[f] ?? null)])).digest('hex');
+const sealChecks = (key, host, e) => typeof e.seal === 'string' && e.seal.length === 64
+  && crypto.timingSafeEqual(Buffer.from(entrySeal(key, host, e)), Buffer.from(e.seal));
+
+/* The entry at `host` as it may be read: as kept where its seal checks, or where nothing was ever sealed and it holds
+ * none; else without any sealed field, and broken. */
+function checked(key, host, e) {
+  if (!SEALED.some((f) => f in e) && e.seal === undefined) return;
+  if (key ? sealChecks(key, host, e) : e.seal === undefined) return;
+  for (const f of SEALED) delete e[f];
+  delete e.seal;
+  e.broken = true;
+}
+
 export function readState() {
-  try {
-    const s = JSON.parse(fs.readFileSync(statePath(), 'utf8'));
-    return s && typeof s === 'object' && !Array.isArray(s) ? s : {};
-  } catch { return {}; }
+  let s;
+  try { s = JSON.parse(fs.readFileSync(statePath(), 'utf8')); } catch { return {}; }
+  if (!isEntry(s)) return {};
+  const key = sealKey();
+  for (const [host, e] of Object.entries(s)) if (isEntry(e)) checked(key, host, e);
+  return s;
 }
 
 const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
@@ -74,6 +105,11 @@ export function changeEntry(host, change) {
     const state = readState();
     const entry = state[host] && typeof state[host] === 'object' ? state[host] : (state[host] = {});
     const answer = change(entry, state);
+    for (const [at, e] of Object.entries(state)) {
+      if (!isEntry(e)) continue;
+      if (SEALED.some((f) => f in e)) e.seal = entrySeal(sealKey({ make: true }), at, e);
+      else delete e.seal;
+    }
     const file = statePath(), tmp = `${file}.${process.pid}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify(state, null, 2) + '\n', { mode: 0o600 });
     fs.chmodSync(tmp, 0o600);
@@ -160,14 +196,15 @@ export function chatsClosed(entry, at) {
 /* Her Claude chats opened in `entry` at `at`. */
 export const chatsOpened = (entry, at) => { entry.chats = { on: true, at }; };
 
-/* The key her commands' switch is sealed with, or null where none was made; `make` makes one where there is none. */
-function runSealKey({ make = false } = {}) {
-  try { const k = fs.readFileSync(runKeyPath()); if (k.length === RUN_SEAL_KEY_BYTES) return k; } catch {}
+/* The key the entries and her commands' switch are sealed with, or null where none was made; `make` makes one where
+ * there is none. */
+function sealKey({ make = false } = {}) {
+  try { const k = fs.readFileSync(sealKeyPath()); if (k.length === RUN_SEAL_KEY_BYTES) return k; } catch {}
   if (!make) return null;
   fs.mkdirSync(credentialsDir(), { recursive: true, mode: 0o700 });
-  const k = crypto.randomBytes(RUN_SEAL_KEY_BYTES), tmp = `${runKeyPath()}.${process.pid}.tmp`;
+  const k = crypto.randomBytes(RUN_SEAL_KEY_BYTES), tmp = `${sealKeyPath()}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, k, { mode: 0o600 });
-  fs.renameSync(tmp, runKeyPath());
+  fs.renameSync(tmp, sealKeyPath());
   return k;
 }
 const sealOf = (key, entry, r) => crypto.createHmac('sha256', key)
@@ -177,25 +214,25 @@ const isRecord = (r) => r.on === true && RUN_LEVELS.includes(r.level) && Array.i
   && (r.until === null || Number.isFinite(r.until)) && (r.lasts === null || typeof r.lasts === 'string') && typeof r.at === 'string';
 
 /* Her commands at a host for `person` as kept in `entry`: { on, level, kinds, until, lasts, at }, read as off for anyone
- * else, where nothing is kept, and wherever the record does not check against run.key. */
+ * else, where nothing is kept, and wherever the record does not check against seal.key. */
 export function runOf(entry, person) {
   const r = entry?.run, off = { on: false, level: RUN_LEVEL_START, kinds: [], until: null, lasts: null, at: typeof r?.at === 'string' ? r.at : null };
   if (!entry || entry.person !== person || !r || typeof r !== 'object' || !isRecord(r)) return off;
-  const key = runSealKey();
+  const key = sealKey();
   return key && sealed(key, entry, r) ? { on: true, level: r.level, kinds: [...r.kinds], until: r.until, lasts: r.lasts, at: r.at } : off;
 }
 export const runAt = (host, person) => runOf(readState()[host], person);
 
 /* Her commands switched on in `entry` at `at`, by her typing this computer's name at a terminal here alone: at Ask every
- * time, no kind kept, sealed with run.key, made now where there is none. Only on her own entry (changeAs gives). */
+ * time, no kind kept, sealed with seal.key, made now where there is none. Only on her own entry (changeAs gives). */
 export function runSwitchedOn(entry, at) {
   const r = { on: true, level: RUN_LEVEL_START, kinds: [], until: null, lasts: null, at };
-  entry.run = { ...r, seal: sealOf(runSealKey({ make: true }), entry, r) };
+  entry.run = { ...r, seal: sealOf(sealKey({ make: true }), entry, r) };
 }
 /* Her commands, still on, given `change` ({ level?, until?, lasts?, kinds? }) at `at`, sealed again; nothing changed
  * where they are off. → whether they were changed. */
 export function runChanged(entry, person, change, at) {
-  const now = runOf(entry, person), key = runSealKey();
+  const now = runOf(entry, person), key = sealKey();
   if (!now.on || !key) return false;
   const r = { on: true, level: now.level, kinds: now.kinds, until: now.until, lasts: now.lasts, ...change, at };
   entry.run = { ...r, seal: sealOf(key, entry, r) };

@@ -9,8 +9,10 @@
  * awake for another reason); { down }, a frame of the computer passed on unread (machine.ts MachineDown); { alive };
  * { closed } last, with why. Each answer goes up as POST <MACHINES_PATH>/up, and what the machine says of itself
  * (MachineReport) as POST <MACHINES_PATH>/report whenever it changes. A line that drops is opened again by itself, each
- * wait twice the one before up to a ceiling; a session the host no longer takes ends it (`signedOut`), and so does
- * another line of the same sign-in opened (LINE_REPLACED): two runs never knock each other off in turn.
+ * wait twice the one before up to a ceiling; a session the host no longer takes ends it (`signedOut`). Another line of
+ * the same sign-in opened in its place (LINE_REPLACED) is said, and the line opened again after a wait twice the last,
+ * at most replacedTries times before the run ends: two runs never knock each other off for ever, and a sign-in taken
+ * from her does not end her run at its first bell.
  *
  * What the computer sends is obeyed only as machine.js and connect-folders.js allow: an ask is checked by where its
  * folder is (askedFolder), nothing of it opened, listed or counted before her answer, and goes to her page alone; an
@@ -51,7 +53,7 @@ import { opDone } from './ops.js';
 import { outsideLine } from './terminal-select.js';
 import {
   PIECE, MACHINE_PRESS_MS, MACHINE_ONCE_MS, MACHINE_ASKS_PER_HOUR, MACHINE_ASKS_WINDOW_MS, MACHINE_ASK_WAIT_MS, MACHINE_CLOCK_MARGIN_MS, MACHINE_PAGE_ENTRIES,
-  MACHINE_FOLDER_ENTRIES, MACHINE_COPY_FILES, MACHINE_RETRY_FIRST_MS, MACHINE_RETRY_MAX_MS, MACHINE_NOTICE_EVERY_MS, MACHINE_LATELY, MACHINE_WATCH_MS,
+  MACHINE_FOLDER_ENTRIES, MACHINE_COPY_FILES, MACHINE_RETRY_FIRST_MS, MACHINE_RETRY_MAX_MS, MACHINE_REPLACED_TRIES, MACHINE_NOTICE_EVERY_MS, MACHINE_LATELY, MACHINE_WATCH_MS,
   CHATS_PAGE_ENTRIES, CHATS_QUESTION_CHARS, CHATS_ANSWER_CHARS, CHATS_TITLE_CHARS, CHATS_RUN_MS, CHATS_CHAT_BYTES, SAID_NAME_CHARS, SAID_WHY_CHARS,
   SAID_HOST_CHARS, SAID_PATH_CHARS,
 } from './limits.js';
@@ -60,7 +62,7 @@ import {
 export const LINE_SETTINGS = Object.freeze({
   onceMs: MACHINE_ONCE_MS, asksPerHour: MACHINE_ASKS_PER_HOUR, asksWindowMs: MACHINE_ASKS_WINDOW_MS, askWaitMs: MACHINE_ASK_WAIT_MS,
   clockMarginMs: MACHINE_CLOCK_MARGIN_MS, pageEntries: MACHINE_PAGE_ENTRIES, folderEntries: MACHINE_FOLDER_ENTRIES, copyFiles: MACHINE_COPY_FILES,
-  retryFirstMs: MACHINE_RETRY_FIRST_MS, retryMaxMs: MACHINE_RETRY_MAX_MS, noticeEveryMs: MACHINE_NOTICE_EVERY_MS, lately: MACHINE_LATELY,
+  retryFirstMs: MACHINE_RETRY_FIRST_MS, retryMaxMs: MACHINE_RETRY_MAX_MS, replacedTries: MACHINE_REPLACED_TRIES, noticeEveryMs: MACHINE_NOTICE_EVERY_MS, lately: MACHINE_LATELY,
   watchMs: MACHINE_WATCH_MS, pressMs: MACHINE_PRESS_MS, piece: PIECE, chats: Object.freeze({
     pageEntries: CHATS_PAGE_ENTRIES, questionChars: CHATS_QUESTION_CHARS, answerChars: CHATS_ANSWER_CHARS, titleChars: CHATS_TITLE_CHARS, runMs: CHATS_RUN_MS,
     chatBytes: CHATS_CHAT_BYTES,
@@ -74,6 +76,7 @@ export const LINE_REPLACED = 'another line of this sign-in opened';
 export const LINE_SAYS = Object.freeze({
   waiting: 'The line is open. Your computer joins it once it is awake: it sleeps, or it is starting.',
   replaced: 'another atelier connect signed in as you opened its line in place of this one: this one ends',
+  replacedAgain: 'Another atelier connect signed in as you opened its line in place of this one: this one opens its line again after a wait. If that was not you, type atelier connect logout here, which signs that one out too.',
   runsAlready: (host) => `atelier connect runs already here for ${host}`,
   connected: (agent, allowed) => `Connected to ${agent}. ${allowed.length ? `Allowed: ${allowed.map((a) => a.folder).join(', ')}.` : 'Nothing is allowed yet.'}`,
   asked: (agent, folder) => `${agent} asks to read the folder ${folder}. Your answer waits on your Profile page, under Connected devices.`,
@@ -271,7 +274,7 @@ export async function holdLine(o) {
   if (!claimed) { if (ownDoor) runDoor.close(); return { code: 1, why: LINE_SAYS.runsAlready(host), held: true }; }
   const stop = new AbortController();
   o.signal?.addEventListener('abort', () => stop.abort(), { once: true });
-  let ended = null, watched = null, wait = S.retryFirstMs;
+  let ended = null, watched = null, wait = S.retryFirstMs, replaced = 0;
   const end = (result) => { ended ??= result; stop.abort(); };
   const signedOut = () => end(sealedAt ? { code: 3, why: SIGNIN_SAYS.ended(hostName(host)), lineEnded: true } : { code: 3, why: LINE_SAYS.signedOut(host) });
 
@@ -294,7 +297,7 @@ export async function holdLine(o) {
   const gives = (change) => changeAs(host, person, { gives: true }, change), closes = (change) => changeAs(host, person, { gives: false }, change);
 
   /* The kernel's key for this sign-in: the one kept, else the host's. The first key is kept as the host gives it; one
-   * other than the key kept ends the run before anything is read, and is taken only once she confirmed it at a terminal
+   * other than the key kept, or any where the kept entry is broken (connect-state.js), ends the run before anything is read, and is taken only once she confirmed it at a terminal
    * (`confirmKey`), which leaves no folder allowed. → the key, 'dropped' when the host cannot be asked now, or the end
    * it met. */
   async function kernelKey() {
@@ -308,17 +311,17 @@ export async function holdLine(o) {
       if (r.status !== 200 || typeof r.body.key !== 'string') return end({ code: 1, why: LINE_SAYS.noKey(host) });
       pem = r.body.key;
       doorPath = doorPathOf(r.body, sealedAt);
-    } else doorPath = kept.door ?? sealedAt;
+    } else doorPath = doorPathOf({ door: kept.door }, sealedAt);
     let k;
     try { k = crypto.createPublicKey(pem); } catch { return end({ code: 1, why: LINE_SAYS.noKey(host) }); }
-    let same = !kept.key;
+    let same = !kept.key && kept.broken !== true;
     try { same ||= crypto.createPublicKey(kept.key).equals(k); } catch {}
     if (!same) {
       if (!again) return end({ code: 1, why: LINE_SAYS.keyChanged });
       const act = await o.confirmKey(host, stop.signal);
       if (act?.taken !== true) return end({ code: 1, why: act?.why ?? LINE_SAYS.keyNotConfirmed });
     }
-    changeEntry(host, (e) => { e.key = pem; e.keyFor = keyFor; if (sealedAt) e.door = doorPath; if (!same) { e.allowed = []; delete e.computer; delete e.run; chatsClosed(e, iso(now())); } });
+    changeEntry(host, (e) => { e.key = pem; e.keyFor = keyFor; if (sealedAt) e.door = doorPath; if (!same) { e.allowed = []; delete e.computer; delete e.run; delete e.broken; chatsClosed(e, iso(now())); } });
     if (!same) o.say(LINE_SAYS.keyTaken);
     else if (again && kept.key) o.say(LINE_SAYS.keySame(hostName(host)));
     return k;
@@ -780,7 +783,10 @@ export async function holdLine(o) {
           else if (sealedAt && f?.computer === 'apart') { endJoining(); onStanding('apart'); }
           else if (!sealedAt && isObject(f?.down)) void onFrame(f.down);
           else if (!sealedAt && (f?.computer === 'joined' || f?.computer === 'apart')) onStanding(f.computer);
-          else if (typeof f?.closed === 'string' && f.closed === LINE_REPLACED) end({ code: 1, why: LINE_SAYS.replaced });
+          else if (typeof f?.closed === 'string' && f.closed === LINE_REPLACED) {
+            if (++replaced > S.replacedTries) end({ code: 1, why: LINE_SAYS.replaced });
+            else { notice(null, LINE_SAYS.replacedAgain); wait = Math.min(S.retryFirstMs * 2 ** replaced, S.retryMaxMs); }
+          }
         }
       }
     } catch {}

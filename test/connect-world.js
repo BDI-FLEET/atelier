@@ -7,6 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { holdLine } from '../connect-line.js'
+import { changeEntry, readState } from '../connect-state.js'
 import { machineHost, within, SESSION } from './connect-host.js'
 import { FIXTURE_HOME } from '../connect-home.js'
 
@@ -93,13 +94,9 @@ export async function line(w, { key = FIXTURE.publicKey, settings = {}, clock = 
   process.env.XDG_CONFIG_HOME = w.config
   const host = await machineHost({ key })
   if (seedMachine) {
-    fs.mkdirSync(path.join(w.config, 'atelier'), { recursive: true })
-    const file = path.join(w.config, 'atelier', 'machine.json')
-    const kept = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {}
-    if (w.lastHost) kept[host.url] = kept[w.lastHost]
-    kept[host.url] = { ...kept[host.url], machine: MACHINE }
+    const last = w.lastHost ? readState()[w.lastHost] : undefined
+    changeEntry(host.url, (e) => Object.assign(e, last, { machine: MACHINE }))
     w.lastHost = host.url
-    fs.writeFileSync(file, JSON.stringify(kept))
   }
   if (signedOut) host.signOut()
   const said = [], ac = new AbortController()

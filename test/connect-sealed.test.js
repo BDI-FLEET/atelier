@@ -18,7 +18,7 @@ import { backgroundLog } from '../connect-stay.js'
 import { machineKey, keyPlace, KEY_SAYS } from '../connect-key.js'
 import { sshConfig, LINE_ALIAS, linePlace } from '../connect-ssh.js'
 import { relay, PIPE_SAYS } from '../connect-pipe.js'
-import { lineKeyOf, VOUCH_SAYS, MACHINES_DOOR_PATH } from '../machine-line.js'
+import { lineKeyOf, doorPathOf, VOUCH_SAYS, MACHINES_DOOR_PATH } from '../machine-line.js'
 import { folderDigest } from '../machine.js'
 import { PIPE_MESSAGE_BYTES, MACHINE_SSH_ALIVE_S, MACHINE_SSH_ALIVE_COUNT, MACHINE_SSH_CONNECT_S } from '../limits.js'
 import { atelierRun, homeEnv, fixtureEnv, world, touchedBy, PERSON, MACHINE, FOLDER, ASK, AT, OURS, OURS_PEM } from './connect-world.js'
@@ -33,11 +33,11 @@ const hostKey = lineKeyOf(publicLine(crypto.randomBytes(32), 'root@computer'))
 const at = (clock) => new Date(clock.at).toISOString()
 
 /* One run of the sealed line: the door, the machine's own key and line sign-in, the fake ssh, and holdLine with `held`. */
-async function sealed(w, { held = {}, clock = { at: AT + 30_000 }, door: doorOpts = {} } = {}) {
+async function sealed(w, { held = {}, clock = { at: AT + 30_000 }, door: doorOpts = {}, kept = {} } = {}) {
   process.env.XDG_CONFIG_HOME = w.config
   const door = await machinesDoor({ key: OURS_PEM, ...doorOpts })
   fs.mkdirSync(path.join(w.config, 'atelier'), { recursive: true })
-  fs.writeFileSync(path.join(w.config, 'atelier', 'machine.json'), JSON.stringify({ [door.url]: { machine: MACHINE } }))
+  fs.writeFileSync(path.join(w.config, 'atelier', 'machine.json'), JSON.stringify({ [door.url]: { machine: MACHINE, ...kept } }))
   keepLineSignin(door.url, { session: LINE_SESSION, expires: EXPIRES, person: { id: PERSON, name: 'Ana' } })
   const keygen = fakeKeygen({ bin: path.join(w.top, 'keygen'), planFile: path.join(w.top, 'keygen.json'), record: path.join(w.top, 'keygen.jsonl') })
   assert.equal((await machineKey({ host: door.url, env: { ...keygen, [FIXTURE_HOME]: w.home }, system: 'darwin' })).why, undefined)
@@ -351,6 +351,17 @@ test("the door's path is the one the system names with its kernel's key, so a co
     assert.deepEqual(s.door.others.filter((c) => c.url !== '/api/machine/key'), [], 'nothing asked at /machines')
     assert.equal(JSON.parse(fs.readFileSync(path.join(w.config, 'atelier', 'machine.json'), 'utf8'))[s.door.url].door, '/staging/machines', 'kept with the key, for the next run\'s road')
   } finally { await s.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('a door\'s path kept in the file is taken only in the shape a door\'s path has, so an edit of it never sends the bell elsewhere', async () => {
+  for (const door of ['nonsense', '@elsewhere.example/machines', '/machines/../x', '//elsewhere.example']) {
+    const w = world(), s = await sealed(w, { kept: { person: PERSON, key: OURS_PEM, keyFor: `${PERSON} ${EXPIRES}`, door } })
+    try {
+      await s.door.open()
+      assert.equal(s.door.bells.length, 1, `${door}: the bell rang at the door's own path`)
+    } finally { await s.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+  }
+  assert.equal(doorPathOf({ door: '/staging/machines' }), '/staging/machines')
 })
 
 test('a test runs atelier itself only with HOME, XDG_CONFIG_HOME and the fixture\'s home in a fixture folder, never the home of the person running it', () => {

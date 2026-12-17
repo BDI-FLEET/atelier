@@ -189,6 +189,9 @@ export const MACHINE_RETRY_FIRST_MS = 1000;
 /* The longest wait before a connected machine tries its line again. */
 export const MACHINE_RETRY_MAX_MS = 60_000;
 
+/* How many times a connected machine opens its line again after another line of the same sign-in took its place, each after a wait twice the one before, before it ends: a second run of hers settles, one of a sign-in taken from her does not end hers at once. */
+export const MACHINE_REPLACED_TRIES = 5;
+
 /* The least time between two notices that the agent read the same folder of a connected machine. */
 export const MACHINE_NOTICE_EVERY_MS = 60_000;
 
