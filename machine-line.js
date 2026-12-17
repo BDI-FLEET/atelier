@@ -3,8 +3,8 @@
  * The CLI cannot import the core, so this file carries its copy of what a machine reads there: the door's path on the
  * portal's address and its three routes, the joining's id and the header the pipe names it in, the line sign-in's mark,
  * a line key's one form, the words the kernel vouches for her computer's host key in, the two ways her computer's key
- * can change, the user and the beat of the machine's ssh, what rides a sealed joining alone, and the door's word for a
- * bell another one replaced. test/machine-line.test.js holds each copy to the contract's values. Then the check the
+ * can change, the user and the beat of the machine's ssh, what rides a sealed joining alone, the door's word for a
+ * bell another one replaced, and the kernel's key's fingerprint as a person compares it. test/machine-line.test.js holds each copy to the contract's values. Then the check the
  * machine makes of a vouch before its ssh starts (checkVouch).
  *
  * Inside the SSH session of a joining the frames of contract/machine.ts ride as they do on the older road, one JSON
@@ -14,7 +14,7 @@
  * Kept free of packages (node builtins, limits.js, machine.js and machine-key.js).
  */
 import crypto from 'node:crypto';
-import { KEY_TYPE } from './machine-key.js';
+import { KEY_TYPE, fingerprintOf } from './machine-key.js';
 import { signedByKernel } from './machine.js';
 import { MACHINE_SSH_ALIVE_S, MACHINE_SSH_ALIVE_COUNT, MACHINE_SSH_CONNECT_S } from './limits.js';
 
@@ -52,6 +52,25 @@ export function lineKeyOf(text) {
   if (bytes.toString('base64') !== blob || bytes.length !== typed + 4 + ED25519_BYTES) return null;
   if (bytes.readUInt32BE(0) !== type.length || bytes.subarray(4, typed).toString('latin1') !== type || bytes.readUInt32BE(typed) !== ED25519_BYTES) return null;
   return `${type} ${blob}`;
+}
+
+/* What atelier connect shows of the kernel's key, for a person to compare by eye with her approve page: the contract's
+ * kernelKeyFingerprint, the fingerprint ssh-keygen prints of the same key written as an ssh-ed25519 line; null for a
+ * text that is no Ed25519 public key in PEM. */
+export function kernelKeyFingerprint(pem) {
+  if (typeof pem !== 'string' || !pem.trimStart().startsWith('-----BEGIN PUBLIC KEY-----')) return null;
+  let raw;
+  try {
+    const key = crypto.createPublicKey(pem);
+    if (key.asymmetricKeyType !== 'ed25519') return null;
+    raw = Buffer.from(key.export({ format: 'jwk' }).x ?? '', 'base64url');
+  } catch { return null; }
+  return raw.length === ED25519_BYTES ? fingerprintOf(ed25519Line(raw)) : null;
+}
+/* An Ed25519 key's 32 bytes as a line key in its one form (lineKeyOf). */
+export function ed25519Line(raw) {
+  const field = (b) => { const n = Buffer.alloc(4); n.writeUInt32BE(b.length); return Buffer.concat([n, b]); };
+  return `${LINE_KEY_TYPE} ${Buffer.concat([field(Buffer.from(LINE_KEY_TYPE)), field(raw)]).toString('base64')}`;
 }
 
 /* The first word of the words her computer asks the kernel to vouch for. */

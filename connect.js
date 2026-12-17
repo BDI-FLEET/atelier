@@ -42,13 +42,12 @@
 import { fileURLToPath } from 'node:url';
 import { failer, hostOf, sessionAt, machineName, inSandbox, opDone } from './ops.js';
 import { lineSigninAt, askLineSignin, forgetLineSignin, lineSignOut, SIGNIN_SAYS } from './connect-signin.js';
-import { MACHINES_DOOR_PATH, doorPathOf } from './machine-line.js';
+import { MACHINES_DOOR_PATH, doorPathOf, kernelKeyFingerprint } from './machine-line.js';
 import { openBrowser } from './login-screen.js';
 import { NO_LOGIN_IN_SANDBOX, localTime, credentialsDir, readCredentials, sessionFor, notSignedIn } from './session.js';
 import { readArgs, helpOf, HOST } from './args.js';
 import { holdLine, givingAt, keyConfirmedAt, computerTypedAt, roadAt, hostName, LINE_SAYS } from './connect-line.js';
 import { keptKey, keyAgain, keyAgainAt, machineKey, KEY_SAYS } from './connect-key.js';
-import { kernelFingerprintOf } from './machine-key.js';
 import { setupAt, terminalAsker } from './connect-terminal.js';
 import { stayOn, stayOff, stayState, stayStart, stableNode, backgroundSay, backgroundLog, backgroundEnd, backgroundFault, STAY_SYSTEMS, STAY_SAYS } from './connect-stay.js';
 import { dialogAsker } from './connect-dialog.js';
@@ -104,7 +103,7 @@ if (sub === 'key') {
     console.log(`\n  ${r.said}\n`);
     process.exit(0);
   }
-  const kept = keptKey({ host, system: process.platform }), kernel = kernelFingerprintOf(readState()[host]?.key);
+  const kept = keptKey({ host, system: process.platform }), kernel = kernelKeyFingerprint(readState()[host]?.key);
   console.log(`\n  ${kept === null ? KEY_SAYS.none(hostName(host)) : kept.why ?? KEY_SAYS.kept(hostName(host), kept.fingerprint)}${kernel ? `\n  ${LINE_SAYS.kernelKey(kernel)}` : ''}\n`);
   process.exit(0);
 }

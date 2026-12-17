@@ -28,12 +28,20 @@ const aTool = (dir, name) => { fs.mkdirSync(dir, { recursive: true }); fs.writeF
 test('a fixture is taken only where it names a folder under the system\'s temporary folder, outside the home of the person running the tests, and a run that names another reads nothing', () => {
   const w = world()
   try {
+    process.env.XDG_CONFIG_HOME = w.config
     assert.equal(fixtureOf({}), null)
     assert.deepEqual(fixtureOf({ [FIXTURE_HOME]: w.home }), { home: w.home })
     assert.deepEqual(homeOf({ [FIXTURE_HOME]: w.home }, 'darwin'), { home: w.home })
     for (const at of [os.userInfo().homedir, path.join(os.userInfo().homedir, 'Documents'), '/etc', os.tmpdir(), path.join(w.top, 'none'), 'relative/home'])
       assert.deepEqual(fixtureOf({ [FIXTURE_HOME]: at }), { why: HOME_SAYS.notAFixture }, at)
     assert.deepEqual(homeOf({ [FIXTURE_HOME]: '/etc' }, 'darwin'), { why: HOME_SAYS.notAFixture }, 'atelier connect ends on it before reading anything')
+    const had = process.env.XDG_CONFIG_HOME
+    try {
+      process.env.XDG_CONFIG_HOME = path.join(os.userInfo().homedir, '.config')
+      assert.deepEqual(fixtureOf({ [FIXTURE_HOME]: w.home }), { why: HOME_SAYS.notAFixture }, 'atelier\'s own folder outside the temporary folders: no fixture, so no tool is taken from PATH')
+      process.env.XDG_CONFIG_HOME = w.config
+      assert.deepEqual(fixtureOf({ [FIXTURE_HOME]: w.home }), { home: w.home })
+    } finally { if (had === undefined) delete process.env.XDG_CONFIG_HOME; else process.env.XDG_CONFIG_HOME = had }
     const r = atelierSync(['connect', 'status', '--host', 'http://127.0.0.1:9'], { ...homeEnv(w), PATH: '/usr/bin:/bin', TMPDIR: os.tmpdir() })
     assert.equal(r.status, 0, r.stderr)
     assert.throws(() => fixtureEnv({ HOME: w.home, XDG_CONFIG_HOME: w.config }), new RegExp(`${FIXTURE_HOME} in a fixture folder of its own, not unset`))

@@ -8,6 +8,7 @@ import crypto from 'node:crypto'
 import {
   MACHINES_DOOR_PATH, MACHINES_PATH, MACHINES_ROUTES, machinesPathOf, JOINING_ID, JOINING_HEADER, LINE_HELD_MARK, isLineHeld, LINE_KEY_TYPE, lineKeyOf,
   LINE_HOST_WORDS, lineHostWords, hostKeyVouched, VOUCH, HOST_CHANGES, LINE_USER, MACHINE_SSH, SEALED_ONLY, MACHINES_DOOR_SAYS, checkVouch, VOUCH_SAYS,
+  kernelKeyFingerprint, ed25519Line,
 } from '../machine-line.js'
 import { checkWord, checkChats, WORD_SAYS } from '../machine.js'
 import { MACHINE_CLOCK_MARGIN_MS } from '../limits.js'
@@ -87,4 +88,17 @@ test('a vouch never passes as a press, nor as her switch for her chats: the mach
   const v = good()
   assert.equal(checkWord(v, { key: kernel.publicKey, person: PERSON, machine: 'mc-1', asks: new Map(), seen: () => false, now: AT, marginMs: 0, system: 'darwin', home: '/Users/x' }).why, WORD_SAYS.otherBody)
   assert.equal(checkChats(v, { key: kernel.publicKey, person: PERSON, machine: 'mc-1', seen: () => false, now: AT, marginMs: 0 }).why, WORD_SAYS.otherBody)
+})
+
+/* The public key of RFC 8032's first Ed25519 test vector as the kernel's key is handed (PEM, spki), and its fingerprint as the contract pins it. */
+const RFC8032_PEM = '-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=\n-----END PUBLIC KEY-----\n'
+const RFC8032_PRINTED = 'SHA256:bbXpuKG6zhzdmnxq256TlqzFBzRl2f6OOg722cYNbU8'
+
+test('the kernel\'s key is shown by the fingerprint ssh-keygen prints of it as an ssh-ed25519 key, as the contract pins it, and a text that is no Ed25519 public key has none', () => {
+  assert.equal(kernelKeyFingerprint(RFC8032_PEM), RFC8032_PRINTED)
+  const pem = kernel.publicKey.export({ type: 'spki', format: 'pem' }).toString()
+  assert.match(kernelKeyFingerprint(pem), /^SHA256:[A-Za-z0-9+/]{43}$/)
+  assert.equal(ed25519Line(Buffer.alloc(32)).split(' ')[0], LINE_KEY_TYPE)
+  for (const wrong of [kernel.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(), RFC8032_PEM.replace('MCow', 'MCox'), hostKey, '', 42, null])
+    assert.equal(kernelKeyFingerprint(wrong), null, String(wrong).slice(0, 40))
 })

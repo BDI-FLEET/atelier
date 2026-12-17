@@ -78,7 +78,7 @@ const rank = (level) => RUN_LEVELS.indexOf(level);
  * { holds }, here() (her computer takes this machine's own word on the joining now), allowed() (the folders given now,
  * each in its one form), own (atelier's own folders, whole paths), spawn?, killGroup?, settings?, now, agent(), busy()
  * (a question to her chats running), notice(text), report(), queue(id) and unqueue(id) (the terminal's asks), sendHere(run)
- * (her answer here up the line as the machine's own word), joining() (the joining now, so a result made after it ended
+ * (her answer here up the line as the machine's own word, on the joining it was asked on alone), joining() (the joining now, so a result made after it ended
  * is said here and kept in the log alone) }. → { can, on, hello, reportOf, busy, bounds, onRun, onWord,
  * onStop, onOver, askOf, answeredHere, watch, end }.
  */
@@ -265,10 +265,10 @@ export function commandsDoor(o) {
     if (!state().on) { closeAct(); return { said: COMMAND_SAYS.off }; }
     if (!ask || ask.id !== id) return { said: RUN_SAYS.notWaiting };
     if (!here()) return { said: RUN_SAYS.noWall };
-    const commandDigest = runDigest(ask.id, ask.folder, ask.command);
+    const commandDigest = runDigest(ask.id, ask.folder, ask.command), askedOn = o.joining?.() ?? null;
     if (answer === 'no') {
       drop('run-declined');
-      o.sendHere({ ask: id, answer: 'declined', commandDigest });
+      o.sendHere({ ask: id, answer: 'declined', commandDigest }, askedOn);
       return { ok: true };
     }
     const c = classOf(ask.command, ask.folder);
@@ -278,7 +278,7 @@ export function commandsDoor(o) {
     if (answer === 'kind') keepKind(c.kind);
     act = { running: { id, stop: () => {} } };
     const ran = await go(ask, 'here');
-    o.sendHere({ ask: id, answer, commandDigest, ...(ran.ran ? { result: ran.ran } : {}) });
+    o.sendHere({ ask: id, answer, commandDigest, ...(ran.ran ? { result: ran.ran } : {}) }, askedOn);
     return ran.refused ? { said: ran.refused } : { ok: true };
   }
 

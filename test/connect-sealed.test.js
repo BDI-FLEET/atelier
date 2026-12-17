@@ -24,6 +24,7 @@ import { PIPE_MESSAGE_BYTES, MACHINE_SSH_ALIVE_S, MACHINE_SSH_ALIVE_COUNT, MACHI
 import { atelierRun, homeEnv, fixtureEnv, world, touchedBy, PERSON, MACHINE, FOLDER, ASK, AT, OURS, OURS_PEM } from './connect-world.js'
 import { within } from './connect-host.js'
 import { fakeKeygen } from './fake-ssh-keygen.js'
+import { changeEntry } from '../connect-state.js'
 import { FIXTURE_HOME } from '../connect-home.js'
 import { machinesDoor, fakeSsh, sshRuns, vouchOf, LINE_SESSION } from './machine-door.js'
 import { publicLine } from './fake-ssh-keygen.js'
@@ -189,7 +190,7 @@ test('her same computer with a new key vouched for is taken and said once, and a
   const w2 = world()
   const quiet = await sealed(w2)
   try {
-    fs.writeFileSync(path.join(w2.config, 'atelier', 'machine.json'), JSON.stringify({ [quiet.door.url]: { machine: MACHINE, person: PERSON, computer: { id: COMPUTER, key: hostKey } } }))
+    changeEntry(quiet.door.url, (e) => Object.assign(e, { machine: MACHINE, person: PERSON, computer: { id: COMPUTER, key: hostKey } }))
     await quiet.door.open()
     for (let i = 0; i < 2; i++) quiet.door.joined(vouchOf({ privateKey: OURS, person: PERSON, computer: 'computer:9f8e7d6c5b4a3a2b', hostKey, at: at(quiet.clock) }))
     const made = await touchedBy(['mkdtempSync'], async () => {

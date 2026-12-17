@@ -5,8 +5,7 @@
  *   public line      `ssh-ed25519 <base64> [comment]`, one line, the base64 that of the key's blob (its type, then its 32
  *                    bytes, each as an ssh string), the comment plain letters, digits, dots, dashes and underscores, the
  *                    whole within MACHINE_KEY_LINE_CHARS
- *   fingerprint      `SHA256:` and the blob's SHA-256 in base64 with no padding, as ssh-keygen -lf prints it; the
- *                    kernel's Ed25519 key is shown in the same form, over the public line it would have
+ *   fingerprint      `SHA256:` and the blob's SHA-256 in base64 with no padding, as ssh-keygen -lf prints it
  *   line activation  { machine, line: true, key }: the machine's name and its public line, as `atelier connect` asks for
  *                    a sign-in of its own (core contract/signin.ts, activate)
  *
@@ -52,16 +51,6 @@ export function fingerprintOf(text) {
   const line = keyLineOf(text);
   if (!line) return null;
   return `SHA256:${crypto.createHash('sha256').update(blobOf(line.split(' ')[1])).digest('base64').replace(/=+$/, '')}`;
-}
-
-/* The fingerprint of the kernel's Ed25519 public key `pem` in the form of a line key's (fingerprintOf), over the public
- * line it would have; null for a key of another kind or no key. */
-export function kernelFingerprintOf(pem) {
-  let jwk;
-  try { jwk = crypto.createPublicKey(pem).export({ format: 'jwk' }); } catch { return null; }
-  if (jwk.kty !== 'OKP' || jwk.crv !== 'Ed25519') return null;
-  const str = (b) => { const n = Buffer.alloc(LENGTH_BYTES); n.writeUInt32BE(b.length); return Buffer.concat([n, b]); };
-  return fingerprintOf(`${KEY_TYPE} ${Buffer.concat([str(Buffer.from(KEY_TYPE)), str(Buffer.from(jwk.x, 'base64url'))]).toString('base64')}`);
 }
 
 /* The line activation's body for the machine named `machine` with its public line `key`: a key in no other shape never goes into one. */

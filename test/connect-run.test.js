@@ -144,9 +144,10 @@ test('the kernel\'s key, her computer, the door, the orders seen and her command
     changeEntry(host, (e) => { e.offAt = 'now' })
     assert.equal(typeof JSON.parse(fs.readFileSync(file, 'utf8'))[host].seal, 'string', 'sealed at its next write')
     switchedOn(host)
-    for (const [field, value] of [['key', '-----BEGIN PUBLIC KEY-----\nother\n-----END PUBLIC KEY-----\n'], ['computer', { id: 'computer:ffffffffffffffff', key: 'k2' }], ['door', '/elsewhere'], ['seen', {}], ['seal', undefined]]) {
+    for (const [field, value] of [['key', '-----BEGIN PUBLIC KEY-----\nother\n-----END PUBLIC KEY-----\n'], ['computer', { id: 'computer:ffffffffffffffff', key: 'k2' }], ['door', '/elsewhere'], ['seen', {}], ['seal', undefined], ['every sealed field and the seal', undefined]]) {
       const before = fs.readFileSync(file, 'utf8'), all = JSON.parse(before)
-      if (value === undefined) delete all[host][field]; else all[host][field] = value
+      if (field.startsWith('every')) for (const f of ['key', 'keyFor', 'door', 'computer', 'seen', 'run', 'seal']) delete all[host][f]
+      else if (value === undefined) delete all[host][field]; else all[host][field] = value
       fs.writeFileSync(file, JSON.stringify(all))
       const e = readState()[host]
       assert.deepEqual([e.key, e.computer, e.door, e.seen, e.run, e.broken], [undefined, undefined, undefined, undefined, undefined, true], field)

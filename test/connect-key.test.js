@@ -9,7 +9,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { PassThrough } from 'node:stream'
 import { machineKey, keptKey, keyAgain, keyAgainAt, keyPlace, KEY_SAYS, KEY_COMMENT } from '../connect-key.js'
-import { KEY_TYPE, keyLineOf, fingerprintOf, lineActivation, kernelFingerprintOf } from '../machine-key.js'
+import { KEY_TYPE, keyLineOf, fingerprintOf, lineActivation } from '../machine-key.js'
+import { kernelKeyFingerprint } from '../machine-line.js'
 import { MACHINE_KEY_LINE_CHARS } from '../limits.js'
 import { MACHINE_SYSTEMS } from '../machine.js'
 import { machineHost, SESSION, within } from './connect-host.js'
@@ -250,7 +251,7 @@ test('atelier connect key again with no terminal makes nothing, atelier connect 
     assert.ok(!fs.existsSync(path.dirname(keyPlace(host.url).dir)), 'and makes no key')
     const shown = await atelier(['connect', 'key', '--host', host.url], env)
     assert.equal(shown.code, 0, shown.err)
-    const kernel = LINE_SAYS.kernelKey(kernelFingerprintOf(FIXTURE.publicKey))
+    const kernel = LINE_SAYS.kernelKey(kernelKeyFingerprint(FIXTURE.publicKey))
     assert.equal(shown.out.trim(), `${KEY_SAYS.none(new URL(host.url).host)}\n  ${kernel}`)
     const r = await atelier(['connect', 'key', 'again', '--host', host.url], env, `${new URL(host.url).host}\n`)
     assert.equal(r.code, 1, r.err)

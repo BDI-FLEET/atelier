@@ -24,10 +24,13 @@
  * lasts until `until` and only while the run that held the line when she set it (`lasts`, its token) still holds it.
  * The fields that decide whom this computer trusts and what it obeys (SEALED: the kernel's key and whose sign-in it is
  * for, the door's path, her computer, the orders seen, her commands), with the host, the person and the machine's id,
- * are sealed together with seal.key at every write, and checked at every read: an entry whose seal does not check
+ * are sealed together, with whether it is broken, with seal.key at every write, every entry once a seal was made, and
+ * checked at every read: an entry whose seal does not check, or that has none once seal.key is there,
  * reads as holding none of them and as `broken`, so the line takes no key by itself (connect-line.js kernelKey ends
  * as for a changed key until she takes it at a terminal), pins no computer and runs nothing. An entry kept before
- * any seal was made (no seal.key, no seal) is taken as it is and sealed at its next write. What the seal protects
+ * any seal was made (no seal.key, no seal) is taken as it is and sealed at its next write. The folders allowed, her
+ * chats, the line's runs and the mark that this computer took the door (`sealed`) lie outside the seal: an edit of
+ * them only closes, or, for `sealed`, sends this computer to the door alone. What the seal protects
  * against: a rewrite of this file by something that does not also make the seal, a hand edit, another program's
  * careless write, a file put back from elsewhere. What it does not: any program running as this user, which can read
  * seal.key as atelier does and seal what it likes. What keeps a command away from both files is the wall, which
@@ -61,14 +64,13 @@ const lockPath = () => `${statePath()}.lock`;
 export const SEALED = Object.freeze(['key', 'keyFor', 'door', 'computer', 'seen', 'run']);
 const isEntry = (e) => !!e && typeof e === 'object' && !Array.isArray(e);
 const entrySeal = (key, host, e) => crypto.createHmac('sha256', key)
-  .update(JSON.stringify([host, e.person ?? null, e.machine ?? null, ...SEALED.map((f) => e[f] ?? null)])).digest('hex');
+  .update(JSON.stringify([host, e.person ?? null, e.machine ?? null, e.broken ?? null, ...SEALED.map((f) => e[f] ?? null)])).digest('hex');
 const sealChecks = (key, host, e) => typeof e.seal === 'string' && e.seal.length === 64
   && crypto.timingSafeEqual(Buffer.from(entrySeal(key, host, e)), Buffer.from(e.seal));
 
-/* The entry at `host` as it may be read: as kept where its seal checks, or where nothing was ever sealed and it holds
+/* The entry at `host` as it may be read: as kept where its seal checks, or where no seal was ever made and it has
  * none; else without any sealed field, and broken. */
 function checked(key, host, e) {
-  if (!SEALED.some((f) => f in e) && e.seal === undefined) return;
   if (key ? sealChecks(key, host, e) : e.seal === undefined) return;
   for (const f of SEALED) delete e[f];
   delete e.seal;
@@ -105,11 +107,7 @@ export function changeEntry(host, change) {
     const state = readState();
     const entry = state[host] && typeof state[host] === 'object' ? state[host] : (state[host] = {});
     const answer = change(entry, state);
-    for (const [at, e] of Object.entries(state)) {
-      if (!isEntry(e)) continue;
-      if (SEALED.some((f) => f in e)) e.seal = entrySeal(sealKey({ make: true }), at, e);
-      else delete e.seal;
-    }
+    for (const [at, e] of Object.entries(state)) if (isEntry(e)) e.seal = entrySeal(sealKey({ make: true }), at, e);
     const file = statePath(), tmp = `${file}.${process.pid}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify(state, null, 2) + '\n', { mode: 0o600 });
     fs.chmodSync(tmp, 0o600);
