@@ -194,6 +194,43 @@ test('a new key is made only by her act at a terminal: the host\'s name typed ma
   } finally { p.end() }
 })
 
+test('a key or its folder found open to another user is mended by her act alone: atelier connect key again closes the folder and makes a new key, and no other key is made under an open folder', { skip: !POSIX }, async () => {
+  const p = place()
+  try {
+    const name = 'portal.example.com', at = keyPlace(HOST)
+    let was = await machineKey({ host: HOST, env: p.env, system: 'darwin' })
+    for (const [open, mode] of [[at.base, 0o755], [at.dir, 0o750], [at.file, 0o644]]) {
+      fs.chmodSync(open, mode)
+      assert.deepEqual(keptKey({ host: HOST, system: 'darwin' }), { why: KEY_SAYS.open(open) }, open)
+      if (open === at.base) {
+        assert.deepEqual(keptKey({ host: OTHER, system: 'darwin' }), { why: KEY_SAYS.open(at.base) }, 'every host\'s key is in that folder')
+        assert.deepEqual(await machineKey({ host: OTHER, env: p.env, system: 'darwin' }), { why: KEY_SAYS.open(at.base) }, 'and none is made there')
+      }
+      const again = await keyAgain({ host: HOST, env: p.env, system: 'darwin', confirm: confirmAt(terminal([name])) })
+      assert.equal(again.why, undefined, again.why)
+      assert.notEqual(again.key, was.key)
+      assert.deepEqual(keptKey({ host: HOST, system: 'darwin' }), { key: again.key, fingerprint: again.fingerprint })
+      assert.deepEqual([modeOf(at.base), modeOf(at.dir), modeOf(at.file)], [0o700, 0o700, 0o600])
+      was = again
+    }
+    assert.equal(fs.existsSync(keyPlace(OTHER).dir), false)
+  } finally { p.end() }
+})
+
+test('a new key that cannot be put in place leaves the one kept whole and says nothing was made', async () => {
+  const p = place()
+  try {
+    const name = 'portal.example.com', first = await machineKey({ host: HOST, env: p.env, system: 'darwin' }), at = keyPlace(HOST)
+    const blocked = fs.readdirSync(at.base).length
+    for (const f of fs.readdirSync(at.base)) assert.ok(!f.startsWith('.'), f)
+    const aside = path.join(at.base, `.old-${path.basename(at.dir)}-${process.pid}`)
+    fs.mkdirSync(path.join(aside, 'in-the-way'), { recursive: true })
+    assert.deepEqual(await keyAgain({ host: HOST, env: p.env, system: 'darwin', confirm: confirmAt(terminal([name])) }), { why: KEY_SAYS.notMade })
+    assert.deepEqual(keptKey({ host: HOST, system: 'darwin' }), first)
+    assert.equal(fs.readdirSync(at.base).length, blocked + 1, 'nothing of the new key left beside it')
+  } finally { p.end() }
+})
+
 /* atelier itself, run as a person runs it: → { code, out, err }. */
 function atelier(args, env, input = '') {
   const run = spawn(process.execPath, [CLI, ...args], { env, stdio: ['pipe', 'pipe', 'pipe'] })
