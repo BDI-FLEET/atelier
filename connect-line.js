@@ -178,6 +178,22 @@ export const computerTypedAt = (ui) => typedHost({ question: LINE_SAYS.computerQ
 /* Her act at a terminal that takes a system's key other than the one kept (hostTypedAt). */
 export const keyConfirmedAt = hostTypedAt({ question: LINE_SAYS.keyQuestion, notConfirmed: LINE_SAYS.keyNotConfirmed, otherWord: LINE_SAYS.keyOtherWord });
 
+/* The system's key she compared under the sign-in code (connect-signin.js askLineSignin), kept as the one this computer
+ * holds at `host` once she approved, with no sign-in it is for yet, so the line's first ask of the key (kernelKey)
+ * finds the key it serves equal to it or ends as for a changed key. Where another key was kept, every folder allowed,
+ * her computer, her commands and her chats go with it, as when a new key is taken. */
+export function keptCompared(host, pem, at) {
+  changeEntry(host, (e) => {
+    let same = false;
+    try { same = !!e.key && crypto.createPublicKey(e.key).equals(crypto.createPublicKey(pem)); } catch {}
+    if (e.key && !same) { e.allowed = []; delete e.computer; delete e.run; chatsClosed(e, at); }
+    e.key = pem;
+    delete e.keyFor;
+    delete e.broken;
+    e.sealed = true;
+  });
+}
+
 /**
  * Which road `host` takes a connected machine on, asked once of its machines' door at `door` (machine-line.js
  * MACHINES_DOOR_PATH) with no sign-in, so no sign-in of hers goes where no door may be: 'door' where a door answers with

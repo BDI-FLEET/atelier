@@ -5,8 +5,8 @@
  *                  its folder 0700
  *
  * One entry per host. It is asked by its own activation, { machine, line: true, key } (machine-key.js lineActivation):
- * the machine's name, and its own key's public line, whose fingerprint is said beside the code for her to compare with
- * the one the Activate page shows. A sign-in answered that is not of the line's kind (its held secret does not begin with
+ * the machine's name, and its own key's public line; its start's answer carries the system's key, and both keys'
+ * fingerprints are said under the code for her to compare with the two the Activate page shows. A sign-in answered that is not of the line's kind (its held secret does not begin with
  * LINE_HELD_MARK, as an older host would mint) is signed out at once and never kept. It is used for the door and for the
  * two things a line sign-in may ask the portal, the kernel's key and its own sign-out, and for nothing else; login's is
  * never used for the line. The session is never printed.
@@ -17,20 +17,28 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { credentialsDir, askHost, sentenceOf, hostAnswered, unreachable, ACTIVATE_PATH, LOGOUT_PATH } from './session.js';
 import { lineActivation, fingerprintOf } from './machine-key.js';
-import { isLineHeld } from './machine-line.js';
+import { isLineHeld, kernelKeyFingerprint } from './machine-line.js';
 import { hostName } from './connect-line.js';
 import { LOGIN_ASK_MS, LOGIN_CODE_MS } from './limits.js';
+
+/* The portal's refusal of a line start while it cannot read the system's key (contract signin.ts LINE_KEY_UNREAD). */
+export const LINE_KEY_UNREAD = "the system's key cannot be read now, so this computer cannot be connected: try again in a moment";
 
 export const lineSigninsPath = () => path.join(credentialsDir(), 'line-signins');
 
 /* What asking and ending this computer's own sign-in says. */
 export const SIGNIN_SAYS = Object.freeze({
-  approve: (link, code, fingerprint) => [
+  approve: (link, code, fingerprint, kernel) => [
     'This computer asks for a sign-in of its own, to hold its connection to your agent and nothing else.',
     `Approve it in your browser: ${link}`,
     `The code: ${code}`,
-    `This computer's key: ${fingerprint}. The page shows the same: approve only if both match.`,
+    `This computer's key: ${fingerprint}`,
+    `The system's key: ${kernel}`,
+    'Approve only if your page shows the same two keys.',
   ].join('\n'),
+  olderHost: (name) => `The host at ${name} did not give its system's key with the code, so you could not compare it: it runs an older version and must be updated before this computer connects. Nothing was kept.`,
+  keyNotWhole: (name) => `The system's key the host at ${name} gave is not one this computer can show, so nothing was asked and nothing kept: type atelier connect again later.`,
+  keyUnread: (name) => `The host at ${name} cannot read its system's key now, so this computer was not connected and nothing was kept: type atelier connect again in a moment.`,
   approved: (name) => `This computer is signed in for its connection${name ? `, as ${name}` : ''}.`,
   notALine: (name) => `${name} answered with a sign-in that acts as you, not one for this computer's connection alone: it was signed out at once and nothing was kept. The host may run an older version.`,
   spent: 'this code was used already: type atelier connect again',
@@ -86,17 +94,23 @@ const pause = (ms, signal) => new Promise((done) => {
 
 /**
  * This computer's own sign-in at `host`, asked by its line activation with its name `name` and its key's public line
- * `key`: the link, the code and the key's fingerprint said (`say`) and the link handed to `open` (a browser opener, or
- * nothing), then the host asked every `askMs` until she approved, for as long as the code lives (`codeMs` when the host
- * does not say). → { entry } once kept, or { why } with nothing kept.
+ * `key`: the start's answer carries the system's key (contract ActivationStarted `kernelKey`), without which, or with
+ * one not in its form, nothing more is asked and no browser opened; the link, the code and both keys' fingerprints said
+ * (`say`), under the labels her page shows them by, and the link handed to `open` (a browser opener, or nothing), then
+ * the host asked every `askMs` until she approved, for as long as the code lives (`codeMs` when the host does not say).
+ * → { entry, kernelKey } once kept, `kernelKey` the one she compared, or { why } with nothing kept.
  */
 export async function askLineSignin({ host, name, key, say, open = () => false, signal, askMs = LOGIN_ASK_MS, codeMs = LOGIN_CODE_MS }) {
   const made = await askHost(host, 'POST', `${ACTIVATE_PATH}/new`, { body: lineActivation({ machine: name, key }), signal });
   if (made.status === 0) return { why: unreachable(host) };
+  if (made.status === 503 && made.body?.refused === LINE_KEY_UNREAD) return { why: SIGNIN_SAYS.keyUnread(hostName(host)) };
   if (made.status !== 201 || typeof made.body.code !== 'string' || typeof made.body.handle !== 'string') return { why: sentenceOf(made, hostAnswered(host, made.status)) };
-  const { code, handle } = made.body, link = `${host}/activate?code=${encodeURIComponent(code)}`;
+  if (made.body.kernelKey === undefined) return { why: SIGNIN_SAYS.olderHost(hostName(host)) };
+  const kernel = kernelKeyFingerprint(made.body.kernelKey);
+  if (!kernel) return { why: SIGNIN_SAYS.keyNotWhole(hostName(host)) };
+  const { code, handle, kernelKey } = made.body, link = `${host}/activate?code=${encodeURIComponent(code)}`;
   const until = Date.parse(made.body.expires) || Date.now() + codeMs;
-  say(SIGNIN_SAYS.approve(link, code, fingerprintOf(key)));
+  say(SIGNIN_SAYS.approve(link, code, fingerprintOf(key), kernel));
   open(link);
   for (const end = Math.min(until, Date.now() + codeMs); Date.now() < end && !signal?.aborted; await pause(askMs, signal)) {
     const r = await askHost(host, 'GET', `${ACTIVATE_PATH}/${encodeURIComponent(handle)}`, { signal });
@@ -109,7 +123,7 @@ export async function askLineSignin({ host, name, key, say, open = () => false, 
       return { why: SIGNIN_SAYS.notALine(hostName(host)) };
     }
     keepLineSignin(host, r.body);
-    return { entry: lineSigninAt(host) };
+    return { entry: lineSigninAt(host), kernelKey };
   }
   return { why: SIGNIN_SAYS.expired };
 }

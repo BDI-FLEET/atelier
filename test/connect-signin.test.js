@@ -12,6 +12,7 @@ import path from 'node:path'
 import { askLineSignin, lineSigninAt, keepLineSignin, forgetLineSignin, lineSignOut, lineSigninsPath, SIGNIN_SAYS } from '../connect-signin.js'
 import { credentialsPath, readCredentials, keepSession } from '../session.js'
 import { fingerprintOf } from '../machine-key.js'
+import { kernelKeyFingerprint } from '../machine-line.js'
 import { publicLine } from './fake-ssh-keygen.js'
 import { LINE_SESSION } from './machine-door.js'
 
@@ -24,8 +25,9 @@ function place() {
   return { top, end: () => fs.rmSync(top, { recursive: true, force: true }) }
 }
 
-/* A host that makes one activation and answers it `answer` once asked `waits` times; every call is kept in `calls`. */
-async function activations({ answer = { state: 'approved', session: LINE_SESSION, expires: '2027-01-11T10:00:00.000Z', person: PERSON }, waits = 1, made = 201 } = {}) {
+/* A host that makes one activation, its start carrying `kernelKey` (none for null, as an older host's), and answers it `answer`
+ * once asked `waits` times; every call is kept in `calls`. */
+async function activations({ answer = { state: 'approved', session: LINE_SESSION, expires: '2027-01-11T10:00:00.000Z', person: PERSON }, waits = 1, made = 201, kernelKey = KERNEL_PEM, refused = 'not now' } = {}) {
   const calls = []
   let asked = 0
   const server = http.createServer(async (req, res) => {
@@ -34,7 +36,7 @@ async function activations({ answer = { state: 'approved', session: LINE_SESSION
     const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : null
     calls.push({ method: req.method, url: req.url, body, authorization: req.headers.authorization ?? null })
     const send = (code, obj) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(obj)) }
-    if (req.method === 'POST' && req.url === '/api/activate/new') return made === 201 ? send(201, { code: 'ABCDE-FGHJK', handle: 'h-1', expires: new Date(Date.now() + 60_000).toISOString() }) : send(made, { refused: 'not now' })
+    if (req.method === 'POST' && req.url === '/api/activate/new') return made === 201 ? send(201, { code: 'ABCDE-FGHJK', handle: 'h-1', expires: new Date(Date.now() + 60_000).toISOString(), ...(kernelKey === null ? {} : { kernelKey }) }) : send(made, { refused })
     if (req.method === 'GET' && req.url === '/api/activate/h-1') return send(200, ++asked > waits ? answer : { state: 'waiting' })
     if (req.method === 'POST' && req.url === '/api/logout') return send(200, { ok: true })
     send(404, { refused: 'no such route' })
@@ -44,18 +46,23 @@ async function activations({ answer = { state: 'approved', session: LINE_SESSION
 }
 
 const key = publicLine(crypto.randomBytes(32))
+const KERNEL_PEM = crypto.generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'pem' }).toString()
 
 test("atelier connect asks its own line activation with the machine's name and its key, says the code and the key's fingerprint, and keeps the line sign-in apart from login's", async () => {
   const p = place(), host = await activations()
   try {
     keepSession(host.url, { session: LOGIN, expires: '2027-01-01T00:00:00.000Z', person: PERSON })
     const loginBefore = fs.readFileSync(credentialsPath(), 'utf8')
-    const said = [], opened = []
-    const r = await askLineSignin({ host: host.url, name: 'studio', key, say: (t) => said.push(t), open: (link) => { opened.push(link); return true }, askMs: 10 })
+    const said = [], opened = [], order = []
+    const r = await askLineSignin({ host: host.url, name: 'studio', key, say: (t) => { said.push(t); order.push('said') }, open: (link) => { opened.push(link); order.push('opened'); return true }, askMs: 10 })
     assert.equal(r.why, undefined, r.why)
     assert.deepEqual(host.calls[0], { method: 'POST', url: '/api/activate/new', body: { machine: 'studio', line: true, key }, authorization: null }, 'no sign-in goes with it')
     assert.ok(host.calls.every((c) => c.authorization === null), "login's sign-in never goes to ask for the line's")
-    assert.equal(said.join('\n'), SIGNIN_SAYS.approve(`${host.url}/activate?code=ABCDE-FGHJK`, 'ABCDE-FGHJK', fingerprintOf(key)))
+    assert.equal(said.join('\n'), SIGNIN_SAYS.approve(`${host.url}/activate?code=ABCDE-FGHJK`, 'ABCDE-FGHJK', fingerprintOf(key), kernelKeyFingerprint(KERNEL_PEM)))
+    const lines = said.join('\n').split('\n')
+    assert.deepEqual(lines.slice(lines.findIndex((l) => l.startsWith('The code:')) + 1, -1), [`This computer's key: ${fingerprintOf(key)}`, `The system's key: ${kernelKeyFingerprint(KERNEL_PEM)}`], 'under the code, each on its own line, as her page labels them')
+    assert.deepEqual(order, ['said', 'opened'], 'said before the browser opens')
+    assert.equal(r.kernelKey, KERNEL_PEM, 'the key she compared, handed on to be kept')
     assert.match(said.join('\n'), /SHA256:/)
     assert.deepEqual(opened, [`${host.url}/activate?code=ABCDE-FGHJK`])
     assert.deepEqual(lineSigninAt(host.url), { session: LINE_SESSION, expires: '2027-01-11T10:00:00.000Z', person: PERSON })
@@ -123,4 +130,18 @@ test("signing the line out is atelier connect's own act: the host is told with t
     assert.equal(lineSigninAt(host.url), null)
     assert.equal(readCredentials()[host.url].session, LOGIN)
   } finally { await host.close(); p.end() }
+})
+
+test("a line start with no system's key, one not in its form, or one the portal cannot read now opens no browser and asks nothing more, each said in this program's words", async () => {
+  for (const [why, o] of [[SIGNIN_SAYS.olderHost, { kernelKey: null }], [SIGNIN_SAYS.keyNotWhole, { kernelKey: 'not a key' }],
+    [SIGNIN_SAYS.keyUnread, { made: 503, refused: "the system's key cannot be read now, so this computer cannot be connected: try again in a moment" }]]) {
+    const p = place(), host = await activations(o)
+    try {
+      const opened = [], said = []
+      const r = await askLineSignin({ host: host.url, name: 'studio', key, say: (t) => said.push(t), open: (link) => { opened.push(link); return true }, askMs: 10 })
+      assert.equal(r.why, why(new URL(host.url).host))
+      assert.deepEqual([opened, said, host.calls.length], [[], [], 1], 'no browser, no code said, asked once')
+      assert.equal(lineSigninAt(host.url), null)
+    } finally { await host.close(); p.end() }
+  }
 })

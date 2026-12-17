@@ -11,7 +11,7 @@ import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { PassThrough } from 'node:stream'
-import { holdLine, roadAt, LINE_SAYS } from '../connect-line.js'
+import { holdLine, roadAt, keptCompared, LINE_SAYS } from '../connect-line.js'
 import { keepLineSignin, lineSigninAt, SIGNIN_SAYS } from '../connect-signin.js'
 import { keepSession, readCredentials } from '../session.js'
 import { backgroundLog } from '../connect-stay.js'
@@ -34,12 +34,13 @@ const hostKey = lineKeyOf(publicLine(crypto.randomBytes(32), 'root@computer'))
 const at = (clock) => new Date(clock.at).toISOString()
 
 /* One run of the sealed line: the door, the machine's own key and line sign-in, the fake ssh, and holdLine with `held`. */
-async function sealed(w, { held = {}, clock = { at: AT + 30_000 }, door: doorOpts = {}, kept = {} } = {}) {
+async function sealed(w, { held = {}, clock = { at: AT + 30_000 }, door: doorOpts = {}, kept = {}, before = () => {} } = {}) {
   process.env.XDG_CONFIG_HOME = w.config
   const door = await machinesDoor({ key: OURS_PEM, ...doorOpts })
   fs.mkdirSync(path.join(w.config, 'atelier'), { recursive: true })
   fs.writeFileSync(path.join(w.config, 'atelier', 'machine.json'), JSON.stringify({ [door.url]: { machine: MACHINE, ...kept } }))
   keepLineSignin(door.url, { session: LINE_SESSION, expires: EXPIRES, person: { id: PERSON, name: 'Ana' } })
+  before(door.url)
   const keygen = fakeKeygen({ bin: path.join(w.top, 'keygen'), planFile: path.join(w.top, 'keygen.json'), record: path.join(w.top, 'keygen.jsonl') })
   assert.equal((await machineKey({ host: door.url, env: { ...keygen, [FIXTURE_HOME]: w.home }, system: 'darwin' })).why, undefined)
   const record = path.join(w.top, 'ssh.jsonl'), bin = fakeSsh({ bin: path.join(w.top, 'ssh-bin'), record })
@@ -352,6 +353,17 @@ test("the door's path is the one the system names with its kernel's key, so a co
     assert.deepEqual(s.door.others.filter((c) => c.url !== '/api/machine/key'), [], 'nothing asked at /machines')
     assert.equal(JSON.parse(fs.readFileSync(path.join(w.config, 'atelier', 'machine.json'), 'utf8'))[s.door.url].door, '/staging/machines', 'kept with the key, for the next run\'s road')
   } finally { await s.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('the system\'s key she compared under the code is the one kept: a portal that serves another after her approval ends the run as a changed key, and one that serves the same goes on', async () => {
+  const other = crypto.generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'pem' }).toString()
+  for (const [compared, ends] of [[other, true], [OURS_PEM, false]]) {
+    const w = world(), s = await sealed(w, { kept: { person: PERSON }, before: (url) => keptCompared(url, compared, new Date(AT).toISOString()) })
+    try {
+      if (ends) assert.deepEqual(await within(s.done, 'the end of the run'), { code: 1, why: LINE_SAYS.keyChanged })
+      else { await s.door.open(); assert.equal(s.said.some((t) => t.startsWith('The system\'s key:')), false, 'already shown under the code') }
+    } finally { if (!ends) await s.stop(); else await s.door.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
+  }
 })
 
 test('a door\'s path kept in the file is taken only in the shape a door\'s path has, so an edit of it never sends the bell elsewhere', async () => {

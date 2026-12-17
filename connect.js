@@ -28,7 +28,7 @@
  * held one there since its last atelier connect logout, the machines' door, sealed by SSH, and never anything else; where
  * it holds none and never did, the host's door is asked once with no
  * sign-in (connect-line.js roadAt): a door answers, and its own sign-in is asked at a terminal (approved on the Activate
- * page, the code and this computer's key's fingerprint shown); something else answers, as an older host does, and the
+ * page, the code, this computer's key and the system's key shown by their fingerprints first); something else answers, as an older host does, and the
  * line is held at the portal on atelier login's sign-in, as before; nothing answers, and it is asked again.
  *
  * Connecting allows nothing by itself. At a terminal it first says what this computer gives your agent and lets you
@@ -46,7 +46,7 @@ import { MACHINES_DOOR_PATH, doorPathOf, kernelKeyFingerprint } from './machine-
 import { openBrowser } from './login-screen.js';
 import { NO_LOGIN_IN_SANDBOX, localTime, credentialsDir, readCredentials, sessionFor, notSignedIn } from './session.js';
 import { readArgs, helpOf, HOST } from './args.js';
-import { holdLine, givingAt, keyConfirmedAt, computerTypedAt, roadAt, hostName, LINE_SAYS } from './connect-line.js';
+import { holdLine, givingAt, keyConfirmedAt, computerTypedAt, roadAt, hostName, keptCompared, LINE_SAYS } from './connect-line.js';
 import { keptKey, keyAgain, keyAgainAt, machineKey, KEY_SAYS } from './connect-key.js';
 import { setupAt, terminalAsker } from './connect-terminal.js';
 import { stayOn, stayOff, stayState, stayStart, stableNode, backgroundSay, backgroundLog, backgroundEnd, backgroundFault, STAY_SYSTEMS, STAY_SAYS } from './connect-stay.js';
@@ -270,7 +270,8 @@ if (sub === 'background') {
 }
 
 /* This computer's own sign-in for the door: the one kept, else asked now with its own key, made the first time, its code
- * and fingerprint said and the Activate page opened in the browser, for her to approve there; from then on this host is
+ * and both keys' fingerprints said and the Activate page opened in the browser, for her to approve there, the system's
+ * key she compared kept as the one the line must be served (keptCompared); from then on this host is
  * taken at its door alone, until atelier connect logout. */
 async function lineEntry() {
   const kept = lineSigninAt(host);
@@ -280,7 +281,7 @@ async function lineEntry() {
   const r = await askLineSignin({ host, name: line.name, key: own.key, signal: ac.signal, open: (link) => openBrowser(link),
     say: (text) => console.log(`\n  ${text.split('\n').join('\n  ')}\n`) });
   if (r.why) fail(r.why, 1);
-  changeEntry(host, (e) => { e.sealed = true; });
+  keptCompared(host, r.kernelKey, new Date().toISOString());
   console.log(`  ${SIGNIN_SAYS.approved(r.entry.person?.name)}\n`);
   return r.entry;
 }
