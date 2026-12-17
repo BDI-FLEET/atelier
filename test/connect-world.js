@@ -18,6 +18,20 @@ export const CHAT_BOUNDS = { pageEntries: 50, questionChars: 2000, answerChars: 
 export const { privateKey: OURS, publicKey: OURS_PUBLIC } = crypto.generateKeyPairSync('ed25519')
 export const OURS_PEM = OURS_PUBLIC.export({ type: 'spki', format: 'pem' }).toString()
 
+/* The environment a test runs atelier itself with, `env` as given: refused, before anything runs, unless HOME and
+ * XDG_CONFIG_HOME both name a folder under the system's temporary folder, so no run ever reads or writes the home of the
+ * person running the tests, her sign-ins or her machine's state. */
+export function fixtureEnv(env) {
+  const tmp = [os.tmpdir(), fs.realpathSync(os.tmpdir())].map((t) => path.resolve(t) + path.sep), real = path.resolve(os.userInfo().homedir)
+  for (const name of ['HOME', 'XDG_CONFIG_HOME']) {
+    const at = env[name]
+    const fixture = typeof at === 'string' && path.isAbsolute(at) && path.resolve(at) !== real && !(path.resolve(at) + path.sep).startsWith(real + path.sep)
+      && tmp.some((t) => (path.resolve(at) + path.sep).startsWith(t))
+    if (!fixture) throw new Error(`a test runs atelier only with ${name} in a fixture folder of its own, not ${at === undefined ? 'unset' : at}`)
+  }
+  return env
+}
+
 /* A home folder: Documents/invoices with two invoices, a folder inside, a hidden file, a password store, a link to a
  * file beside and one to a folder outside; Documents/mail a link into Library/Mail; a folder outside the home folder. */
 export function world() {

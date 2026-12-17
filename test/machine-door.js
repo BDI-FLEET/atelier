@@ -58,9 +58,9 @@ function framesIn(buf) {
  * machine dials the pipe: `end.hostKey(line)` shows the host key ssh is to check, `end.send(obj)` writes a frame down
  * as a JSON line, `end.next()` resolves with the next line the machine wrote up, `end.text()` sends a text message.
  * `status` answers the bell with a status of the test's own; `key`, the kernel's key the portal answers the line
- * sign-in with (GET /api/machine/key); `others` lists every other call, by its method, address and sign-in.
+ * sign-in with (GET /api/machine/key), `names` naming the door's path beside it; `others` lists every other call, by its method, address and sign-in.
  */
-export async function machinesDoor({ door = '/machines', status = null, key = null } = {}) {
+export async function machinesDoor({ door = '/machines', status = null, key = null, names = false } = {}) {
   const bells = [], reports = [], pipes = [], others = []
   let bell = null, waiting = null, onBell = null
   const sockets = new Set()
@@ -82,7 +82,7 @@ export async function machinesDoor({ door = '/machines', status = null, key = nu
     }
     if (req.method === 'GET' && req.url === '/api/machine/key' && key) {
       if (req.headers.authorization !== `Session ${LINE_SESSION}`) return send(401, { refused: 'sign in again' })
-      return send(200, { key })
+      return send(200, names ? { key, door } : { key })
     }
     if (req.method === 'POST' && req.url === `${door}/report`) {
       if (req.headers.authorization !== `Session ${LINE_SESSION}`) return send(401, { refused: 'sign in again' })
