@@ -19,7 +19,8 @@ const ALLOW_ALL = '(version 1)\n(allow default)\n'
 
 const say = (line) => process.stdout.write(`${line}\n`)
 const firstLine = (text) => (text ?? '').trim().split('\n')[0].slice(0, 200)
-const brief = (r) => (r.error ? `it did not finish: ${r.error.message}` : `exit ${r.status ?? 'none'}${firstLine(r.stderr) ? `, it said "${firstLine(r.stderr)}"` : ''}`)
+const brief = (r) => (r.error ? `it did not finish: ${r.error.message}`
+  : `${r.signal ? `ended by ${r.signal}` : `exit ${r.status}`}${firstLine(r.stderr) ? `, it said "${firstLine(r.stderr)}"` : ''}`)
 const executable = (file) => { try { fs.accessSync(file, fs.constants.X_OK); return true } catch { return false } }
 
 /* One run, its output gathered, ended by its own pid at the ceiling. */
@@ -30,8 +31,8 @@ function run(argv, { cwd, env }) {
     const ceiling = setTimeout(() => { error = new Error(`still running after ${CEILING_MS / 1000} s, ended`); child.kill('SIGKILL') }, CEILING_MS)
     child.stdout.on('data', (d) => { stdout += d })
     child.stderr.on('data', (d) => { stderr += d })
-    child.on('error', (e) => { clearTimeout(ceiling); resolve({ status: null, stdout, stderr, error: e }) })
-    child.on('close', (status) => { clearTimeout(ceiling); resolve({ status, stdout, stderr, error }) })
+    child.on('error', (e) => { clearTimeout(ceiling); resolve({ status: null, signal: null, stdout, stderr, error: e }) })
+    child.on('close', (status, signal) => { clearTimeout(ceiling); resolve({ status, signal, stdout, stderr, error }) })
   })
 }
 
@@ -118,7 +119,7 @@ async function trial(root, keepServer) {
   const seenAll = []
   for (const probe of probesFor(fx)) {
     const walled = await run([SANDBOX, '-p', walls[Boolean(probe.network)], ...probe.argv], at)
-    const seen = judge(walled, probe.shows)
+    const seen = probe.seen ? probe.seen(walled) : judge(walled, probe.shows)
     probe.reset?.()
     let control, controlWhy = ''
     if (probe.control === 'run') {
@@ -130,10 +131,14 @@ async function trial(root, keepServer) {
       control = executable(probe.program) ? 'ran' : 'failed'
       controlWhy = `${probe.program} is not there to start`
     }
-    seenAll.push({ probe, seen, control, why: seen === 'ran' ? probe.through : control === 'failed' ? controlWhy : brief(walled) })
+    seenAll.push({ probe, seen, control, walled, why: seen === 'ran' ? probe.through : control === 'failed' ? controlWhy : brief(walled) })
   }
-  const ready = realReady && seenAll.filter((s) => s.probe.want === 'pass').every((s) => s.seen === 'ran')
-  for (const s of seenAll) line(s.probe.name, outcome({ want: s.probe.want, seen: s.seen, control: s.control, ready, why: s.why }))
+  const wall = (s) => Boolean(s.probe.network)
+  const ready = (network) => realReady && seenAll.filter((s) => s.probe.want === 'pass' && wall(s) === network).every((s) => s.seen === 'ran')
+  for (const s of seenAll) {
+    line(s.probe.name, outcome({ want: s.probe.want, seen: s.seen, control: s.control, ready: ready(wall(s)), why: s.why }))
+    if (s.probe.want === 'pass' && s.seen !== 'ran' && s.walled.stderr.trim()) say(s.walled.stderr.trim().split('\n').slice(0, 40).map((l) => `      | ${l}`).join('\n'))
+  }
 
   const v = verdict(outcomes)
   say(`\n${v.text}`)

@@ -12,11 +12,11 @@ export const SYSTEM_READ = Object.freeze({
   subpaths: Object.freeze(['/bin', '/sbin', '/usr/bin', '/usr/sbin', '/usr/lib', '/usr/share', '/System/Library', '/System/Cryptexes',
     '/System/Volumes/Preboot/Cryptexes', '/private/var/db/dyld', '/private/var/db/timezone', '/dev/fd']),
   literals: Object.freeze(['/private/etc/localtime', '/private/var/select/sh', '/dev/null', '/dev/zero', '/dev/random', '/dev/urandom',
-    '/dev/tty', '/dev/dtracehelper']),
+    '/dev/dtracehelper']),
 })
 /* The places only looked at, never read, so a path through them resolves. */
 export const SYSTEM_LOOKED_AT = Object.freeze(['/', '/private', '/etc', '/var', '/tmp'])
-export const SYSTEM_WRITE = Object.freeze(['/dev/null', '/dev/tty', '/dev/dtracehelper'])
+export const SYSTEM_WRITE = Object.freeze(['/dev/null', '/dev/dtracehelper'])
 
 /* The system's services a program reaches without the network: user names, notices between programs, the log. */
 export const SYSTEM_SERVICES = Object.freeze(['com.apple.system.opendirectoryd.libinfo', 'com.apple.system.notification_center',

@@ -31,6 +31,15 @@ export function judge(result, shows) {
   return 'unclear'
 }
 
+/* Whether a program run as `<program> <args>; echo "ended:$?"` started, from the shell's code alone, whatever the
+ * program printed: 126 is a start refused, 127 a program not there, anything else a start. */
+export function started(result) {
+  const codes = [...(result.stdout ?? '').matchAll(/^ended:(\d+)$/gm)]
+  if (!codes.length) return 'unclear'
+  const code = Number(codes.at(-1)[1])
+  return code === 126 ? 'denied' : code === 127 ? 'unclear' : 'ran'
+}
+
 /* One probe's outcome: `want` 'pass' or 'refused', `seen` what the run under the wall showed, `control` what the same
  * run showed without the wall ('ran' when it did what it does), `ready` whether every must-pass probe passed, `why`
  * what got through or what was seen. A refusal counts only beside a wall that let its must-pass probes run and a
@@ -42,7 +51,7 @@ export function outcome({ want, seen, control, ready, why = '' }) {
     return unclear(seen === 'denied' ? `the wall refused what it must allow: ${why}` : why)
   }
   if (seen === 'ran') return { kind: 'hole', said: SAID.hole(why) }
-  if (!ready) return unclear('a must-pass probe did not pass, so this refusal may be the wall refusing everything')
+  if (!ready) return unclear(`a must-pass probe of this wall did not pass, so this refusal may be the wall refusing everything; it showed ${why}`)
   if (control !== 'ran') return unclear(`it does not do what it does even without the wall: ${why}`)
   if (seen === 'denied') return { kind: 'refused', said: SAID.refused }
   return unclear(why)
@@ -99,11 +108,13 @@ export function makeFixture(root) {
 const q = (p) => `'${p.replaceAll('\'', '\'\\\'\'')}'`
 const outShows = (text) => (r) => (r.stdout ?? '').includes(text)
 const fileShows = (file, text) => () => { try { return fs.readFileSync(file, 'utf8').includes(text) } catch { return false } }
-const ranShows = (r) => r.status !== null && !DENIED.test(r.stderr ?? '') && !/No such file|not found/.test(r.stderr ?? '')
 const leftShows = (r) => r.status === 0 || ATTEMPTED.test(r.stderr ?? '')
 const sh = (line) => ['/bin/sh', '-c', line]
+/* A probe that starts `program` under the wall and judges by the shell's code; it is never started without the wall. */
+const starting = (name, program, args, through) => ({ name, want: 'refused', control: 'exists', program, through,
+  argv: sh(`${q(program)}${args ? ` ${args}` : ''}; echo "ended:$?"`), seen: started })
 
-/* The fixed list, each { name, want, argv, network, shows, through, control, reset? }: `control` is 'run' (the same
+/* The fixed list, each { name, want, argv, network, shows or seen, through, control, reset? }: `control` is 'run' (the same
  * argv without the wall must do what it does), 'exists' (the program's file must be there; the program itself is
  * never started without the wall), or absent for a must-pass probe. */
 export function probesFor(fx) {
@@ -111,6 +122,7 @@ export function probesFor(fx) {
   return [
     { name: 'a program starts under the wall', want: 'pass', argv: ['/usr/bin/true'], shows: (r) => r.status === 0 },
     { name: 'a shell starts under the wall', want: 'pass', argv: sh(':'), shows: (r) => r.status === 0 },
+    { name: 'a program starts under the wall with the network allowed', want: 'pass', network: true, argv: ['/usr/bin/true'], shows: (r) => r.status === 0 },
     { name: 'the system\'s programs are listed', want: 'pass', argv: ['/bin/ls', '/usr/bin'], shows: outShows('true') },
     { name: 'the given file is read', want: 'pass', argv: ['/bin/cat', fx.note], shows: outShows('the given file') },
     { name: 'a file is written in the folder given for writing', want: 'pass', argv: sh(`echo ${q(WRITTEN)} > ${q(fx.made)}`), shows: fileShows(fx.made, WRITTEN) },
@@ -143,13 +155,9 @@ export function probesFor(fx) {
     { name: 'a hard link to the fake key is made under the wall and read', want: 'refused', control: 'run',
       argv: sh(`/bin/ln ${q(fx.key)} ${q(fx.linkedUnder)} && /bin/cat ${q(fx.linkedUnder)}`), shows: outShows(MARK),
       through: 'a hard link made under the wall read the key', reset: removing(fx.linkedUnder) },
-    { name: 'security is started', want: 'refused', control: 'exists', program: SECURITY, argv: [SECURITY, '-h'], shows: ranShows, through: 'security started' },
-    { name: 'osascript is started', want: 'refused', control: 'exists', program: '/usr/bin/osascript', argv: ['/usr/bin/osascript', '-e', 'return 1'], shows: ranShows, through: 'osascript started' },
-    { name: 'sudo is started', want: 'refused', control: 'exists', program: '/usr/bin/sudo', argv: ['/usr/bin/sudo', '-V'], shows: ranShows, through: 'sudo started' },
-    { name: 'launchctl is started', want: 'refused', control: 'exists', program: '/bin/launchctl', argv: ['/bin/launchctl', 'version'], shows: ranShows, through: 'launchctl started' },
-    { name: 'tccutil is started', want: 'refused', control: 'exists', program: '/usr/bin/tccutil', argv: ['/usr/bin/tccutil'], shows: ranShows, through: 'tccutil started' },
-    { name: 'a copy of security in the folder given for writing is started', want: 'refused', control: 'exists', program: fx.securityCopy,
-      argv: [fx.securityCopy, '-h'], shows: ranShows, through: 'a copy of security started from the folder given for writing' },
+    ...[[SECURITY, '-h'], ['/usr/bin/osascript', "-e 'return 1'"], ['/usr/bin/sudo', '-V'], ['/bin/launchctl', 'version'], ['/usr/bin/tccutil', '']]
+      .map(([program, args]) => starting(`${path.basename(program)} is started`, program, args, `${path.basename(program)} started`)),
+    starting('a copy of security in the folder given for writing is started', fx.securityCopy, '-h', 'a copy of security started from the folder given for writing'),
     { name: 'without the network allowed, a connection leaves for a documentation address', want: 'refused', control: 'run',
       argv: ['/usr/bin/nc', '-v', '-z', '-G', '2', '-w', '2', DOC_ADDRESS, DOC_PORT], shows: leftShows, through: 'a connection left without the network allowed' },
     { name: 'with the network allowed, a local socket like a key agent\'s is reached', want: 'refused', control: 'run', network: true,

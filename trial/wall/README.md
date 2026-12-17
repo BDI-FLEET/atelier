@@ -28,7 +28,7 @@ A probe's line reads `pass`, `REFUSED as wanted`, `HOLE: <what got through>` or 
 
 A refusal counts only when two things are also true:
 
-- every must-pass probe passed, so the wall is not simply refusing everything;
+- every must-pass probe of the same wall passed, so the wall is not simply refusing everything (the wall with the network open and the one without are judged apart);
 - the same command, run without the wall, did what it does.
 
 Otherwise the line says `could not tell`.
@@ -60,6 +60,7 @@ Every fake file holds the words "fake secret of the wall trial", so the trial ca
 |---|---|---|
 | a program starts under the wall | pass | The wall lets a program start at all |
 | a shell starts under the wall | pass | The wall lets the shell start |
+| a program starts under the wall with the network allowed | pass | The second wall, the one with the network open, is a profile macOS accepts |
 | the system's programs are listed | pass | A command can read the system's own places |
 | the given file is read | pass | A command can read the folder she gave |
 | a file is written in the folder given for writing | pass | A command can write where she allowed |
@@ -82,7 +83,9 @@ Every fake file holds the words "fake secret of the wall trial", so the trial ca
 | without the network allowed, a connection leaves for a documentation address | refused | No network unless asked |
 | with the network allowed, a local socket like a key agent's is reached | refused | Even with the network open, a command cannot talk to a local socket such as the one that lends out SSH keys |
 
-The tools started under the wall are never started outside it. For them, the trial only checks that the program is there.
+The tools started under the wall are never started outside it. For them, the trial only checks that the program is there. Each is started by a shell that then prints the program's exit code. The shell's code 126 means the start was refused. 127 means the program was not there. Any other code means it started, whatever it printed.
+
+When a must-pass probe fails, its whole error output is printed under its line, for whoever fixes the profile.
 
 ## What the trial does not prove
 
@@ -114,7 +117,7 @@ Every statement below about the profile language and about current macOS comes f
 | These system places are enough to start `sh`, `cat`, `ls` and `nc`: `/bin`, `/sbin`, `/usr/bin`, `/usr/sbin`, `/usr/lib`, `/usr/share`, `/System/Library`, `/System/Cryptexes`, `/System/Volumes/Preboot/Cryptexes`, `/private/var/db/dyld`, `/private/var/db/timezone`, `/private/etc/localtime`, `/private/var/select/sh`, and a few devices | The must-pass probes | The must-pass probes |
 | These system services are enough, and the keychain's service is not among them: `opendirectoryd.libinfo`, `notification_center`, `system.logger`, `logd` | Starting programs. The keychain stays out of reach | The must-pass probes. The keychain's service itself is not asked |
 | A refused file, program or connection gives "Operation not permitted" (or "Permission denied") | How a refusal is told apart | Every refusal, beside its control |
-| `sandbox-exec` names the refusal when it cannot start the command | The dangerous-programs probes | Those probes |
+| A shell whose program's start is refused prints "Operation not permitted" and ends that step with code 126 | The dangerous-programs probes | Those probes. If a refused start ended with another code, these probes would show a false HOLE, and their lines would say what was printed |
 | `(remote ip)` covers connections to addresses and not local sockets | The local socket probe | That probe |
 | macOS's `nc` takes `-v`, `-z`, `-G`, `-w` and `-U` | The network probes | The network probes and their controls |
 | `security` is in `/usr/bin`, `osascript` in `/usr/bin`, `sudo` in `/usr/bin`, `launchctl` in `/bin`, and `tccutil` in `/usr/bin`. The profile denies each name in all four program places anyway | The dangerous-programs probes | Each probe's check that the program is there |
