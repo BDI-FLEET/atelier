@@ -79,7 +79,7 @@ test('atelier connect run in a fixture names no path in the home of the person r
   const held = atelierSpawn(['connect', 'background', '--host', door.url], env, { node, cwd: w.top })
   const ended = new Promise((r) => held.on('exit', (code) => r(code)))
   try {
-    for (const args of [['status'], ['run', 'off'], ['forget', 'Documents/invoices'], ['key']])
+    for (const args of [['status'], ['chats', 'off'], ['forget', 'Documents/invoices'], ['key']])
       assert.equal(atelierSync(['connect', ...args, '--host', door.url], env, { node, cwd: w.top }).status, 0, args.join(' '))
     await door.open()
     assert.equal(atelierSync(['connect', 'off', '--host', door.url], env, { node, cwd: w.top }).status, 0)

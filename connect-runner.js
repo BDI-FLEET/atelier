@@ -154,6 +154,11 @@ export function systemVersion(file = SYSTEM_VERSION_FILE) {
   try { return /<key>ProductVersion<\/key>\s*<string>([^<]+)<\/string>/.exec(fs.readFileSync(file, 'utf8'))?.[1] ?? null; } catch { return null; }
 }
 
+/* Whether this version offers commands at all: off until the server's side of commands is released, so no switch, no
+ * `run` in the hello or the report, and every run frame refused as not offered, the wall holding or not. A test turns
+ * them on through holdLine's `run.offered`. */
+export const COMMANDS_OFFERED = false;
+
 /**
  * Whether the wall holds on this machine now, asked once as it connects: only on darwin; the system the one the wall
  * was verified on or a later one (machine-wall.js verifiedOn, `version()` its version); and the start check, one run of

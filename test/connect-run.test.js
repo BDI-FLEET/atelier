@@ -16,7 +16,8 @@ import { machineKey } from '../connect-key.js'
 import { lineKeyOf, MACHINES_DOOR_PATH } from '../machine-line.js'
 import { runDigest, RUN_SAYS, RUN_REFUSED_SAYS } from '../machine.js'
 import { runAt, runSwitchedOn, runSwitchedOff, changeAs, changeEntry, readState, logPath, sealKeyPath } from '../connect-state.js'
-import { runGiving, COMMAND_SAYS } from '../connect-run.js'
+import { runGiving, COMMAND_SAYS, RUN_OFF_SAYS } from '../connect-run.js'
+import { COMMANDS_OFFERED } from '../connect-runner.js'
 import { setupAt, terminalAsker, TERMINAL_SAYS } from '../connect-terminal.js'
 import { SECRET_HIDDEN } from '../machine.js'
 import { atelierSync, homeEnv, world, PERSON, MACHINE, AT, OURS } from './connect-world.js'
@@ -51,7 +52,7 @@ async function sealed(w, { wall = { holds: true }, script, held = {}, before = (
   const fake = fakeSpawn(script), said = [], ac = new AbortController()
   const done = holdLine({ host: door.url, sealedAt: MACHINES_DOOR_PATH, session: LINE_SESSION, expires: EXPIRES, person: PERSON, name: NAME, system: 'darwin', home: w.home,
     say: (t) => said.push(t), signal: ac.signal, now: () => clock.at, env: { PATH: bin, [FIXTURE_HOME]: w.home }, settings: { retryFirstMs: 10, retryMaxMs: 40, watchMs: 20 },
-    chats: { root: w.root, env: { PATH: w.bin, FAKE_CLAUDE_PLAN: w.plan } }, run: { spawn: fake.spawn, killGroup: fake.killGroup, starts: async () => wall }, ...held })
+    chats: { root: w.root, env: { PATH: w.bin, FAKE_CLAUDE_PLAN: w.plan } }, run: { spawn: fake.spawn, killGroup: fake.killGroup, starts: async () => wall, offered: true }, ...held })
   await door.open()
   const j = door.joined(vouchOf({ privateKey: OURS, person: PERSON, computer: COMPUTER, hostKey, at: new Date(clock.at).toISOString() }))
   const end = await j.dialled()
@@ -64,6 +65,27 @@ const press = (s, o = {}) => orderOf({ args: { verb: 'machine-run', machine: MAC
 const word = (s, n, order) => { s.end.send({ n, runWord: order }); return s.end.next() }
 const logLines = () => fs.readFileSync(logPath(), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))
 const cleanup = async (s, w) => { await s.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+
+test('commands are not offered by this version, the wall holding or not: no switch in the setup, no run in the hello nor the report, a run frame refused, and atelier connect run says so', async () => {
+  assert.equal(COMMANDS_OFFERED, false)
+  let rows = null
+  const w = world(), s = await sealed(w, { before: switchedOn, held: { run: { spawn: fakeSpawn().spawn, killGroup: () => {}, starts: async () => ({ holds: true }) },
+    give: async (g) => { rows = g } } })
+  try {
+    assert.deepEqual((await joined(s)).hello, { name: NAME, system: 'darwin', can: ['chats'], on: [] })
+    assert.equal(rows?.run, null, 'no commands row in the setup')
+    assert.deepEqual(await runAsk(s, 2), { n: 2, refused: RUN_REFUSED_SAYS.system(), why: 'system' })
+    await waitFor('a report', () => s.door.reports.length > 0)
+    assert.ok(s.door.reports.every((r) => r.run === undefined && r.runAsk === undefined))
+    assert.equal(s.fake.calls.length, 0)
+  } finally { await cleanup(s, w) }
+  const w2 = world()
+  try {
+    const r = atelierSync(['connect', 'run', 'off', '--host', 'http://127.0.0.1:9'], { PATH: process.env.PATH, ...homeEnv(w2) })
+    assert.equal(r.stderr.trim(), `atelier connect: ${RUN_OFF_SAYS.notOffered}`)
+    assert.notEqual(r.status, 0)
+  } finally { fs.rmSync(w2.top, { recursive: true, force: true }) }
+})
 
 test('commands are switched on only by typing this computer\'s name at the terminal, and stay off for another word, for No and for Ctrl-C', async () => {
   const w = world()
@@ -293,7 +315,7 @@ test('commands switched off in the kept file are obeyed by her press and by her 
 })
 
 test('a command that could not be started frees the one act, so the next ask is asked and not refused as busy', async () => {
-  const w = world(), s = await sealed(w, { before: switchedOn, held: { run: { spawn: () => { throw new Error('not started') }, killGroup: () => {}, starts: async () => ({ holds: true }) } } })
+  const w = world(), s = await sealed(w, { before: switchedOn, held: { run: { spawn: () => { throw new Error('not started') }, killGroup: () => {}, starts: async () => ({ holds: true }), offered: true } } })
   try {
     await joined(s)
     await runAsk(s, 2)
@@ -386,7 +408,7 @@ test('at the terminal the ask shows the command whole, Don\'t run first, how man
 test('on a joining that is not sealed nothing of a run is offered, and a run frame there is not known', async () => {
   const { line } = await import('./connect-world.js')
   const w = world()
-  const h = await line(w, { held: { run: { spawn: fakeSpawn().spawn, killGroup: () => {}, starts: async () => ({ holds: true }) } } })
+  const h = await line(w, { held: { run: { spawn: fakeSpawn().spawn, killGroup: () => {}, starts: async () => ({ holds: true }), offered: true } } })
   try {
     assert.deepEqual(h.joined.hello.can, ['chats'])
     const r = await h.host.send({ run: { id: ASK, command: 'ls', folder: null, why: 'x' } })

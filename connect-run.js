@@ -30,6 +30,7 @@ import { RUN_ASK_WAIT_MS, RUN_COMMAND_CHARS, RUN_EVERYTHING_MS, MACHINE_CLOCK_MA
 export const RUN_OFF_SAYS = Object.freeze({
   off: 'Commands on this computer are off: a command running was ended and a request waiting dropped. You switch them on again at a terminal as atelier connect starts.',
   notOn: 'Commands on this computer were not on.',
+  notOffered: 'Commands on this computer are not offered by this version of atelier yet: they come with a later one.',
 });
 
 /* The settings the commands hold to, each named in limits.js; the bounds the lower of these and her computer's. */
