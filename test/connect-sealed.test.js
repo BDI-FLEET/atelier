@@ -12,10 +12,10 @@ import { spawn } from 'node:child_process'
 import path from 'node:path'
 import { PassThrough } from 'node:stream'
 import { holdLine, roadAt, LINE_SAYS } from '../connect-line.js'
-import { keepLineSignin, SIGNIN_SAYS } from '../connect-signin.js'
+import { keepLineSignin, lineSigninAt, SIGNIN_SAYS } from '../connect-signin.js'
 import { keepSession, readCredentials } from '../session.js'
 import { backgroundLog } from '../connect-stay.js'
-import { machineKey, keyPlace } from '../connect-key.js'
+import { machineKey, keyPlace, KEY_SAYS } from '../connect-key.js'
 import { sshConfig, LINE_ALIAS, linePlace } from '../connect-ssh.js'
 import { relay, PIPE_SAYS } from '../connect-pipe.js'
 import { lineKeyOf, VOUCH_SAYS } from '../machine-line.js'
@@ -59,7 +59,7 @@ async function joinWith(s, vouch, { shown = hostKey } = {}) {
 const goodVouch = (s, more = {}) => vouchOf({ privateKey: OURS, person: PERSON, computer: COMPUTER, hostKey, at: at(s.clock), ...more })
 const waitFor = (what, holds) => within((async () => { while (!holds()) await new Promise((r) => setTimeout(r, 5)) })(), what)
 
-test("the bell rings at the door on this computer's own sign-in, and a joining's ssh starts only once its vouch checked, with its own config, its known-hosts file holding the vouched key alone, and none of her environment", async () => {
+test("the bell rings on this computer's own sign-in, and a joining's ssh starts only once its vouch checked, with its own config, a known-hosts file of the vouched key alone, and none of her environment", async () => {
   const w = world(), s = await sealed(w)
   try {
     await s.door.open()
@@ -179,9 +179,11 @@ test('her same computer with a new key vouched for is taken and said once, and a
     await waitFor('her answer asked', () => asked === 1)
     await waitFor('not confirmed said', () => s.said.includes(LINE_SAYS.computerNotConfirmed))
     s.door.joined(vouchOf({ privateKey: OURS, person: PERSON, computer: moved, hostKey, at: at(s.clock) }))
-    await new Promise((r) => setTimeout(r, 50))
+    const back = await joinWith(s, goodVouch(s, { hostKey: rebuilt }), { shown: rebuilt })
+    back.end.send({ n: 1, joined: { agent: 'Bayard', pageEntries: 50, folderEntries: 1000 } })
+    await back.end.next()
     assert.equal(asked, 1, 'asked once for that computer in this run')
-    assert.equal(s.runs().length, 2, 'no ssh for the other computer')
+    assert.equal(s.runs().length, 3, 'no ssh for the other computer')
   } finally { await s.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
   const w2 = world()
   const quiet = await sealed(w2)
@@ -189,10 +191,13 @@ test('her same computer with a new key vouched for is taken and said once, and a
     fs.writeFileSync(path.join(w2.config, 'atelier', 'machine.json'), JSON.stringify({ [quiet.door.url]: { machine: MACHINE, person: PERSON, computer: { id: COMPUTER, key: hostKey } } }))
     await quiet.door.open()
     for (let i = 0; i < 2; i++) quiet.door.joined(vouchOf({ privateKey: OURS, person: PERSON, computer: 'computer:9f8e7d6c5b4a3a2b', hostKey, at: at(quiet.clock) }))
-    await waitFor('why said', () => quiet.said.includes(LINE_SAYS.otherComputer(new URL(quiet.door.url).host)))
-    await new Promise((r) => setTimeout(r, 50))
+    const made = await touchedBy(['mkdtempSync'], async () => {
+      const pinned = await joinWith(quiet, goodVouch(quiet))
+      pinned.end.send({ n: 1, joined: { agent: 'Bayard', pageEntries: 50, folderEntries: 1000 } })
+      await pinned.end.next()
+    })
     assert.equal(quiet.said.filter((t) => t === LINE_SAYS.otherComputer(new URL(quiet.door.url).host)).length, 1, 'said once with no terminal, and it stays apart')
-    assert.equal(quiet.runs().length, 0)
+    assert.equal(made.filter(([, p]) => p.startsWith(linePlace(quiet.door.url))).length, 1, 'one joining\'s files, the pinned computer\'s')
   } finally { await quiet.stop(); fs.rmSync(w2.top, { recursive: true, force: true }) }
 })
 
@@ -262,7 +267,7 @@ function atelier(args, env) {
   return ended
 }
 
-test('with a door and no sign-in of its own the background asks none and ends quietly saying so, no terminal asks none either, and atelier connect logout signs out the line alone', { skip: process.platform !== 'darwin' }, async () => {
+test('with a door and no sign-in of its own the background asks none and ends quietly saying so, a window asks its own with its key, and atelier connect logout signs out the line alone', { skip: process.platform !== 'darwin' }, async () => {
   const w = world(), door = await machinesDoor()
   const env = { ...process.env, XDG_CONFIG_HOME: w.config, ATELIER_HOST: '', CLAUDE_CONFIG_DIR: path.join(w.top, 'claude'), PATH: path.join(w.top, 'no-tools') }
   try {
@@ -273,12 +278,69 @@ test('with a door and no sign-in of its own the background asks none and ends qu
     assert.ok(fs.readFileSync(backgroundLog(path.join(w.config, 'atelier'), door.url), 'utf8').includes(SIGNIN_SAYS.atTerminal(new URL(door.url).host)))
     assert.ok(door.bells.every((b) => b.headers.authorization === undefined), "login's sign-in never went to the door")
     const fg = await atelier(['connect', '--host', door.url], env)
-    assert.equal(fg.code, 3)
-    assert.equal(fg.err.trim(), `atelier connect: ${SIGNIN_SAYS.atTerminal(new URL(door.url).host)}`)
+    assert.equal(fg.code, 1)
+    assert.equal(fg.err.trim(), `atelier connect: ${KEY_SAYS.noKeygen('darwin')}`, 'a window asks its own sign-in, with its own key first')
+    assert.ok(!door.others.some((c) => c.url.startsWith('/api/activate')), 'no key, no activation asked')
     keepLineSignin(door.url, { session: LINE_SESSION, expires: EXPIRES, person: { id: PERSON, name: 'Ana' } })
     const out = await atelier(['connect', 'logout', '--host', door.url], env)
     assert.equal(out.out.trim(), SIGNIN_SAYS.signedOut(new URL(door.url).host))
     assert.deepEqual(door.others.at(-1), { method: 'POST', url: '/api/logout', authorization: `Session ${LINE_SESSION}` })
     assert.equal(readCredentials()[door.url].session, 'sess_login_2b4d6f8a0c1e3a5c7e9b1d3f5a7c9e0b', "login's sign-in is as it was")
+  } finally { await door.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test("a computer that took the door never falls back: its sign-in refused and forgotten, a host answering that path as an older one does is still taken at its door, and login's sign-in never goes there", { skip: process.platform !== 'darwin' }, async () => {
+  const w = world(), calls = []
+  const older = await new Promise((r) => {
+    const server = http.createServer((req, res) => { calls.push({ method: req.method, url: req.url, authorization: req.headers.authorization ?? null }); res.writeHead(401, { 'content-type': 'text/plain' }); res.end('not signed in') })
+    server.listen(0, '127.0.0.1', () => r({ url: `http://127.0.0.1:${server.address().port}`, close: () => new Promise((d) => { server.closeAllConnections(); server.close(d) }) }))
+  })
+  const env = { ...process.env, XDG_CONFIG_HOME: w.config, ATELIER_HOST: '', CLAUDE_CONFIG_DIR: path.join(w.top, 'claude'), PATH: path.join(w.top, 'no-tools') }
+  try {
+    process.env.XDG_CONFIG_HOME = w.config
+    keepSession(older.url, { session: 'sess_login_2b4d6f8a0c1e3a5c7e9b1d3f5a7c9e0b', expires: EXPIRES, person: { id: PERSON, name: 'Ana' } })
+    fs.writeFileSync(path.join(w.config, 'atelier', 'machine.json'), JSON.stringify({ [older.url]: { machine: MACHINE, person: PERSON, sealed: true } }))
+    const bg = await atelier(['connect', 'background', '--host', older.url], env)
+    assert.equal(bg.code, 0, bg.err)
+    assert.ok(fs.readFileSync(backgroundLog(path.join(w.config, 'atelier'), older.url), 'utf8').includes(SIGNIN_SAYS.atTerminal(new URL(older.url).host)))
+    assert.deepEqual(calls, [], 'the door is not even asked which road, and nothing goes to the portal: this computer took the door')
+  } finally { await older.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('the relay stops reading what ssh writes while the pipe holds more than its high water unsent, and reads on once it drained', async () => {
+  const door = await machinesDoor()
+  try {
+    const input = new PassThrough(), output = new PassThrough()
+    const ring = await fetch(`${door.url}${door.door}/line`, { method: 'POST', headers: { authorization: `Session ${LINE_SESSION}`, 'content-type': 'application/json' }, body: '{}' })
+    const j = door.joined({})
+    let paused = 0
+    const pause = input.pause.bind(input)
+    input.pause = () => { paused++; return pause() }
+    const ended = relay({ host: door.url, door: door.door, joining: j.joining, session: LINE_SESSION, input, output, error: () => {}, settings: { highWaterBytes: 1024, drainMs: 1 } })
+    await j.dialled()
+    const before = paused
+    input.write(crypto.randomBytes(PIPE_MESSAGE_BYTES * 4))
+    await waitFor('reading stopped', () => paused > before)
+    await waitFor('every byte up', () => door.pipes[0].messages.reduce((n, m) => n + m.bytes, 0) === PIPE_MESSAGE_BYTES * 4)
+    await waitFor('reading again', () => !input.isPaused())
+    input.end()
+    assert.equal(await within(ended, 'the relay ended'), 0)
+    await ring.body?.cancel()
+  } finally { await door.close() }
+})
+
+test("this computer's own sign-in refused at the door ends the background quietly with the line's sentence and is forgotten here, login's left as it was", { skip: process.platform !== 'darwin' }, async () => {
+  const w = world(), door = await machinesDoor({ key: OURS_PEM, status: { code: 401, body: { refused: 'the session was revoked' } } })
+  const env = { ...process.env, XDG_CONFIG_HOME: w.config, ATELIER_HOST: '', CLAUDE_CONFIG_DIR: path.join(w.top, 'claude'), PATH: path.join(w.top, 'no-tools') }
+  try {
+    process.env.XDG_CONFIG_HOME = w.config
+    keepSession(door.url, { session: 'sess_login_2b4d6f8a0c1e3a5c7e9b1d3f5a7c9e0b', expires: EXPIRES, person: { id: PERSON, name: 'Ana' } })
+    keepLineSignin(door.url, { session: LINE_SESSION, expires: EXPIRES, person: { id: PERSON, name: 'Ana' } })
+    const bg = await atelier(['connect', 'background', '--host', door.url], env)
+    assert.equal(bg.code, 0, bg.err)
+    assert.ok(fs.readFileSync(backgroundLog(path.join(w.config, 'atelier'), door.url), 'utf8').includes(SIGNIN_SAYS.ended(new URL(door.url).host)))
+    assert.equal(lineSigninAt(door.url), null, 'forgotten, so the next run at a terminal asks it again')
+    assert.equal(readCredentials()[door.url].session, 'sess_login_2b4d6f8a0c1e3a5c7e9b1d3f5a7c9e0b')
+    assert.ok(door.bells.every((b) => b.headers.authorization === `Session ${LINE_SESSION}`), "login's sign-in never went to the door")
   } finally { await door.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
