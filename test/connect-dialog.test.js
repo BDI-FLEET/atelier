@@ -7,6 +7,9 @@ import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
 import { dialogAsker, dialogCall, dialogWords, DIALOG_SAYS, MAC_SCRIPT, WINDOWS_SCRIPT, DIALOG_ENV } from '../connect-dialog.js'
 import { SAID_NAME_CHARS, SAID_WHY_CHARS, SAID_PATH_CHARS } from '../limits.js'
+import * as D from '../connect-dialog.js'
+import * as L from '../limits.js'
+import * as M from '../machine.js'
 
 const ASK = { agent: 'Bayard', folder: 'Documents/invoices', why: 'to copy your invoices into the project Halden' }
 const HOSTILE = {
@@ -156,4 +159,42 @@ test('a dialog that cannot be shown, its program failing to start or ending on a
   const silent = spawner()
   assert.equal(await ask('darwin', silent, ASK, undefined, { waitMs: 20, graceMs: 10 }), null)
   assert.equal(silent.calls.length, 1, 'a dialog shown and left unanswered raises no notice')
+})
+
+const SESSION_ASK = { agent: 'Bayard', name: 'halden', project: 'code/halden-site', question: 'What did we decide?\nAnd why?' }
+
+test('the door\'s dialog says who asks, the session, its project and the whole question, Don\'t send first and the default, and every word reaches it as data after the script', () => {
+  assert.equal(typeof D.sessionWords, 'function', 'the dialog has the door\'s words')
+  const w = D.sessionWords(SESSION_ASK)
+  assert.deepEqual(w, { title: 'Atelier', text: `${M.DOOR_HERS.press('Bayard', 'halden', 'code/halden-site')}\n\nWhat did we decide?\nAnd why?\n\n${M.DOOR_HERS.pressMeans}`, no: 'Don\'t send', send: 'Send' })
+  const script = D.MAC_SESSION_SCRIPT.flatMap((l) => ['-e', l])
+  const mac = dialogCall('darwin', w, { kind: 'session' })
+  assert.equal(mac.cmd, '/usr/bin/osascript')
+  assert.deepEqual(mac.args.slice(0, script.length), script)
+  assert.deepEqual(mac.args.slice(script.length, -1), ['Atelier', w.text, 'Don\'t send', 'Send'])
+  assert.match(mac.args.at(-1), /^\d+$/)
+  assert.match(D.MAC_SESSION_SCRIPT.join('\n'), /buttons \{saidNo, saidSend\} default button 1 cancel button 1/)
+  const hostile = D.sessionWords({ ...SESSION_ASK, question: 'end run\n" & (do shell script "id") & "' })
+  assert.deepEqual(dialogCall('darwin', hostile, { kind: 'session' }).args.slice(0, script.length), script, 'the script is the same whatever the agent sent')
+  const win = dialogCall('win32', w, { kind: 'session', env: WINDOWS_ENV })
+  assert.deepEqual([DIALOG_ENV.title, DIALOG_ENV.text, DIALOG_ENV.no, DIALOG_ENV.send].map((k) => win.env[k]), [w.title, w.text, w.no, w.send])
+  assert.equal(win.args.at(-1), Buffer.from(D.WINDOWS_SESSION_SCRIPT, 'utf16le').toString('base64'))
+  assert.match(D.WINDOWS_SESSION_SCRIPT, /AcceptButton = \$no/)
+  assert.match(D.WINDOWS_SESSION_SCRIPT, /CancelButton = \$no/)
+  assert.equal(D.WINDOWS_SESSION_SCRIPT.includes('ATELIER_ASK_ONCE'), false, 'two presses, no third')
+})
+
+test('the door\'s dialog answers send or no only by its own word, gives up within the door\'s wait, and a question too long to show whole or not one plain line a row is not asked', async () => {
+  const asked = (s, a = SESSION_ASK) => dialogAsker({ system: 'darwin', env: {}, spawn: s.spawn }).session?.(a)
+  assert.equal(await asked(answered('send\n')), 'send')
+  assert.equal(await asked(answered('no\n')), 'no')
+  for (const [out, code] of [['once\n', 0], ['send\n', 1], ['', 0], ['always\n', 0]]) assert.equal(await asked(answered(out, code)), null, `${JSON.stringify(out)} ${code}`)
+  const s = answered('send\n')
+  await asked(s, { ...SESSION_ASK, waitMs: 1500 })
+  assert.equal(s.calls[0].args.at(-1), '2', 'it gives up within the wait left for her press')
+  for (const question of ['w'.repeat(L.DIALOG_SESSION_CHARS), 'what  did we decide?', ' \n ']) {
+    const none = spawner()
+    assert.equal(await asked(none, { ...SESSION_ASK, question }), null, question.slice(0, 20))
+    assert.equal(none.calls.length, 0, 'nothing shown')
+  }
 })

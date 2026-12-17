@@ -20,8 +20,14 @@
  * the moment it leaves: an answer made in one step against the folders allowed in that step, one made across a wait (a
  * copy's list, a chat's answer) against them again once the wait is over. Her Claude chats
  * (connect-chats.js) only while her switch is on, and only in the folders allowed now, read fresh from the file at each frame: switched on only after
- * checkChats, closed as it comes, by `atelier connect chats off` and when the run ends. Her answers, the agent's reads and
- * every refusal are lines of the machine's own log, and a notice where she can see it.
+ * checkChats, closed as it comes, by `atelier connect chats off` and when the run ends. The door to her running Claude
+ * Code sessions (connect-door.js) only on a sealed joining, only where her
+ * computer handed its bounds and only while she opened it at a terminal here: opened only there, never by a frame or an
+ * op, closed by her word `machine-door` with `on` false, by her at a terminal and at every start and end of a run; a
+ * question to a session is asked of her where she is by the same asker as a folder's request, one act at a time with
+ * her chats and her commands, and what came of it goes up only to a wait for it on the joining it was asked on, checked
+ * again as it leaves. Her answers, the agent's reads and every refusal are lines of the machine's own log, and a notice
+ * where she can see it.
  *
  * At a terminal (connect-terminal.js) she gives before the line opens: a folder given there is allowed always, as her
  * press on "Always allow this folder" allows it, and her chats opened there are said open in the hello her computer goes
@@ -38,17 +44,21 @@ import { askHost, hostAnswered, MACHINES_PATH } from './session.js';
 import { lineTyped } from './value-in.js';
 import {
   FOLDER_ASK_ID, RUN_ASK_ID, checkWord, checkChats, argsOf, folderDigest, folderPath, folderRefused, MACHINE_SYSTEMS, WORD_SAYS, CHATS_SAYS, DID_WITHOUT_FOLDER,
-  RUN_REFUSED_SAYS,
+  RUN_REFUSED_SAYS, DOOR_SAYS, DOOR_HERS,
 } from './machine.js';
 import { commandsDoor, runGiving, ownPlaces, RUN_SYSTEMS, COMMAND_SAYS } from './connect-run.js';
 import { credentialsDir } from './session.js';
-import { machinesPathOf, doorPathOf, checkVouch, isDoorRefusal, kernelKeyFingerprint, JOINING_ID } from './machine-line.js';
+import { machinesPathOf, doorPathOf, checkVouch, isDoorRefusal, kernelKeyFingerprint, JOINING_ID, SEALED_ONLY, NOT_SEALED } from './machine-line.js';
 import { sealedJoining, SSH_SAYS } from './connect-ssh.js';
 import { keptKey, KEY_SAYS } from './connect-key.js';
 import { SIGNIN_SAYS } from './connect-signin.js';
 import { askedFolder, givenFolder, reach, look, copyList, pieceOf, privacyRefused, FOLDER_SAYS } from './connect-folders.js';
-import { chatsDoor, CHATS_SYSTEMS, DOOR_SAYS } from './connect-chats.js';
-import { changeEntry, changeAs, OTHER_PERSON, openDoor, claim, machineAt, allowedNow, allowIn, allowedOut, chatsAt, chatsOpened, chatsClosed, logLine, lately, readState, statePath } from './connect-state.js';
+import { chatsDoor, CHATS_SYSTEMS, DOOR_SAYS as CHATS_HERE_SAYS } from './connect-chats.js';
+import { sessionsDoor, SESSIONS_SETTINGS, UNANSWERED } from './connect-door.js';
+import {
+  changeEntry, changeAs, OTHER_PERSON, openDoor, claim, machineAt, allowedNow, allowIn, allowedOut, chatsAt, chatsOpened, chatsClosed, sessionsAt, sessionsOpened,
+  sessionsClosed, sessionsOffered, logLine, lately, readState, statePath,
+} from './connect-state.js';
 import { opDone } from './ops.js';
 import { outsideLine } from './terminal-select.js';
 import {
@@ -67,6 +77,7 @@ export const LINE_SETTINGS = Object.freeze({
     pageEntries: CHATS_PAGE_ENTRIES, questionChars: CHATS_QUESTION_CHARS, answerChars: CHATS_ANSWER_CHARS, titleChars: CHATS_TITLE_CHARS, runMs: CHATS_RUN_MS,
     chatBytes: CHATS_CHAT_BYTES,
   }),
+  door: SESSIONS_SETTINGS,
 });
 
 /* The host's word, in its { closed }, when another line of the same sign-in opened in place of this one. */
@@ -104,6 +115,15 @@ export const LINE_SAYS = Object.freeze({
   chatsNotOpen: 'Your Claude chats on this computer were not open.',
   chatsListed: (agent) => `${agent} looked at the list of your Claude chats.`,
   chatAsked: (agent, project) => `${agent} asked your Claude chat in ${project} a question: a copy of it answered, and the chat itself is unchanged.`,
+  doorOff: 'Questions to your Claude Code sessions on this computer are closed again.',
+  doorListed: (agent) => `${agent} looked at the list of your Claude Code sessions running here.`,
+  doorNotSent: DOOR_HERS.notSent,
+  doorGone: (agent, name) => `${agent}'s question was not sent: your session ${name} is no longer running alone under that name.`,
+  doorSent: (agent, name, project) => `${agent}'s question was sent to your Claude Code session ${name} in ${project}, and stays in that session.`,
+  doorAnswered: (agent, name) => `Your session ${name} replied to ${agent}'s question, and its reply went to ${agent}.`,
+  doorNoAnswer: (agent, name) => `No answer came from your session ${name} within the wait: ${agent}'s question stays in that session.`,
+  doorStrayed: (agent, name) => `${agent}'s question to your session ${name} may not have been delivered as asked, so no answer was passed on: look at that session.`,
+  doorStrayedWhy: 'the question was not delivered as asked, or no reply could be read from the run that carried it',
   tooManyAsks: (agent, most) => `${agent} asked for more than ${most} folders within an hour: this machine refuses its asks for now.`,
   asksPast: (most) => `more than ${most} asks within an hour: this machine refuses more for now`,
   notJoined: 'this machine is not joined to its computer yet',
@@ -151,6 +171,9 @@ export const LINE_SAYS = Object.freeze({
 
 const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const iso = (ms) => new Date(ms).toISOString();
+/* The door to her running sessions closed in `entry` at `at`, and her computer's offer of it forgotten: as a run starts or
+ * ends, and wherever another person, another system's key or another computer of hers takes this one. */
+const sessionsForgotten = (entry, at) => { sessionsClosed(entry, at); delete entry.sessionsOffer; };
 /* The lower of the machine's own bound and its computer's, when the computer's is a whole number above 0. */
 const lower = (own, theirs) => Math.min(own, Number.isInteger(theirs) && theirs > 0 ? theirs : own);
 
@@ -186,7 +209,7 @@ export function keptCompared(host, pem, at) {
   changeEntry(host, (e) => {
     let same = false;
     try { same = !!e.key && crypto.createPublicKey(e.key).equals(crypto.createPublicKey(pem)); } catch {}
-    if (e.key && !same) { e.allowed = []; delete e.computer; delete e.run; chatsClosed(e, at); }
+    if (e.key && !same) { e.allowed = []; delete e.computer; delete e.run; chatsClosed(e, at); sessionsForgotten(e, at); }
     e.key = pem;
     delete e.keyFor;
     delete e.broken;
@@ -221,10 +244,13 @@ const samePress = (op, args) => ['verb', 'machine', 'ask', 'kind', 'folderDigest
  * What a setup at a terminal gives with, on the file every run reads (connect-state.js), so a running line obeys it at
  * once: the folders allowed now for `person`, a folder checked as she typed it or as offered (not opened), a folder given
  * always (only on her own entry, changeAs: → whether it was given) or taken back, each a line of the log as her press
- * makes it, and `chats` as the caller opens them, or null.
+ * makes it, `chats` as the caller opens them, or null, and the door to her running sessions where this machine serves it
+ * (`door`) and her computer offered it at its last joining: { agent, on(), open(), close() }, opened and closed on the
+ * file alone, on her own entry; else null.
  */
-export function givingAt({ host, person, ctx, now = Date.now, chats = null, run = null }) {
+export function givingAt({ host, person, ctx, now = Date.now, chats = null, run = null, door = false }) {
   const did = (what, folder) => logLine(host, what, folder, new Date(now()).toISOString());
+  const offer = door ? sessionsOffered(host, person) : null;
   return {
     folders: () => allowedNow(host, person, now(), ctx),
     check: (path) => givenFolder(path, ctx),
@@ -237,21 +263,33 @@ export function givingAt({ host, person, ctx, now = Date.now, chats = null, run 
     take: (folder) => { for (const x of changeAs(host, person, { gives: false }, (e) => allowedOut(e, (a) => a.folder === folder, ctx))) did('removed', x.folder); },
     chats,
     run,
+    door: offer && {
+      agent: outsideLine(offer.agent, SAID_NAME_CHARS) || '?',
+      on: () => sessionsAt(host, person).on,
+      open: () => {
+        if (changeAs(host, person, { gives: true }, (e) => sessionsOpened(e, new Date(now()).toISOString())) === OTHER_PERSON) return false;
+        did('door-on', null);
+        return true;
+      },
+      close: () => { if (changeAs(host, person, { gives: false }, (e) => sessionsClosed(e, new Date(now()).toISOString()))) did('door-off', null); return true; },
+    },
   };
 }
 
 /**
  * Hold the line until it is ended: `o` = { host, session, expires, person, name, system, home, say(text), signal?,
- * settings?, now?, confirmKey?, chats? }. `chats` = { root, env, settings? }, where her Claude chats are kept and the
- * environment a copy is asked in (connect-chats.js chatsDoor): without it, or on a system the door does not know, the
- * machine says it cannot do chats. `confirmKey(host, signal)`, given by atelier connect again, asks the host for its key
+ * settings?, now?, confirmKey?, chats? }. `chats` = { root, env, settings?, spawn? }, where her Claude chats are kept,
+ * the environment a copy is asked in (connect-chats.js chatsDoor) and what starts `claude` for the door to her running
+ * sessions (node's own unless given): without it, or on a system the door does not know, the machine says it cannot do
+ * chats. `confirmKey(host, signal)`, given by atelier connect again, asks the host for its key
  * whatever is kept and is her act on a key other than the one kept (keyConfirmedAt): { taken: true } takes it, { why }
  * ends the run with nothing changed. `home` is the real home folder, `person` the id the host signed this machine in as,
  * `expires` its session's. `give(g, signal)`, given at a terminal (connect-terminal.js setupAt), is her setup, run once
  * the key is settled and before the line opens; `handsOver()`, asked once that setup is done, says the line goes to the
  * background instead (connect-window.js): the run then ends { code: 0, handedOver: true } with no line opened. `asker` = { folder({ agent, folder, why }, signal) →
- * 'once' | 'always' | 'no' | null } asks her each ask where she is, in place of the notice: an answer goes up as her press,
- * null leaves her page the place. `background` marks the run as one the system started. `door` is this run's door
+ * 'once' | 'always' | 'no' | null, session?({ agent, name, project, question, waitMs }, signal) → 'send' | 'no' | null }
+ * asks her each ask where she is, in place of the notice: an answer goes up as her press, null leaves her page the
+ * place; a question to a running session she is not asked is not sent. `background` marks the run as one the system started. `door` is this run's door
  * (connect-state.js openDoor), opened here when not given. The line is claimed first, in one step (claim): when another
  * run holds it, nothing else is done; as it ends, what it opened is closed only while no other run holds the line, so a
  * run that lost it never touches the state of the one that took it. Answers { code, why?, held?, lineEnded? } once the
@@ -277,16 +315,23 @@ export async function holdLine(o) {
   const runDoor = o.door ?? await openDoor(), ownDoor = !o.door;
   /* Whether the wall around a command holds here, asked once before the line opens (connect-runner.js wallStarts). */
   const wall = { holds: false };
-  let chatAsking = false;
+  /* The one act at a time beyond folders: a question to her chats or to a running session, held here from its ask to what
+   * came of it, or a command, held by connect-run.js from its ask to its end (`runs.busy()`). */
+  let questionOn = false;
+  const oneAct = { take: () => (questionOn || runs?.busy() ? false : (questionOn = true)), free: () => { questionOn = false; } };
   const runs = o.run && sealedAt && RUN_SYSTEMS.includes(system) ? commandsDoor({ host, person, machine, ctx, token: runDoor.token, wall,
     here: () => here && !!joining, allowed: () => allowed().map((a) => a.folder), own: ownPlaces(credentialsDir()), spawn: o.run.spawn, killGroup: o.run.killGroup,
-    settings: o.run.settings, now, agent: () => agent ?? '?', busy: () => chatAsking, key: () => key, notice: (text) => notice(null, text), report: () => report(),
+    settings: o.run.settings, now, agent: () => agent ?? '?', busy: () => questionOn, key: () => key, notice: (text) => notice(null, text), report: () => report(),
     queue: (id) => { if (o.asker) { queued.push(id); void askNext(); } else { const v = runs.askOf(id); if (v) notice(null, COMMAND_SAYS.asked(v.agent, v.command)); } },
     unqueue: (id) => unasked(id), sendHere: (run, via) => { if (here && joining && joining === via) joining.send({ here: { run } }); }, joining: () => joining }) : null;
+  const toSessions = door && sealedAt ? sessionsDoor({ env: o.chats.env, spawn: o.chats.spawn, ctx,
+    within: () => allowed().map((a) => a.folder), on: () => sessionsOpen(), agent: () => agent ?? '?', offered: () => sessionsHanded, press: (...a) => pressHere(...a),
+    gate: oneAct, line: () => joining, told: (what, q) => doorTold(what, q), settings: S.door, now }) : null;
   const claimed = await claim(host, 'running', { token: runDoor.token, door: runDoor.door, pid: process.pid, since: iso(now()), connected: false, agent: null,
     ...(o.background ? { background: true } : {}), ...(sealedAt ? { sealed: true } : {}) }, (e) => {
-    if (e.person !== person) { e.person = person; e.allowed = []; e.seen = {}; delete e.computer; delete e.run; chatsClosed(e, iso(now())); }
+    if (e.person !== person) { e.person = person; e.allowed = []; e.seen = {}; delete e.computer; delete e.run; chatsClosed(e, iso(now())); sessionsForgotten(e, iso(now())); }
     e.allowed = (e.allowed ?? []).filter((a) => a.kind === 'always');
+    sessionsClosed(e, iso(now()));
   });
   if (!claimed) { if (ownDoor) runDoor.close(); return { code: 1, why: LINE_SAYS.runsAlready(host), held: true }; }
   const stop = new AbortController();
@@ -296,6 +341,8 @@ export async function holdLine(o) {
   const signedOut = () => end(sealedAt ? { code: 3, why: SIGNIN_SAYS.ended(hostName(host)), lineEnded: true } : { code: 3, why: LINE_SAYS.signedOut(host) });
 
   let key = null, agent = null, sizes = { pageEntries: S.pageEntries, folderEntries: S.folderEntries }, chatSizes = { ...S.chats }, saidConnected = false;
+  /* The door's bounds her computer handed at its last joining, or null: not offered there. */
+  let sessionsHanded = null;
   const asks = new Map(), askTimes = [], copies = new Map(), noticed = new Map(), timers = new Set();
   /* Her presses made here, by the ask's id: { op, folder, said }, `said` once one sentence told her it did not count. */
   const pressedHere = new Map();
@@ -309,6 +356,7 @@ export async function holdLine(o) {
   };
   const allowed = () => allowedNow(host, person, now(), ctx);
   const chatsOpen = () => chatsAt(host, person).on;
+  const sessionsOpen = () => sessionsAt(host, person).on;
   const running = (change) => changeEntry(host, (e) => { if (e.running?.token === runDoor.token) Object.assign(e.running, change); });
   /* Her acts on the entry as this line obeys them (connect-state.js changeAs). */
   const gives = (change) => changeAs(host, person, { gives: true }, change), closes = (change) => changeAs(host, person, { gives: false }, change);
@@ -338,7 +386,7 @@ export async function holdLine(o) {
       const act = await o.confirmKey(host, stop.signal);
       if (act?.taken !== true) return end({ code: 1, why: act?.why ?? LINE_SAYS.keyNotConfirmed });
     }
-    changeEntry(host, (e) => { e.key = pem; e.keyFor = keyFor; if (sealedAt) e.door = doorPath; if (!same) { e.allowed = []; delete e.computer; delete e.run; delete e.broken; chatsClosed(e, iso(now())); } });
+    changeEntry(host, (e) => { e.key = pem; e.keyFor = keyFor; if (sealedAt) e.door = doorPath; if (!same) { e.allowed = []; delete e.computer; delete e.run; delete e.broken; chatsClosed(e, iso(now())); sessionsForgotten(e, iso(now())); } });
     if (!same) o.say(LINE_SAYS.keyTaken);
     else if (again && kept.key) o.say(LINE_SAYS.keySame(hostName(host)));
     const fingerprint = !same || !kept.key ? kernelKeyFingerprint(pem) : null;
@@ -355,6 +403,7 @@ export async function holdLine(o) {
       lately: lately(host, S.lately),
       ...(door ? { chats: chatsAt(host, person) } : {}),
       ...(runs ? runs.reportOf() : {}),
+      ...(sessionsHanded ? { door: sessionsAt(host, person) } : {}),
     };
     const said = JSON.stringify(r);
     if (!force && said === lastReport) return;
@@ -366,10 +415,12 @@ export async function holdLine(o) {
   /* The joining whose ssh runs now on the sealed line, whether her computer said it takes her own word on it, and her
    * chats as that word last said them. */
   let joining = null, here = false, saidChats = null, joinings = 0;
+  /* An answer up the joining it was asked on, or the older road's: → whether it went. */
   const up = async (n, body, via) => {
-    if (sealedAt) { if (via && via === joining) via.send({ n, ...body }); return; }
+    if (sealedAt) { if (!via || via !== joining) return false; via.send({ n, ...body }); return true; }
     const a = await askHost(host, 'POST', `${MACHINES_PATH}/up`, { session, body: { n, ...body } });
     if (a.status === 401) signedOut();
+    return a.status === 200;
   };
 
   /* An ask taken off the terminal: out of the queue, and its question withdrawn where it is asked now. → whether it was. */
@@ -390,13 +441,15 @@ export async function holdLine(o) {
     return ask;
   }
 
-  /* The asks asked where she is, one at a time in the order they came. */
+  /* The asks asked where she is, one at a time in the order they came: a folder's or a run's by its id, or her press on a
+   * question to a running session ({ press, done }, answered by its `done`). */
   const queued = [];
   let asking = null;
   async function askNext() {
     if (asking || !o.asker || stop.signal.aborted) return;
     const id = queued.shift();
     if (id === undefined) return;
+    if (isObject(id)) { await askPress(id); return; }
     if (RUN_ASK_ID.test(id)) { await askRun(id); return; }
     const ask = asks.get(id);
     if (!ask) { void askNext(); return; }
@@ -430,6 +483,36 @@ export async function holdLine(o) {
     } else if (runs.askOf(id) && !stop.signal.aborted) notice(null, COMMAND_SAYS.asked(view.agent, view.command));
     asking = null;
     void askNext();
+  }
+
+  /* Her press on a question to a running session, asked where she is until its time `until`, or until `signal` ends it:
+   * 'send', 'no', or null when nothing was pressed, said by `done`. */
+  async function askPress({ press: { ask, until, signal }, done }) {
+    const ac = new AbortController();
+    asking = { id: null, stop: ac, pressing: false };
+    const left = until - now();
+    let pick = null;
+    if (left > 0 && !signal.aborted && typeof o.asker.session === 'function') {
+      const t = setTimeout(() => ac.abort(), left), stopIt = () => ac.abort();
+      signal.addEventListener('abort', stopIt, { once: true });
+      try { pick = await o.asker.session({ ...ask, waitMs: left }, ac.signal); } catch {} finally { clearTimeout(t); signal.removeEventListener('abort', stopIt); }
+    }
+    done(pick === 'send' || pick === 'no' ? pick : null);
+    asking = null;
+    void askNext();
+  }
+  const pressHere = (ask, until, signal) => (o.asker ? new Promise((done) => { queued.push({ press: { ask, until, signal }, done }); void askNext(); }) : Promise.resolve(null));
+
+  /* What came of a question to a running session, said to her and to her log, each in one line: [did, words]. */
+  const DOOR_TOLD = {
+    unsent: ['door-unsent', LINE_SAYS.doorNotSent], gone: ['door-unsent', LINE_SAYS.doorGone], sent: ['door-sent', LINE_SAYS.doorSent],
+    answered: ['door-answered', LINE_SAYS.doorAnswered], unanswered: [null, LINE_SAYS.doorNoAnswer], undelivered: ['refused', LINE_SAYS.doorStrayed],
+  };
+  function doorTold(what, q) {
+    const [didIt, words] = DOOR_TOLD[what];
+    if (didIt) did(didIt, q.project, didIt === 'refused' ? LINE_SAYS.doorStrayedWhy : undefined);
+    notice(null, words(agent ?? '?', outsideLine(q.name, SAID_NAME_CHARS), named(q.project)));
+    void report();
   }
 
   /* Her answer to an ask typed at the terminal, as her press of that kind: the op her Profile page's button sends; on the
@@ -480,7 +563,7 @@ export async function holdLine(o) {
     joining.send({ here: { chats: on } });
   }
 
-  const giving = givingAt({ host, person, ctx, now,
+  const giving = givingAt({ host, person, ctx, now, door: !!toSessions,
     chats: door ? { on: () => chatsOpen(), since: () => chatsAt(host, person).at, open: () => { if (gives((e) => chatsOpened(e, iso(now()))) !== OTHER_PERSON) did('chats-on', null); } } : null,
     run: runs ? runGiving({ host, person, name: o.name, wall, token: () => runDoor.token, now, did: (what) => did(what, null) }) : null });
 
@@ -514,7 +597,7 @@ export async function holdLine(o) {
       if (closes((e) => chatsClosed(e, iso(now())))) { did('chats-off', null); notice(null, LINE_SAYS.chatsOff); }
       return { ok: true };
     }
-    if (!door) return { refused: DOOR_SAYS.system };
+    if (!door) return { refused: CHATS_HERE_SAYS.system };
     const checked = checkChats(order, { key, person, machine, now: now(), marginMs: S.clockMarginMs, seen: (id) => (readState()[host]?.seen?.[id] ?? 0) > now() });
     if (checked.why) { did('refused', null, checked.why); return { refused: checked.why }; }
     const at = now();
@@ -529,8 +612,19 @@ export async function holdLine(o) {
     return { ok: true };
   }
 
+  /* Her word for the door to her running sessions: only ever closing it, for this machine, obeyed as it comes; an order
+   * of that verb saying anything else is refused whatever signs it, since the door is opened on this machine alone. */
+  function onDoorWord(args) {
+    if (args.on !== false || Object.keys(args).some((k) => !['verb', 'machine', 'on'].includes(k))) { did('refused', null, WORD_SAYS.doorOnlyOff); return { refused: WORD_SAYS.doorOnlyOff }; }
+    if (args.machine !== machine) return { refused: WORD_SAYS.otherMachine };
+    if (closes((e) => sessionsClosed(e, iso(now())))) { did('door-off', null); notice(null, LINE_SAYS.doorOff); }
+    toSessions?.off();
+    return { ok: true };
+  }
+
   function onWord(order) {
     const args = isObject(order) ? argsOf(order) : null;
+    if (args?.verb === 'machine-door') return onDoorWord(args);
     if (args?.verb === 'machine-chats') return onChatsWord(order, args);
     if (args?.verb === 'machine-forget') {
       if (args.machine !== machine) return { refused: WORD_SAYS.otherMachine };
@@ -623,7 +717,7 @@ export async function holdLine(o) {
   }
 
   /* Why her chats are not served now, or null: a machine that cannot, not joined yet, or her switch off. */
-  const chatsShut = () => (!door ? DOOR_SAYS.system : agent === null ? LINE_SAYS.notJoined : !chatsOpen() ? CHATS_SAYS.off : null);
+  const chatsShut = () => (!door ? CHATS_HERE_SAYS.system : agent === null ? LINE_SAYS.notJoined : !chatsOpen() ? CHATS_SAYS.off : null);
 
   function onChats(c) {
     const shut = chatsShut();
@@ -635,11 +729,10 @@ export async function holdLine(o) {
   }
 
   async function onChatAsk(a) {
-    const shut = chatsShut() ?? (runs?.busy() ? CHATS_SAYS.busy : null);
+    const shut = chatsShut() ?? (oneAct.take() ? null : CHATS_SAYS.busy);
     if (shut) { did('refused', null, shut); return { refused: shut }; }
-    chatAsking = true;
     let r;
-    try { r = isObject(a) ? await door.ask(a.session, a.question, chatSizes) : { refused: CHATS_SAYS.notListed }; } finally { chatAsking = false; }
+    try { r = isObject(a) ? await door.ask(a.session, a.question, chatSizes) : { refused: CHATS_SAYS.notListed }; } finally { oneAct.free(); }
     const closed = r.refused ?? (chatsOpen() ? null : CHATS_SAYS.off);
     if (closed) { did('refused', r.project ?? null, closed); return { refused: closed }; }
     did('chat-asked', r.project);
@@ -647,15 +740,35 @@ export async function holdLine(o) {
     return { answer: r.answer, hidden: r.hidden, project: r.project };
   }
 
-  /* A frame of a run, taken on a sealed joining alone (the contract's SEALED_ONLY): refused as not offered on a system
-   * with no commands, or by a run that holds none. */
-  async function onRunFrame(f, via) {
-    if (!sealedAt || !via) return { refused: LINE_SAYS.unknown };
+  /* A frame of a run, taken on a sealed joining alone (onFrame, the contract's SEALED_ONLY): refused as not offered on a
+   * system with no commands, or by a run that holds none. */
+  async function onRunFrame(f) {
     if (agent === null) return { refused: LINE_SAYS.notJoined };
     if (!runs) return 'runStop' in f ? { ok: true } : { refused: RUN_REFUSED_SAYS.system(), ...('run' in f ? { why: 'system' } : {}) };
     if ('run' in f) return runs.onRun(f.run);
     if ('runWord' in f) return runs.onWord(f.runWord);
     return runs.onStop(f.runStop);
+  }
+
+  /* The door's frames, taken on a sealed joining alone (onFrame): her running sessions listed, a question taken; each
+   * refusal a line of the log. */
+  async function onRunning() {
+    const r = toSessions ? await toSessions.running() : { refused: DOOR_SAYS.off };
+    if (r.refused) { did('refused', null, r.refused); return { refused: r.refused }; }
+    notice('door-listed', LINE_SAYS.doorListed(agent ?? '?'));
+    return r;
+  }
+  async function onDoorAsk(a) {
+    const r = toSessions ? await toSessions.ask(a) : { refused: DOOR_SAYS.off };
+    if (r.refused) did('refused', null, r.refused);
+    return r;
+  }
+  /* A wait for what came of a question, answered on the joining it came on alone, the outcome kept until its answer went up. */
+  async function onDoorWait(n, id, via) {
+    const said = toSessions ? await toSessions.wait(id, via) : { refused: DOOR_SAYS.notHeld };
+    if (said === UNANSWERED) return;
+    if (await up(n, said, via) && said.doorOver) toSessions.taken(id);
+    await report();
   }
 
   async function onFrame(f, via) {
@@ -668,12 +781,27 @@ export async function holdLine(o) {
         const theirs = isObject(f.joined.chats) ? f.joined.chats : {};
         chatSizes = Object.fromEntries(Object.entries(S.chats).map(([k, own]) => [k, lower(own, theirs[k])]));
         runs?.bounds(f.joined.run);
+        sessionsHanded = toSessions && isObject(f.joined.door) ? f.joined.door : null;
+        changeEntry(host, (e) => {
+          if (e.person !== person) return;
+          if (sessionsHanded) e.sessionsOffer = { agent };
+          else sessionsForgotten(e, iso(now()));
+        });
         running({ agent });
         if (!saidConnected) { saidConnected = true; o.say(LINE_SAYS.connected(agent, allowed().map((a) => ({ ...a, folder: named(a.folder) })))); }
-        const can = [...(door ? ['chats'] : []), ...(runs ? runs.can() : [])], on = [...(door && chatsOpen() ? ['chats'] : []), ...(runs?.on() ? ['run'] : [])];
+        const can = [...(door ? ['chats'] : []), ...(runs ? runs.can() : []), ...(sessionsHanded ? ['door'] : [])];
+        const on = [...(door && chatsOpen() ? ['chats'] : []), ...(runs?.on() ? ['run'] : []), ...(sessionsHanded && sessionsOpen() ? ['door'] : [])];
         answer = { hello: { name: o.name, system, ...(can.length ? { can, on } : {}) } };
-      } else if ('given' in f) answer = { gives: { allowed: allowed().map(({ folder, kind }) => ({ folder, kind })), ...(door ? { chats: chatsOpen() } : {}) } };
-      else if ('run' in f || 'runWord' in f || 'runStop' in f) answer = await onRunFrame(f, via);
+      } else if ('given' in f) {
+        answer = { gives: { allowed: allowed().map(({ folder, kind }) => ({ folder, kind })), ...(door ? { chats: chatsOpen() } : {}), ...(sessionsHanded ? { door: sessionsOpen() } : {}) } };
+      } else if (SEALED_ONLY.some((k) => k in f)) {
+        if (!sealedAt || !via) { answer = { refused: NOT_SEALED(o.name) }; did('refused', null, answer.refused); }
+        else if ('doorWait' in f) return await onDoorWait(f.n, f.doorWait, via);
+        else if ('running' in f) answer = await onRunning();
+        else if ('doorAsk' in f) answer = await onDoorAsk(f.doorAsk);
+        else if ('here' in f) answer = { refused: LINE_SAYS.unknown };
+        else answer = await onRunFrame(f);
+      }
       else if ('ask' in f) answer = onAsk(f.ask);
       else if ('word' in f) answer = onWord(f.word);
       else if ('over' in f) answer = onOver(f.over);
@@ -684,9 +812,10 @@ export async function holdLine(o) {
       else answer = { refused: LINE_SAYS.unknown };
     } catch (e) {
       const which = folderPath(f.look ?? f.copy ?? f.ask?.folder ?? '') ?? 'that folder';
-      const closed = !('chats' in f || 'chatAsk' in f) && privacyRefused(e, system);
+      const claude = ['chats', 'chatAsk', 'running', 'doorAsk', 'doorWait'].some((k) => k in f);
+      const closed = !claude && privacyRefused(e, system);
       if (closed) notice(`closed ${which}`, FOLDER_SAYS.privacy(named(which)));
-      answer = { refused: 'chats' in f || 'chatAsk' in f ? DOOR_SAYS.failed : closed ? FOLDER_SAYS.privacy(which) : LINE_SAYS.unreadable(which) };
+      answer = { refused: claude ? CHATS_HERE_SAYS.failed : closed ? FOLDER_SAYS.privacy(which) : LINE_SAYS.unreadable(which) };
     }
     await up(f.n, answer, via);
     if (!('copy' in f) || f.end === true) await report();
@@ -723,7 +852,7 @@ export async function holdLine(o) {
       if (!o.asker?.computer) { toldOther.add(v.computer); o.say(LINE_SAYS.otherComputer(hostName(host))); return; }
       if (!actOn.has(v.computer)) actOn.set(v.computer, o.asker.computer(host, stop.signal).then((act) => {
         if (act?.taken !== true) { toldOther.add(v.computer); if (!stop.signal.aborted) o.say(act?.why ?? LINE_SAYS.computerNotConfirmed); return false; }
-        changeEntry(host, (e) => { e.computer = { id: v.computer, key: v.key }; e.allowed = []; delete e.run; chatsClosed(e, iso(now())); });
+        changeEntry(host, (e) => { e.computer = { id: v.computer, key: v.key }; e.allowed = []; delete e.run; chatsClosed(e, iso(now())); sessionsForgotten(e, iso(now())); });
         did('computer-other', null);
         o.say(LINE_SAYS.computerTaken);
         return true;
@@ -819,7 +948,10 @@ export async function holdLine(o) {
   watched = () => {
     const e = readState()[host];
     if (e?.running?.off === runDoor.token) end({ code: 0 });
-    else { void report(); hereChats(); runs?.watch(); }
+    else {
+      if (!sessionsOpen()) toSessions?.off();
+      void report(); hereChats(); runs?.watch();
+    }
   };
   fs.watchFile(statePath(), { interval: S.watchMs }, watched);
 
@@ -838,13 +970,15 @@ export async function holdLine(o) {
     if (watched) fs.unwatchFile(statePath(), watched);
     for (const t of timers) clearTimeout(t);
     endJoining();
-    queued.length = 0;
+    for (const x of queued.splice(0)) if (isObject(x)) x.done(null);
     asking?.stop.abort();
     door?.end();
     runs?.end();
+    toSessions?.end();
     changeEntry(host, (e) => {
       if (e.running && e.running.token !== runDoor.token) return;
       e.allowed = (e.allowed ?? []).filter((a) => a.kind === 'always');
+      if (e.person === person) sessionsClosed(e, iso(now()));
       delete e.running;
     });
     if (ownDoor) runDoor.close();

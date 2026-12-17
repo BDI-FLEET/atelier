@@ -37,7 +37,7 @@
  * dialog (connect-dialog.js), and on your Profile page, under Connected devices, whichever comes first; with neither,
  * only there, and nothing typed is read. Only a folder you allowed is read, only to read; nothing on this machine is
  * changed. The line, its checks and what is kept are connect-line.js, connect-folders.js, connect-chats.js,
- * connect-state.js and connect-stay.js; this computer's own key is connect-key.js.
+ * connect-door.js, connect-state.js and connect-stay.js; this computer's own key is connect-key.js.
  */
 import { fileURLToPath } from 'node:url';
 import { failer, hostOf, sessionAt, machineName, inSandbox, opDone } from './ops.js';
@@ -334,7 +334,7 @@ async function heldSetup() {
     ? { on: () => chatsAt(host, person).on, since: () => chatsAt(host, person).at, open: chatsOpenedHere } : null;
   const run = way === 'door' && RUN_SYSTEMS.includes(process.platform) ? runGiving({ host, person, name: line.name, wall: await wallHere(),
     token: () => readState()[host]?.running?.token ?? null, did: (what) => logLine(host, what, null, new Date().toISOString()) }) : null;
-  return setupAt(ui, { cwd: process.cwd(), stay, system: process.platform })(givingAt({ host, person, ctx: here, chats, run }), ac.signal);
+  return setupAt(ui, { cwd: process.cwd(), stay, system: process.platform })(givingAt({ host, person, ctx: here, chats, run, door: way === 'door' && CHATS_SYSTEMS.includes(process.platform) }), ac.signal);
 }
 
 const stay = ui ? await stayHere() : null;

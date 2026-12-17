@@ -3,6 +3,7 @@
  *
  *   machine.json   per host: { machine, key, keyFor, door, computer, person, allowed: [{ folder, kind, at, ask?, until? }],
  *                  seen: { <order id>: <ms> }, chats?: { on, at }, run?: { on, level, kinds, until, lasts, at, seal },
+ *                  sessions?: { on, at }, sessionsOffer?: { agent },
  *                  running?: { token, door, pid, since, connected, agent, off?, background? }, waiting?: { token, door,
  *                  pid, since }, a background waiting to take the line, offAt?, when an off last ended it, seal,
  *                  broken?, set where a seal did not check }
@@ -22,10 +23,13 @@
  * a terminal here, sealed then with seal.key, so an edit of this file never turns it on, raises its level or adds a kind
  * (a record that does not check reads as off); its off is kept plain, and closes it whoever writes it. Allow everything
  * lasts until `until` and only while the run that held the line when she set it (`lasts`, its token) still holds it.
+ * `sessions` is her switch for the door to her running Claude Code sessions, opened only by her at a terminal here, on
+ * her own entry, and closed at every start and end of a run; `sessionsOffer` says her computer offered that door at its
+ * last joining, and the agent's name then, which the setup at a terminal asks by before the line opens.
  * The fields that decide whom this computer trusts and what it obeys (SEALED: the kernel's key and whose sign-in it is
- * for, the door's path, her computer, the orders seen, her commands), with the host, the person and the machine's id,
- * are sealed together, with whether it is broken, with seal.key at every write, every entry once a seal was made, and
- * checked at every read: an entry whose seal does not check, or that has none once seal.key is there,
+ * for, the door's path, her computer, the orders seen, her commands, the door to her running sessions and its offer),
+ * with the host, the person and the machine's id, are sealed together, with whether it is broken, with seal.key at
+ * every write, every entry once a seal was made, and checked at every read: an entry whose seal does not check, or that has none once seal.key is there,
  * reads as holding none of them and as `broken`, so the line takes no key by itself (connect-line.js kernelKey ends
  * as for a changed key until she takes it at a terminal), pins no computer and runs nothing. An entry kept before
  * any seal was made (no seal.key, no seal) is taken as it is and sealed at its next write. The folders allowed, her
@@ -61,7 +65,7 @@ export const sealKeyPath = () => path.join(credentialsDir(), 'seal.key');
 const lockPath = () => `${statePath()}.lock`;
 
 /* The fields of an entry sealed together (connect-state.js header). */
-export const SEALED = Object.freeze(['key', 'keyFor', 'door', 'computer', 'seen', 'run']);
+export const SEALED = Object.freeze(['key', 'keyFor', 'door', 'computer', 'seen', 'run', 'sessions', 'sessionsOffer']);
 const isEntry = (e) => !!e && typeof e === 'object' && !Array.isArray(e);
 const entrySeal = (key, host, e) => crypto.createHmac('sha256', key)
   .update(JSON.stringify([host, e.person ?? null, e.machine ?? null, e.broken ?? null, ...SEALED.map((f) => e[f] ?? null)])).digest('hex');
@@ -178,20 +182,21 @@ export function allowedOut(entry, out, ctx) {
   return gone;
 }
 
-/* Her Claude chats at a host for `person`: { on, at }, closed for anyone else and when nothing is kept. */
-export function chatsAt(host, person) {
-  const e = readState()[host];
-  return e && e.person === person && e.chats?.on === true ? { on: true, at: e.chats.at ?? null } : { on: false, at: e?.chats?.at ?? null };
+/* Her switch `which` ('chats' or 'sessions') at a host for `person`: { on, at }, closed for anyone else and when nothing is kept. */
+function switchAt(host, person, which) {
+  const e = readState()[host], s = e?.[which];
+  return e && e.person === person && s?.on === true ? { on: true, at: s.at ?? null } : { on: false, at: s?.at ?? null };
 }
-
-/* Her Claude chats closed in `entry` at `at`, said whether they were open. */
-export function chatsClosed(entry, at) {
-  const was = entry.chats?.on === true;
-  if (was || !entry.chats) entry.chats = { on: false, at: was ? at : null };
+/* Her switch `which` closed in `entry` at `at`, said whether it was open. */
+function switchClosed(entry, which, at) {
+  const was = entry[which]?.on === true;
+  if (was || !entry[which]) entry[which] = { on: false, at: was ? at : null };
   return was;
 }
 
-/* Her Claude chats opened in `entry` at `at`. */
+/* Her Claude chats at a host for `person`, closed in `entry`, opened in `entry`. */
+export const chatsAt = (host, person) => switchAt(host, person, 'chats');
+export const chatsClosed = (entry, at) => switchClosed(entry, 'chats', at);
 export const chatsOpened = (entry, at) => { entry.chats = { on: true, at }; };
 
 /* The key the entries and her commands' switch are sealed with, or null where none was made; `make` makes one where
@@ -241,6 +246,17 @@ export function runSwitchedOff(entry, person, at) {
   const was = runOf(entry, person).on;
   if (was || entry.run?.on !== false) entry.run = { on: false, at: was ? at : null };
   return was;
+}
+
+/* The door to her running Claude Code sessions at a host for `person`, closed in `entry`, opened in `entry`. */
+export const sessionsAt = (host, person) => switchAt(host, person, 'sessions');
+export const sessionsClosed = (entry, at) => switchClosed(entry, 'sessions', at);
+export const sessionsOpened = (entry, at) => { entry.sessions = { on: true, at }; };
+/* What her computer said of the door to her running sessions at its last joining with `person`: { agent } where it
+ * offered it, else null. */
+export function sessionsOffered(host, person) {
+  const e = readState()[host], offer = e?.sessionsOffer;
+  return e?.person === person && offer && typeof offer.agent === 'string' ? { agent: offer.agent } : null;
 }
 
 /* One line of the log: what was done, on which folder (null: what was refused named none; none for DID_WITHOUT_FOLDER), and

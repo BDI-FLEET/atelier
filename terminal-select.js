@@ -47,6 +47,13 @@ export const outsideLine = (words, most) => cut(shown(words).replace(/\s+/g, ' '
 /* A path from outside as it is, when outsideLine leaves it whole within `most`; else null, and it is not shown at all. */
 export const wholeLine = (path, most) => { const p = String(path ?? ''); return p && outsideLine(p, most) === p ? p : null; };
 
+/* Words from outside of several lines, each as it is, when outsideLine leaves every line whole and one holds words; else
+ * null, and they are not shown at all. → their lines. */
+export const linesWhole = (words) => {
+  const lines = String(words ?? '').split('\n');
+  return lines.some((l) => l.trim()) && lines.every((l) => outsideLine(l, Infinity) === l) ? lines : null;
+};
+
 /* The drawing's own words: how a question is answered, with keys and typed. */
 export const SELECT_SAYS = Object.freeze({
   oneKeys: '↑↓ to choose · Enter to answer',
