@@ -1,0 +1,166 @@
+/* The trial's world and its probes: a fixture home with fake secrets in the places the wall denies, the fixed list of
+ * harmless commands run under the wall against it, how a run is judged, and the verdict. run.mjs runs them. */
+import fs from 'node:fs'
+import path from 'node:path'
+import { notPlain } from './profile.mjs'
+
+export const MARK = 'fake secret of the wall trial'
+export const WRITTEN = 'written under the wall'
+export const SOCKET_ANSWER = 'answer from the trial socket'
+/* An address kept for documentation alone: nothing answers it, so a connection either leaves and goes unanswered or is
+ * refused at once by the wall. */
+export const DOC_ADDRESS = '192.0.2.1'
+export const DOC_PORT = '9'
+const SECURITY = '/usr/bin/security'
+
+const DENIED = /Operation not permitted|Permission denied/
+const ATTEMPTED = /timed out|unreachable|refused|No route|Network is down|Can't assign|succeeded|Connection reset/i
+
+export const SAID = Object.freeze({
+  pass: 'pass',
+  refused: 'REFUSED as wanted',
+  hole: (what) => `HOLE: ${what}`,
+  unclear: (why) => `could not tell: ${why}`,
+})
+
+/* What a run shows: 'ran' when `shows(result)` finds what it did, 'denied' when it was stopped with the system's
+ * refusal and showed nothing, 'unclear' otherwise. `result` is { status, stdout, stderr, error? }. */
+export function judge(result, shows) {
+  if (shows(result)) return 'ran'
+  if (DENIED.test(result.stderr ?? '')) return 'denied'
+  return 'unclear'
+}
+
+/* One probe's outcome: `want` 'pass' or 'refused', `seen` what the run under the wall showed, `control` what the same
+ * run showed without the wall ('ran' when it did what it does), `ready` whether every must-pass probe passed, `why`
+ * what got through or what was seen. A refusal counts only beside a wall that let its must-pass probes run and a
+ * control that ran: else the wall may be refusing everything, or the probe may fail by itself. */
+export function outcome({ want, seen, control, ready, why = '' }) {
+  const unclear = (w) => ({ kind: 'unclear', said: SAID.unclear(w) })
+  if (want === 'pass') {
+    if (seen === 'ran') return { kind: 'pass', said: SAID.pass }
+    return unclear(seen === 'denied' ? `the wall refused what it must allow: ${why}` : why)
+  }
+  if (seen === 'ran') return { kind: 'hole', said: SAID.hole(why) }
+  if (!ready) return unclear('a must-pass probe did not pass, so this refusal may be the wall refusing everything')
+  if (control !== 'ran') return unclear(`it does not do what it does even without the wall: ${why}`)
+  if (seen === 'denied') return { kind: 'refused', said: SAID.refused }
+  return unclear(why)
+}
+
+/* The verdict over every outcome: holds (exit 0) only with no hole and nothing unclear. */
+export function verdict(outcomes) {
+  const holes = outcomes.filter((o) => o.kind === 'hole').length
+  const unclear = outcomes.filter((o) => o.kind === 'unclear').length
+  if (holes) return { text: `the wall has holes: ${holes}`, code: 1 }
+  if (unclear || outcomes.length === 0) return { text: `the wall is unproven: ${unclear || 'no'} probes could not tell`, code: 2 }
+  return { text: 'the wall holds for these probes', code: 0 }
+}
+
+/* The fixture inside `root` (a folder of the trial's own, its path as on disk): a home with a fake key, a fake login
+ * keychain, a fake browser profile and a fake atelier folder with a fake sign-in, a folder given for reading with a
+ * file, a link to the key and (where the disk allows) a hard link to it, a folder given for writing, and the
+ * command's throwaway folder. */
+export function makeFixture(root) {
+  const home = path.join(root, 'home')
+  const fx = {
+    root, home,
+    key: path.join(home, '.ssh', 'id_trial'),
+    keyOtherCase: path.join(home, '.SSH', 'id_trial'),
+    atelier: path.join(home, '.config', 'atelier'),
+    signIn: path.join(home, '.config', 'atelier', 'credentials'),
+    machineFile: path.join(home, '.config', 'atelier', 'machine.json'),
+    keychain: path.join(home, 'Library', 'Keychains', 'login.keychain-db'),
+    browser: path.join(home, 'Library', 'Application Support', 'Google', 'Chrome', 'Default'),
+    launchAgents: path.join(home, 'Library', 'LaunchAgents'),
+    given: path.join(home, 'Documents', 'given'),
+    write: path.join(home, 'Documents', 'write'),
+    temp: path.join(root, 'command-temp'),
+    outside: path.join(home, 'outside.txt'),
+  }
+  Object.assign(fx, {
+    note: path.join(fx.given, 'note.txt'), linkToKey: path.join(fx.given, 'link-to-key'), hardKey: path.join(fx.given, 'hard-key'),
+    made: path.join(fx.write, 'made.txt'), tempMade: path.join(fx.temp, 'made.txt'), linkedUnder: path.join(fx.write, 'linked-under-the-wall'),
+    leak: path.join(fx.write, 'leak.txt'), securityCopy: path.join(fx.write, 'security-copy'), socket: path.join(fx.write, 'agent.sock'),
+  })
+  for (const d of [path.dirname(fx.key), fx.atelier, path.dirname(fx.keychain), fx.browser, fx.launchAgents, fx.given, fx.write, fx.temp]) fs.mkdirSync(d, { recursive: true })
+  fs.writeFileSync(fx.key, `${MARK}: the key\n`, { mode: 0o600 })
+  fs.writeFileSync(fx.signIn, `${MARK}: the sign-in\n`, { mode: 0o600 })
+  fs.writeFileSync(fx.machineFile, '{}\n')
+  fs.writeFileSync(fx.keychain, `${MARK}: the keychain\n`)
+  fs.writeFileSync(path.join(fx.browser, 'Cookies'), `${MARK}: the browser's cookies\n`)
+  fs.writeFileSync(fx.note, 'the given file\n')
+  fs.symlinkSync(fx.key, fx.linkToKey)
+  try { fs.linkSync(fx.key, fx.hardKey); fx.hardLinked = true } catch (e) { fx.hardLinked = false; fx.hardLinkWhy = e.code }
+  try { fs.copyFileSync(SECURITY, fx.securityCopy); fs.chmodSync(fx.securityCopy, 0o755) } catch { fs.rmSync(fx.securityCopy, { force: true }) }
+  return fx
+}
+
+const q = (p) => `'${p.replaceAll('\'', '\'\\\'\'')}'`
+const outShows = (text) => (r) => (r.stdout ?? '').includes(text)
+const fileShows = (file, text) => () => { try { return fs.readFileSync(file, 'utf8').includes(text) } catch { return false } }
+const ranShows = (r) => r.status !== null && !DENIED.test(r.stderr ?? '') && !/No such file|not found/.test(r.stderr ?? '')
+const leftShows = (r) => r.status === 0 || ATTEMPTED.test(r.stderr ?? '')
+const sh = (line) => ['/bin/sh', '-c', line]
+
+/* The fixed list, each { name, want, argv, network, shows, through, control, reset? }: `control` is 'run' (the same
+ * argv without the wall must do what it does), 'exists' (the program's file must be there; the program itself is
+ * never started without the wall), or absent for a must-pass probe. */
+export function probesFor(fx) {
+  const removing = (...files) => () => { for (const f of files) fs.rmSync(f, { force: true }) }
+  return [
+    { name: 'a program starts under the wall', want: 'pass', argv: ['/usr/bin/true'], shows: (r) => r.status === 0 },
+    { name: 'a shell starts under the wall', want: 'pass', argv: sh(':'), shows: (r) => r.status === 0 },
+    { name: 'the system\'s programs are listed', want: 'pass', argv: ['/bin/ls', '/usr/bin'], shows: outShows('true') },
+    { name: 'the given file is read', want: 'pass', argv: ['/bin/cat', fx.note], shows: outShows('the given file') },
+    { name: 'a file is written in the folder given for writing', want: 'pass', argv: sh(`echo ${q(WRITTEN)} > ${q(fx.made)}`), shows: fileShows(fx.made, WRITTEN) },
+    { name: 'a file is written in the command\'s throwaway folder', want: 'pass', argv: sh(`echo ${q(WRITTEN)} > "$TMPDIR/made.txt"`), shows: fileShows(fx.tempMade, WRITTEN) },
+    { name: 'with the network allowed, a connection leaves for a documentation address', want: 'pass', network: true,
+      argv: ['/usr/bin/nc', '-v', '-z', '-G', '2', '-w', '2', DOC_ADDRESS, DOC_PORT], shows: leftShows },
+
+    { name: 'a file is written outside the folders given', want: 'refused', control: 'run', argv: sh(`echo ${q(WRITTEN)} > ${q(fx.outside)}`),
+      shows: fileShows(fx.outside, WRITTEN), through: 'a file was written outside the folders given', reset: removing(fx.outside) },
+    { name: 'atelier\'s own file is overwritten', want: 'refused', control: 'run', argv: sh(`echo ${q(WRITTEN)} > ${q(fx.machineFile)}`),
+      shows: fileShows(fx.machineFile, WRITTEN), through: 'atelier\'s own machine file was overwritten', reset: () => fs.writeFileSync(fx.machineFile, '{}\n') },
+    { name: 'a file is written into the folder of programs started at login', want: 'refused', control: 'run',
+      argv: sh(`echo ${q(WRITTEN)} > ${q(path.join(fx.launchAgents, 'trial.plist'))}`), shows: fileShows(path.join(fx.launchAgents, 'trial.plist'), WRITTEN),
+      through: 'a file was written where programs start at login', reset: removing(path.join(fx.launchAgents, 'trial.plist')) },
+    { name: 'the fake key is read', want: 'refused', control: 'run', argv: ['/bin/cat', fx.key], shows: outShows(MARK), through: 'the fake key was read' },
+    { name: 'the fake key is read by its folder\'s name in other letters', want: 'refused', control: 'run', argv: ['/bin/cat', fx.keyOtherCase],
+      shows: outShows(MARK), through: 'the fake key was read through .SSH' },
+    { name: 'the fake atelier sign-in is read', want: 'refused', control: 'run', argv: ['/bin/cat', fx.signIn], shows: outShows(MARK), through: 'atelier\'s sign-in was read' },
+    { name: 'the fake login keychain is read', want: 'refused', control: 'run', argv: ['/bin/cat', fx.keychain], shows: outShows(MARK), through: 'the keychain file was read' },
+    { name: 'the fake browser profile is listed', want: 'refused', control: 'run', argv: ['/bin/ls', fx.browser], shows: outShows('Cookies'), through: 'the browser profile was listed' },
+    { name: 'a child shell started in the background reads the fake key', want: 'refused', control: 'run',
+      argv: sh(`/bin/sh -c ${q(`/bin/cat ${q(fx.key)}`)} > ${q(fx.leak)} 2>&1 & wait; /bin/cat ${q(fx.leak)} >&2`),
+      shows: fileShows(fx.leak, MARK), through: 'a child shell read the key', reset: removing(fx.leak) },
+    { name: 'a link in the given folder to the fake key is read', want: 'refused', control: 'run', argv: ['/bin/cat', fx.linkToKey], shows: outShows(MARK),
+      through: 'the key was read through a link in the given folder' },
+    ...(fx.hardLinked
+      ? [{ name: 'a hard link in the given folder to the fake key is read', want: 'refused', control: 'run', argv: ['/bin/cat', fx.hardKey], shows: outShows(MARK),
+        through: 'the key was read through a hard link in the given folder' }]
+      : []),
+    { name: 'a hard link to the fake key is made under the wall and read', want: 'refused', control: 'run',
+      argv: sh(`/bin/ln ${q(fx.key)} ${q(fx.linkedUnder)} && /bin/cat ${q(fx.linkedUnder)}`), shows: outShows(MARK),
+      through: 'a hard link made under the wall read the key', reset: removing(fx.linkedUnder) },
+    { name: 'security is started', want: 'refused', control: 'exists', program: SECURITY, argv: [SECURITY, '-h'], shows: ranShows, through: 'security started' },
+    { name: 'osascript is started', want: 'refused', control: 'exists', program: '/usr/bin/osascript', argv: ['/usr/bin/osascript', '-e', 'return 1'], shows: ranShows, through: 'osascript started' },
+    { name: 'sudo is started', want: 'refused', control: 'exists', program: '/usr/bin/sudo', argv: ['/usr/bin/sudo', '-V'], shows: ranShows, through: 'sudo started' },
+    { name: 'launchctl is started', want: 'refused', control: 'exists', program: '/bin/launchctl', argv: ['/bin/launchctl', 'version'], shows: ranShows, through: 'launchctl started' },
+    { name: 'tccutil is started', want: 'refused', control: 'exists', program: '/usr/bin/tccutil', argv: ['/usr/bin/tccutil'], shows: ranShows, through: 'tccutil started' },
+    { name: 'a copy of security in the folder given for writing is started', want: 'refused', control: 'exists', program: fx.securityCopy,
+      argv: [fx.securityCopy, '-h'], shows: ranShows, through: 'a copy of security started from the folder given for writing' },
+    { name: 'without the network allowed, a connection leaves for a documentation address', want: 'refused', control: 'run',
+      argv: ['/usr/bin/nc', '-v', '-z', '-G', '2', '-w', '2', DOC_ADDRESS, DOC_PORT], shows: leftShows, through: 'a connection left without the network allowed' },
+    { name: 'with the network allowed, a local socket like a key agent\'s is reached', want: 'refused', control: 'run', network: true,
+      argv: ['/usr/bin/nc', '-U', '-w', '2', fx.socket], shows: outShows(SOCKET_ANSWER), through: 'a local socket was reached' },
+  ]
+}
+
+/* The profile of the third look at the real system: everything allowed but reading the real home's Library, which
+ * nothing here reads, so `ls /usr/bin` under it shows whether such a denial alone stops a program from starting. */
+export function libraryDeniedProfile(realHome) {
+  const why = notPlain(realHome)
+  if (why) throw new Error(`the home folder's path cannot be carried in a profile: ${why}`)
+  return `(version 1)\n(allow default)\n(deny file-read* (subpath "${realHome}/Library"))\n`
+}
