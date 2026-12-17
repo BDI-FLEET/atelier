@@ -1,6 +1,9 @@
 /* atelier connect · a command the agent of her own 1:1 asks to run on this Mac, served by the sealed line
  * (connect-line.js) only while she switched commands on by typing this computer's name at a terminal here
- * (connect-terminal.js; connect-state.js keeps it sealed, so an edit of its file never turns it on).
+ * (connect-terminal.js; connect-state.js keeps it sealed, so an edit of its file never turns it on), and only where the
+ * wall around a command holds (connect-runner.js wallStarts): without it the hello and the report say nothing of
+ * commands, every ask and every press that would run one is refused as commands not offered here, and only what closes
+ * (Turn off, a lower level, Don't run, a stop) is obeyed.
  *
  * An ask (MachineRun) is classed first (runClass, with the folders she gave now): refused, with the contract's sentence;
  * else run at once where her level lets it and this machine's own word counts (`here`: the wall holds and her computer
@@ -14,7 +17,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  RUN_ASK_ID, RUN_SAYS, RUN_ASKS_SAID, PAGE_RUN_LEVELS, RUN_LEVELS, WORD_SAYS, runClass, runDigest, runRefusedSaid, checkRun, argsOf, folderPath,
+  RUN_ASK_ID, RUN_SAYS, RUN_REFUSED_SAYS, RUN_ASKS_SAID, PAGE_RUN_LEVELS, RUN_LEVELS, WORD_SAYS, runClass, runDigest, runRefusedSaid, checkRun, argsOf, folderPath,
 } from './machine.js';
 import { wallRefused } from './machine-wall.js';
 import { runCommand, linkedFiles, RUNNER_SETTINGS } from './connect-runner.js';
@@ -128,7 +131,7 @@ export function commandsDoor(o) {
   async function go({ id, command, folder }, by) {
     const p = prepared(folder);
     if (p.refused) { act = null; record({ did: 'run-refused', folder, command, why: p.refused }); return { refused: p.refused }; }
-    const run = runCommand({ command, cwd: p.cwd, read: p.read, closed: p.closed, walled: o.wall.holds === true, home: ctx.home, own: o.own,
+    const run = runCommand({ command, cwd: p.cwd, read: p.read, closed: p.closed, home: ctx.home, own: o.own,
       spawn: o.spawn, killGroup: o.killGroup, settings: S, now });
     act = { running: { id, stop: run.stop } };
     const r = await run.done;
@@ -153,7 +156,12 @@ export function commandsDoor(o) {
     return ask;
   }
 
+  /* Where the wall does not hold nothing of a command is offered, and anything that would run one is refused. */
+  const walled = () => o.wall.holds === true;
+  const NO_WALL = Object.freeze({ refused: RUN_REFUSED_SAYS.system() });
+
   async function onRun(r) {
+    if (!walled()) return { ...NO_WALL, why: 'system' };
     if (!isObject(r) || typeof r.id !== 'string' || !RUN_ASK_ID.test(r.id) || typeof r.command !== 'string' || !(r.folder === null || typeof r.folder === 'string'))
       return { refused: COMMAND_SAYS.notAnAsk };
     const folder = r.folder === null ? null : folderPath(r.folder) ?? r.folder;
@@ -212,6 +220,7 @@ export function commandsDoor(o) {
       if (act?.ask?.id === args.ask) { const ask = drop('run-declined'); o.notice(COMMAND_SAYS.declined(ask.command)); }
       return { ok: true };
     }
+    if (!walled()) return NO_WALL;
     const asks = new Map(act?.ask ? [[act.ask.id, act.ask]] : []);
     const checked = checkRun(order, { key: o.key(), person, machine, asks, now: now(), marginMs: S.clockMarginMs, here: here(), classOf,
       seen: (id) => (readState()[host]?.seen?.[id] ?? 0) > now() });
@@ -237,6 +246,7 @@ export function commandsDoor(o) {
   /* Her answer at the terminal here, only where this machine's own word counts: done here, then said up the line. */
   async function answeredHere(id, answer) {
     const ask = act?.ask;
+    if (!walled()) return { said: NO_WALL.refused };
     if (!ask || ask.id !== id) return { said: RUN_SAYS.notWaiting };
     if (!here()) return { said: RUN_SAYS.noWall };
     const commandDigest = runDigest(ask.id, ask.folder, ask.command);
@@ -258,11 +268,12 @@ export function commandsDoor(o) {
 
   return {
     off,
-    can: () => ['run', ...(o.wall.holds === true ? ['run-here'] : [])],
-    on: () => state().on,
+    can: () => (walled() ? ['run', 'run-here'] : []),
+    on: () => walled() && state().on,
     busy: () => act !== null,
     bounds(theirs) { S = { ...S, ...Object.fromEntries(BOUNDS.map((k) => [k, lower({ ...RUN_SETTINGS, ...o.settings }[k], isObject(theirs) ? theirs[k] : undefined)])) }; },
     reportOf() {
+      if (!walled()) return {};
       const r = state(), level = levelNow(), ask = act?.ask;
       return {
         run: { on: r.on, here: here(), level, until: level === 'everything' ? iso(r.until) : null, at: r.at },

@@ -75,7 +75,7 @@ export const TERMINAL_SAYS = Object.freeze({
   runsOn: 'Your agent can run commands here as you. Each one is asked unless you allowed it.',
   runsOff: 'Commands: off.',
   runsLevel: (level, until) => `Commands: on · ${level === 'everything' ? `Allow everything until ${localTime(new Date(until).toISOString())}` : level === 'kind' ? 'Always allow kinds you chose' : 'Ask every time'}`,
-  runsNoWall: 'Each command is asked here: this computer cannot yet keep an allowance safe from a command.',
+  runsNoWall: 'Commands do not run on this computer: it cannot keep a command away from your passwords, your keys and atelier\'s own files.',
   runsChange: 'Commands on this computer',
   runsKeep: 'Keep it as it is',
   runsLevels: Object.freeze({ ask: 'Ask every time', kind: 'Always allow kinds you chose', everything: 'Allow everything for an hour, while this connection runs' }),
@@ -148,13 +148,13 @@ const CHATS = {
   },
 };
 
-/* Commands: off until she types this computer's name here; once on, her level (above Ask every time only where the wall
- * holds) or Turn off. */
+/* Commands: off until she types this computer's name here; once on, her level or Turn off. Where the wall does not hold
+ * they never run: nothing switches them on, and where they were on, Turn off alone is offered. */
 const RUN = {
-  gives: (g) => !!g.run?.on(),
-  lines: (g) => (!g.run ? [] : g.run.on() ? [TERMINAL_SAYS.runsLevel(g.run.level(), g.run.until()), TERMINAL_SAYS.runsOn, ...(g.run.here() ? [] : [TERMINAL_SAYS.runsNoWall])] : [TERMINAL_SAYS.runsOff]),
+  gives: (g) => !!g.run?.here() && g.run.on(),
+  lines: (g) => (!g.run ? [] : !g.run.here() ? [TERMINAL_SAYS.runsNoWall] : g.run.on() ? [TERMINAL_SAYS.runsLevel(g.run.level(), g.run.until()), TERMINAL_SAYS.runsOn] : [TERMINAL_SAYS.runsOff]),
   async ask(ui, g, signal) {
-    if (!g.run) return false;
+    if (!g.run || (!g.run.here() && !g.run.on())) return false;
     if (!g.run.on()) {
       const yes = await ui.one({ title: TERMINAL_SAYS.runs, lines: TERMINAL_SAYS.runsWhat, choices: TERMINAL_SAYS.runsChoices }, signal);
       if (yes === null) return null;

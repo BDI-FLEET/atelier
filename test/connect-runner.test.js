@@ -22,16 +22,16 @@ function fixture() {
   return { top, home, given, own }
 }
 
-const base = (f, more = {}) => ({ command: 'cat lease.txt', cwd: f.given, read: [f.given], closed: [], walled: true, home: f.home, own: [f.own], ...more })
+const base = (f, more = {}) => ({ command: 'cat lease.txt', cwd: f.given, read: [f.given], closed: [], home: f.home, own: [f.own], ...more })
 
 test('nothing of the program\'s environment reaches a command, a secret-looking variable among them: it gets the system\'s PATH and a HOME and TMPDIR of its throwaway folder alone', async () => {
   const f = fixture(), fake = fakeSpawn()
   process.env.ATELIER_TEST_TOKEN = 'sk-' + 'a1b2c3d4'.repeat(4)
   try {
-    for (const walled of [true, false]) {
-      await runCommand({ ...base(f, { walled }), spawn: fake.spawn, killGroup: fake.killGroup }).done
+    {
+      await runCommand({ ...base(f), spawn: fake.spawn, killGroup: fake.killGroup }).done
       const { env } = fake.calls.at(-1).options
-      assert.deepEqual(Object.keys(env).sort(), ['HOME', 'PATH', 'TMPDIR'], `walled ${walled}`)
+      assert.deepEqual(Object.keys(env).sort(), ['HOME', 'PATH', 'TMPDIR'])
       assert.equal(env.PATH, SYSTEM_PATH)
       const temp = fake.calls.at(-1).temp
       assert.ok(env.HOME.startsWith(temp + path.sep) && env.TMPDIR.startsWith(temp + path.sep), 'its home and temporary folder are inside its throwaway folder')
@@ -60,11 +60,11 @@ test('under the wall a command runs as sandbox-exec with its profile, then the s
   assert.ok(profile.includes(`(deny file-read* file-write* (subpath "${f.own}"))`))
 })
 
-test('a command with no working folder runs in its throwaway folder\'s own empty folder, and without the wall the shell alone runs it, with the same bare environment and group', async () => {
+test('a command with no working folder runs in its throwaway folder\'s own empty folder, and every command runs under the wall, whatever it is handed', async () => {
   const f = fixture(), fake = fakeSpawn()
   await runCommand({ ...base(f, { cwd: null, walled: false }), spawn: fake.spawn, killGroup: fake.killGroup }).done
   const [call] = fake.calls
-  assert.deepEqual([call.file, ...call.args], ['/bin/sh', '-c', 'cat lease.txt'])
+  assert.deepEqual([call.file, call.args[0], ...call.args.slice(2)], [SANDBOX, '-p', '/bin/sh', '-c', 'cat lease.txt'])
   assert.equal(path.dirname(call.options.cwd), call.temp)
   assert.equal(call.options.detached, true)
 })

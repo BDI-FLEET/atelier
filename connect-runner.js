@@ -3,9 +3,8 @@
  * A command runs in the shell of RUN_SHELL with its line as the shell's last word, from a throwaway folder made for it
  * alone by its exact name and removed by that name once it ended, with a bare environment (commandEnv: the system's
  * PATH, a HOME and a TMPDIR inside that folder, nothing of the program's own environment), its standard input closed, in
- * a process group of its own, ended by that group at its time and at a stop. Where the wall holds it runs under
- * sandbox-exec with the profile machine-wall.js makes for the folders given now, read only, the throwaway folder its
- * one place to write, the network denied (an ask carries no word that would open it), and every file of those folders
+ * a process group of its own, ended by that group at its time and at a stop. It runs under sandbox-exec alone, with the
+ * profile machine-wall.js makes for the folders given now, read only, the throwaway folder its one place to write, the network denied (an ask carries no word that would open it), and every file of those folders
  * with another name on the disk denied by its own path (linkedFiles), looked for again just before it starts. What it
  * printed, its two streams in the order they came, is read up to a bound, its secrets hidden, then cut.
  *
@@ -91,7 +90,7 @@ export function linkedFiles(folders, { walkEntries, closedFiles }) {
 /**
  * One command: `o` = { command, cwd (a whole path on the disk inside a folder of `read`, or null for the throwaway
  * folder's own empty one), read (the whole paths of the folders given to it), closed (its files with another name),
- * walled (whether it runs under the wall), home, own (atelier's own folders, whole paths), spawn, killGroup, settings,
+ * home, own (atelier's own folders, whole paths), spawn, killGroup, settings,
  * now }. → { stop(), done }, `done` → { exit, ended, output, hidden, cut, ms } once it ended and its throwaway folder is
  * removed, or { failed } when it could not start, nothing having run.
  */
@@ -104,7 +103,7 @@ export function runCommand(o) {
       const cwd = o.cwd ?? t.here, shell = [...RUN_SHELL.darwin, o.command];
       let argv;
       try {
-        argv = o.walled ? [SANDBOX, '-p', wallProfile({ read: o.read, write: [], cwd, temp: t.at, home: o.home, own: o.own, closed: o.closed }), ...shell] : shell;
+        argv = [SANDBOX, '-p', wallProfile({ read: o.read, write: [], cwd, temp: t.at, home: o.home, own: o.own, closed: o.closed }), ...shell];
       } catch (e) { return { failed: e.message }; }
       if (stopped) return { exit: null, ended: 'stopped', output: '', hidden: 0, cut: false, ms: 0 };
       return await new Promise((resolve) => {
