@@ -9,7 +9,7 @@ import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import { spawnSync } from 'node:child_process'
+import { FIXTURE_HOME } from '../connect-home.js'
 import { holdLine, givingAt } from '../connect-line.js'
 import { keepLineSignin } from '../connect-signin.js'
 import { machineKey } from '../connect-key.js'
@@ -19,7 +19,7 @@ import { runAt, runSwitchedOn, changeAs, changeEntry, logPath, runKeyPath } from
 import { runGiving, COMMAND_SAYS } from '../connect-run.js'
 import { setupAt, terminalAsker, TERMINAL_SAYS } from '../connect-terminal.js'
 import { SECRET_HIDDEN } from '../machine.js'
-import { CLI, fixtureEnv, world, PERSON, MACHINE, AT, OURS } from './connect-world.js'
+import { atelierSync, homeEnv, world, PERSON, MACHINE, AT, OURS } from './connect-world.js'
 import { within, orderOf } from './connect-host.js'
 import { fakeKeygen, publicLine } from './fake-ssh-keygen.js'
 import { machinesDoor, fakeSsh, vouchOf, LINE_SESSION } from './machine-door.js'
@@ -45,12 +45,12 @@ async function sealed(w, { wall = { holds: false }, script, held = {}, before = 
   fs.writeFileSync(path.join(w.config, 'atelier', 'machine.json'), JSON.stringify({ [door.url]: { machine: MACHINE, person: PERSON, allowed: [{ folder: 'Documents/invoices', kind: 'always', at: new Date(AT).toISOString() }] } }))
   keepLineSignin(door.url, { session: LINE_SESSION, expires: EXPIRES, person: { id: PERSON, name: 'Ana' } })
   const keygen = fakeKeygen({ bin: path.join(w.top, 'keygen'), planFile: path.join(w.top, 'keygen.json'), record: path.join(w.top, 'keygen.jsonl') })
-  assert.equal((await machineKey({ host: door.url, env: keygen, system: 'darwin' })).why, undefined)
+  assert.equal((await machineKey({ host: door.url, env: { ...keygen, [FIXTURE_HOME]: w.home }, system: 'darwin' })).why, undefined)
   before(door.url)
   const bin = fakeSsh({ bin: path.join(w.top, 'ssh-bin'), record: path.join(w.top, 'ssh.jsonl') })
   const fake = fakeSpawn(script), said = [], ac = new AbortController()
   const done = holdLine({ host: door.url, sealedAt: MACHINES_DOOR_PATH, session: LINE_SESSION, expires: EXPIRES, person: PERSON, name: NAME, system: 'darwin', home: w.home,
-    say: (t) => said.push(t), signal: ac.signal, now: () => clock.at, env: { PATH: bin }, settings: { retryFirstMs: 10, retryMaxMs: 40, watchMs: 20 },
+    say: (t) => said.push(t), signal: ac.signal, now: () => clock.at, env: { PATH: bin, [FIXTURE_HOME]: w.home }, settings: { retryFirstMs: 10, retryMaxMs: 40, watchMs: 20 },
     chats: { root: w.root, env: { PATH: w.bin, FAKE_CLAUDE_PLAN: w.plan } }, run: { spawn: fake.spawn, killGroup: fake.killGroup, starts: async () => wall }, ...held })
   await door.open()
   const j = door.joined(vouchOf({ privateKey: OURS, person: PERSON, computer: COMPUTER, hostKey, at: new Date(clock.at).toISOString() }))
@@ -112,9 +112,9 @@ test('an edit of the kept file never turns commands on nor raises their level: a
 
 test('no flag and no variable switches commands on: atelier connect run takes off alone, and a line started with such variables still says commands are off', async () => {
   const w = world()
-  const env = fixtureEnv({ PATH: process.env.PATH, HOME: w.home, XDG_CONFIG_HOME: w.config })
+  const env = { PATH: process.env.PATH, ...homeEnv(w) }
   for (const args of [['run', 'on'], ['run'], ['--run'], ['--commands', 'on'], ['run', 'on', '--yes']]) {
-    const r = spawnSync(process.execPath, [CLI, 'connect', ...args, '--host', 'http://127.0.0.1:9'], { env, encoding: 'utf8', timeout: 20_000 })
+    const r = atelierSync(['connect', ...args, '--host', 'http://127.0.0.1:9'], env, { timeout: 20_000 })
     assert.notEqual(r.status, 0, args.join(' '))
     assert.equal(fs.existsSync(path.join(w.config, 'atelier', 'run.key')), false, 'no key made, nothing sealed')
   }

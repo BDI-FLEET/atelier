@@ -54,6 +54,7 @@
     "connect-window.js",
     "connect-run.js",
     "connect-runner.js",
+    "connect-home.js",
     "machine.js",
     "machine-run.js",
     "machine-wall.js",

@@ -13,6 +13,8 @@ import { build } from 'esbuild'
 import { ROOT, read } from './ours.js'
 import { CONNECT_VERBS, connectFiles, packConnect } from '../connect-package.js'
 import { CLI_CONNECT_FILE } from '../cli-package.js'
+import { FIXTURE_HOME } from '../connect-home.js'
+import { atelierSync } from './connect-world.js'
 
 const SCRATCH = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-connect-package-'))
 after(() => fs.rmSync(SCRATCH, { recursive: true, force: true }))
@@ -63,7 +65,7 @@ fs.mkdirSync(UNPACKED)
 execFileSync('tar', ['-xzf', made, '-C', UNPACKED, '--strip-components', '1'])
 const HOME = path.join(SCRATCH, 'home')
 fs.mkdirSync(HOME)
-const run = (...args) => spawnSync(process.execPath, [path.join(UNPACKED, 'cli.js'), ...args], { cwd: HOME, encoding: 'utf8', env: { PATH: process.env.PATH, HOME } })
+const run = (...args) => atelierSync(args, { PATH: process.env.PATH, HOME, XDG_CONFIG_HOME: path.join(HOME, '.config'), [FIXTURE_HOME]: HOME }, { cli: path.join(UNPACKED, 'cli.js'), cwd: HOME })
 
 test('the package is a gzip tarball under package/, with ws inside it and none of the app\'s build tools, its package.json naming ws alone, carried', () => {
   assert.equal(path.basename(made), CLI_CONNECT_FILE)

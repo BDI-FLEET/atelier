@@ -4,7 +4,6 @@
 // her press, the very op the portal's buttons send; and with no terminal nothing asked and nothing read.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
 import crypto from 'node:crypto'
@@ -19,7 +18,7 @@ import { dialogWords, dialogAsker } from '../connect-dialog.js'
 import { opDone } from '../ops.js'
 import { terminalUi } from '../terminal-select.js'
 import { machineHost, orderOf, SESSION, within } from './connect-host.js'
-import { CLI, PERSON, MACHINE, FOLDER, OURS, OURS_PEM, world, line, asked, keptAt, touchedBy, OPENS } from './connect-world.js'
+import { atelierSpawn, homeEnv, PERSON, MACHINE, FOLDER, OURS, OURS_PEM, world, line, asked, keptAt, touchedBy, OPENS } from './connect-world.js'
 import { fakeTerminal, KEYS } from './terminal-screen.js'
 
 const { up, down, space, enter, ctrlC } = KEYS
@@ -733,10 +732,10 @@ test('Ctrl-C during the setup gives nothing of what was chosen, ends the run, an
 test('atelier connect with no terminal asks nothing as it starts or at a request, reads nothing typed, and points to the Profile page', { skip: !MACHINE_SYSTEMS.includes(process.platform) }, async () => {
   const w = world()
   const host = await machineHost({ key: OURS_PEM })
-  const env = { ...process.env, XDG_CONFIG_HOME: w.config, ATELIER_HOST: '', CLAUDE_CONFIG_DIR: w.root, PATH: w.bin }
+  const env = { ...process.env, ...homeEnv(w), ATELIER_HOST: '', CLAUDE_CONFIG_DIR: w.root, PATH: w.bin }
   fs.mkdirSync(path.join(w.config, 'atelier'), { recursive: true })
   fs.writeFileSync(path.join(w.config, 'atelier', 'credentials'), JSON.stringify({ [host.url]: { session: SESSION, expires: '2027-01-11T10:00:00.000Z', person: { id: PERSON, name: 'Ana' } } }), { mode: 0o600 })
-  const run = spawn(process.execPath, [CLI, 'connect', '--host', host.url], { env, stdio: ['pipe', 'pipe', 'pipe'] })
+  const run = atelierSpawn(['connect', '--host', host.url], env, { stdio: ['pipe', 'pipe', 'pipe'] })
   let out = ''
   run.stdout.on('data', (d) => { out += d })
   run.stdin.write(`${space}${down}${space}${enter}Documents\n${down}${enter}2\n3\nyes\n`)
@@ -745,9 +744,9 @@ test('atelier connect with no terminal asks nothing as it starts or at a request
     await host.open()
     host.join()
     await host.send({ joined: { agent: 'Bayard', pageEntries: 50, folderEntries: 1000 } })
-    assert.deepEqual(await host.send({ ask: { id: idOf('7'), folder: w.inv, why: 'to copy your invoices into the project Halden' } }), { n: 2, ok: true })
+    assert.deepEqual(await host.send({ ask: { id: idOf('7'), folder: FOLDER, why: 'to copy your invoices into the project Halden' } }), { n: 2, ok: true })
     for (let i = 0; !out.includes('asks to read') && i < 250; i++) await new Promise((r) => setTimeout(r, 20))
-    assert.ok(out.includes(LINE_SAYS.asked('Bayard', w.inv)), out)
+    assert.ok(out.includes(LINE_SAYS.asked('Bayard', FOLDER)), out)
     assert.deepEqual(host.ops, [], 'nothing answered')
     assert.deepEqual(host.lastReport().allowed, [], 'nothing given')
     assert.equal(out.includes(TERMINAL_SAYS.heading), false, 'no setup')

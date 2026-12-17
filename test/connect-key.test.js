@@ -3,7 +3,6 @@
 // at a terminal. Every run of ssh-keygen here is a fake on a PATH of the test's own (fake-ssh-keygen.js).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { spawn, spawnSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -14,7 +13,8 @@ import { KEY_TYPE, keyLineOf, fingerprintOf, lineActivation } from '../machine-k
 import { MACHINE_KEY_LINE_CHARS } from '../limits.js'
 import { MACHINE_SYSTEMS } from '../machine.js'
 import { machineHost, SESSION, within } from './connect-host.js'
-import { CLI, FIXTURE, PERSON } from './connect-world.js'
+import { atelierSpawn, atelierSync, atelierRun, FIXTURE, PERSON } from './connect-world.js'
+import { FIXTURE_HOME } from '../connect-home.js'
 import { fakeKeygen, runsOf, publicLine } from './fake-ssh-keygen.js'
 
 const HOST = 'https://portal.example.com', OTHER = 'https://copy.example.com:8443'
@@ -27,7 +27,7 @@ function place(plan = {}) {
   fs.mkdirSync(home)
   fs.mkdirSync(config)
   process.env.XDG_CONFIG_HOME = config
-  const env = { HOME: home, ...fakeKeygen({ bin: path.join(top, 'bin'), planFile: path.join(top, 'plan.json'), record, plan }) }
+  const env = { HOME: home, [FIXTURE_HOME]: home, ...fakeKeygen({ bin: path.join(top, 'bin'), planFile: path.join(top, 'plan.json'), record, plan }) }
   const replan = (more) => fakeKeygen({ bin: path.join(top, 'bin'), planFile: path.join(top, 'plan.json'), record, plan: more })
   return { top, home, config, record, env, replan, runs: () => runsOf(record), end: () => fs.rmSync(top, { recursive: true, force: true }) }
 }
@@ -231,17 +231,7 @@ test('a new key that cannot be put in place leaves the one kept whole and says n
   } finally { p.end() }
 })
 
-/* atelier itself, run as a person runs it: → { code, out, err }. */
-function atelier(args, env, input = '') {
-  const run = spawn(process.execPath, [CLI, ...args], { env, stdio: ['pipe', 'pipe', 'pipe'] })
-  let out = '', err = ''
-  run.stdout.on('data', (d) => { out += d })
-  run.stderr.on('data', (d) => { err += d })
-  run.stdin.end(input)
-  const ended = within(new Promise((r) => run.on('exit', (code) => r({ code, out, err }))), `atelier ${args.join(' ')}`)
-  ended.catch(() => run.kill())
-  return ended
-}
+const atelier = atelierRun
 
 test('atelier connect key again with no terminal makes nothing, atelier connect key shows the key kept, and atelier connect itself never runs ssh-keygen', { skip: !MACHINE_SYSTEMS.includes(process.platform) }, async () => {
   const p = place()
@@ -249,11 +239,11 @@ test('atelier connect key again with no terminal makes nothing, atelier connect 
   const env = { ...process.env, ...p.env, XDG_CONFIG_HOME: p.config, ATELIER_HOST: '', CLAUDE_CONFIG_DIR: path.join(p.top, 'claude') }
   fs.mkdirSync(path.join(p.config, 'atelier'), { recursive: true })
   fs.writeFileSync(path.join(p.config, 'atelier', 'credentials'), JSON.stringify({ [host.url]: { session: SESSION, expires: '2027-01-11T10:00:00.000Z', person: { id: PERSON, name: 'Ana' } } }), { mode: 0o600 })
-  const run = spawn(process.execPath, [CLI, 'connect', '--host', host.url], { env, stdio: ['ignore', 'pipe', 'pipe'] })
+  const run = atelierSpawn(['connect', '--host', host.url], env)
   const ended = new Promise((r) => run.on('exit', (code) => r(code)))
   try {
     await host.open()
-    assert.equal(spawnSync(process.execPath, [CLI, 'connect', 'off', '--host', host.url], { env, encoding: 'utf8' }).status, 0)
+    assert.equal(atelierSync(['connect', 'off', '--host', host.url], env).status, 0)
     assert.equal(await within(ended, 'atelier connect ended'), 0)
     assert.equal(p.runs().length, 0, 'today\'s atelier connect runs no ssh-keygen')
     assert.ok(!fs.existsSync(path.dirname(keyPlace(host.url).dir)), 'and makes no key')

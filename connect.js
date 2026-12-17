@@ -38,7 +38,6 @@
  * changed. The line, its checks and what is kept are connect-line.js, connect-folders.js, connect-chats.js,
  * connect-state.js and connect-stay.js; this computer's own key is connect-key.js.
  */
-import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { failer, hostOf, sessionAt, machineName, inSandbox, opDone } from './ops.js';
 import { lineSigninAt, askLineSignin, forgetLineSignin, lineSignOut, SIGNIN_SAYS } from './connect-signin.js';
@@ -53,7 +52,8 @@ import { stayOn, stayOff, stayState, stayStart, stableNode, backgroundSay, backg
 import { dialogAsker } from './connect-dialog.js';
 import { terminalUi, outsideLine } from './terminal-select.js';
 import { claudeRoot, CHATS_SYSTEMS } from './connect-chats.js';
-import { onDisk, ownForm } from './connect-folders.js';
+import { ownForm } from './connect-folders.js';
+import { homeOf, wallSpawnOf } from './connect-home.js';
 import { atTerminal } from './value-in.js';
 import { readState, changeEntry, changeAs, isOwn, allowedNow, allowedOut, chatsAt, chatsClosed, chatsOpened, lately, logLine, liveAt, machineAt, runAt, runSwitchedOff, OTHER_PERSON } from './connect-state.js';
 import { runGiving, ownPlaces, RUN_SYSTEMS, RUN_OFF_SAYS } from './connect-run.js';
@@ -85,8 +85,10 @@ if (inSandbox()) fail(NO_LOGIN_IN_SANDBOX, 1);
 const host = hostOf(opts.host, fail);
 if (sub === 'again' && !atTerminal(process.stdin, process.stdout)) fail(LINE_SAYS.keyAtTerminal, 1);
 if (sub === 'key' && words[0] === 'again' && !atTerminal(process.stdin, process.stdout)) fail(KEY_SAYS.againAtTerminal, 1);
-const home = onDisk(os.userInfo().homedir, process.platform).real ?? os.userInfo().homedir;
-/* This machine as every folder of it is read: its system and its real home folder. */
+const homeHere = homeOf(process.env, process.platform);
+if (homeHere.why) fail(homeHere.why, 1);
+const { home } = homeHere;
+/* This machine as every folder of it is read: its system and its home folder (connect-home.js). */
 const here = { system: process.platform, home };
 const pause = (ms = MACHINE_WATCH_MS) => new Promise((done) => setTimeout(done, ms));
 /* The person this computer acts for at the host: its own sign-in's, else atelier login's. */
@@ -224,7 +226,7 @@ if (sub === 'off') {
 
 for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => ac.abort());
 /* The wall around a command on this machine, asked as it connects (connect-runner.js wallStarts). */
-const wallHere = () => wallStarts({ system: process.platform, home, own: ownPlaces(credentialsDir()) });
+const wallHere = () => wallStarts({ system: process.platform, home, own: ownPlaces(credentialsDir()), spawn: wallSpawnOf(process.env) });
 const line = { host, name: machineName().replace(/\.local$/, ''), system: process.platform, home, say, signal: ac.signal, chats: { root: claudeRoot(process.env, home), env: process.env },
   run: { starts: wallHere } };
 

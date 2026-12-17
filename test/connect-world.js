@@ -1,15 +1,17 @@
 // The made-up world of atelier connect's tests: a home folder with its folders, and one run of the line against a
 // stand-in host (connect-host.js), in a home and a config folder of its own, the machine's id the fixture's.
+import { spawn, spawnSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { holdLine } from '../connect-line.js'
-import { machineHost, SESSION } from './connect-host.js'
+import { machineHost, within, SESSION } from './connect-host.js'
+import { FIXTURE_HOME } from '../connect-home.js'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
-export const CLI = path.resolve(HERE, '..', 'cli.js')
+const CLI = path.resolve(HERE, '..', 'cli.js')
 export const FIXTURE = JSON.parse(fs.readFileSync(path.join(HERE, 'fixtures', 'connect-order.json'), 'utf8'))
 export const { person: PERSON, machine: MACHINE, ask: ASK, folder: FOLDER } = FIXTURE
 export const AT = Date.parse(FIXTURE.order.at)
@@ -18,18 +20,44 @@ export const CHAT_BOUNDS = { pageEntries: 50, questionChars: 2000, answerChars: 
 export const { privateKey: OURS, publicKey: OURS_PUBLIC } = crypto.generateKeyPairSync('ed25519')
 export const OURS_PEM = OURS_PUBLIC.export({ type: 'spki', format: 'pem' }).toString()
 
-/* The environment a test runs atelier itself with, `env` as given: refused, before anything runs, unless HOME and
- * XDG_CONFIG_HOME both name a folder under the system's temporary folder, so no run ever reads or writes the home of the
- * person running the tests, her sign-ins or her machine's state. */
+/* The environment a test runs atelier itself with, `env` as given: refused, before anything runs, unless HOME,
+ * XDG_CONFIG_HOME and the fixture's home (connect-home.js FIXTURE_HOME) each name a folder under the system's temporary
+ * folder, so no run ever reads or writes the home of the person running the tests, her sign-ins or her machine's state,
+ * and no run starts the wall. */
 export function fixtureEnv(env) {
   const tmp = [os.tmpdir(), fs.realpathSync(os.tmpdir())].map((t) => path.resolve(t) + path.sep), real = path.resolve(os.userInfo().homedir)
-  for (const name of ['HOME', 'XDG_CONFIG_HOME']) {
+  for (const name of ['HOME', 'XDG_CONFIG_HOME', FIXTURE_HOME]) {
     const at = env[name]
     const fixture = typeof at === 'string' && path.isAbsolute(at) && path.resolve(at) !== real && !(path.resolve(at) + path.sep).startsWith(real + path.sep)
       && tmp.some((t) => (path.resolve(at) + path.sep).startsWith(t))
     if (!fixture) throw new Error(`a test runs atelier only with ${name} in a fixture folder of its own, not ${at === undefined ? 'unset' : at}`)
   }
   return env
+}
+
+/* The home, config folder and fixture of the world `w` as atelier's environment reads them. */
+export const homeEnv = (w) => ({ HOME: w.home, XDG_CONFIG_HOME: w.config, [FIXTURE_HOME]: w.home })
+
+/* atelier itself started with `args` in a fixture (fixtureEnv), the one road a test spawns it by, its temporary folder
+ * this one's unless `env` names another, so the fixture lies under it: `cli` another copy of it, `node` node's own flags
+ * before it, the rest as spawn takes them. */
+const argvOf = (args, cli = CLI, node = []) => [...node, cli, ...args]
+const envOf = (env) => fixtureEnv({ TMPDIR: os.tmpdir(), ...env })
+export const atelierSpawn = (args, env, { cli, node, ...options } = {}) =>
+  spawn(process.execPath, argvOf(args, cli, node), { stdio: ['ignore', 'pipe', 'pipe'], ...options, env: envOf(env) })
+export const atelierSync = (args, env, { cli, node, ...options } = {}) =>
+  spawnSync(process.execPath, argvOf(args, cli, node), { encoding: 'utf8', ...options, env: envOf(env) })
+
+/* atelier run to its end with `input` and nothing else of a terminal: → { code, out, err }. */
+export function atelierRun(args, env, input = '', options = {}) {
+  const run = atelierSpawn(args, env, { stdio: ['pipe', 'pipe', 'pipe'], ...options })
+  let out = '', err = ''
+  run.stdout.on('data', (d) => { out += d })
+  run.stderr.on('data', (d) => { err += d })
+  run.stdin.end(input)
+  const ended = within(new Promise((r) => run.on('exit', (code) => r({ code, out, err }))), `atelier ${args.join(' ')}`)
+  ended.catch(() => run.kill())
+  return ended
 }
 
 /* A home folder: Documents/invoices with two invoices, a folder inside, a hidden file, a password store, a link to a

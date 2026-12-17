@@ -8,7 +8,6 @@ import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import http from 'node:http'
-import { spawn } from 'node:child_process'
 import os from 'node:os'
 import path from 'node:path'
 import { PassThrough } from 'node:stream'
@@ -22,9 +21,10 @@ import { relay, PIPE_SAYS } from '../connect-pipe.js'
 import { lineKeyOf, VOUCH_SAYS, MACHINES_DOOR_PATH } from '../machine-line.js'
 import { folderDigest } from '../machine.js'
 import { PIPE_MESSAGE_BYTES, MACHINE_SSH_ALIVE_S, MACHINE_SSH_ALIVE_COUNT, MACHINE_SSH_CONNECT_S } from '../limits.js'
-import { CLI, fixtureEnv, world, touchedBy, PERSON, MACHINE, FOLDER, ASK, AT, OURS, OURS_PEM } from './connect-world.js'
+import { atelierRun, homeEnv, fixtureEnv, world, touchedBy, PERSON, MACHINE, FOLDER, ASK, AT, OURS, OURS_PEM } from './connect-world.js'
 import { within } from './connect-host.js'
 import { fakeKeygen } from './fake-ssh-keygen.js'
+import { FIXTURE_HOME } from '../connect-home.js'
 import { machinesDoor, fakeSsh, sshRuns, vouchOf, LINE_SESSION } from './machine-door.js'
 import { publicLine } from './fake-ssh-keygen.js'
 
@@ -40,11 +40,11 @@ async function sealed(w, { held = {}, clock = { at: AT + 30_000 }, door: doorOpt
   fs.writeFileSync(path.join(w.config, 'atelier', 'machine.json'), JSON.stringify({ [door.url]: { machine: MACHINE } }))
   keepLineSignin(door.url, { session: LINE_SESSION, expires: EXPIRES, person: { id: PERSON, name: 'Ana' } })
   const keygen = fakeKeygen({ bin: path.join(w.top, 'keygen'), planFile: path.join(w.top, 'keygen.json'), record: path.join(w.top, 'keygen.jsonl') })
-  assert.equal((await machineKey({ host: door.url, env: keygen, system: 'darwin' })).why, undefined)
+  assert.equal((await machineKey({ host: door.url, env: { ...keygen, [FIXTURE_HOME]: w.home }, system: 'darwin' })).why, undefined)
   const record = path.join(w.top, 'ssh.jsonl'), bin = fakeSsh({ bin: path.join(w.top, 'ssh-bin'), record })
   const said = [], ac = new AbortController()
   const done = holdLine({ host: door.url, sealedAt: MACHINES_DOOR_PATH, session: LINE_SESSION, expires: EXPIRES, person: PERSON, name: 'Ana\'s MacBook', system: 'darwin', home: w.home,
-    say: (t) => said.push(t), signal: ac.signal, now: () => clock.at, env: { PATH: bin, SSH_AUTH_SOCK: '/agent.sock', SSH_ASKPASS: '/askpass' },
+    say: (t) => said.push(t), signal: ac.signal, now: () => clock.at, env: { PATH: bin, [FIXTURE_HOME]: w.home, SSH_AUTH_SOCK: '/agent.sock', SSH_ASKPASS: '/askpass' },
     settings: { retryFirstMs: 10, retryMaxMs: 40, watchMs: 20 }, chats: { root: w.root, env: { PATH: w.bin, FAKE_CLAUDE_PLAN: w.plan } }, ...held })
   const runs = () => sshRuns(record)
   return { door, said, done, clock, runs, stop: async () => { ac.abort(); const r = await within(done, 'the line ended'); await door.close(); return r } }
@@ -259,20 +259,11 @@ test('the relay sends what ssh writes as binary messages no larger than the door
   } finally { globalThis.WebSocket = had }
 })
 
-/* atelier itself, run as a person runs it, in the test's own folders: → { code, out, err }. */
-function atelier(args, env) {
-  const run = spawn(process.execPath, [CLI, ...args], { env: fixtureEnv(env), stdio: ['ignore', 'pipe', 'pipe'] })
-  let out = '', err = ''
-  run.stdout.on('data', (d) => { out += d })
-  run.stderr.on('data', (d) => { err += d })
-  const ended = within(new Promise((r) => run.on('exit', (code) => r({ code, out, err }))), `atelier ${args.join(' ')}`)
-  ended.catch(() => run.kill())
-  return ended
-}
+const atelier = (args, env) => atelierRun(args, env)
 
 test('with a door and no sign-in of its own the background asks none and ends quietly saying so, a window asks its own with its key, and atelier connect logout signs out the line alone', { skip: process.platform !== 'darwin' }, async () => {
   const w = world(), door = await machinesDoor()
-  const env = { ...process.env, HOME: w.home, XDG_CONFIG_HOME: w.config, ATELIER_HOST: '', CLAUDE_CONFIG_DIR: path.join(w.top, 'claude'), PATH: path.join(w.top, 'no-tools') }
+  const env = { ...process.env, ...homeEnv(w), ATELIER_HOST: '', CLAUDE_CONFIG_DIR: path.join(w.top, 'claude'), PATH: path.join(w.top, 'no-tools') }
   try {
     process.env.XDG_CONFIG_HOME = w.config
     keepSession(door.url, { session: 'sess_login_2b4d6f8a0c1e3a5c7e9b1d3f5a7c9e0b', expires: EXPIRES, person: { id: PERSON, name: 'Ana' } })
@@ -298,7 +289,7 @@ test("a computer that took the door never falls back: its sign-in refused and fo
     const server = http.createServer((req, res) => { calls.push({ method: req.method, url: req.url, authorization: req.headers.authorization ?? null }); res.writeHead(401, { 'content-type': 'text/plain' }); res.end('not signed in') })
     server.listen(0, '127.0.0.1', () => r({ url: `http://127.0.0.1:${server.address().port}`, close: () => new Promise((d) => { server.closeAllConnections(); server.close(d) }) }))
   })
-  const env = { ...process.env, HOME: w.home, XDG_CONFIG_HOME: w.config, ATELIER_HOST: '', CLAUDE_CONFIG_DIR: path.join(w.top, 'claude'), PATH: path.join(w.top, 'no-tools') }
+  const env = { ...process.env, ...homeEnv(w), ATELIER_HOST: '', CLAUDE_CONFIG_DIR: path.join(w.top, 'claude'), PATH: path.join(w.top, 'no-tools') }
   try {
     process.env.XDG_CONFIG_HOME = w.config
     keepSession(older.url, { session: 'sess_login_2b4d6f8a0c1e3a5c7e9b1d3f5a7c9e0b', expires: EXPIRES, person: { id: PERSON, name: 'Ana' } })
@@ -334,7 +325,7 @@ test('the relay stops reading what ssh writes while the pipe holds more than its
 
 test("this computer's own sign-in refused at the door ends the background quietly with the line's sentence and is forgotten here, login's left as it was", { skip: process.platform !== 'darwin' }, async () => {
   const w = world(), door = await machinesDoor({ key: OURS_PEM, status: { code: 401, body: { refused: 'the session was revoked' } } })
-  const env = { ...process.env, HOME: w.home, XDG_CONFIG_HOME: w.config, ATELIER_HOST: '', CLAUDE_CONFIG_DIR: path.join(w.top, 'claude'), PATH: path.join(w.top, 'no-tools') }
+  const env = { ...process.env, ...homeEnv(w), ATELIER_HOST: '', CLAUDE_CONFIG_DIR: path.join(w.top, 'claude'), PATH: path.join(w.top, 'no-tools') }
   try {
     process.env.XDG_CONFIG_HOME = w.config
     keepSession(door.url, { session: 'sess_login_2b4d6f8a0c1e3a5c7e9b1d3f5a7c9e0b', expires: EXPIRES, person: { id: PERSON, name: 'Ana' } })
@@ -362,7 +353,7 @@ test("the door's path is the one the system names with its kernel's key, so a co
   } finally { await s.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
-test('a test runs atelier itself only with HOME and XDG_CONFIG_HOME in a fixture folder, never the home of the person running it', () => {
+test('a test runs atelier itself only with HOME, XDG_CONFIG_HOME and the fixture\'s home in a fixture folder, never the home of the person running it', () => {
   const w = world()
   try {
     const real = os.userInfo().homedir
@@ -370,7 +361,8 @@ test('a test runs atelier itself only with HOME and XDG_CONFIG_HOME in a fixture
     assert.throws(() => fixtureEnv({ HOME: w.home, XDG_CONFIG_HOME: path.join(real, '.config') }), /XDG_CONFIG_HOME in a fixture folder/)
     assert.throws(() => fixtureEnv({ HOME: w.home }), /XDG_CONFIG_HOME in a fixture folder of its own, not unset/)
     assert.throws(() => fixtureEnv({ HOME: '/etc', XDG_CONFIG_HOME: w.config }), /HOME/)
-    const fine = { HOME: w.home, XDG_CONFIG_HOME: w.config }
+    assert.throws(() => fixtureEnv({ HOME: w.home, XDG_CONFIG_HOME: w.config, [FIXTURE_HOME]: real }), new RegExp(`${FIXTURE_HOME} in a fixture folder`))
+    const fine = homeEnv(w)
     assert.equal(fixtureEnv(fine), fine)
   } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
 })

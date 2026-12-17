@@ -6,7 +6,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
-import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import net from 'node:net'
 import os from 'node:os'
@@ -18,7 +17,7 @@ import { dialogAsker } from '../connect-dialog.js'
 import { backgroundLog } from '../connect-stay.js'
 import { changeEntry, openDoor, answers } from '../connect-state.js'
 import { machineHost, orderOf, SESSION, within } from './connect-host.js'
-import { CLI, PERSON, MACHINE, FOLDER, OURS, OURS_PEM, world, line, asked, keptAt } from './connect-world.js'
+import { atelierSpawn, homeEnv, PERSON, MACHINE, FOLDER, OURS, OURS_PEM, world, line, asked, keptAt } from './connect-world.js'
 
 const idOf = (c) => `fa-${c.repeat(32)}`
 
@@ -86,7 +85,7 @@ test('a dialog closed with no answer presses nothing and says her Profile page s
 
 /* atelier as the system or a pipe runs it: no terminal, its input `input`. */
 function atelier(args, env, input = '') {
-  const run = spawn(process.execPath, [CLI, ...args], { env, stdio: ['pipe', 'pipe', 'pipe'] })
+  const run = atelierSpawn(args, env, { stdio: ['pipe', 'pipe', 'pipe'] })
   let out = '', err = ''
   run.stdout.on('data', (d) => { out += d })
   run.stderr.on('data', (d) => { err += d })
@@ -99,7 +98,7 @@ function signedIn(w, url) {
   fs.mkdirSync(path.join(w.config, 'atelier'), { recursive: true })
   fs.writeFileSync(path.join(w.config, 'atelier', 'credentials'), JSON.stringify({ [url]: { session: SESSION, expires: '2027-01-11T10:00:00.000Z', person: { id: PERSON, name: 'Ana' } } }), { mode: 0o600 })
 }
-const envOf = (w) => ({ ...process.env, XDG_CONFIG_HOME: w.config, ATELIER_HOST: '', CLAUDE_CONFIG_DIR: w.root, PATH: w.bin })
+const envOf = (w) => ({ ...process.env, ...homeEnv(w), ATELIER_HOST: '', CLAUDE_CONFIG_DIR: w.root, PATH: w.bin })
 const heldBy = (w, url, running) => changeEntry(url, (e) => { e.machine = MACHINE; e.person = PERSON; e.running = running })
 /* A run's door as the test makes one: a local socket that answers `token` and ends, the record kept for it in the file. */
 async function doorOf(token) {
@@ -271,7 +270,7 @@ test('a second Ctrl-C while the run ends never skips its end: the line is left a
   const w = world(), host = await machineHost({ key: OURS_PEM })
   process.env.XDG_CONFIG_HOME = w.config
   signedIn(w, host.url)
-  const run = spawn(process.execPath, [CLI, 'connect', '--host', host.url], { env: envOf(w), stdio: ['ignore', 'pipe', 'pipe'] })
+  const run = atelierSpawn(['connect', '--host', host.url], envOf(w))
   const exit = new Promise((r) => run.on('exit', (code, signal) => r({ code, signal })))
   let out = ''
   run.stdout.on('data', (d) => { out += d })

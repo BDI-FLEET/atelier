@@ -3,7 +3,6 @@
 // and holds its own limits behind its computer's. Against a stand-in host (connect-host.js) and a home folder made here.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { spawn, spawnSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -12,7 +11,7 @@ import { checkWord, folderDigest, neverAllowed, WORD_SAYS, NEVER_SAID, MACHINE_S
 import { askedFolder, givenFolder, reach, look, copyList, pieceOf, insideOf, FOLDER_SAYS } from '../connect-folders.js'
 import { holdLine, keyConfirmedAt, LINE_SAYS } from '../connect-line.js'
 import { machineHost, orderOf, SESSION, within } from './connect-host.js'
-import { CLI, FIXTURE, PERSON, MACHINE, ASK, FOLDER, AT, CHAT, OURS, OURS_PUBLIC, OURS_PEM, world, line, asked, keptAt, touchedBy, OPENS } from './connect-world.js'
+import { atelierSpawn, atelierSync, atelierRun, homeEnv, FIXTURE, PERSON, MACHINE, ASK, FOLDER, AT, CHAT, OURS, OURS_PUBLIC, OURS_PEM, world, line, asked, keptAt, touchedBy, OPENS } from './connect-world.js'
 import { fakeClaude } from './fake-claude.js'
 import { changeEntry, allowIn, allowedNow } from '../connect-state.js'
 
@@ -345,7 +344,7 @@ test('a folder always allowed stays allowed in the next run, and a forget from h
     await asked(next.host, FOLDER, `fa-${'3'.repeat(32)}`)
     await next.host.send({ word: orderOf({ args: allow({ kind: 'always', ask: `fa-${'3'.repeat(32)}` }), person: PERSON, privateKey: OURS, at: FIXTURE.order.at }) })
     assert.ok((await next.host.send({ look: FOLDER })).entries)
-    const forgot = spawnSync(process.execPath, [CLI, 'connect', 'forget', FOLDER, '--host', next.host.url], { env: { ...process.env, XDG_CONFIG_HOME: w.config, ATELIER_HOST: '' }, encoding: 'utf8' })
+    const forgot = atelierSync(['connect', 'forget', FOLDER, '--host', next.host.url], { ...process.env, ...homeEnv(w), ATELIER_HOST: '' })
     assert.equal(forgot.status, 0, forgot.stderr)
     assert.match(forgot.stdout, /Documents\/invoices is no longer allowed\./)
     assert.equal((await next.host.send({ look: FOLDER })).refused, FOLDER_SAYS.notAllowed(FOLDER), 'a running line reads the folder no more')
@@ -558,22 +557,12 @@ test('the sentence that stops a changed key says nothing was read and leaves tak
   assert.doesNotMatch(LINE_SAYS.signedOut('https://portal.example.com'), /connect again/, 'signing in again never points at taking a key')
 })
 
-/* atelier with `args`, its input `input` and nothing else of a terminal: its code and what it wrote. */
-function atelier(args, env, input = '') {
-  const run = spawn(process.execPath, [CLI, ...args], { env, stdio: ['pipe', 'pipe', 'pipe'] })
-  let out = '', err = ''
-  run.stdout.on('data', (d) => { out += d })
-  run.stderr.on('data', (d) => { err += d })
-  run.stdin.end(input)
-  const ended = within(new Promise((r) => run.on('exit', (code) => r({ code, out, err }))), `atelier ${args.join(' ')}`)
-  ended.catch(() => run.kill())
-  return ended
-}
+const atelier = atelierRun
 
 test('atelier connect again with no terminal takes nothing and changes nothing, and no option or typed input skips the person at a terminal', async () => {
   const w = world()
   const host = await machineHost({ key: OURS_PEM })
-  const env = { ...process.env, XDG_CONFIG_HOME: w.config, ATELIER_HOST: '' }
+  const env = { ...process.env, ...homeEnv(w), ATELIER_HOST: '' }
   const dir = path.join(w.config, 'atelier'), file = path.join(dir, 'machine.json')
   fs.mkdirSync(dir, { recursive: true })
   fs.writeFileSync(path.join(dir, 'credentials'), JSON.stringify({ [host.url]: { session: SESSION, expires: '2027-01-11T10:00:00.000Z', person: { id: PERSON, name: 'Ana' } } }), { mode: 0o600 })
@@ -593,10 +582,10 @@ test('atelier connect again with no terminal takes nothing and changes nothing, 
 test('atelier connect holds the line as the person signed in, atelier connect status says so, and atelier connect off ends it', { skip: !MACHINE_SYSTEMS.includes(process.platform) }, async () => {
   const w = world()
   const host = await machineHost({ key: FIXTURE.publicKey })
-  const env = { ...process.env, XDG_CONFIG_HOME: w.config, ATELIER_HOST: '', CLAUDE_CONFIG_DIR: w.root, PATH: w.bin }
+  const env = { ...process.env, ...homeEnv(w), ATELIER_HOST: '', CLAUDE_CONFIG_DIR: w.root, PATH: w.bin }
   fs.mkdirSync(path.join(w.config, 'atelier'), { recursive: true })
   fs.writeFileSync(path.join(w.config, 'atelier', 'credentials'), JSON.stringify({ [host.url]: { session: SESSION, expires: '2027-01-11T10:00:00.000Z', person: { id: PERSON, name: 'Ana' } } }), { mode: 0o600 })
-  const run = spawn(process.execPath, [CLI, 'connect', '--host', host.url], { env, stdio: ['ignore', 'pipe', 'pipe'] })
+  const run = atelierSpawn(['connect', '--host', host.url], env)
   let out = ''
   run.stdout.on('data', (d) => { out += d })
   const ended = new Promise((r) => run.on('exit', (code) => r(code)))
@@ -604,12 +593,12 @@ test('atelier connect holds the line as the person signed in, atelier connect st
     await host.open()
     host.join()
     assert.deepEqual((await host.send({ joined: { agent: 'Bayard', pageEntries: 50, folderEntries: 1000 } })).hello.system, process.platform)
-    const status = () => spawnSync(process.execPath, [CLI, 'connect', 'status', '--host', host.url], { env, encoding: 'utf8' }).stdout
+    const status = () => atelierSync(['connect', 'status', '--host', host.url], env).stdout
     for (let i = 0; !/Connected to Bayard/.test(status()) && i < 50; i++) await new Promise((r) => setTimeout(r, 20))
     assert.match(status(), /Connected to Bayard · since/)
     assert.match(status(), /Nothing is allowed\./)
     assert.match(status(), /Your Claude chats: closed\. You open them on your Profile page, under Connected devices, or as atelier connect starts at a terminal\./)
-    const off = spawnSync(process.execPath, [CLI, 'connect', 'off', '--host', host.url], { env, encoding: 'utf8' })
+    const off = atelierSync(['connect', 'off', '--host', host.url], env)
     assert.equal(off.status, 0, off.stderr)
     assert.match(off.stdout, /Disconnected: nothing of this machine can be read now\./)
     assert.equal(await ended, 0)
@@ -630,7 +619,7 @@ test('atelier connect status says each thing done lately in one bounded line, wh
   const named = `Documents/x${' '.repeat(90)}Allowed:${'z'.repeat(1000)}\x1b[2J`
   fs.writeFileSync(path.join(dir, 'connect.log'), JSON.stringify({ at: FIXTURE.order.at, host: url, did: 'refused', folder: named, why: 'no' }) + '\n')
   try {
-    const r = await atelier(['connect', 'status', '--host', url], { ...process.env, XDG_CONFIG_HOME: w.config, ATELIER_HOST: '' })
+    const r = await atelier(['connect', 'status', '--host', url], { ...process.env, ...homeEnv(w), ATELIER_HOST: '' })
     assert.equal(r.code, 0, r.err)
     const row = r.out.split('\n').find((l) => l.includes('refused'))
     assert.ok(row, r.out)
@@ -765,8 +754,8 @@ test('atelier connect chats off closes her chats at once, also for a running ate
   const w = world()
   fakeClaude(w)
   const l = await line(w, { key: OURS_PEM })
-  const env = { ...process.env, XDG_CONFIG_HOME: w.config, ATELIER_HOST: '' }
-  const cli = (...args) => spawnSync(process.execPath, [CLI, 'connect', ...args, '--host', l.host.url], { env, encoding: 'utf8' })
+  const env = { ...process.env, ...homeEnv(w), ATELIER_HOST: '' }
+  const cli = (...args) => atelierSync(['connect', ...args, '--host', l.host.url], env)
   try {
     await l.host.send({ word: chatsOn() })
     fs.mkdirSync(path.join(w.config, 'atelier'), { recursive: true })

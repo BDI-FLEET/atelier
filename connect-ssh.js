@@ -1,5 +1,5 @@
 /* atelier connect · the machine's own ssh for one joining of its sealed line (core contract/machine-line.ts): the
- * system's ssh, found on PATH by its name as its ssh-keygen is (connect-key.js toolOn), started as
+ * system's ssh, found where its ssh-keygen is (connect-home.js toolOn), started as
  *
  *   ssh -F <config> -T atelier-line <the machine's id>
  *
@@ -26,7 +26,8 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { credentialsDir } from './session.js';
 import { stayName } from './connect-stay.js';
-import { keyPlace, toolOn } from './connect-key.js';
+import { keyPlace } from './connect-key.js';
+import { toolOn } from './connect-home.js';
 import { lineSigninsPath } from './connect-signin.js';
 import { RELAY } from './connect-pipe.js';
 import { LINE_USER, MACHINE_SSH, frameLine } from './machine-line.js';
@@ -42,7 +43,7 @@ const NOWHERE = Object.freeze({ win32: 'NUL', other: '/dev/null' });
 export const SSH_SAYS = Object.freeze({
   noSsh: (system) => (system === 'win32'
     ? 'This computer has no ssh, the system\'s own tool its sealed line runs on, so it was not joined: switch on OpenSSH Client in Settings, under System, Optional features.'
-    : 'This computer has no ssh on its PATH, the system\'s own tool its sealed line runs on, so it was not joined: it comes with macOS in /usr/bin, so put /usr/bin back on your PATH.'),
+    : 'This computer has no ssh in /usr/bin, where macOS keeps the system\'s own tool its sealed line runs on, so it was not joined.'),
   notAMachine: 'this computer\'s id is not one atelier makes, so the sealed line was not opened.',
   unsafe: (place) => `atelier's folder ${place} holds a character ssh cannot be given, so the sealed line was not opened.`,
   ended: (said) => `The sealed line to your computer ended${said ? `: ${said.replace(/\.+$/, '')}` : ''}. It is opened again at the next joining.`,

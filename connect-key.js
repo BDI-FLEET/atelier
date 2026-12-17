@@ -1,5 +1,5 @@
 /* atelier connect · this machine's own key: an Ed25519 pair made once for each host by the system's own ssh-keygen, found
- * on PATH by its name, with no passphrase and a comment that names nothing of the person or the machine (KEY_COMMENT),
+ * where connect-home.js toolOn finds it, with no passphrase and a comment that names nothing of the person or the machine (KEY_COMMENT),
  * and kept beside the sign-in (session.js credentialsDir) in a folder of its own:
  *
  *   machine-key/<host>/key, key.pub   each folder 0700 and the private half 0600, checked each time it is read
@@ -19,6 +19,7 @@ import { stayName } from './connect-stay.js';
 import { hostName, hostTypedAt } from './connect-line.js';
 import { keyLineOf, fingerprintOf } from './machine-key.js';
 import { MACHINE_KEYGEN_MS } from './limits.js';
+import { toolOn } from './connect-home.js';
 
 /* The comment the key is made with, which its public line carries. */
 export const KEY_COMMENT = 'atelier';
@@ -30,7 +31,7 @@ const OTHERS = 0o077;
 export const KEY_SAYS = Object.freeze({
   noKeygen: (system) => (system === 'win32'
     ? 'This computer has no ssh-keygen, the system\'s own tool that makes its key, so none was made: switch on OpenSSH Client in Settings, under System, Optional features, then try again.'
-    : 'This computer has no ssh-keygen on its PATH, the system\'s own tool that makes its key, so none was made: it comes with macOS in /usr/bin, so put /usr/bin back on your PATH, then try again.'),
+    : 'This computer has no ssh-keygen in /usr/bin, where macOS keeps the system\'s own tool that makes its key, so none was made.'),
   notMade: 'ssh-keygen did not make this computer\'s key, so none was made and nothing changed.',
   notAKey: 'What ssh-keygen made is not one line of an Ed25519 key, so it was not kept and nothing changed.',
   madeOpen: 'ssh-keygen made this computer\'s key where another user could read it, so it was not kept and nothing changed.',
@@ -97,16 +98,6 @@ function closeBase(base, system) {
   let st;
   try { st = fs.lstatSync(base); } catch { return; }
   if (st.isDirectory() && !st.isSymbolicLink() && st.uid === process.getuid()) fs.chmodSync(base, 0o700);
-}
-
-/* The first of the system's own tools named by `names` ({ win32, other }) on `env`'s PATH that is a file this user may run, or null. */
-export function toolOn(env, system, names) {
-  const name = names[system] ?? names.other;
-  for (const dir of String(env.PATH ?? env.Path ?? '').split(path.delimiter).filter((d) => path.isAbsolute(d))) {
-    const file = path.join(dir, name);
-    try { if (fs.statSync(file).isFile()) { fs.accessSync(file, fs.constants.X_OK); return file; } } catch {}
-  }
-  return null;
 }
 
 /* ssh-keygen making a pair at `file`, nothing it could ask ever answered, stopped past `ms`: → whether it ended well. */
