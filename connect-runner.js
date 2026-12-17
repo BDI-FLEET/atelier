@@ -3,10 +3,12 @@
  * A command runs in the shell of RUN_SHELL with its line as the shell's last word, from a throwaway folder made for it
  * alone by its exact name and removed by that name once it ended, with a bare environment (commandEnv: the system's
  * PATH, a HOME and a TMPDIR inside that folder, nothing of the program's own environment), its standard input closed, in
- * a process group of its own, ended by that group at its time and at a stop. It runs under sandbox-exec alone, with the
+ * a process group of its own, ended by that group at its time and at a stop; once its shell ended, whatever it started
+ * that still holds its streams has its grace, then the streams are closed and its result said, so no run stays busy. It runs under sandbox-exec alone, with the
  * profile machine-wall.js makes for the folders given now, read only, the throwaway folder its one place to write, the network denied (an ask carries no word that would open it), and every file of those folders
  * with another name on the disk denied by its own path (linkedFiles), looked for again just before it starts. What it
- * printed, its two streams in the order they came, is read up to a bound, its secrets hidden, then cut.
+ * printed, its two streams in the order they came, is read up to a bound and past it as far as a secret reaches, its
+ * secrets hidden whole, then cut, so no cut leaves a piece of a secret (machine.js hideSecretsBefore).
  *
  * The program that starts it (`spawn`) and the end of its group (`killGroup`) are handed in, so a test proves what would
  * run without running it.
@@ -15,13 +17,13 @@ import { spawn as nodeSpawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { RUN_SHELL, hideSecrets } from './machine.js';
+import { RUN_SHELL, hideSecretsBefore } from './machine.js';
 import { SANDBOX, wallProfile, notPlain, verifiedOn } from './machine-wall.js';
-import { RUN_COMMAND_MS, RUN_OUTPUT_CHARS, RUN_OUTPUT_BYTES, RUN_STOP_GRACE_MS, RUN_WALK_ENTRIES, RUN_CLOSED_FILES, WALL_START_MS } from './limits.js';
+import { RUN_COMMAND_MS, RUN_OUTPUT_CHARS, RUN_OUTPUT_BYTES, RUN_OUTPUT_SECRET_BYTES, RUN_STOP_GRACE_MS, RUN_WALK_ENTRIES, RUN_CLOSED_FILES, WALL_START_MS } from './limits.js';
 
 /* The settings a run holds to, each named in limits.js; a run's own bounds the lower of these and her computer's. */
 export const RUNNER_SETTINGS = Object.freeze({
-  runMs: RUN_COMMAND_MS, outputChars: RUN_OUTPUT_CHARS, outputBytes: RUN_OUTPUT_BYTES, stopGraceMs: RUN_STOP_GRACE_MS,
+  runMs: RUN_COMMAND_MS, outputChars: RUN_OUTPUT_CHARS, outputBytes: RUN_OUTPUT_BYTES, secretBytes: RUN_OUTPUT_SECRET_BYTES, stopGraceMs: RUN_STOP_GRACE_MS,
   walkEntries: RUN_WALK_ENTRIES, closedFiles: RUN_CLOSED_FILES, startMs: WALL_START_MS,
 });
 
@@ -108,32 +110,41 @@ export function runCommand(o) {
       if (stopped) return { exit: null, ended: 'stopped', output: '', hidden: 0, cut: false, ms: 0 };
       return await new Promise((resolve) => {
         const started = now(), chunks = [];
-        let bytes = 0, over = false, timedOut = false, code = null, grace = null;
-        const child = spawn(argv[0], argv.slice(1), { cwd, env: commandEnv(t.at), stdio: ['ignore', 'pipe', 'pipe'], detached: true, shell: false });
+        let bytes = 0, over = false, timedOut = false, code = null, grace = null, drained = null, settled = false, child;
+        try { child = spawn(argv[0], argv.slice(1), { cwd, env: commandEnv(t.at), stdio: ['ignore', 'pipe', 'pipe'], detached: true, shell: false }); } catch (e) { resolve({ failed: e.message }); return; }
         const end = () => { endGroup(child.pid, 'SIGTERM'); grace ??= setTimeout(() => endGroup(child.pid, 'SIGKILL'), S.stopGraceMs); };
         const timer = setTimeout(() => { timedOut = true; end(); }, S.runMs);
         stopNow = () => { stopped = true; end(); };
+        const most = S.outputBytes + S.secretBytes;
         const take = (d) => {
-          if (over) return;
-          if (bytes + d.length > S.outputBytes) { chunks.push(d.subarray(0, S.outputBytes - bytes)); bytes = S.outputBytes; over = true; return; }
-          chunks.push(d);
-          bytes += d.length;
+          if (bytes >= most) return;
+          const kept = d.subarray(0, most - bytes);
+          chunks.push(kept);
+          bytes += kept.length;
+          over ||= bytes > S.outputBytes;
+        };
+        const clear = () => { for (const each of [timer, grace, drained]) clearTimeout(each); };
+        const settle = (signal) => {
+          if (settled) return;
+          settled = true;
+          clear();
+          const ended = stopped ? 'stopped' : timedOut ? 'timeout' : 'exit', all = Buffer.concat(chunks);
+          const bound = over ? all.subarray(0, S.outputBytes).toString('utf8').length : Infinity;
+          const { text, hidden } = hideSecretsBefore(all.toString('utf8'), bound);
+          resolve({ exit: ended === 'exit' && signal === null && Number.isInteger(code) ? code : null, ended,
+            output: text.length > S.outputChars ? text.slice(0, S.outputChars) : text, hidden, cut: over || text.length > S.outputChars, ms: now() - started });
         };
         child.stdout?.on('data', take);
         child.stderr?.on('data', take);
-        child.on('exit', (c) => { code = c; endGroup(child.pid, 'SIGKILL'); });
-        child.on('error', (e) => { clearTimeout(timer); clearTimeout(grace); resolve({ failed: e.message }); });
-        child.on('close', (c, signal) => {
-          clearTimeout(timer);
-          clearTimeout(grace);
-          const ended = stopped ? 'stopped' : timedOut ? 'timeout' : 'exit', exitCode = code ?? c;
-          const { text, hidden } = hideSecrets(Buffer.concat(chunks).toString('utf8'));
-          const cut = over || text.length > S.outputChars;
-          resolve({ exit: ended === 'exit' && signal === null && Number.isInteger(exitCode) ? exitCode : null, ended,
-            output: text.length > S.outputChars ? text.slice(0, S.outputChars) : text, hidden, cut, ms: now() - started });
+        child.on('exit', (c, signal) => {
+          code = c;
+          endGroup(child.pid, 'SIGKILL');
+          drained = setTimeout(() => { child.stdout?.destroy(); child.stderr?.destroy(); settle(signal); }, S.stopGraceMs);
         });
+        child.on('error', (e) => { if (settled) return; settled = true; clear(); resolve({ failed: e.message }); });
+        child.on('close', (c, signal) => { code ??= c; settle(signal); });
       });
-    } finally { t.remove(); }
+    } finally { try { t.remove(); } catch {} }
   })();
   return { stop: () => stopNow(), done };
 }
@@ -146,7 +157,7 @@ export function systemVersion(file = SYSTEM_VERSION_FILE) {
 /**
  * Whether the wall holds on this machine now, asked once as it connects: only on darwin; the system the one the wall
  * was verified on or a later one (machine-wall.js verifiedOn, `version()` its version); and the start check, one run of
- * /usr/bin/true under the wall as built for a command given no folder, in a throwaway folder of its own, with the bare
+ * /usr/bin/true under the wall as built for a command given one empty folder, in a throwaway folder of its own, with the bare
  * environment, ending by itself with 0 within `startMs`. `o` = { system, home, own, spawn, killGroup, version, settings }.
  * → { holds: true } or { holds: false, why }.
  */
@@ -158,7 +169,7 @@ export async function wallStarts(o) {
   const t = throwaway();
   try {
     let profile;
-    try { profile = wallProfile({ read: [], write: [], cwd: t.here, temp: t.at, home: o.home, own: o.own }); } catch (e) { return { holds: false, why: e.message }; }
+    try { profile = wallProfile({ read: [t.here], write: [], cwd: t.here, temp: t.at, home: o.home, own: o.own }); } catch (e) { return { holds: false, why: e.message }; }
     return await new Promise((resolve) => {
       const child = spawn(SANDBOX, ['-p', profile, START_CHECK], { cwd: t.here, env: commandEnv(t.at), stdio: ['ignore', 'ignore', 'ignore'], detached: true, shell: false });
       const timer = setTimeout(() => { endGroup(child.pid, 'SIGKILL'); resolve({ holds: false, why: 'the start check did not end in time' }); }, S.startMs);

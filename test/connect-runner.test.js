@@ -10,7 +10,7 @@ import path from 'node:path'
 import { runCommand, linkedFiles, wallStarts, commandEnv, systemVersion, SYSTEM_PATH, START_CHECK } from '../connect-runner.js'
 import { SANDBOX, verifiedOn, WALL_VERIFIED_ON } from '../machine-wall.js'
 import { SECRET_HIDDEN } from '../machine.js'
-import { NAMED_ANTHROPIC_SAMPLE } from './secret-samples.js'
+import { NAMED_ANTHROPIC_SAMPLE, ANTHROPIC_SAMPLE } from './secret-samples.js'
 import { fakeSpawn } from './fake-spawn.js'
 
 /* A fixture home with a given folder holding a file, and atelier's own folder. */
@@ -54,7 +54,7 @@ test('under the wall a command runs as sandbox-exec with its profile, then the s
   assert.deepEqual(call.options.stdio, ['ignore', 'pipe', 'pipe'])
   const profile = call.args[1]
   assert.ok(profile.includes(`(allow file-read* (subpath "${f.given}"))`), 'the folder given, read')
-  assert.ok(!profile.split('\n').some((l) => l.includes(f.given) && l.includes('file-write')), 'never written')
+  assert.ok(!profile.split('\n').some((l) => l.startsWith('(allow') && l.includes(f.given) && l.includes('file-write')), 'never allowed to be written')
   assert.ok(profile.includes(`(allow file-read* file-write* (subpath "${call.temp}"))`), 'its throwaway folder its one place to write')
   assert.ok(profile.includes('(deny network*)'), 'the network denied: an ask carries no word that opens it')
   assert.ok(profile.includes(`(deny file-read* file-write* (subpath "${f.own}"))`))
@@ -101,6 +101,16 @@ test('a stop ends the command by its group and says it was stopped; one that exi
   assert.deepEqual(exits.groups, [[exits.calls[0].child.pid, 'SIGKILL']])
 })
 
+test('a command whose streams stay held after its end, by something it started that left its group, is ended after its grace: its streams destroyed, its result said, its throwaway folder removed', { timeout: 10_000 }, async () => {
+  const f = fixture(), fake = fakeSpawn((child) => { child.stdout.write('one'); setImmediate(() => child.emit('exit', 0, null)) })
+  try {
+    const r = await runCommand({ ...base(f), spawn: fake.spawn, killGroup: fake.killGroup, settings: { stopGraceMs: 20 } }).done
+    assert.deepEqual([r.exit, r.ended, r.output], [0, 'exit', 'one'])
+    assert.deepEqual([fake.calls[0].child.stdout.destroyed, fake.calls[0].child.stderr.destroyed], [true, true])
+    assert.equal(fs.existsSync(fake.calls[0].temp), false)
+  } finally { fs.rmSync(f.top, { recursive: true, force: true }) }
+})
+
 test('what a command printed comes up as both streams in the order they came, its secrets hidden first and then cut to its size', async () => {
   const f = fixture()
   const fake = fakeSpawn((child) => {
@@ -113,6 +123,16 @@ test('what a command printed comes up as both streams in the order they came, it
   const again = fakeSpawn((child) => { child.stdout.write(`one two ${NAMED_ANTHROPIC_SAMPLE} three`); child.end(0) })
   const c = await runCommand({ ...base(f), spawn: again.spawn, killGroup: again.killGroup, settings: { outputChars: cutAt } }).done
   assert.deepEqual([c.output, c.hidden, c.cut], [`one two ${SECRET_HIDDEN}`, 1, true], 'hidden before it is cut, so a secret is never cut in half and shown')
+})
+
+test('a secret across the bound of what is read is hidden whole before anything is cut, and no piece of it comes up', async () => {
+  const f = fixture(), before = 'one two '
+  const fake = fakeSpawn((child) => { child.stdout.write(`${before}${ANTHROPIC_SAMPLE} three`); child.end(0) })
+  try {
+    const r = await runCommand({ ...base(f), spawn: fake.spawn, killGroup: fake.killGroup, settings: { outputBytes: before.length + 6 } }).done
+    assert.deepEqual([r.output, r.hidden, r.cut], [`${before}${SECRET_HIDDEN}`, 1, true])
+    assert.ok(!r.output.includes(ANTHROPIC_SAMPLE.slice(0, 6)))
+  } finally { fs.rmSync(f.top, { recursive: true, force: true }) }
 })
 
 /* A given folder with a hard link to a key outside it, as something outside the wall could have placed before a command. */
@@ -156,6 +176,7 @@ test('the wall is said to hold only on darwin, on the macOS it was verified on o
   assert.equal(ok.calls[0].file, SANDBOX)
   assert.deepEqual([ok.calls[0].args[0], ok.calls[0].args[2]], ['-p', START_CHECK])
   assert.match(ok.calls[0].args[1], /^\(version 1\)\n\(deny default\)/)
+  assert.match(ok.calls[0].args[1], /\(deny file-read\* file-write\* \(regex #"/, 'the start check carries the denials by pattern, so a system that cannot read them holds no wall')
   assert.deepEqual(Object.keys(ok.calls[0].options.env).sort(), ['HOME', 'PATH', 'TMPDIR'])
   for (const [what, o] of [['another system', { system: 'win32' }], ['an older macOS', { version: () => '27.2.0' }], ['an unknown version', { version: () => null }],
     ['a start check that fails', { spawn: fakeSpawn((child) => child.end(null, 'SIGABRT')).spawn }], ['a start check that does not start', { spawn: fakeSpawn((child) => child.emit('error', new Error('ENOENT'))).spawn }],

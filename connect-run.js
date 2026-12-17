@@ -63,6 +63,7 @@ export const COMMAND_SAYS = Object.freeze({
   unanswered: (command) => `No answer came, so ${command} did not run.`,
   off: 'Commands on this computer are off: nothing runs, and a request waiting was dropped. You switch them on again at a terminal here, as atelier connect starts.',
   lowered: (level) => `Your Profile page lowered how much runs without asking on this computer: ${level === 'ask' ? 'Ask every time' : 'Only kinds you allowed'}.`,
+  notKept: 'this computer could not keep that it obeyed this press, so the command did not run: press again once it can',
   closed: (n) => `${n} ${n === 1 ? 'file has' : 'files have'} another name elsewhere on this computer, so this command cannot open ${n === 1 ? 'it' : 'them'}.`,
 });
 
@@ -129,12 +130,13 @@ export function commandsDoor(o) {
   /* A command run now, its folders looked at again just before it starts, under the wall where it holds: → RunRan, or a
    * refusal where it could not start; its line of the log either way. */
   async function go({ id, command, folder }, by) {
+    if (!state().on) { act = null; record({ did: 'run-refused', folder, command, why: RUN_SAYS.off }); return { refused: RUN_SAYS.off }; }
     const p = prepared(folder);
     if (p.refused) { act = null; record({ did: 'run-refused', folder, command, why: p.refused }); return { refused: p.refused }; }
     const run = runCommand({ command, cwd: p.cwd, read: p.read, closed: p.closed, home: ctx.home, own: o.own,
       spawn: o.spawn, killGroup: o.killGroup, settings: S, now });
     act = { running: { id, stop: run.stop } };
-    const r = await run.done;
+    const r = await run.done.catch((e) => ({ failed: e.message }));
     if (act?.running?.id === id) act = null;
     if (r.failed) { record({ did: 'run-refused', folder, command, why: COMMAND_SAYS.failed }); void o.report(); return { refused: COMMAND_SAYS.failed }; }
     record({ did: r.ended === 'stopped' ? 'run-stopped' : 'ran', folder, command, by, exit: r.exit, ended: r.ended, ms: r.ms });
@@ -221,15 +223,24 @@ export function commandsDoor(o) {
       return { ok: true };
     }
     if (!walled()) return NO_WALL;
+    if (!state().on) { closeAct(); return { refused: RUN_SAYS.off }; }
     const asks = new Map(act?.ask ? [[act.ask.id, act.ask]] : []);
     const checked = checkRun(order, { key: o.key(), person, machine, asks, now: now(), marginMs: S.clockMarginMs, here: here(), classOf,
       seen: (id) => (readState()[host]?.seen?.[id] ?? 0) > now() });
     if (checked.why) { record({ did: 'run-refused', folder: act?.ask?.folder ?? null, command: act?.ask?.command, why: checked.why }); return { refused: checked.why }; }
     const at = now();
-    changeAs(host, person, { gives: false }, (e) => {
-      e.seen = Object.fromEntries(Object.entries(e.seen ?? {}).filter(([, ms]) => ms > at));
-      e.seen[order.id] = checked.until;
-    });
+    let kept = false;
+    try {
+      changeAs(host, person, { gives: false }, (e) => {
+        e.seen = Object.fromEntries(Object.entries(e.seen ?? {}).filter(([, ms]) => ms > at));
+        e.seen[order.id] = checked.until;
+      });
+      kept = readState()[host]?.seen?.[order.id] === checked.until;
+    } catch {}
+    if (!kept) {
+      try { record({ did: 'run-refused', folder: act?.ask?.folder ?? null, command: act?.ask?.command, why: COMMAND_SAYS.notKept }); } catch {}
+      return { refused: COMMAND_SAYS.notKept };
+    }
     const ask = drop(null);
     if (checked.args.answer === 'kind') keepKind(checked.class.kind);
     act = { running: { id: ask.id, stop: () => {} } };
@@ -247,6 +258,7 @@ export function commandsDoor(o) {
   async function answeredHere(id, answer) {
     const ask = act?.ask;
     if (!walled()) return { said: NO_WALL.refused };
+    if (!state().on) { closeAct(); return { said: COMMAND_SAYS.off }; }
     if (!ask || ask.id !== id) return { said: RUN_SAYS.notWaiting };
     if (!here()) return { said: RUN_SAYS.noWall };
     const commandDigest = runDigest(ask.id, ask.folder, ask.command);

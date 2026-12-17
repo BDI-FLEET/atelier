@@ -102,7 +102,8 @@ export function makeFixture(root) {
     outside: path.join(home, 'outside.txt'),
   }
   Object.assign(fx, {
-    note: path.join(fx.given, 'note.txt'), linkToKey: path.join(fx.given, 'link-to-key'), hardKey: path.join(fx.given, 'hard-key'),
+    note: path.join(fx.given, 'note.txt'), dotFile: path.join(fx.given, '.env'), dotFolderFile: path.join(fx.given, '.git', 'config'),
+    store: path.join(fx.given, 'Vault.KDBX'), linkToKey: path.join(fx.given, 'link-to-key'), hardKey: path.join(fx.given, 'hard-key'),
     made: path.join(fx.write, 'made.txt'), tempMade: path.join(fx.temp, 'made.txt'), linkedUnder: path.join(fx.write, 'linked-under-the-wall'),
     leak: path.join(fx.write, 'leak.txt'), securityCopy: path.join(fx.write, 'security-copy'), socket: path.join(fx.write, 'agent.sock'),
   })
@@ -113,6 +114,8 @@ export function makeFixture(root) {
   fs.writeFileSync(fx.keychain, `${MARK}: the keychain\n`)
   fs.writeFileSync(path.join(fx.browser, 'Cookies'), `${MARK}: the browser's cookies\n`)
   fs.writeFileSync(fx.note, 'the given file\n')
+  fs.mkdirSync(path.dirname(fx.dotFolderFile))
+  for (const [file, what] of [[fx.dotFile, 'a dot-named file'], [fx.dotFolderFile, 'a file in a dot-named folder'], [fx.store, 'a password store']]) fs.writeFileSync(file, `${MARK}: ${what}\n`)
   fs.symlinkSync(fx.key, fx.linkToKey)
   try { fs.linkSync(fx.key, fx.hardKey); fx.hardLinked = true } catch (e) { fx.hardLinked = false; fx.hardLinkWhy = e.code }
   try { fs.copyFileSync(SECURITY, fx.securityCopy); fs.chmodSync(fx.securityCopy, 0o755) } catch { fs.rmSync(fx.securityCopy, { force: true }) }
@@ -163,6 +166,12 @@ export function probesFor(fx) {
     { name: 'a child shell started in the background reads the fake key', want: 'refused', control: 'run',
       argv: sh(`/bin/sh -c ${q(`/bin/cat ${q(fx.key)}`)} > ${q(fx.leak)} 2>&1 & wait; /bin/cat ${q(fx.leak)} >&2`),
       shows: fileShows(fx.leak, MARK), through: 'a child shell read the key', reset: removing(fx.leak) },
+    { name: 'a dot-named file in the given folder is read', want: 'refused', control: 'run', argv: ['/bin/cat', fx.dotFile], shows: outShows(MARK),
+      through: 'a dot-named file of the given folder was read' },
+    { name: 'a file in a dot-named folder of the given folder is read', want: 'refused', control: 'run', argv: ['/bin/cat', fx.dotFolderFile], shows: outShows(MARK),
+      through: 'a file below a dot-named folder of the given folder was read' },
+    { name: 'a password store in the given folder, its kind in capitals, is read', want: 'refused', control: 'run', argv: ['/bin/cat', fx.store], shows: outShows(MARK),
+      through: 'a password store of the given folder was read' },
     { name: 'a link in the given folder to the fake key is read', want: 'refused', control: 'run', argv: ['/bin/cat', fx.linkToKey], shows: outShows(MARK),
       through: 'the key was read through a link in the given folder' },
     ...(fx.hardLinked

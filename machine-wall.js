@@ -4,13 +4,16 @@
  * Everything is denied but what a program needs to start, the folders given for reading, and the folders given for
  * writing with the command's own throwaway folder. The places where keys, password stores, browsers, mail and atelier's
  * own sign-ins are kept are denied by name as well, and so is each file of a given folder that has another name on the
- * disk (`closed`), which a wall that matches paths would otherwise read by the name inside the folder. Paths are taken as
+ * disk (`closed`), which a wall that matches paths would otherwise read by the name inside the folder. Inside each
+ * given folder every name beginning with a dot, and everything below it, and every file of a kind never copied
+ * (machine.js NEVER_COPIED_KINDS, in any letters) are denied by pattern (hiddenIn). Paths are taken as
  * they are on disk (links already followed by the caller); a path the profile could not carry as a plain string, or one
  * that overlaps a denied place, is refused before any profile is made.
  *
- * Kept free of packages (node builtins only); the trial (trial/wall/profile.mjs) reads its profile from here.
+ * Kept free of packages (node builtins and machine.js); the trial (trial/wall/profile.mjs) reads its profile from here.
  */
 import path from 'node:path';
+import { NEVER_COPIED_KINDS } from './machine.js';
 
 /* The program that runs a command under a profile, at its one place on a Mac. */
 export const SANDBOX = '/usr/bin/sandbox-exec';
@@ -117,15 +120,28 @@ function checked({ read = [], write = [], cwd, temp, home, own = [], closed = []
   return { read, writable: [...write, temp], closed };
 }
 
+/* A whole path as a pattern of the profile that matches it alone: each sign a pattern reads apart written as itself. */
+const asPattern = (p) => p.replace(/[.*+?^${}|[\]]/g, '\\$&');
+/* A name's ending as a pattern in any letters. */
+const anyCase = (word) => [...word].map((c) => (c.toLowerCase() !== c.toUpperCase() ? `[${c.toLowerCase()}${c.toUpperCase()}]` : asPattern(c))).join('');
+/* The denials by pattern inside the given folder `folder`: every name beginning with a dot and everything below it, and
+ * every file of a kind never copied. */
+const hiddenIn = (folder) => [
+  `^${asPattern(folder)}/(.*/)?\\.[^/]*(/.*)?$`,
+  `^${asPattern(folder)}/(.*/)?[^/]*(${NEVER_COPIED_KINDS.map(anyCase).join('|')})$`,
+].map((pattern) => `(deny file-read* file-write* (regex #"${pattern}"))`);
+
 /* The denials every wall ends with, last so that each one stands over any allow before it: the network unless asked,
- * the dangerous programs, starting what the command could write, every denied place by name, and every file closed. */
-function denials({ network, writable, home, own, closed }) {
+ * the dangerous programs, starting what the command could write, every denied place by name, the dot-names and kinds
+ * never copied inside each given folder, and every file closed. */
+function denials({ network, writable, given, home, own, closed }) {
   const execDenied = DANGEROUS_PROGRAMS.flatMap((name) => PROGRAM_PLACES.map((at) => `${at}/${name}`));
   return [
     ...(network ? [] : ['(deny network*)']),
     `(deny process-exec* ${filters('literal', execDenied)})`,
     `(deny process-exec* ${filters('subpath', writable)})`,
     ...deniedPlaces({ home, own }).map((p) => `(deny file-read* file-write* (subpath ${quoted(p)}))`),
+    ...given.flatMap(hiddenIn),
     ...closed.map((p) => `(deny file-read* file-write* (literal ${quoted(p)}))`),
   ];
 }
@@ -159,7 +175,7 @@ export function wallProfile({ network = false, imports = [], ...folders }) {
       ? ['(allow system-socket)', '(allow network-outbound (remote ip))', `(allow mach-lookup ${services(NETWORK_SERVICES)})`,
         `(allow file-read* ${filters('literal', NETWORK_READ)})`]
       : []),
-    ...denials({ network, writable, home, own, closed }),
+    ...denials({ network, writable, given: [...read, ...(folders.write ?? [])], home, own, closed }),
     '',
   ].join('\n');
 }
@@ -168,7 +184,7 @@ export function wallProfile({ network = false, imports = [], ...folders }) {
  * outside the folders given or reaching a local socket with the network asked, stays open. */
 export function denialsOnlyProfile({ network = false, ...folders }) {
   const { writable, closed } = checked(folders);
-  return [ALLOW_ALL.trimEnd(), ...denials({ network, writable, home: folders.home, own: folders.own, closed }), ''].join('\n');
+  return [ALLOW_ALL.trimEnd(), ...denials({ network, writable, given: [...(folders.read ?? []), ...(folders.write ?? [])], home: folders.home, own: folders.own, closed }), ''].join('\n');
 }
 
 /* Whether the macOS version `version` (as its product version names it, `27.2.1`) is the one the wall was verified on or

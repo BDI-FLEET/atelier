@@ -201,6 +201,7 @@ The numbers are run 2's lines, in `reviews/tools/wall-trial-2-2026-12-17.txt`: l
 | macOS makes no hard links to folders | The known limit | Not probed |
 | A program ended by a signal at its start may leave a crash report in the home | What is left behind | Not settled by the trial |
 | Reading the root opens nothing below it | The root read | The two root probes, not yet run |
+| Inside a given folder, every name beginning with a dot and everything below it, and every password store or mail archive by its ending in any letters, is refused by the profile's denials by pattern (`(regex #"…")`, machine-wall.js) | `.env`, `.git/config` and `.npmrc` in a folder she gave; `grep -r KEY .` there | The three probes "a dot-named file …", "a file in a dot-named folder …" and "a password store … in capitals", not yet run. A macOS that cannot read such a pattern refuses the whole profile: the start check carries the same denials, so there the wall does not hold and no command runs |
 
 ## Removing what it made
 

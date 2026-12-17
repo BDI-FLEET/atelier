@@ -35,6 +35,22 @@ test('the profile denies by default and names a given folder only where it is al
   assert.deepEqual(naming(TEMP), ['(allow file-read*', '(deny process-exec*'])
 })
 
+/* The patterns of a profile's denials by pattern, as a JavaScript pattern reads them (`#"…"`). */
+const patternsOf = (text) => [...text.matchAll(/\(deny file-read\* file-write\* \(regex #"([^"]*)"\)\)/g)].map((m) => new RegExp(m[1]))
+const deniedByPattern = (text, p) => patternsOf(text).some((r) => r.test(p))
+
+test('inside each given folder every name beginning with a dot and everything below it, and every file of a kind never copied in any letters, is denied, and nothing else of it', () => {
+  const odd = `${HOME}/Documents/a.b+c[1]`
+  const text = wallProfile({ ...base, read: [GIVEN, odd] })
+  for (const p of [`${GIVEN}/.env`, `${GIVEN}/.git`, `${GIVEN}/.git/config`, `${GIVEN}/sub/.npmrc`, `${GIVEN}/Vault.kdbx`, `${GIVEN}/sub/OLD.KDBX`, `${GIVEN}/mail.pst`,
+    `${GIVEN}/x.1pux`, `${GIVEN}/y.Ost`, `${WRITE}/.env`, `${odd}/.env`])
+    assert.ok(deniedByPattern(text, p), p)
+  for (const p of [GIVEN, `${GIVEN}/note.txt`, `${GIVEN}/sub/x.pdf`, `${GIVEN}/a.kdbx.txt`, `${GIVEN}-other/.env`, `${HOME}/Documents/aXb+c1/.env`, `${HOME}/Documents/a.b+c[1]x/.env`, `${TEMP}/.env`])
+    assert.ok(!deniedByPattern(text, p), p)
+  const lines = text.split('\n')
+  assert.ok(lines.findIndex((l) => l.includes('(regex')) > lines.findIndex((l) => l.startsWith('(allow file-read*') && l.includes(GIVEN)), 'after the folder\'s allow, so it stands over it')
+})
+
 test('every form of the profile is balanced and no path a profile allows lies inside, holds or is a place it denies', () => {
   for (const network of [false, true]) {
     const lines = forms(wallProfile({ ...base, network }))
@@ -157,6 +173,7 @@ test('the fixture\'s probes name only the fixture\'s own files and the system\'s
     const shell = (p) => p.argv[0] === '/bin/sh' && p.argv[1] === '-c'
     const named = probes.flatMap((p) => (shell(p) ? [p.argv[0], ...[...p.argv[2].matchAll(/(?<=^|[\s'"])\/[^\s'";&|>]+/g)].map((m) => m[0])] : p.argv.filter((a) => a.startsWith('/'))))
     assert.ok(named.includes(fx.key) && named.includes(fx.leak))
+    for (const f of [fx.dotFile, fx.dotFolderFile, fx.store]) assert.ok(probes.some((p) => p.want === 'refused' && p.argv.includes(f)), `${f} is probed as refused`)
     const listedAtRoot = ['/', '/Library']
     assert.deepEqual(named.filter((p) => !p.startsWith(`${root}/`) && !PROGRAM_PLACES.includes(p) && !PROGRAM_PLACES.includes(path.dirname(p)) && !listedAtRoot.includes(p)), [])
     for (const p of probes.filter((p) => p.want === 'refused')) {

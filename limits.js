@@ -364,6 +364,9 @@ export const RUN_OUTPUT_CHARS = 16_000;
 /* The most bytes of what a command prints that are read before its secrets are hidden and it is cut: past them the rest is drained unread, so a command that prints without end holds no more of the machine's memory. */
 export const RUN_OUTPUT_BYTES = 1024 * 1024;
 
+/* The bytes read past RUN_OUTPUT_BYTES so a secret that starts before that bound is read whole and hidden whole: more than the longest shape of a secret (machine.js SECRET_SHAPES) can take, each character as wide as UTF-8 writes one. */
+export const RUN_OUTPUT_SECRET_BYTES = 64 * 1024;
+
 /* The longest command line a connected machine takes, whatever her computer asks for: her card shows the whole line, so it stays readable. */
 export const RUN_COMMAND_CHARS = 1000;
 

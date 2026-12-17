@@ -15,7 +15,7 @@ import { keepLineSignin } from '../connect-signin.js'
 import { machineKey } from '../connect-key.js'
 import { lineKeyOf, MACHINES_DOOR_PATH } from '../machine-line.js'
 import { runDigest, RUN_SAYS, RUN_REFUSED_SAYS } from '../machine.js'
-import { runAt, runSwitchedOn, changeAs, changeEntry, logPath, runKeyPath } from '../connect-state.js'
+import { runAt, runSwitchedOn, runSwitchedOff, changeAs, changeEntry, logPath, runKeyPath } from '../connect-state.js'
 import { runGiving, COMMAND_SAYS } from '../connect-run.js'
 import { setupAt, terminalAsker, TERMINAL_SAYS } from '../connect-terminal.js'
 import { SECRET_HIDDEN } from '../machine.js'
@@ -239,10 +239,55 @@ test('Turn off is obeyed as it comes: the ask waiting dropped, commands off and 
     const off = orderOf({ args: { verb: 'machine-run-off', machine: MACHINE }, person: PERSON, privateKey: OURS, at: new Date(s.clock.at).toISOString() })
     assert.deepEqual(await word(s, 4, { ...off, stamp: { ...off.stamp, sig: 'x' } }), { n: 4, ok: true }, 'it only closes, so it needs no proof')
     assert.equal(runAt(s.url, PERSON).on, false)
-    assert.deepEqual(await word(s, 5, press(s)), { n: 5, refused: RUN_SAYS.notWaiting })
+    assert.deepEqual(await word(s, 5, press(s)), { n: 5, refused: RUN_SAYS.off }, 'a press after off is refused as commands off')
     assert.deepEqual(await runAsk(s, 6, { id: ASK2 }), { n: 6, refused: RUN_SAYS.off })
     assert.equal(s.fake.calls.length, 0)
   } finally { await cleanup(s, w) }
+})
+
+test('commands switched off in the kept file are obeyed by her press and by her answer at the terminal as they come, before the file is watched again, and nothing runs', async () => {
+  for (const by of ['press', 'here']) {
+    const w = world()
+    let seen = null, answer
+    const s = await sealed(w, { before: switchedOn, held: { settings: { retryFirstMs: 10, retryMaxMs: 40, watchMs: 600_000 },
+      asker: { folder: async () => null, run: (view) => { seen = view; return new Promise((r) => { answer = r }) } } } })
+    try {
+      await joined(s)
+      await runAsk(s, 2)
+      await waitFor('asked at the terminal', () => !!seen)
+      changeAs(s.url, PERSON, { gives: false }, (e) => runSwitchedOff(e, PERSON, new Date(AT).toISOString()))
+      if (by === 'press') assert.deepEqual(await word(s, 3, press(s)), { n: 3, refused: RUN_SAYS.off })
+      else {
+        answer('once')
+        await waitFor('her answer not taken', () => s.said.some((t) => t.includes(COMMAND_SAYS.off)))
+      }
+      assert.equal(s.fake.calls.length, 0, `${by}: nothing started`)
+    } finally { await cleanup(s, w) }
+  }
+})
+
+test('a command that could not be started frees the one act, so the next ask is asked and not refused as busy', async () => {
+  const w = world(), s = await sealed(w, { before: switchedOn, held: { run: { spawn: () => { throw new Error('not started') }, killGroup: () => {}, starts: async () => ({ holds: true }) } } })
+  try {
+    await joined(s)
+    await runAsk(s, 2)
+    assert.ok((await word(s, 3, press(s))).refused)
+    assert.deepEqual(await runAsk(s, 4, { id: ASK2 }), { n: 4, asked: { id: ASK2, kind: 'ls', asks: null } })
+  } finally { await cleanup(s, w) }
+})
+
+test('a press whose order could not be kept as seen is refused and runs nothing, so it can never be obeyed twice', async () => {
+  const w = world(), s = await sealed(w, { before: switchedOn })
+  const kept = path.join(w.config, 'atelier')
+  try {
+    await joined(s)
+    await runAsk(s, 2)
+    fs.chmodSync(kept, 0o500)
+    const r = await word(s, 3, press(s))
+    fs.chmodSync(kept, 0o700)
+    assert.deepEqual(r, { n: 3, refused: COMMAND_SAYS.notKept })
+    assert.equal(s.fake.calls.length, 0)
+  } finally { fs.chmodSync(kept, 0o700); await cleanup(s, w) }
 })
 
 test('Don\'t run is obeyed as it comes and its line kept, and a stop ends the command running by its process group', async () => {

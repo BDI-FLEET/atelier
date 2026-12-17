@@ -104,6 +104,19 @@ export function hideSecrets(text) {
   const out = String(text ?? '').replace(SECRETS, () => { hidden++; return SECRET_HIDDEN; });
   return { text: out, hidden };
 }
+/* Words with every secret hidden as hideSecrets hides them, then nothing kept from `end` on but the rest of a secret
+ * that started before it, hidden whole with it: no cut at `end` ever leaves a piece of a secret. → { text, hidden }. */
+export function hideSecretsBefore(text, end) {
+  const words = String(text ?? '');
+  let hidden = 0, out = '', at = 0;
+  for (const m of words.matchAll(SECRETS)) {
+    if (m.index >= end) break;
+    out += words.slice(at, m.index) + SECRET_HIDDEN;
+    hidden++;
+    at = m.index + m[0].length;
+  }
+  return { text: out + words.slice(at, Math.max(at, end)), hidden };
+}
 
 /* A character a screen hides or reorders: a control character, a soft hyphen, a direction mark, embedding or isolate, a zero-width one, a line or paragraph separator. */
 export const UNSEEN = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/u;
