@@ -6,6 +6,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
+import { awayFromHome } from './helpers.js'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -17,7 +18,7 @@ const CLI = path.resolve(HERE, '..', 'cli.js')
 function cli(root, args) {
   const res = spawnSync(process.execPath, [CLI, ...args], {
     encoding: 'utf8',
-    env: { ...process.env, ATELIER_ROOT: root, GIT_TERMINAL_PROMPT: '0' },
+    env: { ...process.env, ...awayFromHome(), ATELIER_ROOT: root, GIT_TERMINAL_PROMPT: '0' },
   })
   return { code: res.status, out: (res.stdout || '') + (res.stderr || '') }
 }

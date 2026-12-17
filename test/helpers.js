@@ -8,7 +8,9 @@
 // chrome. PORT is a free ephemeral port so tests never collide with a running
 // instance (default 1844).
 import { spawn } from 'node:child_process'
+import fs from 'node:fs'
 import net from 'node:net'
+import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -29,12 +31,25 @@ export function freePort() {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 export { sleep }
 
+// A home and a config folder of this test process's own under the system's temporary folder, made once and removed by
+// its exact name as the process ends, so atelier run by a test never reads or writes the home of the person running it.
+let ownHome = null
+export function awayFromHome() {
+  if (!ownHome) {
+    ownHome = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-test-home-')))
+    const made = ownHome
+    process.on('exit', () => fs.rmSync(made, { recursive: true, force: true }))
+  }
+  return { HOME: ownHome, XDG_CONFIG_HOME: path.join(ownHome, '.config') }
+}
+
 export async function startServer(fixtureDir, extraEnv = {}) {
   const port = await freePort()
   const proc = spawn(process.execPath, [SERVER], {
     cwd: fixtureDir,
     env: {
       ...process.env,
+      ...awayFromHome(),
       PWD: fixtureDir,
       PORT: String(port),
       NODE_ENV: 'development',

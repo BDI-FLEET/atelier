@@ -10,7 +10,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { freePort, sleep } from './helpers.js'
+import { freePort, sleep, awayFromHome } from './helpers.js'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const CLI = path.resolve(HERE, '..', 'cli.js')
@@ -44,7 +44,7 @@ function mkModule(root, id, { frontend, backend, pkg, data, extras } = {}) {
 function cli(root, args, opts = {}) {
   const res = spawnSync(process.execPath, [CLI, ...args], {
     encoding: 'utf8',
-    env: { ...process.env, ATELIER_ROOT: root, GIT_TERMINAL_PROMPT: '0' },
+    env: { ...process.env, ...awayFromHome(), ATELIER_ROOT: root, GIT_TERMINAL_PROMPT: '0' },
     ...opts,
   })
   return { code: res.status, out: (res.stdout || '') + (res.stderr || '') }
@@ -349,7 +349,7 @@ test('publish --serve hosts a collection git-clonable over plain http', async ()
   const { producer } = producerWithApp()
   const port = await freePort()
   const server = spawn(process.execPath, [CLI, 'publish', 'app', '--serve', '--port', String(port)], {
-    env: { ...process.env, ATELIER_ROOT: producer, GIT_TERMINAL_PROMPT: '0' },
+    env: { ...process.env, ...awayFromHome(), ATELIER_ROOT: producer, GIT_TERMINAL_PROMPT: '0' },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
   let out = ''

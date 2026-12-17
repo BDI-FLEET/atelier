@@ -4,6 +4,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
+import { awayFromHome } from './helpers.js'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -42,7 +43,7 @@ function commit(at, files) {
 const MODULE = { 'module.json': '{ "name": "Notes" }\n', 'frontend.jsx': 'export default function Notes() { return null }\n' }
 
 function cli(instance, args, env = {}) {
-  const r = spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', env: { ...process.env, ATELIER_ROOT: instance, GIT_TERMINAL_PROMPT: '0', ...env } })
+  const r = spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', env: { ...process.env, ...awayFromHome(), ATELIER_ROOT: instance, GIT_TERMINAL_PROMPT: '0', ...env } })
   return { code: r.status, out: (r.stdout || '') + (r.stderr || '') }
 }
 

@@ -11,7 +11,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { startServer } from './helpers.js'
+import { startServer, awayFromHome } from './helpers.js'
 import { ROOT as CHECKOUT, read } from './ours.js'
 import { CLI_PATH, CLI_PACKAGE_FILE, CLI_PACKAGE_PATH, CLI_VERSION_PATH, CLI_FACTS_FILE, CLI_CONNECT_FILE, CLI_CONNECT_PATH, NO_COPY } from '../cli-package.js'
 import { MODULE_ID } from '../router.js'
@@ -215,7 +215,7 @@ function untar(tar) {
 test('the file a ticket opens is the gzip tarball npm installs: application/gzip, its length said, the same bytes at each GET, and package/package.json naming this package and its command', async () => {
   const packed = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-cli-package-packed-'))
   try {
-    execFileSync('npm', ['pack', '--ignore-scripts', '--cache', path.join(packed, 'cache'), '--pack-destination', packed], { cwd: CHECKOUT, stdio: 'ignore' })
+    execFileSync('npm', ['pack', '--ignore-scripts', '--cache', path.join(packed, 'cache'), '--pack-destination', packed], { cwd: CHECKOUT, stdio: 'ignore', env: { ...process.env, ...awayFromHome() } })
     const made = fs.readdirSync(packed).find((f) => f.endsWith('.tgz'))
     fs.copyFileSync(path.join(packed, made), TGZ)
     const takes = []

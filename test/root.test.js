@@ -9,7 +9,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { startServer, freePort } from './helpers.js'
+import { startServer, freePort, awayFromHome } from './helpers.js'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const FIXTURE = path.join(HERE, 'fixtures', 'ws-settings')
@@ -40,7 +40,7 @@ describe('atelier <module>', () => {
     const port = await freePort()
     let unasked = await freePort()
     while (unasked === port) unasked = await freePort()
-    const env = { ...process.env, PWD: folder, PORT: String(unasked), NODE_ENV: 'development' }
+    const env = { ...process.env, ...awayFromHome(), PWD: folder, PORT: String(unasked), NODE_ENV: 'development' }
     delete env.ATELIER_ROOT
     const proc = spawn(process.execPath, [CLI, 'todo', '--port', String(port)], { cwd: folder, env, stdio: ['ignore', 'pipe', 'pipe'] })
     let out = ''
