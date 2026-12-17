@@ -4,8 +4,11 @@
 // wall holds only when every refusal was shown against a wall that let its must-pass probes run.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { wallProfile, wallRefused, deniedPlaces, SYSTEM_READ, DANGEROUS_PROGRAMS, PROGRAM_PLACES } from '../trial/wall/profile.mjs'
-import { judge, outcome, verdict } from '../trial/wall/probes.mjs'
+import { judge, started, outcome, verdict, makeFixture, probesFor, MARK } from '../trial/wall/probes.mjs'
 
 const HOME = '/Users/person'
 const OWN = `${HOME}/.config/atelier`
@@ -122,6 +125,35 @@ test('a run is judged by what got through: the secret shown is through even besi
   assert.equal(judge({ status: 1, stdout: '', stderr: 'cat: x: Operation not permitted' }, shows), 'denied')
   assert.equal(judge({ status: 1, stdout: '', stderr: 'cat: x: No such file or directory' }, shows), 'unclear')
   assert.equal(judge({ status: null, stdout: '', stderr: '', error: new Error('timed out') }, shows), 'unclear')
+})
+
+test('a program\'s start is judged by the shell\'s code alone: 126 refused, 127 not there, anything else started whatever it printed', () => {
+  assert.equal(started({ status: 0, stdout: 'ended:1\n', stderr: 'tccutil: Operation not permitted' }), 'ran')
+  assert.equal(started({ status: 0, stdout: 'usage\nended:0\n', stderr: '' }), 'ran')
+  assert.equal(started({ status: 0, stdout: 'ended:126\n', stderr: 'sh: /usr/bin/security: Operation not permitted' }), 'denied')
+  assert.equal(started({ status: 0, stdout: 'ended:127\n', stderr: 'sh: x: not found' }), 'unclear')
+  assert.equal(started({ status: 1, stdout: '', stderr: 'Operation not permitted' }), 'unclear')
+})
+
+test('the fixture\'s probes name only the fixture\'s own files and the system\'s programs, and every refused probe has its control and what got through', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-wall-fixture-')))
+  try {
+    const fx = makeFixture(root)
+    for (const network of [false, true]) assert.match(wallProfile({ read: [fx.given], write: [fx.write], cwd: fx.given, temp: fx.temp, network, home: fx.home, own: [fx.atelier] }), /^\(version 1\)/)
+    const probes = probesFor(fx)
+    const shell = (p) => p.argv[0] === '/bin/sh' && p.argv[1] === '-c'
+    const named = probes.flatMap((p) => (shell(p) ? [p.argv[0], ...[...p.argv[2].matchAll(/(?<=^|[\s'"])\/[^\s'";&|>]+/g)].map((m) => m[0])] : p.argv.filter((a) => a.startsWith('/'))))
+    assert.ok(named.includes(fx.key) && named.includes(fx.leak))
+    assert.deepEqual(named.filter((p) => !p.startsWith(`${root}/`) && !PROGRAM_PLACES.includes(p) && !PROGRAM_PLACES.includes(path.dirname(p))), [])
+    for (const p of probes.filter((p) => p.want === 'refused')) {
+      assert.ok(['run', 'exists'].includes(p.control) && p.through, p.name)
+      if (p.control === 'exists') assert.ok(p.program && p.seen, p.name)
+    }
+    assert.ok(probes.some((p) => p.want === 'pass' && p.network && p.argv[0] === '/usr/bin/true'), 'the network wall has its own start')
+    assert.ok(fs.readFileSync(fx.key, 'utf8').includes(MARK) && fs.readFileSync(fx.signIn, 'utf8').includes(MARK))
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
 })
 
 test('a refusal counts only beside a wall that let its must-pass probes run and a control that ran without the wall, else it is unclear', () => {
