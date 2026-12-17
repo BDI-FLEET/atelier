@@ -82,12 +82,21 @@ function readKept(at, system, says) {
   return key ? { key, fingerprint: fingerprintOf(key) } : { why: says.broken(at.dir) };
 }
 
-/* The key kept for `host`, read and checked, never made: { key, fingerprint }, { why } when it may not be used, or null when none is kept. */
+/* The key kept for `host`, read and checked, never made: { key, fingerprint }; { why } when it may not be used, among
+ * them every host's while the folder of keys is open to another user; or null when none is kept. */
 export function keptKey({ host, system }) {
   const at = keyPlace(host);
+  if (fs.existsSync(at.base) && !ownOnly(at.base, system, true)) return { why: KEY_SAYS.open(at.base) };
   if (!fs.existsSync(at.dir)) return null;
-  if (!ownOnly(at.base, system, true)) return { why: KEY_SAYS.open(at.base) };
   return readKept(at, system, KEPT_SAYS);
+}
+
+/* The folder of keys closed to every other user, when it is a folder of this user and no link: her act on a key found open. */
+function closeBase(base, system) {
+  if (system === 'win32') return;
+  let st;
+  try { st = fs.lstatSync(base); } catch { return; }
+  if (st.isDirectory() && !st.isSymbolicLink() && st.uid === process.getuid()) fs.chmodSync(base, 0o700);
 }
 
 /* The first ssh-keygen on `env`'s PATH that is a file this user may run, or null. */
@@ -113,6 +122,7 @@ async function madeAside({ host, env, system, ms }) {
   if (!keygen) return { why: KEY_SAYS.noKeygen(system) };
   const { base } = keyPlace(host);
   fs.mkdirSync(base, { recursive: true, mode: 0o700 });
+  if (!ownOnly(base, system, true)) return { why: KEY_SAYS.open(base) };
   const dir = fs.mkdtempSync(path.join(base, `${MAKING}${stayName(host)}-`));
   const at = { dir, file: path.join(dir, FILE), pub: path.join(dir, PUB) };
   const kept = (await keygenRan(keygen, at.file, env, ms)) ? readKept(at, system, MADE_SAYS) : { why: KEY_SAYS.notMade };
@@ -137,23 +147,37 @@ export async function machineKey({ host, env, system, ms = MACHINE_KEYGEN_MS }) 
 }
 
 /* Her act at a terminal that makes this computer a new key (connect-line.js hostTypedAt). */
-export const keyAgainAt = hostTypedAt({ question: KEY_SAYS.question, notConfirmed: KEY_SAYS.notConfirmed, otherWord: KEY_SAYS.otherWord });
+export const keyAgainAt = (input, screen) => hostTypedAt({ question: KEY_SAYS.question, notConfirmed: KEY_SAYS.notConfirmed, otherWord: KEY_SAYS.otherWord })(input, screen);
+
+/* The key made aside at `made` put in the place of the one kept at `at.dir`, in two steps: → whether it is in place; when
+ * not, the one kept is put back and the new one removed. */
+function swapped(at, made, host) {
+  const old = path.join(at.base, `${OLD}${stayName(host)}-${process.pid}`), had = fs.existsSync(at.dir);
+  try {
+    if (had) fs.renameSync(at.dir, old);
+    try { fs.renameSync(made, at.dir); } catch (e) { if (had) fs.renameSync(old, at.dir); throw e; }
+  } catch {
+    fs.rmSync(made, { recursive: true, force: true });
+    return false;
+  }
+  if (had) fs.rmSync(old, { recursive: true, force: true });
+  return true;
+}
 
 /**
- * A new key for `host` in place of the one kept, made only once `confirm(host, signal)` (keyAgainAt) answered { taken:
- * true }: → { key, fingerprint, said }, or { why } with the key kept as it was. With none kept nothing is asked or made.
+ * A new key for `host` in place of the one kept, or of one found open to another user, made only once `confirm(host,
+ * signal)` (keyAgainAt) answered { taken: true }, which also closes the folder of keys to every other user: → { key,
+ * fingerprint, said }, or { why } with what was kept left as it was. With none kept nothing is asked or made.
  */
 export async function keyAgain({ host, env, system, confirm, signal, ms = MACHINE_KEYGEN_MS }) {
   const at = keyPlace(host);
-  if (!fs.existsSync(at.dir)) return { why: KEY_SAYS.none(hostName(host)) };
+  if (keptKey({ host, system }) === null) return { why: KEY_SAYS.none(hostName(host)) };
   const act = await confirm(host, signal);
   if (act?.taken !== true) return { why: act?.why ?? KEY_SAYS.notConfirmed };
+  closeBase(at.base, system);
   const aside = await madeAside({ host, env, system, ms });
   if (aside.why) return aside;
-  const old = path.join(at.base, `${OLD}${stayName(host)}-${process.pid}`);
-  fs.renameSync(at.dir, old);
-  fs.renameSync(aside.made, at.dir);
-  fs.rmSync(old, { recursive: true, force: true });
+  if (!swapped(at, aside.made, host)) return { why: KEY_SAYS.notMade };
   const kept = keptKey({ host, system });
   return kept?.key ? { ...kept, said: KEY_SAYS.madeAgain(kept.fingerprint) } : kept ?? { why: KEY_SAYS.notMade };
 }
