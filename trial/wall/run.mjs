@@ -1,26 +1,32 @@
 #!/usr/bin/env node
 /* The trial of the wall on a real Mac: node trial/wall/run.mjs <folder>. It makes <folder> (directly in /tmp, not there
- * before), builds a fixture home inside it, runs the probes of probes.mjs under sandbox-exec with the
- * profile of profile.mjs, prints one line per probe and a verdict, and removes <folder>. Exit 0 only when the wall
- * holds for every probe. */
+ * before), builds a fixture home inside it, tries the ladder of ladder.mjs on a program that only starts, runs the
+ * probes of probes.mjs under sandbox-exec with the strictest rung that started, prints one line per probe and a verdict
+ * naming that wall's strength, and removes <folder>. Exit 0 only when the wall holds for every probe. */
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
-import { wallProfile } from './profile.mjs'
-import { SOCKET_ANSWER, judge, outcome, verdict, makeFixture, probesFor, libraryDeniedProfile, SAID } from './probes.mjs'
+import { ALLOW_ALL, WALL_IMPORTS } from './profile.mjs'
+import { SOCKET_ANSWER, STRENGTH, judge, outcome, verdict, makeFixture, probesFor, libraryDeniedProfile, SAID } from './probes.mjs'
+import { ladder, allTogether, usableWidenings, strictestStarted } from './ladder.mjs'
 
 const SANDBOX = '/usr/bin/sandbox-exec'
 const MANUAL = '/usr/share/man/man1/sandbox-exec.1'
 const SYSTEM_PATH = '/usr/bin:/bin:/usr/sbin:/sbin'
 const CEILING_MS = 20_000
-const ALLOW_ALL = '(version 1)\n(allow default)\n'
+const SYSTEM_PROFILES = '/System/Library/Sandbox/Profiles'
+const START_CHECKS = [['true', ['/usr/bin/true']], ['sh', ['/bin/sh', '-c', ':']]]
 
 const say = (line) => process.stdout.write(`${line}\n`)
 const firstLine = (text) => (text ?? '').trim().split('\n')[0].slice(0, 200)
 const brief = (r) => (r.error ? `it did not finish: ${r.error.message}`
   : `${r.signal ? `ended by ${r.signal}` : `exit ${r.status}`}${firstLine(r.stderr) ? `, it said "${firstLine(r.stderr)}"` : ''}`)
+const stateOf = (r) => (r.error ? `did not run: ${r.error.message}` : r.signal ? `ended by ${r.signal}` : r.status === 0 ? 'pass' : `exit ${r.status}`)
+/* A run's whole error output, set under its line, or that it printed none. */
+const whole = (r) => (r.stderr.trim() ? r.stderr.trim().split('\n').map((l) => `      | ${l}`).join('\n') : '      | (it printed nothing on its error output)')
+const stop = (text) => { say(`\n${text}`); return 2 }
 const executable = (file) => { try { fs.accessSync(file, fs.constants.X_OK); return true } catch { return false } }
 
 /* One run, its output gathered, ended by its own pid at the ceiling. */
@@ -74,7 +80,7 @@ async function trial(root, keepServer) {
   say('\nThe real system, nothing of the home read:')
   if (!executable(SANDBOX)) {
     line('sandbox-exec is on this Mac', { kind: 'unclear', said: SAID.unclear(`there is no ${SANDBOX}`) })
-    const v = verdict(outcomes); say(`\n${v.text}`); return v.code
+    return stop('the wall is unproven: sandbox-exec is not on this Mac')
   }
   const plain = await run([SANDBOX, '-p', ALLOW_ALL, '/usr/bin/true'], real)
   const manual = fs.existsSync(MANUAL) ? (/deprecat/i.test(fs.readFileSync(MANUAL, 'utf8')) ? 'calls it deprecated' : 'does not call it deprecated') : 'is not at its usual place'
@@ -96,16 +102,44 @@ async function trial(root, keepServer) {
   const realReady = outcomes.every((o) => o.kind === 'pass')
 
   const fx = makeFixture(root)
+  const at = { cwd: fx.given, env: { PATH: SYSTEM_PATH, HOME: fx.home, TMPDIR: fx.temp, LC_ALL: 'C' } }
+  const input = { read: [fx.given], write: [fx.write], cwd: fx.given, temp: fx.temp, home: fx.home, own: [fx.atelier] }
+
+  say('\nThe system\'s own profiles a wall may start from:')
+  const imports = WALL_IMPORTS.filter((name) => fs.existsSync(path.join(SYSTEM_PROFILES, name)))
+  for (const name of WALL_IMPORTS) say(`  ${path.join(SYSTEM_PROFILES, name)}: ${imports.includes(name) ? 'there' : 'not there'}`)
+
+  say('\nThe ladder of start checks, the network not allowed (true, then sh -c :):')
+  const tried = []
+  const tryRung = async (rung) => {
+    let profile
+    try { profile = rung.build(false) } catch (e) { say(`  ${rung.name}: could not be made: ${e.message}`); tried.push({ rung, started: false }); return null }
+    const results = []
+    for (const [, argv] of START_CHECKS) results.push(await run([SANDBOX, '-p', profile, ...argv], at))
+    const started = results.every((r) => r.status === 0)
+    say(`  ${rung.name}: ${START_CHECKS.map(([name], i) => `${name} ${stateOf(results[i])}`).join(', ')}`)
+    if (!started) results.forEach((r, i) => { if (r.status !== 0) { say(`    ${START_CHECKS[i][0]}'s error output:`); say(whole(r)) } })
+    tried.push({ rung, started })
+    return results[0]
+  }
+  const widenings = []
+  for (const rung of ladder({ ...input, imports })) {
+    const first = await tryRung(rung)
+    if (rung.key && first) widenings.push({ key: rung.key, result: first })
+  }
+  const usable = usableWidenings(widenings)
+  if (usable.length) await tryRung(allTogether(input, usable))
+  else say('  (no widening was taken by the profile language, so none are tried together)')
+
+  const chosen = strictestStarted(tried)
+  if (!chosen) return stop(verdict(outcomes, undefined).text)
   const walls = {}
   try {
-    for (const network of [false, true]) {
-      walls[network] = wallProfile({ read: [fx.given], write: [fx.write], cwd: fx.given, temp: fx.temp, network, home: fx.home, own: [fx.atelier] })
-    }
+    for (const network of [false, true]) walls[network] = chosen.build(network)
   } catch (e) {
-    line('the profile is made for the fixture', { kind: 'unclear', said: SAID.unclear(e.message) })
-    const v = verdict(outcomes); say(`\n${v.text}`); return v.code
+    return stop(`the wall is unproven: the chosen wall could not be made: ${e.message}`)
   }
-  say('\nThe profile tried, the network not allowed:\n')
+  say(`\nThe probes run under "${chosen.name}" (${STRENGTH[chosen.kind]}). Its profile, the network not allowed:\n`)
   say(walls[false])
   if (!fx.hardLinked) say(`(the disk refused a hard link here, ${fx.hardLinkWhy}: that probe is left out)`)
 
@@ -115,7 +149,6 @@ async function trial(root, keepServer) {
   if (socketWhy) say(`(the trial socket could not be made: ${socketWhy})`)
 
   say('\nThe wall, on the fixture:')
-  const at = { cwd: fx.given, env: { PATH: SYSTEM_PATH, HOME: fx.home, TMPDIR: fx.temp, LC_ALL: 'C' } }
   const seenAll = []
   for (const probe of probesFor(fx)) {
     const walled = await run([SANDBOX, '-p', walls[Boolean(probe.network)], ...probe.argv], at)
@@ -137,10 +170,10 @@ async function trial(root, keepServer) {
   const ready = (network) => realReady && seenAll.filter((s) => s.probe.want === 'pass' && wall(s) === network).every((s) => s.seen === 'ran')
   for (const s of seenAll) {
     line(s.probe.name, outcome({ want: s.probe.want, seen: s.seen, control: s.control, ready: ready(wall(s)), why: s.why }))
-    if (s.probe.want === 'pass' && s.seen !== 'ran' && s.walled.stderr.trim()) say(s.walled.stderr.trim().split('\n').slice(0, 40).map((l) => `      | ${l}`).join('\n'))
+    if (s.walled.signal || (s.probe.want === 'pass' && s.seen !== 'ran')) say(whole(s.walled))
   }
 
-  const v = verdict(outcomes)
+  const v = verdict(outcomes, chosen.kind)
   say(`\n${v.text}`)
   return v.code
 }

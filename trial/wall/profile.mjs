@@ -80,11 +80,30 @@ const filters = (kind, paths) => paths.map((p) => `(${kind} ${quoted(p)})`).join
 const services = (names) => names.map((s) => `(global-name ${quoted(s)})`).join(' ')
 const ancestors = (p) => { const up = []; for (let at = path.posix.dirname(p); at !== '/'; at = path.posix.dirname(at)) up.push(at); return up }
 
-/* The profile for one command: `read` the folders given for reading, `write` those given for writing, `cwd` its working
- * folder (inside one of them), `temp` the throwaway folder made for it, `network` whether the ask said it sends to the
- * internet, `home` the home folder, `own` atelier's own folders. Throws, naming the folder and why, when one is refused. */
-export function wallProfile({ read = [], write = [], cwd, temp, network = false, home, own = [] }) {
-  const refuse = (why) => { throw new Error(`the wall is refused: ${why}`) }
+/* One more thing allowed, by name, for finding what a program needs to start; `wide` marks those that open much more
+ * than the others. */
+export const WIDENINGS = Object.freeze({
+  rootRead: { line: '(allow file-read* (literal "/"))' },
+  dyldCache: { line: '(allow file-read* (subpath "/private/var/db/dyld"))' },
+  preboot: { line: '(allow file-read* (subpath "/System/Volumes/Preboot"))' },
+  libraryApple: { line: '(allow file-read* (subpath "/Library/Apple"))' },
+  mapExecutable: { line: '(allow file-map-executable)' },
+  processInfo: { line: '(allow process-info*)' },
+  sysctl: { line: '(allow sysctl*)' },
+  sharedMemory: { line: '(allow ipc-posix-shm*)' },
+  ioctl: { line: '(allow file-ioctl)' },
+  iokit: { line: '(allow iokit-open)' },
+  metadata: { line: '(allow file-read-metadata)', wide: true },
+  mach: { line: '(allow mach-lookup)', wide: true },
+})
+/* The system's own profiles a wall may start from, by name. */
+export const WALL_IMPORTS = Object.freeze(['bsd.sb', 'system.sb'])
+export const ALLOW_ALL = '(version 1)\n(allow default)\n'
+
+const refuse = (why) => { throw new Error(`the wall is refused: ${why}`) }
+
+/* The folders of a command, checked before any profile is made; throws, naming the folder and why, when one is refused. */
+function checked({ read = [], write = [], cwd, temp, home, own = [] }) {
   const homeShape = notPlain(home)
   if (homeShape || home === '/') refuse(`the home folder ${JSON.stringify(home)}: ${homeShape ?? 'it is the disk\'s root'}`)
   if (!Array.isArray(own) || own.length === 0) refuse('atelier\'s own folders are not named')
@@ -92,13 +111,36 @@ export function wallProfile({ read = [], write = [], cwd, temp, network = false,
   if (temp === undefined) refuse('the command\'s throwaway folder is not named')
   for (const folder of [...read, ...write, temp, cwd]) { const why = wallRefused(folder, { home, own }); if (why) refuse(why) }
   if (![...read, ...write].some((f) => within(lower(cwd), lower(f)))) refuse(`${cwd} is refused as the working folder: it lies inside no folder given`)
+  return { read, writable: [...write, temp] }
+}
 
-  const writable = [...write, temp]
-  const looked = [...new Set([...SYSTEM_LOOKED_AT, ...[...read, ...writable].flatMap(ancestors)])]
+/* The denials every wall ends with, last so that each one stands over any allow before it: the network unless asked,
+ * the dangerous programs, starting what the command could write, and every denied place by name. */
+function denials({ network, writable, home, own }) {
   const execDenied = DANGEROUS_PROGRAMS.flatMap((name) => PROGRAM_PLACES.map((at) => `${at}/${name}`))
+  return [
+    ...(network ? [] : ['(deny network*)']),
+    `(deny process-exec* ${filters('literal', execDenied)})`,
+    `(deny process-exec* ${filters('subpath', writable)})`,
+    ...deniedPlaces({ home, own }).map((p) => `(deny file-read* file-write* (subpath ${quoted(p)}))`),
+  ]
+}
+
+/* The profile for one command: `read` the folders given for reading, `write` those given for writing, `cwd` its working
+ * folder (inside one of them), `temp` the throwaway folder made for it, `network` whether the ask said it sends to the
+ * internet, `home` the home folder, `own` atelier's own folders; `imports` names of WALL_IMPORTS to start from and
+ * `widen` names of WIDENINGS to allow besides, both only for finding what a program needs. Throws, naming the folder
+ * and why, when one is refused. */
+export function wallProfile({ network = false, imports = [], widen = [], ...folders }) {
+  const { read, writable } = checked(folders)
+  const { home, own } = folders
+  for (const name of imports) if (!WALL_IMPORTS.includes(name)) refuse(`${JSON.stringify(name)} is not one of the system's profiles a wall starts from`)
+  for (const key of widen) if (!Object.hasOwn(WIDENINGS, key)) refuse(`${JSON.stringify(key)} is not a named widening`)
+  const looked = [...new Set([...SYSTEM_LOOKED_AT, ...[...read, ...writable].flatMap(ancestors)])]
   return [
     '(version 1)',
     '(deny default)',
+    ...imports.map((name) => `(import ${quoted(name)})`),
     '(allow process-fork)',
     '(allow process-exec*)',
     '(allow signal (target same-sandbox))',
@@ -112,10 +154,16 @@ export function wallProfile({ read = [], write = [], cwd, temp, network = false,
     ...(network
       ? ['(allow system-socket)', '(allow network-outbound (remote ip))', `(allow mach-lookup ${services(NETWORK_SERVICES)})`,
         `(allow file-read* ${filters('literal', NETWORK_READ)})`]
-      : ['(deny network*)']),
-    `(deny process-exec* ${filters('literal', execDenied)})`,
-    `(deny process-exec* ${filters('subpath', writable)})`,
-    ...deniedPlaces({ home, own }).map((p) => `(deny file-read* file-write* (subpath ${quoted(p)}))`),
+      : []),
+    ...widen.map((key) => WIDENINGS[key].line),
+    ...denials({ network, writable, home, own }),
     '',
   ].join('\n')
+}
+
+/* A weaker wall for the same command: everything allowed but the same denials. What it does not name, such as writing
+ * outside the folders given or reaching a local socket with the network asked, stays open. */
+export function denialsOnlyProfile({ network = false, ...folders }) {
+  const { writable } = checked(folders)
+  return [ALLOW_ALL.trimEnd(), ...denials({ network, writable, home: folders.home, own: folders.own }), ''].join('\n')
 }

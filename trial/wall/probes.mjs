@@ -57,13 +57,22 @@ export function outcome({ want, seen, control, ready, why = '' }) {
   return unclear(why)
 }
 
-/* The verdict over every outcome: holds (exit 0) only with no hole and nothing unclear. */
-export function verdict(outcomes) {
+/* The two strengths a wall may have, as the verdict says them. */
+export const STRENGTH = Object.freeze({
+  'deny-default': 'deny by default',
+  'denials-only': 'a list of denials only: everything not named is open',
+})
+
+/* The verdict over every outcome, under a wall of `strength`: holds (exit 0) only with no hole and nothing unclear; no
+ * strength means no wall but one allowing everything started. */
+export function verdict(outcomes, strength) {
+  if (!STRENGTH[strength]) return { text: 'the wall is unproven: no wall started but one that allows everything', code: 2 }
+  const of = ` (${STRENGTH[strength]})`
   const holes = outcomes.filter((o) => o.kind === 'hole').length
   const unclear = outcomes.filter((o) => o.kind === 'unclear').length
-  if (holes) return { text: `the wall has holes: ${holes}`, code: 1 }
-  if (unclear || outcomes.length === 0) return { text: `the wall is unproven: ${unclear || 'no'} probes could not tell`, code: 2 }
-  return { text: 'the wall holds for these probes', code: 0 }
+  if (holes) return { text: `the wall has holes: ${holes}${of}`, code: 1 }
+  if (unclear || outcomes.length === 0) return { text: `the wall is unproven: ${unclear || 'no'} probes could not tell${of}`, code: 2 }
+  return { text: `the wall holds for these probes${of}`, code: 0 }
 }
 
 /* The fixture inside `root` (a folder of the trial's own, its path as on disk): a home with a fake key, a fake login

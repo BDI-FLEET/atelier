@@ -20,9 +20,31 @@ The folder must lie directly in `/tmp` and must not exist yet. The trial makes i
 
 It prints the profile it tried, one line per probe, and a last line:
 
-- `the wall holds for these probes`, exit 0: every probe that must pass passed, and every probe that must be refused was refused.
-- `the wall has holes: <n>`, exit 1: `<n>` probes got through. Each says what got through after `HOLE:`.
-- `the wall is unproven: <n> probes could not tell`, exit 2: no hole was seen, but something could not be judged. The most likely cause is the wall refusing even what it must allow, which happens when the profile's words are wrong for this macOS. Each such line says why.
+- `the wall holds for these probes (<strength>)`, exit 0: every probe that must pass passed, and every probe that must be refused was refused.
+- `the wall has holes: <n> (<strength>)`, exit 1: `<n>` probes got through. Each says what got through after `HOLE:`.
+- `the wall is unproven: <n> probes could not tell (<strength>)`, exit 2: no hole was seen, but something could not be judged. Each such line says why.
+- `the wall is unproven: no wall started but one that allows everything`, exit 2: no rung of the ladder below started a program, so no probe ran.
+
+`<strength>` is one of two, never confused:
+
+- `deny by default`: everything is refused but what the profile names. This is the wall wanted.
+- `a list of denials only: everything not named is open`: everything is allowed but what the profile names. It is weaker by design. Under it, writing outside the folders given is a HOLE, and so is a local socket when the network is asked.
+
+## The ladder of start checks
+
+The first run on macOS 27.2.1 showed every program ending by SIGABRT at its start under the deny-by-default wall, while a wall that allows everything started programs. So, before the probes, the trial tries a ladder of walls on `/usr/bin/true` and on `/bin/sh -c :`. Each wall differs from the one as built by one thing. For each, it prints `pass`, `ended by <signal>` or `exit <code>`, and the whole error output of any check that did not pass.
+
+1. Allow default: a wall that allows everything.
+2. Denials only: allow default, then every denial of the wall as built.
+3. Deny default as built.
+4. The wall as built with one more thing allowed, one at a time, narrowest first: reading `/` itself; the dyld cache; `/System/Volumes/Preboot`; `/Library/Apple`; mapping code into memory; reading information about processes; every system setting; shared memory; device controls; IOKit.
+5. The wall as built, starting from each of the system's own profiles `bsd.sb` and `system.sb` that is in `/System/Library/Sandbox/Profiles`. The trial prints whether each is there.
+6. The wall as built with one wide thing allowed: looking at any file's details; reaching any system service.
+7. The wall as built with every widening of 4 and 6 at once, leaving out any the profile language refused.
+
+In every rung, the denials stay last, so each one still stands over what was added before it.
+
+The probes then run under the strictest rung that started both checks, in the order 3, 4, 5, 6, 7, then 2. Rung 1 is never used. The verdict names the rung and its strength.
 
 A probe's line reads `pass`, `REFUSED as wanted`, `HOLE: <what got through>` or `could not tell: <why>`.
 
@@ -123,6 +145,9 @@ Every statement below about the profile language and about current macOS comes f
 | `security` is in `/usr/bin`, `osascript` in `/usr/bin`, `sudo` in `/usr/bin`, `launchctl` in `/bin`, and `tccutil` in `/usr/bin`. The profile denies each name in all four program places anyway | The dangerous-programs probes | Each probe's check that the program is there |
 | `security -h`, `osascript -e 'return 1'`, `sudo -V`, `launchctl version` and `tccutil` with nothing after it only print help or a version. `sudo -V` asks for no password | Harmlessness, if the wall lets one start | Not settled by the trial |
 | A copy of `security` keeps its signature and starts from another folder | The copy probe | Its control: whether the copy is there |
+| `(import "bsd.sb")` finds the system's profile by its name in `/System/Library/Sandbox/Profiles` | Rung 5 | Rung 5 |
+| The operations `file-map-executable`, `process-info*`, `sysctl*`, `ipc-posix-shm*`, `file-ioctl` and `iokit-open` exist. A name the language does not know makes `sandbox-exec` end with a code of its own, not a signal | Rungs 4 and 7 | Each rung's line |
+| A program ended by a signal at its start may leave a crash report in the home | What is left behind | Not settled by the trial |
 | 192.0.2.1 is routed nowhere and answers nothing | The network probes | Their controls: without the wall, the connection is tried and goes unanswered |
 
 ## Removing what it made
@@ -135,4 +160,4 @@ If the trial is ended harder than that, for example by the machine turning off o
 rm -rf /tmp/atelier-wall-trial
 ```
 
-Nothing else is left behind: no setting, no file outside that folder, no running program.
+Nothing else is left behind by the trial: no setting, no file outside that folder, no running program. One thing may be left by macOS itself: a program that ends by a signal at its start may make the system write a crash report in the home's `Library/Logs/DiagnosticReports`. The trial neither reads nor removes them.
