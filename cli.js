@@ -57,6 +57,7 @@ const USAGE = `usage: atelier <verb> [args]
   atelier connect forget <folder>   a folder allowed here is allowed no more
   atelier connect chats off     your Claude chats here closed to your agent at once; your Profile page's switch opens them
   atelier connect stay on|off|status   this computer connected without a window each time you log in (macOS, Windows), no longer, or whether it is
+  atelier connect key [again]  this computer's own key and its fingerprint · again: a new one, typed by you at a terminal, and your computer asks you to approve this computer again
   atelier computers             the computers you hold a grant on, and each one's apps by the label clone takes
   atelier create [name]         an app folder with its repository; the remote atelier to your own computer, in a sandbox to its computer (the push makes the app)
   atelier remote <computer>     point this module at a computer (--name <remote>: a second environment)

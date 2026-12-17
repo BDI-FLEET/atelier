@@ -125,18 +125,22 @@ const iso = (ms) => new Date(ms).toISOString();
 const lower = (own, theirs) => Math.min(own, Number.isInteger(theirs) && theirs > 0 ? theirs : own);
 
 /* A host as a person reads it and types it: its name, and its port when it has one; as it was given when it is no URL. */
-const hostName = (host) => { try { return outsideLine(new URL(host).host, SAID_HOST_CHARS) || outsideLine(host, SAID_HOST_CHARS); } catch { return outsideLine(host, SAID_HOST_CHARS); } };
+export const hostName = (host) => { try { return outsideLine(new URL(host).host, SAID_HOST_CHARS) || outsideLine(host, SAID_HOST_CHARS); } catch { return outsideLine(host, SAID_HOST_CHARS); } };
 /* A folder or a path from outside in a line the machine says: one line, cut past SAID_PATH_CHARS. */
 const named = (path) => outsideLine(path, SAID_PATH_CHARS);
 
-/* Her act at a terminal that takes a system's key other than the one kept: what is about to happen said on `screen`,
- * then the host's name typed on `input`, in any letters. → { taken: true }, or { why } when nothing is taken. */
-export const keyConfirmedAt = (input, screen) => async (host, signal) => {
+/* Her act at a terminal, as its sentences `says` ({ question(name), notConfirmed, otherWord(name) }) say it: what is about
+ * to happen said on `screen`, then the host's name typed on `input`, in any letters. → { taken: true }, or { why } when
+ * nothing is taken. */
+export const hostTypedAt = (says) => (input, screen) => async (host, signal) => {
   const name = hostName(host);
-  const typed = await lineTyped(LINE_SAYS.keyQuestion(name), input, screen, signal);
-  if (!typed) return { why: LINE_SAYS.keyNotConfirmed };
-  return typed.toLowerCase() === name.toLowerCase() ? { taken: true } : { why: LINE_SAYS.keyOtherWord(name) };
+  const typed = await lineTyped(says.question(name), input, screen, signal);
+  if (!typed) return { why: says.notConfirmed };
+  return typed.toLowerCase() === name.toLowerCase() ? { taken: true } : { why: says.otherWord(name) };
 };
+
+/* Her act at a terminal that takes a system's key other than the one kept (hostTypedAt). */
+export const keyConfirmedAt = hostTypedAt({ question: LINE_SAYS.keyQuestion, notConfirmed: LINE_SAYS.keyNotConfirmed, otherWord: LINE_SAYS.keyOtherWord });
 
 /* Her answers where she is, as the presses they are: Don't allow closes the request, the two others allow it so. */
 const PRESS_OF = Object.freeze({ no: 'decline', once: 'once', always: 'always' });

@@ -13,6 +13,9 @@
  *   atelier connect chats off [--host <url>]        your Claude chats here closed to your agent at once
  *   atelier connect stay on|off|status [--host <url>]  this computer connected without a window, each time you log in
  *   atelier connect background [--host <url>]       the run the system starts for that, its lines in its own log
+ *   atelier connect key [again] [--host <url>]      this computer's own key for the host, its fingerprint; again: a new one,
+ *                                                   made only once a person at a terminal here typed the host's name, after
+ *                                                   which her computer asks her to approve this computer again
  *
  * Connecting allows nothing by itself. At a terminal it first says what this computer gives your agent and lets you
  * change it: folders to read, your Claude chats for this run, and whether it stays connected (connect-terminal.js).
@@ -20,14 +23,15 @@
  * dialog (connect-dialog.js), and on your Profile page, under Connected devices, whichever comes first; with neither,
  * only there, and nothing typed is read. Only a folder you allowed is read, only to read; nothing on this machine is
  * changed. The line, its checks and what is kept are connect-line.js, connect-folders.js, connect-chats.js,
- * connect-state.js and connect-stay.js.
+ * connect-state.js and connect-stay.js; this computer's own key is connect-key.js.
  */
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { failer, hostOf, sessionAt, machineName, inSandbox, opDone } from './ops.js';
 import { NO_LOGIN_IN_SANDBOX, localTime, credentialsDir, readCredentials, sessionFor, notSignedIn } from './session.js';
 import { readArgs, helpOf, HOST } from './args.js';
-import { holdLine, givingAt, keyConfirmedAt, LINE_SAYS } from './connect-line.js';
+import { holdLine, givingAt, keyConfirmedAt, hostName, LINE_SAYS } from './connect-line.js';
+import { keptKey, keyAgain, keyAgainAt, KEY_SAYS } from './connect-key.js';
 import { setupAt, terminalAsker } from './connect-terminal.js';
 import { stayOn, stayOff, stayState, stayStart, stableNode, backgroundSay, backgroundLog, backgroundEnd, backgroundFault, STAY_SYSTEMS, STAY_SAYS } from './connect-stay.js';
 import { dialogAsker } from './connect-dialog.js';
@@ -43,25 +47,41 @@ import { MACHINE_STATUS_LINES, MACHINE_OFF_WAIT_MS, MACHINE_WATCH_MS, SAID_LINE_
 /* The program the system starts to keep this computer connected: this package's own launcher. */
 const LAUNCHER = fileURLToPath(new URL('./cli.js', import.meta.url));
 
-const SUBS = ['again', 'status', 'off', 'forget', 'chats', 'stay', 'background'];
+const SUBS = ['again', 'status', 'off', 'forget', 'chats', 'stay', 'background', 'key'];
 const STAY_WORDS = ['on', 'off', 'status'];
+const KEY_WORDS = ['again'];
 const SPEC = {
-  usage: 'atelier connect [again] [--host <url>]\n       atelier connect status | off [--host <url>]\n       atelier connect forget <folder> [--host <url>]\n       atelier connect chats off [--host <url>]\n       atelier connect stay on | off | status [--host <url>]',
+  usage: 'atelier connect [again] [--host <url>]\n       atelier connect status | off [--host <url>]\n       atelier connect forget <folder> [--host <url>]\n       atelier connect chats off [--host <url>]\n       atelier connect stay on | off | status [--host <url>]\n       atelier connect key [again] [--host <url>]',
   words: [['<folder>', 'as it is shown, from your home folder: Documents/invoices'], ['off', 'chats: your Claude chats here closed to your agent; your switch on your Profile page opens them, or your answer as atelier connect starts at a terminal'],
-    ['on | off | status', 'stay: this computer connected without a window each time you log in, no longer, or whether it is']],
+    ['on | off | status', 'stay: this computer connected without a window each time you log in, no longer, or whether it is'],
+    ['again', 'key: a new key for this computer, made once you typed the host\'s name at a terminal; your computer then asks you to approve this computer again']],
   options: [HOST],
 };
 const fail = failer('connect');
 const argv = process.argv.slice(2);
 const sub = SUBS.includes(argv[0]) ? argv.shift() : null;
-const { opts, words } = readArgs(argv, { ...SPEC, sub, most: ['forget', 'chats', 'stay'].includes(sub) ? 1 : 0 }, fail);
+const { opts, words } = readArgs(argv, { ...SPEC, sub, most: ['forget', 'chats', 'stay', 'key'].includes(sub) ? 1 : 0 }, fail);
 if (inSandbox()) fail(NO_LOGIN_IN_SANDBOX, 1);
 const host = hostOf(opts.host, fail);
 if (sub === 'again' && !atTerminal(process.stdin, process.stdout)) fail(LINE_SAYS.keyAtTerminal, 1);
+if (sub === 'key' && words[0] === 'again' && !atTerminal(process.stdin, process.stdout)) fail(KEY_SAYS.againAtTerminal, 1);
 const home = onDisk(os.userInfo().homedir, process.platform).real ?? os.userInfo().homedir;
 /* This machine as every folder of it is read: its system and its real home folder. */
 const here = { system: process.platform, home };
 const pause = () => new Promise((done) => setTimeout(done, MACHINE_WATCH_MS));
+
+if (sub === 'key') {
+  if (words.length && !KEY_WORDS.includes(words[0])) fail(`key takes again or nothing\n\n${helpOf(SPEC)}`);
+  if (words[0] === 'again') {
+    const r = await keyAgain({ host, env: process.env, system: process.platform, confirm: keyAgainAt(process.stdin, process.stdout) });
+    if (r.why) fail(r.why, 1);
+    console.log(`\n  ${r.said}\n`);
+    process.exit(0);
+  }
+  const kept = keptKey({ host, system: process.platform });
+  console.log(`\n  ${kept === null ? KEY_SAYS.none(hostName(host)) : kept.why ?? KEY_SAYS.kept(hostName(host), kept.fingerprint)}\n`);
+  process.exit(0);
+}
 
 const ac = new AbortController();
 /* The person at this terminal, asked there only when its input and its output are both a terminal and the run is not the

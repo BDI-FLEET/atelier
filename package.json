@@ -53,6 +53,8 @@
     "connect-dialog.js",
     "connect-window.js",
     "machine.js",
+    "machine-key.js",
+    "connect-key.js",
     "artifacts.js",
     "apps.js",
     "memory.js",

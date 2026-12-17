@@ -216,6 +216,12 @@ export const MACHINE_LOCK_STALE_MS = 10_000;
 /* How long a process waits before it tries again for a connected machine's file another one holds. */
 export const MACHINE_LOCK_TRY_MS = 20;
 
+/* How long ssh-keygen may take to make a machine's own key: an Ed25519 pair is made in well under a second, so one still running past this is stopped and nothing is kept. */
+export const MACHINE_KEYGEN_MS = 10_000;
+
+/* The longest public line of a machine's own key that may leave it: its type, the 68 characters of its key in base64 and a short comment fit well inside it. */
+export const MACHINE_KEY_LINE_CHARS = 200;
+
 /* How long a press made where she is (her answer at the terminal or in the dialog, her chats opened at a terminal) waits for its op to end: past it the machine stops waiting and leaves the request to her page. */
 export const MACHINE_PRESS_MS = 60_000;
 
