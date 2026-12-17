@@ -1,5 +1,8 @@
 /* atelier connect · the quiet line a connected machine holds to its host, as the person it is signed in as.
  *
+ * Where the host has a machines' door, the line is sealed (holdLine `sealedAt`, docs/CLI.md, The sealed line): the bell
+ * there on this computer's own sign-in, each joining's ssh, and the frames below riding inside it. Else the older road:
+ *
  * The line (docs/CLI.md, A machine connected to her own computer): GET <MACHINES_PATH>/key once for a sign-in, the
  * kernel's public key, kept; then POST <MACHINES_PATH>/line { machine, name }, JSON lines down while it is open:
  * { computer: 'apart' | 'joined' }, whether the host has joined it to her computer now (only while that computer is

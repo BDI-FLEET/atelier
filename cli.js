@@ -51,13 +51,14 @@ const USAGE = `usage: atelier <verb> [args]
   atelier login                 sign in to a host: approve the code on <host>/activate (--host <url>)
   atelier whoami                who this machine acts as, on which host (--sessions, --grants)
   atelier logout                sign out of a host
-  atelier connect               this machine connected to your own 1:1's computer as you: at a terminal it asks what it gives first; your agent may ask to read a folder, you answer there or on your Profile page
+  atelier connect               this machine connected to your own 1:1's computer, on a sign-in of its own where the host has a machines' door: at a terminal it asks what it gives first; your agent may ask to read a folder, you answer there or on your Profile page
   atelier connect again         when the system's key changed: typed by you at a terminal, it asks you to confirm, then nothing is left allowed
   atelier connect status|off    connected or not, what is allowed, whether your Claude chats are open, whether it stays connected, the last things done · off: the line ends
   atelier connect forget <folder>   a folder allowed here is allowed no more
   atelier connect chats off     your Claude chats here closed to your agent at once; your Profile page's switch opens them
   atelier connect stay on|off|status   this computer connected without a window each time you log in (macOS, Windows), no longer, or whether it is
   atelier connect key [again]  this computer's own key and its fingerprint · again: a new one, typed by you at a terminal, and your computer asks you to approve this computer again
+  atelier connect logout        this computer's own sign-in signed out and its line closed; atelier login's is untouched
   atelier computers             the computers you hold a grant on, and each one's apps by the label clone takes
   atelier create [name]         an app folder with its repository; the remote atelier to your own computer, in a sandbox to its computer (the push makes the app)
   atelier remote <computer>     point this module at a computer (--name <remote>: a second environment)

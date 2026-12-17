@@ -42,7 +42,7 @@ export const SSH_SAYS = Object.freeze({
     ? 'This computer has no ssh, the system\'s own tool its sealed line runs on, so it was not joined: switch on OpenSSH Client in Settings, under System, Optional features.'
     : 'This computer has no ssh on its PATH, the system\'s own tool its sealed line runs on, so it was not joined: it comes with macOS in /usr/bin, so put /usr/bin back on your PATH.'),
   unsafe: (place) => `atelier's folder ${place} holds a character ssh cannot be given, so the sealed line was not opened.`,
-  ended: (said) => `The sealed line to your computer ended${said ? `: ${said}` : ''}. It is opened again at the next joining.`,
+  ended: (said) => `The sealed line to your computer ended${said ? `: ${said.replace(/\.+$/, '')}` : ''}. It is opened again at the next joining.`,
 });
 
 /* The folder of a host's joinings. */

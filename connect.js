@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-/* atelier connect — this machine, connected to the computer of your own 1:1, as you, signed in.
+/* atelier connect — this machine, connected to the computer of your own 1:1, on a sign-in of its own where the host has
+ * a machines' door, else on atelier login's.
  *
  *   atelier connect [--host <url>]                  hold the quiet line here until Ctrl-C or atelier connect off
  *   atelier connect again [--host <url>]            the same, after asking the host for its key: one other than the key
