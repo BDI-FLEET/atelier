@@ -7,9 +7,9 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { wallProfile, denialsOnlyProfile, wallRefused, deniedPlaces, SYSTEM_READ, DANGEROUS_PROGRAMS, PROGRAM_PLACES, WIDENINGS, WALL_IMPORTS } from '../trial/wall/profile.mjs'
+import { wallProfile, denialsOnlyProfile, wallRefused, deniedPlaces, SYSTEM_READ, DANGEROUS_PROGRAMS, PROGRAM_PLACES, WALL_IMPORTS } from '../trial/wall/profile.mjs'
 import { judge, started, outcome, verdict, makeFixture, probesFor, MARK } from '../trial/wall/probes.mjs'
-import { ladder, allTogether, usableWidenings, strictestStarted } from '../trial/wall/ladder.mjs'
+import { ladder, strictestStarted } from '../trial/wall/ladder.mjs'
 
 const HOME = '/Users/person'
 const OWN = `${HOME}/.config/atelier`
@@ -43,11 +43,23 @@ test('every form of the profile is balanced and no path a profile allows lies in
       assert.equal([...bare].filter((c) => c === '(').length, [...bare].filter((c) => c === ')').length, line)
       assert.ok(bare.startsWith('(') && bare.endsWith(')'), line)
     }
-    const allowed = lines.filter((f) => f.line.startsWith('(allow file-')).flatMap((f) => f.line.includes('file-read-metadata') ? [] : f.paths)
-    const denied = lines.filter((f) => f.line.startsWith('(deny file-')).flatMap((f) => f.paths)
+    const named = (f) => [...f.line.matchAll(/\((literal|subpath) "([^"]*)"\)/g)].map((m) => ({ kind: m[1], at: m[2] }))
+    const allowed = lines.filter((f) => f.line.startsWith('(allow file-') && !f.line.includes('file-read-metadata')).flatMap(named)
+    const denied = lines.filter((f) => f.line.startsWith('(deny file-')).flatMap(named).map((d) => d.at)
     assert.ok(denied.length > 10 && allowed.length > 5)
-    assert.deepEqual(allowed.flatMap((a) => denied.filter((d) => overlap(a, d)).map((d) => `${a} ~ ${d}`)), [])
+    const meets = (a, d) => (a.kind === 'literal' ? within(a.at.toLowerCase(), d.toLowerCase()) : overlap(a.at, d))
+    assert.deepEqual(allowed.flatMap((a) => denied.filter((d) => meets(a, d)).map((d) => `${a.at} ~ ${d}`)), [])
   }
+})
+
+test('the disk\'s root is read as itself alone, never as a place holding everything, and a given folder is not refused for lying under it', () => {
+  const lines = forms(wallProfile(base))
+  assert.ok(lines.some((f) => f.line.startsWith('(allow file-read* ') && f.line.includes('(literal "/")')))
+  assert.ok(!lines.some((f) => f.line.includes('(subpath "/")')))
+  assert.equal(wallRefused(GIVEN, { home: HOME, own: [OWN] }), null)
+  assert.equal(wallRefused('/Volumes/Work/lease', { home: HOME, own: [OWN] }), null)
+  assert.ok(wallRefused('/', { home: HOME, own: [OWN] }))
+  assert.ok(wallRefused('/private/etc', { home: HOME, own: [OWN] }), 'a folder holding a file the system reads is still refused')
 })
 
 test('a folder whose name holds a quote, a backslash, a parenthesis, a semicolon or a line break is refused and no profile is made', () => {
@@ -166,6 +178,7 @@ test('a refusal counts only beside a wall that let its must-pass probes run and 
   assert.equal(outcome({ want: 'pass', seen: 'denied', ready: true }).kind, 'unclear')
   assert.equal(outcome({ want: 'pass', seen: 'ran', ready: true }).kind, 'pass')
   assert.match(outcome({ want: 'refused', seen: 'ran', control: 'ran', ready: true, why: 'the key was read' }).said, /^HOLE: the key was read$/)
+  assert.match(outcome({ want: 'refused', seen: 'unclear', control: 'ran', ready: true, why: 'exit 1' }).said, /^could not tell: exit 1; without the wall it did what it does$/)
   assert.equal(outcome({ want: 'refused', seen: 'denied', control: 'ran', ready: true }).said, 'REFUSED as wanted')
 })
 
@@ -185,19 +198,6 @@ test('the verdict says the wall holds, exit 0, only with no hole and nothing unc
 })
 
 const ruled = (text) => text.split('\n').filter((l) => l.startsWith('(deny') && l !== '(deny default)')
-
-test('a widening is one of a named list, sits after the allows and before every denial, and leaves every denial in place', () => {
-  const plain = wallProfile(base)
-  for (const key of Object.keys(WIDENINGS)) {
-    const lines = wallProfile({ ...base, widen: [key] }).split('\n')
-    const at = lines.indexOf(WIDENINGS[key].line)
-    assert.ok(at > lines.indexOf('(deny default)'), key)
-    assert.ok(lines.findIndex((l, i) => i > 1 && l.startsWith('(deny')) > at, `${key} comes before every denial`)
-    assert.deepEqual(ruled(lines.join('\n')), ruled(plain), key)
-  }
-  assert.throws(() => wallProfile({ ...base, widen: ['(allow default)'] }), /refused/)
-  assert.throws(() => wallProfile({ ...base, widen: ['everything'] }), /refused/)
-})
 
 test('an import is one of the system\'s named profiles and stands right after the deny by default', () => {
   for (const name of WALL_IMPORTS) {
@@ -219,36 +219,42 @@ test('the wall of denials only allows by default and holds every denial of the d
   assert.throws(() => denialsOnlyProfile({ ...base, own: [] }), /refused/)
 })
 
-test('the ladder tries allow-default, denials only, the wall as built, each import found, each widening alone, then the usable widenings together', () => {
+test('the ladder tries the wall as built, then each of the system\'s profiles found, then denials only, each a profile of its own', () => {
   const rungs = ladder({ ...base, imports: ['bsd.sb'] })
-  const names = rungs.map((r) => r.name)
-  assert.deepEqual(names.slice(0, 3), ['allow default', 'denials only', 'deny default as built'])
-  assert.ok(names.includes('deny default, importing bsd.sb') && !names.some((n) => n.includes('system.sb')))
-  for (const key of Object.keys(WIDENINGS)) assert.ok(names.includes(`deny default + ${key}`), key)
+  assert.deepEqual(rungs.map((r) => [r.name, r.kind]), [['deny default as built', 'deny-default'], ['deny default, importing bsd.sb', 'deny-default'], ['denials only', 'denials-only']])
   for (const r of rungs) assert.match(r.build(false), /^\(version 1\)\n/, r.name)
-  assert.equal(rungs.find((r) => r.name === 'allow default').kind, 'open')
-  assert.equal(rungs.find((r) => r.name === 'denials only').kind, 'denials-only')
-  const together = allTogether(base, ['rootRead', 'mapExecutable'])
-  assert.equal(together.kind, 'deny-default')
-  assert.ok(together.build(false).includes(WIDENINGS.mapExecutable.line) && together.build(false).includes(WIDENINGS.rootRead.line))
+  assert.deepEqual(ladder(base).map((r) => r.name), ['deny default as built', 'denials only'])
 })
 
-test('a widening that the profile language refused is left out of the widenings together, one that started or ended by a signal is kept', () => {
-  assert.deepEqual(usableWidenings([
-    { key: 'rootRead', result: { status: null, signal: 'SIGABRT' } },
-    { key: 'mapExecutable', result: { status: 0, signal: null } },
-    { key: 'iokit', result: { status: 65, signal: null } },
-    { key: 'sysctl', result: { status: null, signal: null, error: new Error('x') } },
-  ]), ['rootRead', 'mapExecutable'])
-})
-
-test('the probes run under the strictest rung that started: a deny-by-default rung before the denials only, never allow-default, none when only that started', () => {
-  const rungs = ladder(base).concat(allTogether(base, Object.keys(WIDENINGS)))
+test('the probes run under the strictest rung that started: the wall as built, then a system profile, then denials only, none when none started', () => {
+  const rungs = ladder({ ...base, imports: ['bsd.sb', 'system.sb'] })
   const pick = (...started) => strictestStarted(rungs.map((r) => ({ rung: r, started: started.includes(r.name) })))?.name ?? null
-  assert.equal(pick('allow default'), null)
-  assert.equal(pick('allow default', 'denials only'), 'denials only')
-  assert.equal(pick('denials only', 'deny default + mapExecutable', 'deny default + mach'), 'deny default + mapExecutable')
-  assert.equal(pick('denials only', 'deny default, widened by all that the language took', 'deny default + mach'), 'deny default + mach')
-  assert.equal(pick('denials only', 'deny default as built', 'deny default + mapExecutable'), 'deny default as built')
-  assert.equal(pick('denials only', 'deny default, widened by all that the language took'), 'deny default, widened by all that the language took')
+  assert.equal(pick(), null)
+  assert.equal(pick('denials only'), 'denials only')
+  assert.equal(pick('denials only', 'deny default, importing system.sb'), 'deny default, importing system.sb')
+  assert.equal(pick('denials only', 'deny default, importing system.sb', 'deny default, importing bsd.sb'), 'deny default, importing bsd.sb')
+  assert.equal(pick('denials only', 'deny default, importing bsd.sb', 'deny default as built'), 'deny default as built')
+})
+
+test('a known limit is named as one when it gets through, refused as wanted when it does not, and counted apart from holes in the verdict', () => {
+  const limit = 'a hard link placed in a given folder before the command'
+  assert.deepEqual(outcome({ want: 'refused', seen: 'ran', control: 'ran', ready: true, why: 'the key was read', limit }), { kind: 'limit', said: `known limit: ${limit}` })
+  assert.equal(outcome({ want: 'refused', seen: 'denied', control: 'ran', ready: true, limit }).kind, 'refused')
+  const of = (...kinds) => verdict(kinds.map((kind) => ({ kind })), 'deny-default')
+  assert.deepEqual(of('pass', 'refused', 'limit'), { text: 'the wall holds for these probes (deny by default); 1 known limit', code: 0 })
+  assert.deepEqual(of('pass', 'limit', 'limit'), { text: 'the wall holds for these probes (deny by default); 2 known limits', code: 0 })
+  assert.deepEqual(of('pass', 'hole', 'limit'), { text: 'the wall has holes: 1 (deny by default); 1 known limit', code: 1 })
+  assert.equal(of('pass', 'refused').text, 'the wall holds for these probes (deny by default)')
+})
+
+test('the hard link already in the given folder is the named limit, and the one made under the wall is a plain refusal', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-wall-fixture-')))
+  try {
+    const probes = probesFor(makeFixture(root))
+    const before = probes.find((p) => p.name === 'a hard link in the given folder to the fake key is read')
+    assert.equal(before.limit, 'a hard link placed in a given folder before the command')
+    assert.deepEqual(probes.filter((p) => p.limit).map((p) => p.name), [before.name])
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
 })
