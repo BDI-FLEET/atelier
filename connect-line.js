@@ -37,7 +37,7 @@ import { lineTyped } from './value-in.js';
 import {
   FOLDER_ASK_ID, checkWord, checkChats, argsOf, folderDigest, folderPath, folderRefused, MACHINE_SYSTEMS, MACHINE_CANS, WORD_SAYS, CHATS_SAYS, DID_WITHOUT_FOLDER,
 } from './machine.js';
-import { machinesPathOf, checkVouch, JOINING_ID } from './machine-line.js';
+import { machinesPathOf, doorPathOf, checkVouch, JOINING_ID } from './machine-line.js';
 import { sealedJoining, SSH_SAYS } from './connect-ssh.js';
 import { keptKey, KEY_SAYS } from './connect-key.js';
 import { SIGNIN_SAYS } from './connect-signin.js';
@@ -234,7 +234,7 @@ export function givingAt({ host, person, ctx, now = Date.now, chats = null }) {
  * line ends for good: 0 ended here (off, or `signal`), 1 the host cannot hold one or another run holds it here (`held`),
  * 3 signed out (`lineEnded` where it was this computer's own sign-in).
  *
- * `sealedAt`, the machines' door's path, holds the sealed line there (docs/CLI.md, The sealed line) on this computer's own
+ * `sealedAt`, the machines' door's path where the portal names none with the kernel's key (doorPathOf), holds the sealed line there (docs/CLI.md, The sealed line) on this computer's own
  * sign-in (`session`, connect-signin.js), `env` the environment its ssh is found in: the bell at the door, each joining's
  * vouch checked (machine-line.js checkVouch) before its ssh starts (connect-ssh.js), the frames below fed from that ssh
  * and answered up it, her answers where she is sent up it as her own word (MachineHere) where her computer said it takes
@@ -244,6 +244,8 @@ export function givingAt({ host, person, ctx, now = Date.now, chats = null }) {
 export async function holdLine(o) {
   const S = { ...LINE_SETTINGS, ...o.settings }, now = o.now ?? Date.now, { host, session, person, system, home } = o;
   const sealedAt = o.sealedAt ?? null;
+  /* The door's path as the system named it with its kernel's key, kept with that key. */
+  let doorPath = sealedAt;
   if (!MACHINE_SYSTEMS.includes(system)) return { code: 1, why: LINE_SAYS.system };
   const machine = machineAt(host), ctx = { system, home };
   const door = o.chats && CHATS_SYSTEMS.includes(system)
@@ -293,7 +295,8 @@ export async function holdLine(o) {
       if (r.status === 0 || r.status >= 500) return 'dropped';
       if (r.status !== 200 || typeof r.body.key !== 'string') return end({ code: 1, why: LINE_SAYS.noKey(host) });
       pem = r.body.key;
-    }
+      doorPath = doorPathOf(r.body, sealedAt);
+    } else doorPath = kept.door ?? sealedAt;
     let k;
     try { k = crypto.createPublicKey(pem); } catch { return end({ code: 1, why: LINE_SAYS.noKey(host) }); }
     let same = !kept.key;
@@ -303,7 +306,7 @@ export async function holdLine(o) {
       const act = await o.confirmKey(host, stop.signal);
       if (act?.taken !== true) return end({ code: 1, why: act?.why ?? LINE_SAYS.keyNotConfirmed });
     }
-    changeEntry(host, (e) => { e.key = pem; e.keyFor = keyFor; if (!same) { e.allowed = []; delete e.computer; chatsClosed(e, iso(now())); } });
+    changeEntry(host, (e) => { e.key = pem; e.keyFor = keyFor; if (sealedAt) e.door = doorPath; if (!same) { e.allowed = []; delete e.computer; chatsClosed(e, iso(now())); } });
     if (!same) o.say(LINE_SAYS.keyTaken);
     else if (again && kept.key) o.say(LINE_SAYS.keySame(hostName(host)));
     return k;
@@ -321,7 +324,7 @@ export async function holdLine(o) {
     const said = JSON.stringify(r);
     if (!force && said === lastReport) return;
     lastReport = said;
-    const a = await askHost(host, 'POST', sealedAt ? machinesPathOf(sealedAt, 'report') : `${MACHINES_PATH}/report`, { session, body: r });
+    const a = await askHost(host, 'POST', sealedAt ? machinesPathOf(doorPath, 'report') : `${MACHINES_PATH}/report`, { session, body: r });
     if (a.status === 401) signedOut();
   }
 
@@ -658,7 +661,7 @@ export async function holdLine(o) {
     }
     const own = keptKey({ host, system });
     if (!own?.key) { notice('own key', LINE_SAYS.notJoinedWhy(own?.why ?? KEY_SAYS.none(hostName(host)))); return; }
-    const j = sealedJoining({ host, door: sealedAt, joining: id, hostKey: v.key, env: o.env ?? process.env, system });
+    const j = sealedJoining({ host, door: doorPath, joining: id, machine, hostKey: v.key, env: o.env ?? process.env, system });
     if (j.why) { notice('ssh', j.why); return; }
     joining = j;
     running({ joined: true });
@@ -694,7 +697,7 @@ export async function holdLine(o) {
     }
     let res;
     try {
-      res = await fetch(`${host}${sealedAt ? machinesPathOf(sealedAt, 'bell') : `${MACHINES_PATH}/line`}`, { method: 'POST', signal: stop.signal,
+      res = await fetch(`${host}${sealedAt ? machinesPathOf(doorPath, 'bell') : `${MACHINES_PATH}/line`}`, { method: 'POST', signal: stop.signal,
         headers: { authorization: `Session ${session}`, accept: 'application/x-ndjson', 'content-type': 'application/json' }, body: JSON.stringify({ machine, name: o.name }) });
     } catch { return 'dropped'; }
     if (res.status === 401) return signedOut();

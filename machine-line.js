@@ -25,6 +25,9 @@ export const MACHINES_PATH = /^(?:\/[a-z0-9-]+)+$/;
 /* The door's routes under its path: the bell, the machine's report, the pipe of one joining. */
 export const MACHINES_ROUTES = Object.freeze({ bell: Object.freeze({ method: 'POST', at: 'line' }), report: Object.freeze({ method: 'POST', at: 'report' }), pipe: Object.freeze({ method: 'GET', at: 'pipe' }) });
 export const machinesPathOf = (door, route) => `${door}/${MACHINES_ROUTES[route].at}`;
+/* The door's path a system names in the portal's answer with its kernel's key ({ key, door }); `fallback` where it names
+ * none, as an older core's does. */
+export const doorPathOf = (answer, fallback = MACHINES_DOOR_PATH) => (typeof answer?.door === 'string' && MACHINES_PATH.test(answer.door) ? answer.door : fallback);
 
 /* A joining by the id the door gives it: `jn-` and hex, the contract's idShape('jn'). */
 export const JOINING_ID = /^jn-[0-9a-f]{8}(?:[0-9a-f]{24})?$/;

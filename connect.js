@@ -214,7 +214,7 @@ const line = { host, name: machineName().replace(/\.local$/, ''), system: proces
 async function road() {
   if (lineSigninAt(host) || readState()[host]?.sealed === true) return 'door';
   for (let wait = MACHINE_RETRY_FIRST_MS, told = false; !ac.signal.aborted; wait = Math.min(wait * 2, MACHINE_RETRY_MAX_MS)) {
-    const r = await roadAt(host, MACHINES_DOOR_PATH);
+    const r = await roadAt(host, readState()[host]?.door ?? MACHINES_DOOR_PATH);
     if (r) return r;
     if (!told) { told = true; say(LINE_SAYS.hostAway(hostName(host))); }
     await pause(wait);

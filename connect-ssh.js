@@ -1,7 +1,7 @@
 /* atelier connect · the machine's own ssh for one joining of its sealed line (core contract/machine-line.ts): the
  * system's ssh, found on PATH by its name as its ssh-keygen is (connect-key.js toolOn), started as
  *
- *   ssh -F <config> -T atelier-line
+ *   ssh -F <config> -T atelier-line <the machine's id>
  *
  * with a config file and a known-hosts file of its own, written for that joining alone in a folder of its own under
  * atelier's state folder (line/<host>/), each readable by its user alone and removed when the joining ends:
@@ -15,7 +15,8 @@
  * terminal, no escape character, no shared connection, no command of its own, ssh's signs of life as MACHINE_SSH says,
  * and as its ProxyCommand the relay of this joining's pipe (connect-pipe.js), run by this very node. ssh runs with no
  * environment of hers, so no agent's socket nor askpass reaches it. Paths go in quoted, `%` doubled so ssh expands
- * none, and a path ssh cannot be given whole is refused.
+ * none, and a path ssh cannot be given whole is refused. Its one remote word is the machine's id (MACHINE_ID), which her
+ * computer takes the machine by; it runs nothing of it.
  *
  * Inside the session the frames ride one JSON object a line each way (machine-line.js frameLine).
  */
@@ -29,6 +30,7 @@ import { keyPlace, toolOn } from './connect-key.js';
 import { lineSigninsPath } from './connect-signin.js';
 import { RELAY } from './connect-pipe.js';
 import { LINE_USER, MACHINE_SSH, frameLine } from './machine-line.js';
+import { MACHINE_ID } from './machine.js';
 import { outsideLine } from './terminal-select.js';
 import { MACHINE_SSH_SAID_BYTES, SAID_HOST_CHARS } from './limits.js';
 
@@ -41,6 +43,7 @@ export const SSH_SAYS = Object.freeze({
   noSsh: (system) => (system === 'win32'
     ? 'This computer has no ssh, the system\'s own tool its sealed line runs on, so it was not joined: switch on OpenSSH Client in Settings, under System, Optional features.'
     : 'This computer has no ssh on its PATH, the system\'s own tool its sealed line runs on, so it was not joined: it comes with macOS in /usr/bin, so put /usr/bin back on your PATH.'),
+  notAMachine: 'this computer\'s id is not one atelier makes, so the sealed line was not opened.',
   unsafe: (place) => `atelier's folder ${place} holds a character ssh cannot be given, so the sealed line was not opened.`,
   ended: (said) => `The sealed line to your computer ended${said ? `: ${said.replace(/\.+$/, '')}` : ''}. It is opened again at the next joining.`,
 });
@@ -100,19 +103,20 @@ export function sshConfig({ identity, knownHosts, proxy, nowhere }) {
   ].join('\n');
 }
 
-/* ssh's own arguments: its config, no terminal, the one host. */
-export const sshArgs = (config) => ['-F', config, '-T', LINE_ALIAS];
+/* ssh's own arguments: its config, no terminal, the one host, and the machine's id, the one word her computer reads. */
+export const sshArgs = (config, machine) => ['-F', config, '-T', LINE_ALIAS, machine];
 
 /* The environment ssh runs with: none of hers, only what the system needs to start a program. */
 const sshEnv = (env, system) => (system === 'win32' ? { SystemRoot: env.SystemRoot } : {});
 
 /**
- * The joining `joining` of `host`'s door at `door` opened, sealed by ssh against `hostKey` alone (the vouched key in its
+ * The joining `joining` of `host`'s door at `door` opened for the machine `machine` (its id), sealed by ssh against `hostKey` alone (the vouched key in its
  * one form): `env` the environment ssh is found in, `system` the platform, `node` the node the relay runs on. → { why }
  * when it was not started, else { frames, send(obj), end(), ended }: each frame of her computer as it comes, an answer
  * or her word sent up, the joining ended (ssh stopped, its files removed), and a promise of { code, said } once ssh ended.
  */
-export function sealedJoining({ host, door, joining, hostKey, env, system, node = process.execPath }) {
+export function sealedJoining({ host, door, joining, machine, hostKey, env, system, node = process.execPath }) {
+  if (typeof machine !== 'string' || !MACHINE_ID.test(machine)) return { why: SSH_SAYS.notAMachine };
   const ssh = toolOn(env, system, SSH);
   if (!ssh) return { why: SSH_SAYS.noSsh(system) };
   const identity = keyPlace(host).file, signins = lineSigninsPath(), base = linePlace(host);
@@ -122,7 +126,7 @@ export function sealedJoining({ host, door, joining, hostKey, env, system, node 
   const knownHosts = path.join(dir, 'known_hosts'), config = path.join(dir, 'config');
   fs.writeFileSync(knownHosts, `${LINE_ALIAS} ${hostKey}\n`, { mode: 0o600 });
   fs.writeFileSync(config, sshConfig({ identity, knownHosts, nowhere: NOWHERE[system] ?? NOWHERE.other, proxy: [node, RELAY, signins, host, door, joining] }), { mode: 0o600 });
-  const child = spawn(ssh, sshArgs(config), { env: sshEnv(env, system), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+  const child = spawn(ssh, sshArgs(config, machine), { env: sshEnv(env, system), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
   let said = '';
   child.stderr.on('data', (d) => { if (said.length < MACHINE_SSH_SAID_BYTES) said += d.toString('utf8').slice(0, MACHINE_SSH_SAID_BYTES - said.length); });
   child.stdin.on('error', () => {});
