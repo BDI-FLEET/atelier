@@ -211,12 +211,14 @@ test("a line sign-in the door refuses ends the run with the line's own sentence,
   } finally { await s.door.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
-test("the road is the door's only where a door answers in its own words, today's at the portal where an older host answers that path, and asked again where nothing answered", async () => {
+test("the road is the door's only where a door answers with its own mark, today's at the portal where an older host answers that path, and asked again where nothing answered", async () => {
   const serve = (code, type, body) => new Promise((r) => {
     const server = http.createServer((req, res) => { res.writeHead(code, { 'content-type': type }); res.end(body) })
     server.listen(0, '127.0.0.1', () => r({ url: `http://127.0.0.1:${server.address().port}`, close: () => new Promise((d) => server.close(d)) }))
   })
-  const cases = [[401, 'application/json', JSON.stringify({ refused: 'sign in' }), 'door'], [403, 'application/json', JSON.stringify({ refused: 'this door takes only…' }), 'door'],
+  const cases = [[401, 'application/json', JSON.stringify({ refused: 'sign in', door: true }), 'door'], [403, 'application/json', JSON.stringify({ refused: 'this door takes only…', door: true }), 'door'],
+    [401, 'application/json', JSON.stringify({ refused: 'sign in again' }), 'portal'], [403, 'application/json', JSON.stringify({ refused: 'this sign-in only connects this computer' }), 'portal'],
+    [401, 'application/json', JSON.stringify({ refused: 'sign in', door: 'yes' }), 'portal'], [401, 'application/json', JSON.stringify({ refused: 'sign in', door: true, more: 1 }), 'portal'],
     [401, 'text/plain', 'not signed in', 'portal'], [401, 'text/html', '<html>sign in</html>', 'portal'], [404, 'text/plain', 'Not found', 'portal'],
     [404, 'application/json', JSON.stringify({ refused: 'no such door' }), 'portal'], [503, 'application/json', JSON.stringify({ refused: 'busy' }), null]]
   for (const [code, type, body, road] of cases) {

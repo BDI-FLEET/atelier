@@ -69,10 +69,12 @@ export async function machinesDoor({ door = '/machines', status = null, key = nu
     for await (const c of req) chunks.push(c)
     const raw = Buffer.concat(chunks).toString('utf8')
     const send = (code, obj) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(obj)) }
+    /* A refusal of the door's own, with its mark. */
+    const refuse = (code, why) => send(code, { refused: why, door: true })
     if (req.method === 'POST' && req.url === `${door}/line`) {
       bells.push({ headers: req.headers, body: raw ? JSON.parse(raw) : null })
       if (status) return send(status.code, status.body)
-      if (req.headers.authorization !== `Session ${LINE_SESSION}`) return send(401, { refused: 'sign in again' })
+      if (req.headers.authorization !== `Session ${LINE_SESSION}`) return refuse(401, 'sign in again')
       bell?.end(JSON.stringify({ closed: 'another line of this sign-in opened' }) + '\n')
       res.writeHead(200, { 'content-type': 'application/x-ndjson' })
       res.write(JSON.stringify({ computer: 'apart' }) + '\n')
@@ -85,7 +87,7 @@ export async function machinesDoor({ door = '/machines', status = null, key = nu
       return send(200, names ? { key, door } : { key })
     }
     if (req.method === 'POST' && req.url === `${door}/report`) {
-      if (req.headers.authorization !== `Session ${LINE_SESSION}`) return send(401, { refused: 'sign in again' })
+      if (req.headers.authorization !== `Session ${LINE_SESSION}`) return refuse(401, 'sign in again')
       reports.push(JSON.parse(raw))
       return send(200, { ok: true })
     }
