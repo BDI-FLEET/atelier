@@ -1,5 +1,5 @@
-// A stand-in host for a connected machine, speaking the wire of the portal's services/portal/machines.ts as docs/CLI.md
-// writes it: the kernel's key, the quiet line (JSON lines down: { computer: 'apart' | 'joined' }, { down }, { alive },
+// A stand-in host for a connected machine, an older one with no machines' door, speaking the wire of the portal's
+// services/portal/machines.ts as docs/CLI.md writes it: the kernel's key, the quiet line (JSON lines down: { computer: 'apart' | 'joined' }, { down }, { alive },
 // { closed }), the machine's answers up and its report. The test plays the computer: `join()` joins the line,
 // `send(frame)` writes a frame down it and resolves with the machine's answer, `drop()` ends the line as a host that
 // lost it, `signOut()` closes it as a session revoked and answers 401 from then on, `replace()` closes it as another
@@ -32,6 +32,8 @@ export async function machineHost({ key }) {
     const raw = Buffer.concat(chunks).toString('utf8')
     const body = raw ? JSON.parse(raw) : {}
     const send = (status, obj) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(obj)) }
+    // an older host has no machines' door: what is not its own API reaches its pages, which say "not signed in" in plain words
+    if (!req.url.startsWith('/api/')) { res.writeHead(401, { 'content-type': 'text/plain' }); return res.end('not signed in') }
     if (signedOut || req.headers.authorization !== `Session ${SESSION}`) return send(401, { refused: 'the session is not valid; sign in again' })
     if (req.method === 'GET' && req.url === '/api/machine/key') return send(200, { key })
     if (req.method === 'POST' && req.url === '/api/ops') {

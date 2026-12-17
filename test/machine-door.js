@@ -57,11 +57,13 @@ function framesIn(buf) {
  * `joined(vouch)` says `joined` on the open bell with a joining of its own and resolves with the computer end once the
  * machine dials the pipe: `end.hostKey(line)` shows the host key ssh is to check, `end.send(obj)` writes a frame down
  * as a JSON line, `end.next()` resolves with the next line the machine wrote up, `end.text()` sends a text message.
- * `status` answers the bell with a status of the test's own, `noDoor` answers as an older core's shell does.
+ * `status` answers the bell with a status of the test's own; `key`, the kernel's key the portal answers the line
+ * sign-in with (GET /api/machine/key); `others` lists every other call, by its method, address and sign-in.
  */
-export async function machinesDoor({ door = '/machines', status = null } = {}) {
-  const bells = [], reports = [], pipes = []
+export async function machinesDoor({ door = '/machines', status = null, key = null } = {}) {
+  const bells = [], reports = [], pipes = [], others = []
   let bell = null, waiting = null, onBell = null
+  const sockets = new Set()
   const server = http.createServer(async (req, res) => {
     const chunks = []
     for await (const c of req) chunks.push(c)
@@ -78,14 +80,22 @@ export async function machinesDoor({ door = '/machines', status = null } = {}) {
       onBell?.()
       return
     }
+    if (req.method === 'GET' && req.url === '/api/machine/key' && key) {
+      if (req.headers.authorization !== `Session ${LINE_SESSION}`) return send(401, { refused: 'sign in again' })
+      return send(200, { key })
+    }
     if (req.method === 'POST' && req.url === `${door}/report`) {
       if (req.headers.authorization !== `Session ${LINE_SESSION}`) return send(401, { refused: 'sign in again' })
       reports.push(JSON.parse(raw))
       return send(200, { ok: true })
     }
+    others.push({ method: req.method, url: req.url, authorization: req.headers.authorization ?? null })
     send(404, { refused: 'no such route' })
   })
   server.on('upgrade', (req, socket) => {
+    sockets.add(socket)
+    socket.on('close', () => sockets.delete(socket))
+    socket.on('end', () => socket.end())
     const pipe = { headers: req.headers, messages: [] }
     pipes.push(pipe)
     if (req.url !== `${door}/pipe` || req.headers.authorization !== `Session ${LINE_SESSION}` || !waiting || req.headers['x-atelier-joining'] !== waiting.joining) {
@@ -113,8 +123,10 @@ export async function machinesDoor({ door = '/machines', status = null } = {}) {
         pipe.messages.push({ bytes: f.payload.length, masked: f.masked, op: f.op })
         text += f.payload.toString('utf8')
         for (let nl = text.indexOf('\n'); nl >= 0; nl = text.indexOf('\n')) {
-          const line = JSON.parse(text.slice(0, nl))
+          let line = null
+          try { line = JSON.parse(text.slice(0, nl)) } catch {}
           text = text.slice(nl + 1)
+          if (line === null) continue
           if (readers.length) readers.shift()(line); else ups.push(line)
         }
       }
@@ -126,7 +138,7 @@ export async function machinesDoor({ door = '/machines', status = null } = {}) {
   })
   await new Promise((r) => server.listen(0, '127.0.0.1', r))
   return {
-    url: `http://127.0.0.1:${server.address().port}`, door, bells, reports, pipes,
+    url: `http://127.0.0.1:${server.address().port}`, door, bells, reports, pipes, others,
     open: () => within(new Promise((r) => { if (bell) r(); else onBell = () => { onBell = null; r() } }), 'the bell'),
     joined(vouch, joining = `jn-${crypto.randomBytes(16).toString('hex')}`) {
       const dialled = new Promise((resolve) => { waiting = { joining, resolve } })
@@ -135,7 +147,7 @@ export async function machinesDoor({ door = '/machines', status = null } = {}) {
     },
     apart: () => bell?.write(JSON.stringify({ computer: 'apart' }) + '\n'),
     closeBell: (why) => { const b = bell; bell = null; b?.end(JSON.stringify({ closed: why }) + '\n') },
-    close: () => new Promise((r) => { bell?.destroy(); server.closeAllConnections(); server.close(r) }),
+    close: () => new Promise((r) => { bell?.destroy(); for (const s of sockets) s.destroy(); server.closeAllConnections(); server.close(r) }),
   }
 }
 
