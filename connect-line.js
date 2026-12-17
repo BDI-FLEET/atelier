@@ -250,7 +250,7 @@ export async function holdLine(o) {
     ? chatsDoor({ root: o.chats.root, env: o.chats.env, ctx, agent: () => agent ?? '?', within: () => allowed().map((a) => a.folder), settings: o.chats.settings, now }) : null;
   const runDoor = o.door ?? await openDoor(), ownDoor = !o.door;
   const claimed = await claim(host, 'running', { token: runDoor.token, door: runDoor.door, pid: process.pid, since: iso(now()), connected: false, agent: null,
-    ...(o.background ? { background: true } : {}) }, (e) => {
+    ...(o.background ? { background: true } : {}), ...(sealedAt ? { sealed: true } : {}) }, (e) => {
     if (e.person !== person) { e.person = person; e.allowed = []; e.seen = {}; delete e.computer; chatsClosed(e, iso(now())); }
     e.allowed = (e.allowed ?? []).filter((a) => a.kind === 'always');
   });
@@ -328,8 +328,8 @@ export async function holdLine(o) {
   /* The joining whose ssh runs now on the sealed line, whether her computer said it takes her own word on it, and her
    * chats as that word last said them. */
   let joining = null, here = false, saidChats = null, joinings = 0;
-  const up = async (n, body) => {
-    if (sealedAt) { joining?.send({ n, ...body }); return; }
+  const up = async (n, body, via) => {
+    if (sealedAt) { if (via && via === joining) via.send({ n, ...body }); return; }
     const a = await askHost(host, 'POST', `${MACHINES_PATH}/up`, { session, body: { n, ...body } });
     if (a.status === 401) signedOut();
   };
@@ -582,7 +582,7 @@ export async function holdLine(o) {
     return { answer: r.answer, hidden: r.hidden, project: r.project };
   }
 
-  async function onFrame(f) {
+  async function onFrame(f, via) {
     if (!isObject(f) || !Number.isInteger(f.n)) return;
     let answer;
     try {
@@ -609,7 +609,7 @@ export async function holdLine(o) {
       if (closed) notice(`closed ${which}`, FOLDER_SAYS.privacy(named(which)));
       answer = { refused: 'chats' in f || 'chatAsk' in f ? DOOR_SAYS.failed : closed ? FOLDER_SAYS.privacy(which) : LINE_SAYS.unreadable(which) };
     }
-    await up(f.n, answer);
+    await up(f.n, answer, via);
     if (!('copy' in f) || f.end === true) await report();
   }
 
@@ -628,8 +628,8 @@ export async function holdLine(o) {
     if (j) { j.end(); running({ joined: false }); }
   }
 
-  /* Computers of hers this run said it would not join without her act, so each is said once. */
-  const toldOther = new Set();
+  /* Computers of hers this run said it would not join without her act, so each is said once; her act on each, asked once. */
+  const toldOther = new Set(), actOn = new Map();
   /* A joining the bell said: its vouch checked, her computer pinned or its new key taken, then its ssh started against
    * the key vouched for alone, its frames read from it. */
   async function onJoined({ joining: id, vouch }) {
@@ -642,12 +642,14 @@ export async function holdLine(o) {
     if (v.other) {
       if (toldOther.has(v.computer)) return;
       if (!o.asker?.computer) { toldOther.add(v.computer); o.say(LINE_SAYS.otherComputer(hostName(host))); return; }
-      const act = await o.asker.computer(host, stop.signal);
-      if (mine !== joinings || stop.signal.aborted) return;
-      if (act?.taken !== true) { toldOther.add(v.computer); o.say(act?.why ?? LINE_SAYS.computerNotConfirmed); return; }
-      changeEntry(host, (e) => { e.computer = { id: v.computer, key: v.key }; e.allowed = []; chatsClosed(e, iso(now())); });
-      did('computer-other', null);
-      o.say(LINE_SAYS.computerTaken);
+      if (!actOn.has(v.computer)) actOn.set(v.computer, o.asker.computer(host, stop.signal).then((act) => {
+        if (act?.taken !== true) { toldOther.add(v.computer); if (!stop.signal.aborted) o.say(act?.why ?? LINE_SAYS.computerNotConfirmed); return false; }
+        changeEntry(host, (e) => { e.computer = { id: v.computer, key: v.key }; e.allowed = []; chatsClosed(e, iso(now())); });
+        did('computer-other', null);
+        o.say(LINE_SAYS.computerTaken);
+        return true;
+      }, () => false));
+      if (!(await actOn.get(v.computer)) || mine !== joinings || stop.signal.aborted) return;
     } else if (!pin) changeEntry(host, (e) => { e.computer = { id: v.computer, key: v.key }; });
     else if (pin.key !== v.key) {
       changeEntry(host, (e) => { e.computer = { id: v.computer, key: v.key }; });
@@ -662,8 +664,9 @@ export async function holdLine(o) {
     running({ joined: true });
     void (async () => {
       for await (const f of j.frames) {
+        if (joining !== j) break;
         if (isObject(f.joined)) { here = f.joined.here === true; saidChats = chatsOpen(); }
-        void onFrame(f);
+        void onFrame(f, j);
       }
     })();
     j.ended.then(({ code, said }) => {

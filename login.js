@@ -32,7 +32,7 @@
 import readline from 'node:readline/promises';
 import os from 'node:os';
 import { screen, openBrowser, copyText, colourDepth, programVersion, SCENE_WIDTH } from './login-screen.js';
-import { readCredentials, askHost, sessionFor, keepSession, sentenceOf, hostAnswered, unreachable, localTime } from './session.js';
+import { readCredentials, askHost, sessionFor, keepSession, sentenceOf, hostAnswered, unreachable, localTime, ACTIVATE_PATH } from './session.js';
 import { failer, hostOf, INTERRUPTED } from './ops.js';
 import { LOGIN_ASK_MS, LOGIN_CODE_MS, SPINNER_MS } from './limits.js';
 import { readArgs, helpOf, HOST } from './args.js';
@@ -93,7 +93,7 @@ console.log(`  signed in as ${person.name ?? person.id} · until ${localTime(r.b
  * and the session it gets are never printed. */
 async function activate() {
   const machine = os.hostname().replace(/\.local$/, '') || 'a machine';
-  const made = await askHost(host, 'POST', '/api/activate/new', { body: { machine } });
+  const made = await askHost(host, 'POST', `${ACTIVATE_PATH}/new`, { body: { machine } });
   if (made.status === 0) fail(unreachable(host), 1);
   if (made.status !== 201 || !made.body.code || !made.body.handle) fail(sentenceOf(made, `the host at ${host} made no code (${made.status})`), 1);
   const { code: shown, handle } = made.body;
@@ -122,7 +122,7 @@ async function activate() {
     });
   }
   for (;;) {
-    const r = await askHost(host, 'GET', `/api/activate/${handle}`);
+    const r = await askHost(host, 'GET', `${ACTIVATE_PATH}/${handle}`);
     if (r.status === 200 && r.body.state === 'approved' && r.body.session) {
       keepSession(host, r.body);
       const { person = {} } = r.body;

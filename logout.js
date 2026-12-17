@@ -7,7 +7,7 @@
  * host cannot be reached the session is still forgotten here; on the host
  * it ends at its expiry.
  */
-import { readCredentials, writeCredentials, askHost, sessionFor, unreachable, notSignedIn } from './session.js';
+import { readCredentials, writeCredentials, askHost, sessionFor, unreachable, notSignedIn, LOGOUT_PATH } from './session.js';
 import { failer, hostOf } from './ops.js';
 import { readArgs, HOST } from './args.js';
 
@@ -19,7 +19,7 @@ const host = hostOf(opts.host, fail);
 if (!creds[host]) { console.log(`\n  ${notSignedIn(host, { hint: false })}\n`); process.exit(0); }
 
 const entry = sessionFor(creds, host);
-const gone = entry ? (await askHost(host, 'POST', '/api/logout', { session: entry.session })).status === 0 : false;
+const gone = entry ? (await askHost(host, 'POST', LOGOUT_PATH, { session: entry.session })).status === 0 : false;
 
 delete creds[host];
 writeCredentials(creds);

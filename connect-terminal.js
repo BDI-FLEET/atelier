@@ -46,6 +46,8 @@ export const TERMINAL_SAYS = Object.freeze({
   answers: Object.freeze(["Don't allow", 'Allow once', 'Always allow this folder']),
   sent: (request, answer) => `${request} · ${answer}: sent, and it counts once your computer hands it back here`,
   answeredInDialog: (request, answer) => `${request} · ${answer} in the system's dialog: sent, and it counts once your computer hands it back here`,
+  sealedSent: (request, answer) => `${request} · ${answer}: done on this computer, and said to your computer`,
+  sealedInDialog: (request, answer) => `${request} · ${answer} in the system's dialog: done on this computer, and said to your computer`,
   alsoThere: 'You can also answer on your Profile page.',
   stay: 'Keep this computer connected after this window closes and after a restart?',
   stayMac: 'macOS may then ask whether "node" may access a folder in Documents, Desktop or Downloads, the first time one is read: node is atelier\'s own program, so allow it.',
@@ -180,14 +182,14 @@ export const setupAt = (ui, { cwd, stay = null, system = process.platform, rows 
 };
 
 /* The terminal's own question for a request (terminalAsker). */
-const terminalQuestion = (ui) => ({
+const terminalQuestion = (ui, sealed) => ({
   async folder(ask, signal) {
     const folder = wholeLine(ask.folder, SAID_PATH_CHARS);
     if (!folder) return null;
     const agent = outsideLine(ask.agent, SAID_NAME_CHARS) || '?', why = outsideLine(ask.why, SAID_WHY_CHARS);
     const title = TERMINAL_SAYS.request(agent, folder);
     const pick = await ui.one({ title, outside: true, whole: true, pending: true, quoted: why ? [why] : [],
-      choices: TERMINAL_SAYS.answers, help: TERMINAL_SAYS.alsoThere, said: (i) => TERMINAL_SAYS.sent(title, TERMINAL_SAYS.answers[i]) }, signal);
+      choices: TERMINAL_SAYS.answers, help: TERMINAL_SAYS.alsoThere, said: (i) => (sealed ? TERMINAL_SAYS.sealedSent : TERMINAL_SAYS.sent)(title, TERMINAL_SAYS.answers[i]) }, signal);
     return pick === null ? null : ASKER_ANSWERS[pick];
   },
 });
@@ -196,11 +198,12 @@ const terminalQuestion = (ui) => ({
  * apart as words from outside, then her three answers, Don't allow first; nothing of the folder is read before she
  * answers. With `dialog` (connect-dialog.js dialogAsker) it is asked in the system's dialog at once too, so it is seen
  * when this window is not: the first answer is hers, the other question is withdrawn, and an answer in the dialog is
- * said in the window. Her answer is left as sent, and the line says it taken once her word came back and was obeyed (connect-line.js). The agent's name and
+ * said in the window. Her answer is left as sent, and the line says it taken once her word came back and was obeyed (connect-line.js);
+ * `sealed`, on the sealed line, where it is done here first and said to her computer as her own word. The agent's name and
  * its why are one bounded line each; a folder that cannot be shown whole, or a question that cannot be drawn whole on
  * the screen, is not asked here. → 'no', 'once', 'always', or null when nothing was picked here. */
-export const terminalAsker = (ui, { dialog = null } = {}) => {
-  const here = terminalQuestion(ui);
+export const terminalAsker = (ui, { dialog = null, sealed = false } = {}) => {
+  const here = terminalQuestion(ui, sealed);
   if (!dialog) return here;
   return {
     async folder(ask, signal) {
@@ -217,7 +220,7 @@ export const terminalAsker = (ui, { dialog = null } = {}) => {
             asked[1 - i].abort();
             if (asker === dialog) {
               const folder = wholeLine(ask.folder, SAID_PATH_CHARS);
-              if (folder) ui.note(TERMINAL_SAYS.answeredInDialog(TERMINAL_SAYS.request(outsideLine(ask.agent, SAID_NAME_CHARS) || '?', folder), TERMINAL_SAYS.answers[ASKER_ANSWERS.indexOf(answer)]));
+              if (folder) ui.note((sealed ? TERMINAL_SAYS.sealedInDialog : TERMINAL_SAYS.answeredInDialog)(TERMINAL_SAYS.request(outsideLine(ask.agent, SAID_NAME_CHARS) || '?', folder), TERMINAL_SAYS.answers[ASKER_ANSWERS.indexOf(answer)]));
             }
             resolve(answer);
           }));

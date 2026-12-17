@@ -54,7 +54,7 @@ export function relay(o) {
       done(code);
     };
     const drained = () => {
-      if (ws.bufferedAmount > S.highWaterBytes || drain) return;
+      if (ws.bufferedAmount <= S.highWaterBytes || drain) return;
       o.input.pause();
       drain = setInterval(() => { if (ws.bufferedAmount <= S.highWaterBytes) { clearInterval(drain); drain = null; o.input.resume(); } }, S.drainMs);
     };

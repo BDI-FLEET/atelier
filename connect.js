@@ -20,8 +20,9 @@
  *   atelier connect logout [--host <url>]           this computer's own sign-in signed out and its line closed; atelier
  *                                                   login's is untouched
  *
- * Which road (docs/CLI.md, The sealed line): where this computer holds its own sign-in for the host (connect-signin.js),
- * the machines' door, sealed by SSH, and never anything else; where it holds none, the host's door is asked once with no
+ * Which road (docs/CLI.md, Which road): where this computer holds its own sign-in for the host (connect-signin.js), or
+ * held one there since its last atelier connect logout, the machines' door, sealed by SSH, and never anything else; where
+ * it holds none and never did, the host's door is asked once with no
  * sign-in (connect-line.js roadAt): a door answers, and its own sign-in is asked at a terminal (approved on the Activate
  * page, the code and this computer's key's fingerprint shown); something else answers, as an older host does, and the
  * line is held at the portal on atelier login's sign-in, as before; nothing answers, and it is asked again.
@@ -191,7 +192,9 @@ if (sub === 'status') {
 if (sub === 'logout') {
   const r = lineSigninAt(host) ? await runningHere() : null;
   if (r && !(await ended(r))) fail('the running atelier connect did not end: stop it with Ctrl-C in its terminal', 1);
-  console.log(`\n  ${(await lineSignOut({ host })).said}\n`);
+  const out = await lineSignOut({ host });
+  changeEntry(host, (e) => { delete e.sealed; });
+  console.log(`\n  ${out.said}\n`);
   process.exit(0);
 }
 
@@ -209,7 +212,7 @@ const line = { host, name: machineName().replace(/\.local$/, ''), system: proces
  * door answers (roadAt), asked again after each wait while nothing answers, said once. → 'door', 'portal', or null once
  * this run was ended. */
 async function road() {
-  if (lineSigninAt(host)) return 'door';
+  if (lineSigninAt(host) || readState()[host]?.sealed === true) return 'door';
   for (let wait = MACHINE_RETRY_FIRST_MS, told = false; !ac.signal.aborted; wait = Math.min(wait * 2, MACHINE_RETRY_MAX_MS)) {
     const r = await roadAt(host, MACHINES_DOOR_PATH);
     if (r) return r;
@@ -243,24 +246,32 @@ if (sub === 'background') {
   await background().catch(fault);
 }
 
-/* This computer's own sign-in for the door: the one kept, else asked now at a terminal with its own key, made the first
- * time, its code and fingerprint said and the Activate page opened in the browser. */
+/* This computer's own sign-in for the door: the one kept, else asked now with its own key, made the first time, its code
+ * and fingerprint said and the Activate page opened in the browser, for her to approve there; from then on this host is
+ * taken at its door alone, until atelier connect logout. */
 async function lineEntry() {
   const kept = lineSigninAt(host);
   if (kept) return kept;
-  if (!atTerminal(process.stdin, process.stdout)) fail(SIGNIN_SAYS.atTerminal(hostName(host)), 3);
   const own = await machineKey({ host, env: process.env, system: process.platform });
   if (own.why) fail(own.why, 1);
   const r = await askLineSignin({ host, name: line.name, key: own.key, signal: ac.signal, open: (link) => openBrowser(link),
     say: (text) => console.log(`\n  ${text.split('\n').join('\n  ')}\n`) });
   if (r.why) fail(r.why, 1);
+  changeEntry(host, (e) => { e.sealed = true; });
   console.log(`  ${SIGNIN_SAYS.approved(r.entry.person?.name)}\n`);
   return r.entry;
 }
 
 const way = await road();
 if (!way) process.exit(0);
-const entry = way === 'door' ? await lineEntry() : sessionAt(host, fail), person = entry.person?.id, held = await runningHere();
+const entry = way === 'door' ? await lineEntry() : sessionAt(host, fail), person = entry.person?.id;
+let held = await runningHere();
+/* A background still holding the older road while this host has a door is ended here, and started again below, so it
+ * takes the sealed line on this computer's own sign-in. */
+if (way === 'door' && held?.background && !held.sealed && isOwn(readState()[host], person)) {
+  if (!(await ended(held))) fail(LINE_SAYS.stayNotEnded, 1);
+  held = null;
+}
 if (held && !(held.background && sub === null)) fail(LINE_SAYS.runsAlready(host), 1);
 
 /* Staying connected as the setup asks it and the window's run reads it, where this computer can: whether it is on,
@@ -305,7 +316,7 @@ const result = forgetEnded(await windowRun({ host, held, stay, heldSetup, say, s
   ...line, ...signedAs(way, entry), handsOver,
   confirmKey: sub === 'again' ? keyConfirmedAt(process.stdin, process.stdout) : undefined,
   ...(ui ? { ...(setup ? { give: setupAt(ui, { cwd: process.cwd(), stay, system: process.platform }) } : {}),
-    asker: { ...terminalAsker(ui, { dialog: dialogAsker({ system: process.platform, env: process.env }) }), computer: computerTypedAt(ui) } } : {}),
+    asker: { ...terminalAsker(ui, { dialog: dialogAsker({ system: process.platform, env: process.env }), sealed: way === 'door' }), computer: computerTypedAt(ui) } } : {}),
 }) }));
 if (result.why) fail(result.why, result.code);
 if (result.said) say(result.said);
