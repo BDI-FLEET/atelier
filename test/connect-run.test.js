@@ -315,6 +315,28 @@ test('a press whose order could not be kept as seen is refused and runs nothing,
   } finally { fs.chmodSync(kept, 0o700); await cleanup(s, w) }
 })
 
+test('a joining\'s end stops the command running by its group and drops the ask held, and a result that comes after it is said here and kept in the log, never sent on another joining', async () => {
+  const w = world(), s = await sealed(w, { before: switchedOn, script: () => {} })
+  try {
+    await joined(s)
+    await runAsk(s, 2)
+    s.end.send({ n: 3, runWord: press(s) })
+    await waitFor('the command started', () => s.fake.calls.length === 1)
+    s.door.apart()
+    await waitFor('its group ended', () => s.fake.groups.some(([pid, sig]) => pid === s.fake.calls[0].child.pid && sig === 'SIGTERM'))
+    s.fake.calls[0].child.end(null, 'SIGTERM')
+    await waitFor('said here', () => s.said.includes(COMMAND_SAYS.resultUnsent('ls')))
+    assert.ok(logLines().some((l) => l.did === 'run-stopped' && l.command === 'ls'), 'kept in the log')
+  } finally { await cleanup(s, w) }
+  const w2 = world(), s2 = await sealed(w2, { before: switchedOn })
+  try {
+    await joined(s2)
+    await runAsk(s2, 2)
+    s2.door.apart()
+    await waitFor('the ask dropped', () => s2.door.reports.at(-1) && !s2.door.reports.at(-1).runAsk && s2.door.reports.some((r) => r.runAsk))
+  } finally { await cleanup(s2, w2) }
+})
+
 test('Don\'t run is obeyed as it comes and its line kept, and a stop ends the command running by its process group', async () => {
   const w = world(), s = await sealed(w, { before: switchedOn, script: () => {} })
   try {

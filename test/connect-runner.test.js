@@ -2,7 +2,7 @@
 // a command and the end of its group are stand-ins: what would run (its arguments, environment, folder and profile) is
 // read from what the stand-in was handed, and nothing is run, neither sandbox-exec nor any command. Every folder is a
 // fixture under the system's temporary folder.
-import { test } from 'node:test'
+import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -13,9 +13,14 @@ import { SECRET_HIDDEN } from '../machine.js'
 import { NAMED_ANTHROPIC_SAMPLE, ANTHROPIC_SAMPLE } from './secret-samples.js'
 import { fakeSpawn } from './fake-spawn.js'
 
+/* Every fixture folder made here, each removed by its exact name once the tests ended. */
+const made = []
+after(() => { for (const top of made) fs.rmSync(top, { recursive: true, force: true }) })
+
 /* A fixture home with a given folder holding a file, and atelier's own folder. */
 function fixture() {
   const top = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-runner-')))
+  made.push(top)
   const home = path.join(top, 'home'), given = path.join(home, 'Documents', 'lease'), own = path.join(home, '.config', 'atelier')
   for (const d of [given, own]) fs.mkdirSync(d, { recursive: true })
   fs.writeFileSync(path.join(given, 'lease.txt'), 'the lease')

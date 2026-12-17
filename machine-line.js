@@ -72,8 +72,9 @@ export const HOST_CHANGES = Object.freeze(['same', 'other']);
 export const LINE_USER = 'machine';
 /* The machine's ssh: a sign of life every `aliveS`, the session ended after `aliveCount` unanswered, `connectS` the longest its connection waits. */
 export const MACHINE_SSH = Object.freeze({ aliveS: MACHINE_SSH_ALIVE_S, aliveCount: MACHINE_SSH_ALIVE_COUNT, connectS: MACHINE_SSH_CONNECT_S });
-/* The frames taken on a sealed joining alone, by their key: her own word on the machine. */
-export const SEALED_ONLY = Object.freeze(['here']);
+/* The frames taken on a sealed joining alone, by their key: her own word on the machine, and every frame that runs
+ * anything here: the agent's run ask, her press, level and off on a run, and a run's stop. */
+export const SEALED_ONLY = Object.freeze(['here', 'run', 'runWord', 'runStop']);
 /* Whether an answer's body is the door's own refusal, its mark beside its sentence and nothing else ({ refused, door: true }):
  * the portal's own refusals never carry it. */
 export const isDoorRefusal = (body) => isObject(body) && Object.keys(body).length === 2 && typeof body.refused === 'string' && body.door === true;

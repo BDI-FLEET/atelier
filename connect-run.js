@@ -63,6 +63,7 @@ export const COMMAND_SAYS = Object.freeze({
   unanswered: (command) => `No answer came, so ${command} did not run.`,
   off: 'Commands on this computer are off: nothing runs, and a request waiting was dropped. You switch them on again at a terminal here, as atelier connect starts.',
   lowered: (level) => `Your Profile page lowered how much runs without asking on this computer: ${level === 'ask' ? 'Ask every time' : 'Only kinds you allowed'}.`,
+  resultUnsent: (command) => `What ${command} printed was not sent: the connection it was asked on ended. How it ended is in this computer's log, under atelier connect status.`,
   notKept: 'this computer could not keep that it obeyed this press, so the command did not run: press again once it can',
   closed: (n) => `${n} ${n === 1 ? 'file has' : 'files have'} another name elsewhere on this computer, so this command cannot open ${n === 1 ? 'it' : 'them'}.`,
 });
@@ -77,7 +78,8 @@ const rank = (level) => RUN_LEVELS.indexOf(level);
  * { holds }, here() (her computer takes this machine's own word on the joining now), allowed() (the folders given now,
  * each in its one form), own (atelier's own folders, whole paths), spawn?, killGroup?, settings?, now, agent(), busy()
  * (a question to her chats running), notice(text), report(), queue(id) and unqueue(id) (the terminal's asks), sendHere(run)
- * (her answer here up the line as the machine's own word) }. → { can, on, hello, reportOf, busy, bounds, onRun, onWord,
+ * (her answer here up the line as the machine's own word), joining() (the joining now, so a result made after it ended
+ * is said here and kept in the log alone) }. → { can, on, hello, reportOf, busy, bounds, onRun, onWord,
  * onStop, onOver, askOf, answeredHere, watch, end }.
  */
 export function commandsDoor(o) {
@@ -130,6 +132,7 @@ export function commandsDoor(o) {
   /* A command run now, its folders looked at again just before it starts, under the wall where it holds: → RunRan, or a
    * refusal where it could not start; its line of the log either way. */
   async function go({ id, command, folder }, by) {
+    const askedOn = o.joining?.() ?? null;
     if (!state().on) { act = null; record({ did: 'run-refused', folder, command, why: RUN_SAYS.off }); return { refused: RUN_SAYS.off }; }
     const p = prepared(folder);
     if (p.refused) { act = null; record({ did: 'run-refused', folder, command, why: p.refused }); return { refused: p.refused }; }
@@ -141,6 +144,7 @@ export function commandsDoor(o) {
     if (r.failed) { record({ did: 'run-refused', folder, command, why: COMMAND_SAYS.failed }); void o.report(); return { refused: COMMAND_SAYS.failed }; }
     record({ did: r.ended === 'stopped' ? 'run-stopped' : 'ran', folder, command, by, exit: r.exit, ended: r.ended, ms: r.ms });
     o.notice(COMMAND_SAYS.ran(agent(), command, by));
+    if ((o.joining?.() ?? null) !== askedOn) o.notice(COMMAND_SAYS.resultUnsent(outsideLine(command, S.commandChars)));
     void o.report();
     return { ran: { ...r, by } };
   }
@@ -307,6 +311,8 @@ export function commandsDoor(o) {
         notes: [...(ask.closed ? [COMMAND_SAYS.closed(ask.closed)] : []), ...ask.left.map((l) => COMMAND_SAYS.leftOut(l.folder, l.why))] } : null;
     },
     answeredHere,
+    /* The joining the act was asked on ended: the command running ended by its group, an ask held dropped. */
+    apart: () => closeAct(),
     /* Her commands read again from the file another terminal may have written: off there closes the act here. */
     watch() { if (act && !state().on) closeAct(); },
     end() {

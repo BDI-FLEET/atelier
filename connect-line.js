@@ -267,7 +267,7 @@ export async function holdLine(o) {
     here: () => here && !!joining, allowed: () => allowed().map((a) => a.folder), own: ownPlaces(credentialsDir()), spawn: o.run.spawn, killGroup: o.run.killGroup,
     settings: o.run.settings, now, agent: () => agent ?? '?', busy: () => chatAsking, key: () => key, notice: (text) => notice(null, text), report: () => report(),
     queue: (id) => { if (o.asker) { queued.push(id); void askNext(); } else { const v = runs.askOf(id); if (v) notice(null, COMMAND_SAYS.asked(v.agent, v.command)); } },
-    unqueue: (id) => unasked(id), sendHere: (run) => { if (here && joining) joining.send({ here: { run } }); } }) : null;
+    unqueue: (id) => unasked(id), sendHere: (run) => { if (here && joining) joining.send({ here: { run } }); }, joining: () => joining }) : null;
   const claimed = await claim(host, 'running', { token: runDoor.token, door: runDoor.door, pid: process.pid, since: iso(now()), connected: false, agent: null,
     ...(o.background ? { background: true } : {}), ...(sealedAt ? { sealed: true } : {}) }, (e) => {
     if (e.person !== person) { e.person = person; e.allowed = []; e.seen = {}; delete e.computer; delete e.run; chatsClosed(e, iso(now())); }
@@ -684,12 +684,12 @@ export async function holdLine(o) {
     if (standing === 'apart' && !saidConnected && !saidWaiting) { saidWaiting = true; o.say(LINE_SAYS.waiting); }
   }
 
-  /* The joining of the sealed line ended: its ssh stopped and its files removed. */
+  /* The joining of the sealed line ended: its ssh stopped and its files removed, and what it asked of commands closed. */
   function endJoining() {
     const j = joining;
     joining = null;
     here = false;
-    if (j) { j.end(); running({ joined: false }); }
+    if (j) { j.end(); running({ joined: false }); runs?.apart(); }
   }
 
   /* Computers of hers this run said it would not join without her act, so each is said once; her act on each, asked once. */
@@ -738,6 +738,7 @@ export async function holdLine(o) {
       joining = null;
       here = false;
       running({ joined: false });
+      runs?.apart();
       if (code !== 0 && !stop.signal.aborted) notice('ssh ended', SSH_SAYS.ended(said));
     });
   }
