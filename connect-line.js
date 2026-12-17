@@ -37,7 +37,7 @@ import { lineTyped } from './value-in.js';
 import {
   FOLDER_ASK_ID, checkWord, checkChats, argsOf, folderDigest, folderPath, folderRefused, MACHINE_SYSTEMS, MACHINE_CANS, WORD_SAYS, CHATS_SAYS, DID_WITHOUT_FOLDER,
 } from './machine.js';
-import { machinesPathOf, doorPathOf, checkVouch, JOINING_ID } from './machine-line.js';
+import { machinesPathOf, doorPathOf, checkVouch, isDoorRefusal, JOINING_ID } from './machine-line.js';
 import { sealedJoining, SSH_SAYS } from './connect-ssh.js';
 import { keptKey, KEY_SAYS } from './connect-key.js';
 import { SIGNIN_SAYS } from './connect-signin.js';
@@ -173,9 +173,9 @@ export const keyConfirmedAt = hostTypedAt({ question: LINE_SAYS.keyQuestion, not
 
 /**
  * Which road `host` takes a connected machine on, asked once of its machines' door at `door` (machine-line.js
- * MACHINES_DOOR_PATH) with no sign-in, so no sign-in of hers goes where no door may be: 'door' where a door answers,
- * refusing in its own JSON words ({ refused }) as every part of the core does; 'portal' where something else answers at
- * that path, as an older core's own pages do (in plain words, or 404): the older road; null where nothing answered or
+ * MACHINES_DOOR_PATH) with no sign-in, so no sign-in of hers goes where no door may be: 'door' where a door answers with
+ * its own mark (isDoorRefusal); 'portal' where anything else answers at that path, an older core's own pages, a portal's
+ * own refusal, or 404: the older road; null where nothing answered or
  * the answer was the host's own failure (5xx), which says nothing of a door: asked again later, never guessed.
  */
 export async function roadAt(host, door) {
@@ -186,7 +186,7 @@ export async function roadAt(host, door) {
   let said = null;
   try { said = await res.json(); } catch {}
   if (res.status >= 500) return null;
-  return res.status >= 400 && res.status !== 404 && typeof said?.refused === 'string' ? 'door' : 'portal';
+  return isDoorRefusal(said) ? 'door' : 'portal';
 }
 
 /* Her answers where she is, as the presses they are: Don't allow closes the request, the two others allow it so. */

@@ -74,6 +74,10 @@ export const LINE_USER = 'machine';
 export const MACHINE_SSH = Object.freeze({ aliveS: MACHINE_SSH_ALIVE_S, aliveCount: MACHINE_SSH_ALIVE_COUNT, connectS: MACHINE_SSH_CONNECT_S });
 /* The frames taken on a sealed joining alone, by their key: her own word on the machine. */
 export const SEALED_ONLY = Object.freeze(['here']);
+/* Whether an answer's body is the door's own refusal, its mark beside its sentence and nothing else ({ refused, door: true }):
+ * the portal's own refusals never carry it. */
+export const isDoorRefusal = (body) => isObject(body) && Object.keys(body).length === 2 && typeof body.refused === 'string' && body.door === true;
+
 /* The door's word in a bell's `closed` where another bell of the same sign-in opened. */
 export const MACHINES_DOOR_SAYS = Object.freeze({ replaced: 'another line of this sign-in opened' });
 
