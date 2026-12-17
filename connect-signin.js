@@ -31,7 +31,6 @@ export const SIGNIN_SAYS = Object.freeze({
     `The code: ${code}`,
     `This computer's key: ${fingerprint}. The page shows the same: approve only if both match.`,
   ].join('\n'),
-  waiting: 'Waiting for your approval in the browser…',
   approved: (name) => `This computer is signed in for its connection${name ? `, as ${name}` : ''}.`,
   notALine: (name) => `${name} answered with a sign-in that acts as you, not one for this computer's connection alone: it was signed out at once and nothing was kept. The host may run an older version.`,
   spent: 'this code was used already: type atelier connect again',
