@@ -99,9 +99,9 @@ function closeBase(base, system) {
   if (st.isDirectory() && !st.isSymbolicLink() && st.uid === process.getuid()) fs.chmodSync(base, 0o700);
 }
 
-/* The first ssh-keygen on `env`'s PATH that is a file this user may run, or null. */
-function keygenOn(env, system) {
-  const name = KEYGEN[system] ?? KEYGEN.other;
+/* The first of the system's own tools named by `names` ({ win32, other }) on `env`'s PATH that is a file this user may run, or null. */
+export function toolOn(env, system, names) {
+  const name = names[system] ?? names.other;
   for (const dir of String(env.PATH ?? env.Path ?? '').split(path.delimiter).filter((d) => path.isAbsolute(d))) {
     const file = path.join(dir, name);
     try { if (fs.statSync(file).isFile()) { fs.accessSync(file, fs.constants.X_OK); return file; } } catch {}
@@ -118,7 +118,7 @@ const keygenRan = (keygen, file, env, ms) => new Promise((done) => {
 /* A pair made for `host` in a folder of its own beside where it is kept, and checked: → { made } (that folder's place) or
  * { why }, with nothing left of it then. */
 async function madeAside({ host, env, system, ms }) {
-  const keygen = keygenOn(env, system);
+  const keygen = toolOn(env, system, KEYGEN);
   if (!keygen) return { why: KEY_SAYS.noKeygen(system) };
   const { base } = keyPlace(host);
   fs.mkdirSync(base, { recursive: true, mode: 0o700 });

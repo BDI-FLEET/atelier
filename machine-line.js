@@ -38,7 +38,8 @@ export const isLineHeld = (held) => typeof held === 'string' && held.startsWith(
 /* The one kind of key on the line, the machine's and her computer's host key alike. */
 export const LINE_KEY_TYPE = KEY_TYPE;
 const ED25519_BYTES = 32;
-const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
+/* Base64's letters, its padding read by encoding the bytes again (lineKeyOf). */
+const BASE64 = /^[A-Za-z0-9+/]+=*$/;
 /* A public key's line in its one form, `ssh-ed25519 <base64>` with no comment, or null: the contract's lineKeyOf. */
 export function lineKeyOf(text) {
   if (typeof text !== 'string') return null;

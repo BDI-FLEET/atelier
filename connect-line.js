@@ -32,8 +32,12 @@ import fs from 'node:fs';
 import { askHost, hostAnswered, MACHINES_PATH } from './session.js';
 import { lineTyped } from './value-in.js';
 import {
-  FOLDER_ASK_ID, checkWord, checkChats, argsOf, folderDigest, folderPath, MACHINE_SYSTEMS, MACHINE_CANS, WORD_SAYS, CHATS_SAYS, DID_WITHOUT_FOLDER,
+  FOLDER_ASK_ID, checkWord, checkChats, argsOf, folderDigest, folderPath, folderRefused, MACHINE_SYSTEMS, MACHINE_CANS, WORD_SAYS, CHATS_SAYS, DID_WITHOUT_FOLDER,
 } from './machine.js';
+import { machinesPathOf, checkVouch, JOINING_ID } from './machine-line.js';
+import { sealedJoining, SSH_SAYS } from './connect-ssh.js';
+import { keptKey, KEY_SAYS } from './connect-key.js';
+import { SIGNIN_SAYS } from './connect-signin.js';
 import { askedFolder, givenFolder, reach, look, copyList, pieceOf, privacyRefused, FOLDER_SAYS } from './connect-folders.js';
 import { chatsDoor, CHATS_SYSTEMS, DOOR_SAYS } from './connect-chats.js';
 import { changeEntry, changeAs, OTHER_PERSON, openDoor, claim, machineAt, allowedNow, allowIn, allowedOut, chatsAt, chatsOpened, chatsClosed, logLine, lately, readState, statePath } from './connect-state.js';
@@ -113,6 +117,22 @@ export const LINE_SAYS = Object.freeze({
   keyTaken: 'This computer is connected again with the system\'s new key. Nothing is allowed yet.',
   noKey: (host) => `the host at ${host} gave no key to check her answers with`,
   noRoute: (host) => `the host at ${host} does not take a connected machine: it runs an older version`,
+  hostAway: (name) => `The host at ${name} does not answer now: this computer asks it again by itself.`,
+  heldByOther: 'this computer\'s line is held as another person',
+  noDoorNow: (name) => `The machines' door at ${name} does not answer now, so this computer is not connected: the line is opened again by itself.`,
+  notJoinedWhy: (why) => `Your computer was not joined to this one and nothing was read here: ${why}.`,
+  otherComputer: (name) => `Your computer at ${name} is not the one this computer was first joined to, so it was not joined and nothing was read here: to join it, type atelier connect in a terminal on this computer, which asks you.`,
+  computerQuestion: (name) => [
+    `Your computer at ${name} is not the one this computer was first joined to.`,
+    'Joining it means every folder allowed on this computer is allowed no more, once or always.',
+    'Join it only if you know why, for example you were told your computer was moved.',
+    `To join it, type ${name} and press Enter: `,
+  ].map((line) => `  ${line}`).join('\n'),
+  computerNotConfirmed: 'Not confirmed: your other computer was not joined, and nothing changed on this computer.',
+  computerOtherWord: (name) => `That is not ${name}: your other computer was not joined, and nothing changed on this computer.`,
+  computerTaken: 'This computer is joined to your other computer now. Nothing is allowed yet.',
+  computerKeyChanged: 'Your computer\'s key changed and the system vouched for the new one, as when your computer is rebuilt: this computer took it.',
+  noHere: 'your computer does not take an answer given on this computer yet',
   noAnswerWhy: 'an ask says why in one line',
   signedOut: (host) => `your sign-in at ${host} ended: atelier login --host ${host}, then atelier connect`,
   disconnected: 'Disconnected: nothing of this machine can be read now.',
@@ -132,15 +152,39 @@ const named = (path) => outsideLine(path, SAID_PATH_CHARS);
 /* Her act at a terminal, as its sentences `says` ({ question(name), notConfirmed, otherWord(name) }) say it: what is about
  * to happen said on `screen`, then the host's name typed on `input`, in any letters. → { taken: true }, or { why } when
  * nothing is taken. */
-export const hostTypedAt = (says) => (input, screen) => async (host, signal) => {
+const typedHost = (says, ask) => async (host, signal) => {
   const name = hostName(host);
-  const typed = await lineTyped(says.question(name), input, screen, signal);
+  const typed = await ask(says.question(name), signal);
   if (!typed) return { why: says.notConfirmed };
   return typed.toLowerCase() === name.toLowerCase() ? { taken: true } : { why: says.otherWord(name) };
 };
+export const hostTypedAt = (says) => (input, screen) => typedHost(says, (question, signal) => lineTyped(question, input, screen, signal));
+
+/* Her act at a terminal that joins another computer of hers than the one this computer joined first, asked through the
+ * run's own terminal (terminal-select.js terminalUi `line`), as an asker's `computer`. */
+export const computerTypedAt = (ui) => typedHost({ question: LINE_SAYS.computerQuestion, notConfirmed: LINE_SAYS.computerNotConfirmed, otherWord: LINE_SAYS.computerOtherWord },
+  (question, signal) => ui.line({ title: question.split('\n').map((line) => line.trim()).join(' ') }, signal));
 
 /* Her act at a terminal that takes a system's key other than the one kept (hostTypedAt). */
 export const keyConfirmedAt = hostTypedAt({ question: LINE_SAYS.keyQuestion, notConfirmed: LINE_SAYS.keyNotConfirmed, otherWord: LINE_SAYS.keyOtherWord });
+
+/**
+ * Which road `host` takes a connected machine on, asked once of its machines' door at `door` (machine-line.js
+ * MACHINES_DOOR_PATH) with no sign-in, so no sign-in of hers goes where no door may be: 'door' where a door answers,
+ * refusing in its own JSON words ({ refused }) as every part of the core does; 'portal' where something else answers at
+ * that path, as an older core's own pages do (in plain words, or 404): the older road; null where nothing answered or
+ * the answer was the host's own failure (5xx), which says nothing of a door: asked again later, never guessed.
+ */
+export async function roadAt(host, door) {
+  let res;
+  try {
+    res = await fetch(`${host}${machinesPathOf(door, 'bell')}`, { method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/json' }, body: '{}' });
+  } catch { return null; }
+  let said = null;
+  try { said = await res.json(); } catch {}
+  if (res.status >= 500) return null;
+  return res.status >= 400 && res.status !== 404 && typeof said?.refused === 'string' ? 'door' : 'portal';
+}
 
 /* Her answers where she is, as the presses they are: Don't allow closes the request, the two others allow it so. */
 const PRESS_OF = Object.freeze({ no: 'decline', once: 'once', always: 'always' });
@@ -183,11 +227,20 @@ export function givingAt({ host, person, ctx, now = Date.now, chats = null }) {
  * null leaves her page the place. `background` marks the run as one the system started. `door` is this run's door
  * (connect-state.js openDoor), opened here when not given. The line is claimed first, in one step (claim): when another
  * run holds it, nothing else is done; as it ends, what it opened is closed only while no other run holds the line, so a
- * run that lost it never touches the state of the one that took it. Answers { code, why?, held? } once the line ends for
- * good: 0 ended here (off, or `signal`), 1 the host cannot hold one or another run holds it here (`held`), 3 signed out.
+ * run that lost it never touches the state of the one that took it. Answers { code, why?, held?, lineEnded? } once the
+ * line ends for good: 0 ended here (off, or `signal`), 1 the host cannot hold one or another run holds it here (`held`),
+ * 3 signed out (`lineEnded` where it was this computer's own sign-in).
+ *
+ * `sealedAt`, the machines' door's path, holds the sealed line there (docs/CLI.md, The sealed line) on this computer's own
+ * sign-in (`session`, connect-signin.js), `env` the environment its ssh is found in: the bell at the door, each joining's
+ * vouch checked (machine-line.js checkVouch) before its ssh starts (connect-ssh.js), the frames below fed from that ssh
+ * and answered up it, her answers where she is sent up it as her own word (MachineHere) where her computer said it takes
+ * it, the report to the door. With no `sealedAt`, the older road at the portal, on login's sign-in, as before. `asker.computer`
+ * (computerTypedAt), at a terminal alone, is her act on another computer of hers than the one this computer joined first.
  */
 export async function holdLine(o) {
   const S = { ...LINE_SETTINGS, ...o.settings }, now = o.now ?? Date.now, { host, session, person, system, home } = o;
+  const sealedAt = o.sealedAt ?? null;
   if (!MACHINE_SYSTEMS.includes(system)) return { code: 1, why: LINE_SAYS.system };
   const machine = machineAt(host), ctx = { system, home };
   const door = o.chats && CHATS_SYSTEMS.includes(system)
@@ -195,7 +248,7 @@ export async function holdLine(o) {
   const runDoor = o.door ?? await openDoor(), ownDoor = !o.door;
   const claimed = await claim(host, 'running', { token: runDoor.token, door: runDoor.door, pid: process.pid, since: iso(now()), connected: false, agent: null,
     ...(o.background ? { background: true } : {}) }, (e) => {
-    if (e.person !== person) { e.person = person; e.allowed = []; e.seen = {}; chatsClosed(e, iso(now())); }
+    if (e.person !== person) { e.person = person; e.allowed = []; e.seen = {}; delete e.computer; chatsClosed(e, iso(now())); }
     e.allowed = (e.allowed ?? []).filter((a) => a.kind === 'always');
   });
   if (!claimed) { if (ownDoor) runDoor.close(); return { code: 1, why: LINE_SAYS.runsAlready(host), held: true }; }
@@ -203,6 +256,7 @@ export async function holdLine(o) {
   o.signal?.addEventListener('abort', () => stop.abort(), { once: true });
   let ended = null, watched = null, wait = S.retryFirstMs;
   const end = (result) => { ended ??= result; stop.abort(); };
+  const signedOut = () => end(sealedAt ? { code: 3, why: SIGNIN_SAYS.ended(hostName(host)), lineEnded: true } : { code: 3, why: LINE_SAYS.signedOut(host) });
 
   let key = null, agent = null, sizes = { pageEntries: S.pageEntries, folderEntries: S.folderEntries }, chatSizes = { ...S.chats }, saidConnected = false;
   const asks = new Map(), askTimes = [], copies = new Map(), noticed = new Map(), timers = new Set();
@@ -231,7 +285,7 @@ export async function holdLine(o) {
     let pem = !again && kept.key && kept.keyFor === keyFor ? kept.key : null;
     if (!pem) {
       const r = await askHost(host, 'GET', `${MACHINES_PATH}/key`, { session });
-      if (r.status === 401) return end({ code: 3, why: LINE_SAYS.signedOut(host) });
+      if (r.status === 401) return signedOut();
       if (r.status === 404) return end({ code: 1, why: LINE_SAYS.noRoute(host) });
       if (r.status === 0 || r.status >= 500) return 'dropped';
       if (r.status !== 200 || typeof r.body.key !== 'string') return end({ code: 1, why: LINE_SAYS.noKey(host) });
@@ -246,7 +300,7 @@ export async function holdLine(o) {
       const act = await o.confirmKey(host, stop.signal);
       if (act?.taken !== true) return end({ code: 1, why: act?.why ?? LINE_SAYS.keyNotConfirmed });
     }
-    changeEntry(host, (e) => { e.key = pem; e.keyFor = keyFor; if (!same) { e.allowed = []; chatsClosed(e, iso(now())); } });
+    changeEntry(host, (e) => { e.key = pem; e.keyFor = keyFor; if (!same) { e.allowed = []; delete e.computer; chatsClosed(e, iso(now())); } });
     if (!same) o.say(LINE_SAYS.keyTaken);
     else if (again && kept.key) o.say(LINE_SAYS.keySame(hostName(host)));
     return k;
@@ -264,13 +318,17 @@ export async function holdLine(o) {
     const said = JSON.stringify(r);
     if (!force && said === lastReport) return;
     lastReport = said;
-    const a = await askHost(host, 'POST', `${MACHINES_PATH}/report`, { session, body: r });
-    if (a.status === 401) end({ code: 3, why: LINE_SAYS.signedOut(host) });
+    const a = await askHost(host, 'POST', sealedAt ? machinesPathOf(sealedAt, 'report') : `${MACHINES_PATH}/report`, { session, body: r });
+    if (a.status === 401) signedOut();
   }
 
+  /* The joining whose ssh runs now on the sealed line, whether her computer said it takes her own word on it, and her
+   * chats as that word last said them. */
+  let joining = null, here = false, saidChats = null, joinings = 0;
   const up = async (n, body) => {
+    if (sealedAt) { joining?.send({ n, ...body }); return; }
     const a = await askHost(host, 'POST', `${MACHINES_PATH}/up`, { session, body: { n, ...body } });
-    if (a.status === 401) end({ code: 3, why: LINE_SAYS.signedOut(host) });
+    if (a.status === 401) signedOut();
   };
 
   /* An ask no longer waiting: 'pressed', her press reached it, or 'over', it ended with none. */
@@ -310,8 +368,10 @@ export async function holdLine(o) {
     void askNext();
   }
 
-  /* Her answer to an ask typed at the terminal, as her press of that kind: the op her Profile page's button sends. */
+  /* Her answer to an ask typed at the terminal, as her press of that kind: the op her Profile page's button sends; on the
+   * sealed line, her own word (hereSaid). */
   async function pressed(id, kind) {
+    if (sealedAt) return hereSaid(id, kind);
     const ask = asks.get(id);
     if (!ask) return { said: WORD_SAYS.noAsk };
     const folderDigestOf = folderDigest(ask.folder);
@@ -320,6 +380,40 @@ export async function holdLine(o) {
     pressedHere.set(id, { op, folder: ask.folder, said: false });
     const r = await opDone(host, session, op, { machine: o.name, signal: stop.signal, waitMs: S.pressMs });
     return r.code === 0 ? { ok: true } : { said: r.said };
+  }
+
+  /* Her answer where she is on the sealed line: done here first, as an allowance obeyed or a request declined, then said
+   * up the line as her own word (MachineHere), never a press; where her computer did not say it takes it, not taken. */
+  function hereSaid(id, kind) {
+    const ask = asks.get(id);
+    if (!ask) return { said: WORD_SAYS.noAsk };
+    if (!here || !joining) return { said: LINE_SAYS.noHere };
+    const at = now(), digest = folderDigest(ask.folder);
+    if (kind === 'decline') {
+      dropAsk(id, 'pressed');
+      did('declined', ask.folder);
+      notice(null, LINE_SAYS.declined(named(ask.folder)));
+    } else {
+      const refused = folderRefused(ask.folder, system, home);
+      if (refused) return { said: refused };
+      if (gives((e) => allowIn(e, { folder: ask.folder, kind, at: iso(at), ...(kind === 'once' ? { ask: id, until: at + S.onceMs } : {}) }, ctx)) === OTHER_PERSON) return { said: WORD_SAYS.otherPerson };
+      dropAsk(id, 'pressed');
+      did('allowed', ask.folder);
+      notice(null, (kind === 'once' ? LINE_SAYS.allowedOnce : LINE_SAYS.allowedAlways)(agent ?? ask.agent, named(ask.folder)));
+      if (kind === 'once') later(S.onceMs, () => void report());
+    }
+    joining.send({ here: { answer: { ask: id, kind: kind === 'decline' ? 'declined' : kind, folderDigest: digest } } });
+    void report();
+    return { ok: true };
+  }
+
+  /* Her chats as she switched them on this computer, said up the sealed line as her own word whenever they changed. */
+  function hereChats() {
+    if (!sealedAt || !here || !joining || !door) return;
+    const on = chatsOpen();
+    if (on === saidChats) return;
+    saidChats = on;
+    joining.send({ here: { chats: on } });
   }
 
   const giving = givingAt({ host, person, ctx, now,
@@ -523,6 +617,61 @@ export async function holdLine(o) {
     if (standing === 'apart' && !saidConnected && !saidWaiting) { saidWaiting = true; o.say(LINE_SAYS.waiting); }
   }
 
+  /* The joining of the sealed line ended: its ssh stopped and its files removed. */
+  function endJoining() {
+    const j = joining;
+    joining = null;
+    here = false;
+    if (j) { j.end(); running({ joined: false }); }
+  }
+
+  /* Computers of hers this run said it would not join without her act, so each is said once. */
+  const toldOther = new Set();
+  /* A joining the bell said: its vouch checked, her computer pinned or its new key taken, then its ssh started against
+   * the key vouched for alone, its frames read from it. */
+  async function onJoined({ joining: id, vouch }) {
+    endJoining();
+    const mine = ++joinings;
+    if (typeof id !== 'string' || !JOINING_ID.test(id)) return;
+    const pin = readState()[host]?.computer ?? null;
+    const v = checkVouch(vouch, { key, person, pinned: pin?.id ?? null, now: now(), marginMs: S.clockMarginMs });
+    if (v.why) { did('refused', null, v.why); notice(`vouch ${v.why}`, LINE_SAYS.notJoinedWhy(v.why)); return; }
+    if (v.other) {
+      if (toldOther.has(v.computer)) return;
+      if (!o.asker?.computer) { toldOther.add(v.computer); o.say(LINE_SAYS.otherComputer(hostName(host))); return; }
+      const act = await o.asker.computer(host, stop.signal);
+      if (mine !== joinings || stop.signal.aborted) return;
+      if (act?.taken !== true) { toldOther.add(v.computer); o.say(act?.why ?? LINE_SAYS.computerNotConfirmed); return; }
+      changeEntry(host, (e) => { e.computer = { id: v.computer, key: v.key }; e.allowed = []; chatsClosed(e, iso(now())); });
+      did('computer-other', null);
+      o.say(LINE_SAYS.computerTaken);
+    } else if (!pin) changeEntry(host, (e) => { e.computer = { id: v.computer, key: v.key }; });
+    else if (pin.key !== v.key) {
+      changeEntry(host, (e) => { e.computer = { id: v.computer, key: v.key }; });
+      did('computer-key', null);
+      o.say(LINE_SAYS.computerKeyChanged);
+    }
+    const own = keptKey({ host, system });
+    if (!own?.key) { notice('own key', LINE_SAYS.notJoinedWhy(own?.why ?? KEY_SAYS.none(hostName(host)))); return; }
+    const j = sealedJoining({ host, door: sealedAt, joining: id, hostKey: v.key, env: o.env ?? process.env, system });
+    if (j.why) { notice('ssh', j.why); return; }
+    joining = j;
+    running({ joined: true });
+    void (async () => {
+      for await (const f of j.frames) {
+        if (isObject(f.joined)) { here = f.joined.here === true; saidChats = chatsOpen(); }
+        void onFrame(f);
+      }
+    })();
+    j.ended.then(({ code, said }) => {
+      if (joining !== j) return;
+      joining = null;
+      here = false;
+      running({ joined: false });
+      if (code !== 0 && !stop.signal.aborted) notice('ssh ended', SSH_SAYS.ended(said));
+    });
+  }
+
   /* One line, open until it drops: → 'dropped', or the end it met. Her setup at a terminal comes first, once. */
   let gaveAt = false;
   async function oneLine() {
@@ -539,10 +688,11 @@ export async function holdLine(o) {
     }
     let res;
     try {
-      res = await fetch(`${host}${MACHINES_PATH}/line`, { method: 'POST', signal: stop.signal,
+      res = await fetch(`${host}${sealedAt ? machinesPathOf(sealedAt, 'bell') : `${MACHINES_PATH}/line`}`, { method: 'POST', signal: stop.signal,
         headers: { authorization: `Session ${session}`, accept: 'application/x-ndjson', 'content-type': 'application/json' }, body: JSON.stringify({ machine, name: o.name }) });
     } catch { return 'dropped'; }
-    if (res.status === 401) return end({ code: 3, why: LINE_SAYS.signedOut(host) });
+    if (res.status === 401) return signedOut();
+    if (res.status === 404 && sealedAt) { try { await res.body?.cancel(); } catch {} notice('no door', LINE_SAYS.noDoorNow(hostName(host))); return 'dropped'; }
     if (res.status === 404) return end({ code: 1, why: LINE_SAYS.noRoute(host) });
     if (res.status === 400 || res.status === 403) {
       let said = {};
@@ -562,12 +712,15 @@ export async function holdLine(o) {
           let f = null;
           try { f = JSON.parse(buf.slice(0, nl)); } catch {}
           buf = buf.slice(nl + 1);
-          if (isObject(f?.down)) void onFrame(f.down);
-          else if (f?.computer === 'joined' || f?.computer === 'apart') onStanding(f.computer);
+          if (sealedAt && f?.computer === 'joined') void onJoined(f);
+          else if (sealedAt && f?.computer === 'apart') { endJoining(); onStanding('apart'); }
+          else if (!sealedAt && isObject(f?.down)) void onFrame(f.down);
+          else if (!sealedAt && (f?.computer === 'joined' || f?.computer === 'apart')) onStanding(f.computer);
           else if (typeof f?.closed === 'string' && f.closed === LINE_REPLACED) end({ code: 1, why: LINE_SAYS.replaced });
         }
       }
     } catch {}
+    endJoining();
     running({ connected: false, joined: false });
     return 'dropped';
   }
@@ -576,7 +729,7 @@ export async function holdLine(o) {
   watched = () => {
     const e = readState()[host];
     if (e?.running?.off === runDoor.token) end({ code: 0 });
-    else void report();
+    else { void report(); hereChats(); }
   };
   fs.watchFile(statePath(), { interval: S.watchMs }, watched);
 
@@ -586,11 +739,15 @@ export async function holdLine(o) {
     await new Promise((done) => { const t = setTimeout(done, wait); stop.signal.addEventListener('abort', () => { clearTimeout(t); done(); }, { once: true }); });
     wait = Math.min(wait * 2, S.retryMaxMs);
   }
+  const last = joining;
+  endJoining();
+  await last?.ended;
   return finish(ended ?? { code: 0 });
 
   function finish(result) {
     if (watched) fs.unwatchFile(statePath(), watched);
     for (const t of timers) clearTimeout(t);
+    endJoining();
     queued.length = 0;
     asking?.stop.abort();
     door?.end();

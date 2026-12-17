@@ -16,6 +16,14 @@
  *   atelier connect key [again] [--host <url>]      this computer's own key for the host, its fingerprint; again: a new one,
  *                                                   made only once a person at a terminal here typed the host's name, after
  *                                                   which her computer asks her to approve this computer again
+ *   atelier connect logout [--host <url>]           this computer's own sign-in signed out and its line closed; atelier
+ *                                                   login's is untouched
+ *
+ * Which road (docs/CLI.md, The sealed line): where this computer holds its own sign-in for the host (connect-signin.js),
+ * the machines' door, sealed by SSH, and never anything else; where it holds none, the host's door is asked once with no
+ * sign-in (connect-line.js roadAt): a door answers, and its own sign-in is asked at a terminal (approved on the Activate
+ * page, the code and this computer's key's fingerprint shown); something else answers, as an older host does, and the
+ * line is held at the portal on atelier login's sign-in, as before; nothing answers, and it is asked again.
  *
  * Connecting allows nothing by itself. At a terminal it first says what this computer gives your agent and lets you
  * change it: folders to read, your Claude chats for this run, and whether it stays connected (connect-terminal.js).
@@ -28,10 +36,13 @@
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { failer, hostOf, sessionAt, machineName, inSandbox, opDone } from './ops.js';
+import { lineSigninAt, askLineSignin, forgetLineSignin, lineSignOut, SIGNIN_SAYS } from './connect-signin.js';
+import { MACHINES_DOOR_PATH } from './machine-line.js';
+import { openBrowser } from './login-screen.js';
 import { NO_LOGIN_IN_SANDBOX, localTime, credentialsDir, readCredentials, sessionFor, notSignedIn } from './session.js';
 import { readArgs, helpOf, HOST } from './args.js';
-import { holdLine, givingAt, keyConfirmedAt, hostName, LINE_SAYS } from './connect-line.js';
-import { keptKey, keyAgain, keyAgainAt, KEY_SAYS } from './connect-key.js';
+import { holdLine, givingAt, keyConfirmedAt, computerTypedAt, roadAt, hostName, LINE_SAYS } from './connect-line.js';
+import { keptKey, keyAgain, keyAgainAt, machineKey, KEY_SAYS } from './connect-key.js';
 import { setupAt, terminalAsker } from './connect-terminal.js';
 import { stayOn, stayOff, stayState, stayStart, stableNode, backgroundSay, backgroundLog, backgroundEnd, backgroundFault, STAY_SYSTEMS, STAY_SAYS } from './connect-stay.js';
 import { dialogAsker } from './connect-dialog.js';
@@ -39,22 +50,23 @@ import { terminalUi, outsideLine } from './terminal-select.js';
 import { claudeRoot, CHATS_SYSTEMS } from './connect-chats.js';
 import { onDisk, ownForm } from './connect-folders.js';
 import { atTerminal } from './value-in.js';
-import { readState, changeEntry, changeAs, isOwn, allowedNow, allowedOut, chatsAt, chatsClosed, lately, logLine, liveAt, machineAt } from './connect-state.js';
+import { readState, changeEntry, changeAs, isOwn, allowedNow, allowedOut, chatsAt, chatsClosed, chatsOpened, lately, logLine, liveAt, machineAt, OTHER_PERSON } from './connect-state.js';
 import { backgroundRun, windowRun } from './connect-window.js';
 import { folderPath, notAFolder } from './machine.js';
-import { MACHINE_STATUS_LINES, MACHINE_OFF_WAIT_MS, MACHINE_WATCH_MS, SAID_LINE_CHARS, SAID_NAME_CHARS, SAID_PATH_CHARS } from './limits.js';
+import { MACHINE_STATUS_LINES, MACHINE_OFF_WAIT_MS, MACHINE_WATCH_MS, MACHINE_RETRY_FIRST_MS, MACHINE_RETRY_MAX_MS, SAID_LINE_CHARS, SAID_NAME_CHARS, SAID_PATH_CHARS } from './limits.js';
 
 /* The program the system starts to keep this computer connected: this package's own launcher. */
 const LAUNCHER = fileURLToPath(new URL('./cli.js', import.meta.url));
 
-const SUBS = ['again', 'status', 'off', 'forget', 'chats', 'stay', 'background', 'key'];
+const SUBS = ['again', 'status', 'off', 'forget', 'chats', 'stay', 'background', 'key', 'logout'];
 const STAY_WORDS = ['on', 'off', 'status'];
 const KEY_WORDS = ['again'];
 const SPEC = {
-  usage: 'atelier connect [again] [--host <url>]\n       atelier connect status | off [--host <url>]\n       atelier connect forget <folder> [--host <url>]\n       atelier connect chats off [--host <url>]\n       atelier connect stay on | off | status [--host <url>]\n       atelier connect key [again] [--host <url>]',
+  usage: 'atelier connect [again] [--host <url>]\n       atelier connect status | off | logout [--host <url>]\n       atelier connect forget <folder> [--host <url>]\n       atelier connect chats off [--host <url>]\n       atelier connect stay on | off | status [--host <url>]\n       atelier connect key [again] [--host <url>]',
   words: [['<folder>', 'as it is shown, from your home folder: Documents/invoices'], ['off', 'chats: your Claude chats here closed to your agent; your switch on your Profile page opens them, or your answer as atelier connect starts at a terminal'],
     ['on | off | status', 'stay: this computer connected without a window each time you log in, no longer, or whether it is'],
-    ['again', 'key: a new key for this computer, made once you typed the host\'s name at a terminal; your computer then asks you to approve this computer again']],
+    ['again', 'key: a new key for this computer, made once you typed the host\'s name at a terminal; your computer then asks you to approve this computer again'],
+    ['logout', 'this computer\'s own sign-in signed out and its line closed; atelier login\'s sign-in is untouched']],
   options: [HOST],
 };
 const fail = failer('connect');
@@ -68,7 +80,9 @@ if (sub === 'key' && words[0] === 'again' && !atTerminal(process.stdin, process.
 const home = onDisk(os.userInfo().homedir, process.platform).real ?? os.userInfo().homedir;
 /* This machine as every folder of it is read: its system and its real home folder. */
 const here = { system: process.platform, home };
-const pause = () => new Promise((done) => setTimeout(done, MACHINE_WATCH_MS));
+const pause = (ms = MACHINE_WATCH_MS) => new Promise((done) => setTimeout(done, ms));
+/* The person this computer acts for at the host: its own sign-in's, else atelier login's. */
+const personHere = () => (lineSigninAt(host) ?? sessionFor(readCredentials(), host))?.person?.id;
 
 if (sub === 'key') {
   if (words.length && !KEY_WORDS.includes(words[0])) fail(`key takes again or nothing\n\n${helpOf(SPEC)}`);
@@ -130,7 +144,7 @@ if (sub === 'forget') {
   const typed = folderPath(words[0]);
   if (typed === null) fail(notAFolder(words[0]));
   const folder = ownForm(typed, here);
-  const gone = changeAs(host, sessionFor(readCredentials(), host)?.person?.id, { gives: false }, (e) => allowedOut(e, (a) => a.folder === folder, here).length > 0);
+  const gone = changeAs(host, personHere(), { gives: false }, (e) => allowedOut(e, (a) => a.folder === folder, here).length > 0);
   if (gone) logLine(host, 'removed', folder, new Date().toISOString());
   console.log(`\n  ${gone ? LINE_SAYS.removed(folder) : `${typed} was not allowed.`}\n`);
   process.exit(0);
@@ -139,7 +153,7 @@ if (sub === 'forget') {
 if (sub === 'chats') {
   if (words[0] !== 'off') fail(`chats takes off: your switch on your Profile page opens them, or your answer as atelier connect starts at a terminal\n\n${helpOf(SPEC)}`);
   const at = new Date().toISOString();
-  const was = changeAs(host, sessionFor(readCredentials(), host)?.person?.id, { gives: false }, (e) => chatsClosed(e, at));
+  const was = changeAs(host, personHere(), { gives: false }, (e) => chatsClosed(e, at));
   if (was) logLine(host, 'chats-off', null, at);
   console.log(`\n  ${was ? LINE_SAYS.chatsClosedHere : LINE_SAYS.chatsNotOpen}\n`);
   process.exit(0);
@@ -147,7 +161,7 @@ if (sub === 'chats') {
 
 if (sub === 'stay') {
   if (!STAY_WORDS.includes(words[0])) fail(`stay takes on, off or status\n\n${helpOf(SPEC)}`);
-  if (words[0] === 'on') sessionAt(host, fail);
+  if (words[0] === 'on' && !lineSigninAt(host)) sessionAt(host, fail);
   const r = await (words[0] === 'on' ? stayUp() : words[0] === 'off' ? stayDown() : stayState(stayOf()));
   if (r.why) fail(r.why, 1);
   console.log(`\n  ${r.said}\n`);
@@ -173,6 +187,13 @@ if (sub === 'status') {
   process.exit(0);
 }
 
+if (sub === 'logout') {
+  const r = lineSigninAt(host) ? await runningHere() : null;
+  if (r && !(await ended(r))) fail('the running atelier connect did not end: stop it with Ctrl-C in its terminal', 1);
+  console.log(`\n  ${(await lineSignOut({ host })).said}\n`);
+  process.exit(0);
+}
+
 if (sub === 'off') {
   const r = await runningHere();
   if (!r) { console.log('\n  atelier connect is not running here.\n'); process.exit(0); }
@@ -183,13 +204,34 @@ if (sub === 'off') {
 for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => ac.abort());
 const line = { host, name: machineName().replace(/\.local$/, ''), system: process.platform, home, say, signal: ac.signal, chats: { root: claudeRoot(process.env, home), env: process.env } };
 
+/* Which road this run takes: the door's where this computer holds its own sign-in, never another; else as the host's
+ * door answers (roadAt), asked again after each wait while nothing answers, said once. → 'door', 'portal', or null once
+ * this run was ended. */
+async function road() {
+  if (lineSigninAt(host)) return 'door';
+  for (let wait = MACHINE_RETRY_FIRST_MS, told = false; !ac.signal.aborted; wait = Math.min(wait * 2, MACHINE_RETRY_MAX_MS)) {
+    const r = await roadAt(host, MACHINES_DOOR_PATH);
+    if (r) return r;
+    if (!told) { told = true; say(LINE_SAYS.hostAway(hostName(host))); }
+    await pause(wait);
+  }
+  return null;
+}
+/* What holds the line as which sign-in on `way`: this computer's own at the door, sealed, or login's at the portal. */
+const signedAs = (way, entry) => ({ session: entry.session, expires: entry.expires, person: entry.person?.id,
+  ...(way === 'door' ? { sealedAt: MACHINES_DOOR_PATH, env: process.env } : {}) });
+/* A line that ended on this computer's own sign-in refused: forgotten, so the next run at a terminal asks it again. */
+const forgetEnded = (result) => { if (result?.lineEnded) forgetLineSignin(host); return result; };
+
 /* The run the system starts (connect-window.js backgroundRun); an error nothing caught is written to its log before it
- * ends (backgroundFault). */
+ * ends (backgroundFault). It asks no sign-in: one it lacks is said in its log, and it ends. */
 async function background() {
-  const entry = sessionFor(readCredentials(), host);
-  if (!entry) { say(notSignedIn(host)); process.exit(0); }
-  const result = await backgroundRun({ host, say, signal: ac.signal, pause, hold: (door) => holdLine({ ...line, session: entry.session, expires: entry.expires,
-    person: entry.person?.id, door, asker: dialogAsker({ system: process.platform, env: process.env }), background: true }) });
+  const way = await road();
+  if (!way) process.exit(0);
+  const entry = way === 'door' ? lineSigninAt(host) : sessionFor(readCredentials(), host);
+  if (!entry) { say(way === 'door' ? SIGNIN_SAYS.atTerminal(hostName(host)) : notSignedIn(host)); process.exit(0); }
+  const result = forgetEnded(await backgroundRun({ host, say, signal: ac.signal, pause, hold: (door) => holdLine({ ...line, ...signedAs(way, entry),
+    door, asker: dialogAsker({ system: process.platform, env: process.env }), background: true }) }));
   const e = backgroundEnd(result);
   say(e.why ?? LINE_SAYS.disconnected);
   process.exit(e.exit);
@@ -200,7 +242,24 @@ if (sub === 'background') {
   await background().catch(fault);
 }
 
-const entry = sessionAt(host, fail), person = entry.person?.id, held = await runningHere();
+/* This computer's own sign-in for the door: the one kept, else asked now at a terminal with its own key, made the first
+ * time, its code and fingerprint said and the Activate page opened in the browser. */
+async function lineEntry() {
+  const kept = lineSigninAt(host);
+  if (kept) return kept;
+  if (!atTerminal(process.stdin, process.stdout)) fail(SIGNIN_SAYS.atTerminal(hostName(host)), 3);
+  const own = await machineKey({ host, env: process.env, system: process.platform });
+  if (own.why) fail(own.why, 1);
+  const r = await askLineSignin({ host, name: line.name, key: own.key, signal: ac.signal, open: (link) => openBrowser(link),
+    say: (text) => console.log(`\n  ${text.split('\n').join('\n  ')}\n`) });
+  if (r.why) fail(r.why, 1);
+  console.log(`  ${SIGNIN_SAYS.approved(r.entry.person?.name)}\n`);
+  return r.entry;
+}
+
+const way = await road();
+if (!way) process.exit(0);
+const entry = way === 'door' ? await lineEntry() : sessionAt(host, fail), person = entry.person?.id, held = await runningHere();
 if (held && !(held.background && sub === null)) fail(LINE_SAYS.runsAlready(host), 1);
 
 /* Staying connected as the setup asks it and the window's run reads it, where this computer can: whether it is on,
@@ -223,20 +282,30 @@ if (held) {
   if (!ui) { console.log(`\n  ${LINE_SAYS.backgroundRuns}\n`); process.exit(0); }
 }
 
-/* The setup at a terminal while the background holds the line: her chats opened as her press, which that line obeys. */
+/* Her chats opened at this terminal while the background holds the line: on the sealed line, kept here as her own word,
+ * which that line, watching the file, says up to her computer; on the older road, her press, which that line obeys. */
+function chatsOpenedHere() {
+  if (way !== 'door') return opDone(host, entry.session, { verb: 'machine-chats', machine: machineAt(host), on: true }, { machine: line.name, signal: ac.signal });
+  const at = new Date().toISOString();
+  if (changeAs(host, person, { gives: true }, (e) => chatsOpened(e, at)) === OTHER_PERSON) return { code: 1, said: LINE_SAYS.heldByOther };
+  logLine(host, 'chats-on', null, at);
+  return { code: 0 };
+}
+
+/* The setup at a terminal while the background holds the line. */
 async function heldSetup() {
-  const opened = { verb: 'machine-chats', machine: machineAt(host), on: true };
   const chats = CHATS_SYSTEMS.includes(process.platform)
-    ? { on: () => chatsAt(host, person).on, since: () => chatsAt(host, person).at, open: () => opDone(host, entry.session, opened, { machine: line.name, signal: ac.signal }) } : null;
+    ? { on: () => chatsAt(host, person).on, since: () => chatsAt(host, person).at, open: chatsOpenedHere } : null;
   return setupAt(ui, { cwd: process.cwd(), stay, system: process.platform })(givingAt({ host, person, ctx: here, chats }), ac.signal);
 }
 
 const stay = ui ? await stayHere() : null;
-const result = await windowRun({ host, held, stay, heldSetup, say, signal: ac.signal, hold: ({ setup, handsOver }) => holdLine({
-  ...line, session: entry.session, expires: entry.expires, person, handsOver,
+const result = forgetEnded(await windowRun({ host, held, stay, heldSetup, say, signal: ac.signal, hold: ({ setup, handsOver }) => holdLine({
+  ...line, ...signedAs(way, entry), handsOver,
   confirmKey: sub === 'again' ? keyConfirmedAt(process.stdin, process.stdout) : undefined,
-  ...(ui ? { ...(setup ? { give: setupAt(ui, { cwd: process.cwd(), stay, system: process.platform }) } : {}), asker: terminalAsker(ui, { dialog: dialogAsker({ system: process.platform, env: process.env }) }) } : {}),
-}) });
+  ...(ui ? { ...(setup ? { give: setupAt(ui, { cwd: process.cwd(), stay, system: process.platform }) } : {}),
+    asker: { ...terminalAsker(ui, { dialog: dialogAsker({ system: process.platform, env: process.env }) }), computer: computerTypedAt(ui) } } : {}),
+}) }));
 if (result.why) fail(result.why, result.code);
 if (result.said) say(result.said);
 process.exit(0);

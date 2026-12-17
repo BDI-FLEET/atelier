@@ -1,0 +1,147 @@
+/* atelier connect · the machine's own ssh for one joining of its sealed line (core contract/machine-line.ts): the
+ * system's ssh, found on PATH by its name as its ssh-keygen is (connect-key.js toolOn), started as
+ *
+ *   ssh -F <config> -T atelier-line
+ *
+ * with a config file and a known-hosts file of its own, written for that joining alone in a folder of its own under
+ * atelier's state folder (line/<host>/), each readable by its user alone and removed when the joining ends:
+ *
+ *   known_hosts   one line, `atelier-line <the host key the vouch named>`, so ssh takes that key and no other
+ *   config        the one Host it connects to, every setting below, nothing read from ~/.ssh, /etc/ssh or an agent
+ *
+ * The config (sshConfig): this computer's own key alone (IdentityFile, IdentitiesOnly, IdentityAgent none, no other way
+ * to sign in), its own known-hosts file and no other (GlobalKnownHostsFile to nowhere, StrictHostKeyChecking yes, the
+ * key's alias and its one algorithm, nothing learned or written back), BatchMode, no forwarding of any kind, no
+ * terminal, no escape character, no shared connection, no command of its own, ssh's signs of life as MACHINE_SSH says,
+ * and as its ProxyCommand the relay of this joining's pipe (connect-pipe.js), run by this very node. ssh runs with no
+ * environment of hers, so no agent's socket nor askpass reaches it. Paths go in quoted, `%` doubled so ssh expands
+ * none, and a path ssh cannot be given whole is refused.
+ *
+ * Inside the session the frames ride one JSON object a line each way (machine-line.js frameLine).
+ */
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import readline from 'node:readline';
+import { credentialsDir } from './session.js';
+import { stayName } from './connect-stay.js';
+import { keyPlace, toolOn } from './connect-key.js';
+import { lineSigninsPath } from './connect-signin.js';
+import { RELAY } from './connect-pipe.js';
+import { LINE_USER, MACHINE_SSH, frameLine } from './machine-line.js';
+import { outsideLine } from './terminal-select.js';
+import { MACHINE_SSH_SAID_BYTES, SAID_HOST_CHARS } from './limits.js';
+
+/* The name ssh knows her computer by, in the config and the known-hosts file alike. */
+export const LINE_ALIAS = 'atelier-line';
+const SSH = Object.freeze({ win32: 'ssh.exe', other: 'ssh' });
+const NOWHERE = Object.freeze({ win32: 'NUL', other: '/dev/null' });
+
+export const SSH_SAYS = Object.freeze({
+  noSsh: (system) => (system === 'win32'
+    ? 'This computer has no ssh, the system\'s own tool its sealed line runs on, so it was not joined: switch on OpenSSH Client in Settings, under System, Optional features.'
+    : 'This computer has no ssh on its PATH, the system\'s own tool its sealed line runs on, so it was not joined: it comes with macOS in /usr/bin, so put /usr/bin back on your PATH.'),
+  unsafe: (place) => `atelier's folder ${place} holds a character ssh cannot be given, so the sealed line was not opened.`,
+  ended: (said) => `The sealed line to your computer ended${said ? `: ${said}` : ''}. It is opened again at the next joining.`,
+});
+
+/* The folder of a host's joinings. */
+export const linePlace = (host) => path.join(credentialsDir(), 'line', stayName(host));
+
+const UNSAFE = /["'\r\n\0]/;
+/* A path as ssh's config reads one: quoted, each `%` doubled. */
+const configPath = (p) => `"${p.replaceAll('%', '%%')}"`;
+/* A word of the ProxyCommand as the shell ssh runs it with reads one: single-quoted, each `%` doubled. */
+const shellWord = (w) => `'${String(w).replaceAll('%', '%%')}'`;
+
+/**
+ * The config of one joining: `identity` this computer's private key, `knownHosts` its own file, `proxy` the words of the
+ * relay's command, `nowhere` the system's empty file. → its text.
+ */
+export function sshConfig({ identity, knownHosts, proxy, nowhere }) {
+  return [
+    `Host ${LINE_ALIAS}`,
+    `  HostName ${LINE_ALIAS}`,
+    `  User ${LINE_USER}`,
+    `  ProxyCommand ${proxy.map(shellWord).join(' ')}`,
+    `  IdentityFile ${configPath(identity)}`,
+    '  IdentitiesOnly yes',
+    '  IdentityAgent none',
+    '  AddKeysToAgent no',
+    '  PubkeyAuthentication yes',
+    '  PreferredAuthentications publickey',
+    '  PasswordAuthentication no',
+    '  KbdInteractiveAuthentication no',
+    '  HostbasedAuthentication no',
+    '  GSSAPIAuthentication no',
+    '  BatchMode yes',
+    `  UserKnownHostsFile ${configPath(knownHosts)}`,
+    `  GlobalKnownHostsFile ${nowhere}`,
+    '  StrictHostKeyChecking yes',
+    `  HostKeyAlias ${LINE_ALIAS}`,
+    '  HostKeyAlgorithms ssh-ed25519',
+    '  CheckHostIP no',
+    '  UpdateHostKeys no',
+    '  VerifyHostKeyDNS no',
+    '  ForwardAgent no',
+    '  ForwardX11 no',
+    '  ClearAllForwardings yes',
+    '  Tunnel no',
+    '  RequestTTY no',
+    '  EscapeChar none',
+    '  PermitLocalCommand no',
+    '  ControlMaster no',
+    '  ControlPath none',
+    `  ServerAliveInterval ${MACHINE_SSH.aliveS}`,
+    `  ServerAliveCountMax ${MACHINE_SSH.aliveCount}`,
+    `  ConnectTimeout ${MACHINE_SSH.connectS}`,
+    '  LogLevel ERROR',
+    '',
+  ].join('\n');
+}
+
+/* ssh's own arguments: its config, no terminal, the one host. */
+export const sshArgs = (config) => ['-F', config, '-T', LINE_ALIAS];
+
+/* The environment ssh runs with: none of hers, only what the system needs to start a program. */
+const sshEnv = (env, system) => (system === 'win32' ? { SystemRoot: env.SystemRoot } : {});
+
+/**
+ * The joining `joining` of `host`'s door at `door` opened, sealed by ssh against `hostKey` alone (the vouched key in its
+ * one form): `env` the environment ssh is found in, `system` the platform, `node` the node the relay runs on. → { why }
+ * when it was not started, else { frames, send(obj), end(), ended }: each frame of her computer as it comes, an answer
+ * or her word sent up, the joining ended (ssh stopped, its files removed), and a promise of { code, said } once ssh ended.
+ */
+export function sealedJoining({ host, door, joining, hostKey, env, system, node = process.execPath }) {
+  const ssh = toolOn(env, system, SSH);
+  if (!ssh) return { why: SSH_SAYS.noSsh(system) };
+  const identity = keyPlace(host).file, signins = lineSigninsPath(), base = linePlace(host);
+  for (const place of [identity, signins, base, node, RELAY, host, door, joining]) if (UNSAFE.test(place)) return { why: SSH_SAYS.unsafe(place) };
+  fs.mkdirSync(base, { recursive: true, mode: 0o700 });
+  const dir = fs.mkdtempSync(path.join(base, 'jn-'));
+  const knownHosts = path.join(dir, 'known_hosts'), config = path.join(dir, 'config');
+  fs.writeFileSync(knownHosts, `${LINE_ALIAS} ${hostKey}\n`, { mode: 0o600 });
+  fs.writeFileSync(config, sshConfig({ identity, knownHosts, nowhere: NOWHERE[system] ?? NOWHERE.other, proxy: [node, RELAY, signins, host, door, joining] }), { mode: 0o600 });
+  const child = spawn(ssh, sshArgs(config), { env: sshEnv(env, system), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+  let said = '';
+  child.stderr.on('data', (d) => { if (said.length < MACHINE_SSH_SAID_BYTES) said += d.toString('utf8').slice(0, MACHINE_SSH_SAID_BYTES - said.length); });
+  child.stdin.on('error', () => {});
+  const gone = () => fs.rmSync(dir, { recursive: true, force: true });
+  const ended = new Promise((done) => {
+    child.on('error', () => { gone(); done({ code: 1, said: null }); });
+    child.on('close', (code) => { gone(); done({ code, said: outsideLine(said.split('\n').find((l) => l.trim()) ?? '', SAID_HOST_CHARS) || null }); });
+  });
+  async function* frames() {
+    for await (const line of readline.createInterface({ input: child.stdout, crlfDelay: Infinity })) {
+      let f = null;
+      try { f = JSON.parse(line); } catch {}
+      if (f && typeof f === 'object' && !Array.isArray(f)) yield f;
+    }
+  }
+  return {
+    frames: frames(),
+    send: (obj) => { if (child.stdin.writable) child.stdin.write(frameLine(obj)); },
+    end: () => { child.stdin.end(); if (child.exitCode === null && child.signalCode === null) child.kill(); return ended; },
+    ended,
+  };
+}
