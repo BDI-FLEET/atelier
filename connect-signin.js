@@ -1,0 +1,125 @@
+/* atelier connect · this computer's own sign-in at a host, for its line alone (core contract/signin.ts, a sign-in of the
+ * kind `line`), kept apart from atelier login's:
+ *
+ *   line-signins   { "<host>": { session, expires, person: { id, name } } }   beside login's credentials, mode 0600,
+ *                  its folder 0700
+ *
+ * One entry per host. It is asked by its own activation, { machine, line: true, key } (machine-key.js lineActivation):
+ * the machine's name, and its own key's public line, whose fingerprint is said beside the code for her to compare with
+ * the one the Activate page shows. A sign-in answered that is not of the line's kind (its held secret does not begin with
+ * LINE_HELD_MARK, as an older host would mint) is signed out at once and never kept. It is used for the door and for the
+ * two things a line sign-in may ask the portal, the kernel's key and its own sign-out, and for nothing else; login's is
+ * never used for the line. The session is never printed.
+ *
+ * Kept free of packages (node builtins, limits.js and the files beside it).
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { credentialsDir, askHost, sentenceOf, hostAnswered, unreachable, ACTIVATE_PATH, LOGOUT_PATH } from './session.js';
+import { lineActivation, fingerprintOf } from './machine-key.js';
+import { isLineHeld } from './machine-line.js';
+import { hostName } from './connect-line.js';
+import { LOGIN_ASK_MS, LOGIN_CODE_MS } from './limits.js';
+
+export const lineSigninsPath = () => path.join(credentialsDir(), 'line-signins');
+
+/* What asking and ending this computer's own sign-in says. */
+export const SIGNIN_SAYS = Object.freeze({
+  approve: (link, code, fingerprint) => [
+    'This computer asks for a sign-in of its own, to hold its connection to your agent and nothing else.',
+    `Approve it in your browser: ${link}`,
+    `The code: ${code}`,
+    `This computer's key: ${fingerprint}. The page shows the same: approve only if both match.`,
+  ].join('\n'),
+  waiting: 'Waiting for your approval in the browser…',
+  approved: (name) => `This computer is signed in for its connection${name ? `, as ${name}` : ''}.`,
+  notALine: (name) => `${name} answered with a sign-in that acts as you, not one for this computer's connection alone: it was signed out at once and nothing was kept. The host may run an older version.`,
+  spent: 'this code was used already: type atelier connect again',
+  expired: 'the code expired before it was approved: type atelier connect again',
+  atTerminal: (name) => `This computer has no sign-in of its own at ${name} yet: a person approves it, so type atelier connect in a terminal on this computer.`,
+  ended: (name) => `This computer's own sign-in at ${name} ended, as when it is disconnected on your Profile page, so its line was closed: type atelier connect in a terminal on this computer to approve it again.`,
+  signedOut: (name) => `This computer's own sign-in at ${name} is signed out and its line is closed. atelier login's sign-in here, if any, is as it was.`,
+  none: (name) => `This computer holds no sign-in of its own at ${name}: there is nothing to sign out.`,
+});
+
+const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+
+/* Every host's entry as kept in `file`. */
+export function readLineSignins(file = lineSigninsPath()) {
+  try {
+    const kept = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return isObject(kept) ? kept : {};
+  } catch { return {}; }
+}
+
+/* The line sign-in kept for `host`, { session, expires, person }, or null: an entry whose session is no line sign-in is none. */
+export function lineSigninAt(host, file = lineSigninsPath()) {
+  const e = readLineSignins(file)[host];
+  return isObject(e) && isLineHeld(e.session) ? { session: e.session, expires: e.expires, person: isObject(e.person) ? { id: e.person.id, name: e.person.name } : {} } : null;
+}
+
+/* Written whole through a 0600 file renamed into place, its folder 0700: never readable by another user, not for a moment. */
+function writeLineSignins(change) {
+  const file = lineSigninsPath(), dir = path.dirname(file);
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  fs.chmodSync(dir, 0o700);
+  const kept = readLineSignins(file);
+  change(kept);
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(kept, null, 2) + '\n', { mode: 0o600 });
+  fs.chmodSync(tmp, 0o600);
+  fs.renameSync(tmp, file);
+}
+
+export function keepLineSignin(host, { session, expires, person = {} }) {
+  if (!isLineHeld(session)) throw new Error('only a line sign-in is kept for the line');
+  writeLineSignins((kept) => { kept[host] = { session, expires, person: { id: person.id, name: person.name } }; });
+}
+
+export function forgetLineSignin(host) {
+  if (readLineSignins()[host] !== undefined) writeLineSignins((kept) => { delete kept[host]; });
+}
+
+const pause = (ms, signal) => new Promise((done) => {
+  const t = setTimeout(done, ms);
+  signal?.addEventListener('abort', () => { clearTimeout(t); done(); }, { once: true });
+});
+
+/**
+ * This computer's own sign-in at `host`, asked by its line activation with its name `name` and its key's public line
+ * `key`: the link, the code and the key's fingerprint said (`say`) and the link handed to `open` (a browser opener, or
+ * nothing), then the host asked every `askMs` until she approved, for as long as the code lives (`codeMs` when the host
+ * does not say). → { entry } once kept, or { why } with nothing kept.
+ */
+export async function askLineSignin({ host, name, key, say, open = () => false, signal, askMs = LOGIN_ASK_MS, codeMs = LOGIN_CODE_MS }) {
+  const made = await askHost(host, 'POST', `${ACTIVATE_PATH}/new`, { body: lineActivation({ machine: name, key }), signal });
+  if (made.status === 0) return { why: unreachable(host) };
+  if (made.status !== 201 || typeof made.body.code !== 'string' || typeof made.body.handle !== 'string') return { why: sentenceOf(made, hostAnswered(host, made.status)) };
+  const { code, handle } = made.body, link = `${host}/activate?code=${encodeURIComponent(code)}`;
+  const until = Date.parse(made.body.expires) || Date.now() + codeMs;
+  say(SIGNIN_SAYS.approve(link, code, fingerprintOf(key)));
+  open(link);
+  for (const end = Math.min(until, Date.now() + codeMs); Date.now() < end && !signal?.aborted; await pause(askMs, signal)) {
+    const r = await askHost(host, 'GET', `${ACTIVATE_PATH}/${encodeURIComponent(handle)}`, { signal });
+    if (r.status === 0) continue;
+    if (r.status !== 200) return { why: sentenceOf(r, hostAnswered(host, r.status)) };
+    if (r.body.state === 'spent') return { why: SIGNIN_SAYS.spent };
+    if (r.body.state !== 'approved' || typeof r.body.session !== 'string') continue;
+    if (!isLineHeld(r.body.session)) {
+      await askHost(host, 'POST', LOGOUT_PATH, { session: r.body.session });
+      return { why: SIGNIN_SAYS.notALine(hostName(host)) };
+    }
+    keepLineSignin(host, r.body);
+    return { entry: lineSigninAt(host) };
+  }
+  return { why: SIGNIN_SAYS.expired };
+}
+
+/* This computer's own sign-in at `host` signed out at the host with itself, and forgotten here; login's is not touched. → { said }. */
+export async function lineSignOut({ host }) {
+  const entry = lineSigninAt(host);
+  if (!entry) { forgetLineSignin(host); return { said: SIGNIN_SAYS.none(hostName(host)) }; }
+  await askHost(host, 'POST', LOGOUT_PATH, { session: entry.session });
+  forgetLineSignin(host);
+  return { said: SIGNIN_SAYS.signedOut(hostName(host)) };
+}

@@ -222,6 +222,27 @@ export const MACHINE_KEYGEN_MS = 10_000;
 /* The longest public line of a machine's own key that may leave it: its type, the 68 characters of its key in base64 and a short comment fit well inside it. */
 export const MACHINE_KEY_LINE_CHARS = 200;
 
+/* How often the machine's ssh asks her computer a sign of life on a sealed line, in seconds: the contract's MACHINE_SSH aliveS, her computer's sshd asking the same of it. */
+export const MACHINE_SSH_ALIVE_S = 15;
+
+/* How many signs of life in a row her computer may leave unanswered before the machine's ssh ends the sealed line: the contract's MACHINE_SSH aliveCount. */
+export const MACHINE_SSH_ALIVE_COUNT = 3;
+
+/* The longest the machine's ssh waits for its connection and its handshake on a sealed line, in seconds: the contract's MACHINE_SSH connectS. */
+export const MACHINE_SSH_CONNECT_S = 30;
+
+/* The most bytes of what the machine's ssh says on its error output that are kept for the one sentence said when a sealed line does not open: ssh says why in a line or two. */
+export const MACHINE_SSH_SAID_BYTES = 4096;
+
+/* The largest message the relay of a sealed line sends on its pipe: the door's parts.machines.sizes.messageBytes (256 KiB), which ends a pipe sent a larger one. */
+export const PIPE_MESSAGE_BYTES = 256 * 1024;
+
+/* What the relay of a sealed line holds unsent on its pipe before it stops reading what ssh writes, until it drained: the door's parts.machines.sizes.highWaterBytes (1 MiB). */
+export const PIPE_HIGH_WATER_BYTES = 1024 * 1024;
+
+/* How often the relay looks whether its pipe drained once it stopped reading: the web socket of node's own client says how much it holds, never when it drained. */
+export const PIPE_DRAIN_MS = 20;
+
 /* How long a press made where she is (her answer at the terminal or in the dialog, her chats opened at a terminal) waits for its op to end: past it the machine stops waiting and leaves the request to her page. */
 export const MACHINE_PRESS_MS = 60_000;
 

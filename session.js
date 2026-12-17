@@ -44,6 +44,12 @@ export const RELEASES_PATH = '/api/releases';
 /* The host's routes for a connected machine: the kernel's key, its quiet line, its answers and its report. */
 export const MACHINES_PATH = '/api/machine';
 
+/* The host's activation of a machine's sign-in, approved by its person on the page: POST <path>/new, GET <path>/<handle>. */
+export const ACTIVATE_PATH = '/api/activate';
+
+/* The host's sign-out of the session a call carries. */
+export const LOGOUT_PATH = '/api/logout';
+
 const home = () => process.env.HOME || os.homedir();
 const configHome = () => (path.isAbsolute(process.env.XDG_CONFIG_HOME || '') ? process.env.XDG_CONFIG_HOME : path.join(home(), '.config'));
 export const credentialsDir = () => path.join(configHome(), 'atelier');
