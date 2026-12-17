@@ -17,7 +17,8 @@
  *                                                   atelier connect starts, by typing this computer's name
  *   atelier connect stay on|off|status [--host <url>]  this computer connected without a window, each time you log in
  *   atelier connect background [--host <url>]       the run the system starts for that, its lines in its own log
- *   atelier connect key [again] [--host <url>]      this computer's own key for the host, its fingerprint; again: a new one,
+ *   atelier connect key [again] [--host <url>]      this computer's own key for the host and the system's key it took, by their
+ *                                                   fingerprints; again: a new one,
  *                                                   made only once a person at a terminal here typed the host's name, after
  *                                                   which her computer asks her to approve this computer again
  *   atelier connect logout [--host <url>]           this computer's own sign-in signed out and its line closed; atelier
@@ -47,6 +48,7 @@ import { NO_LOGIN_IN_SANDBOX, localTime, credentialsDir, readCredentials, sessio
 import { readArgs, helpOf, HOST } from './args.js';
 import { holdLine, givingAt, keyConfirmedAt, computerTypedAt, roadAt, hostName, LINE_SAYS } from './connect-line.js';
 import { keptKey, keyAgain, keyAgainAt, machineKey, KEY_SAYS } from './connect-key.js';
+import { kernelFingerprintOf } from './machine-key.js';
 import { setupAt, terminalAsker } from './connect-terminal.js';
 import { stayOn, stayOff, stayState, stayStart, stableNode, backgroundSay, backgroundLog, backgroundEnd, backgroundFault, STAY_SYSTEMS, STAY_SAYS } from './connect-stay.js';
 import { dialogAsker } from './connect-dialog.js';
@@ -102,8 +104,8 @@ if (sub === 'key') {
     console.log(`\n  ${r.said}\n`);
     process.exit(0);
   }
-  const kept = keptKey({ host, system: process.platform });
-  console.log(`\n  ${kept === null ? KEY_SAYS.none(hostName(host)) : kept.why ?? KEY_SAYS.kept(hostName(host), kept.fingerprint)}\n`);
+  const kept = keptKey({ host, system: process.platform }), kernel = kernelFingerprintOf(readState()[host]?.key);
+  console.log(`\n  ${kept === null ? KEY_SAYS.none(hostName(host)) : kept.why ?? KEY_SAYS.kept(hostName(host), kept.fingerprint)}${kernel ? `\n  ${LINE_SAYS.kernelKey(kernel)}` : ''}\n`);
   process.exit(0);
 }
 

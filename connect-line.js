@@ -46,6 +46,7 @@ import { machinesPathOf, doorPathOf, checkVouch, isDoorRefusal, JOINING_ID } fro
 import { sealedJoining, SSH_SAYS } from './connect-ssh.js';
 import { keptKey, KEY_SAYS } from './connect-key.js';
 import { SIGNIN_SAYS } from './connect-signin.js';
+import { kernelFingerprintOf } from './machine-key.js';
 import { askedFolder, givenFolder, reach, look, copyList, pieceOf, privacyRefused, FOLDER_SAYS } from './connect-folders.js';
 import { chatsDoor, CHATS_SYSTEMS, DOOR_SAYS } from './connect-chats.js';
 import { changeEntry, changeAs, OTHER_PERSON, openDoor, claim, machineAt, allowedNow, allowIn, allowedOut, chatsAt, chatsOpened, chatsClosed, logLine, lately, readState, statePath } from './connect-state.js';
@@ -124,6 +125,7 @@ export const LINE_SAYS = Object.freeze({
   keyOtherWord: (name) => `That is not ${name}: the new key was not taken and nothing changed on this computer.`,
   keySame: (name) => `The system's key at ${name} is the one this computer kept: there is nothing to take, and the folders allowed here stay allowed.`,
   keyTaken: 'This computer is connected again with the system\'s new key. Nothing is allowed yet.',
+  kernelKey: (fingerprint) => `The system's key this computer took: ${fingerprint}. Your approve page shows the system's key: if the two differ, type atelier connect logout here at once.`,
   noKey: (host) => `the host at ${host} gave no key to check her answers with`,
   noRoute: (host) => `the host at ${host} does not take a connected machine: it runs an older version`,
   hostAway: (name) => `The host at ${name} does not answer now: this computer asks it again by itself.`,
@@ -324,6 +326,8 @@ export async function holdLine(o) {
     changeEntry(host, (e) => { e.key = pem; e.keyFor = keyFor; if (sealedAt) e.door = doorPath; if (!same) { e.allowed = []; delete e.computer; delete e.run; delete e.broken; chatsClosed(e, iso(now())); } });
     if (!same) o.say(LINE_SAYS.keyTaken);
     else if (again && kept.key) o.say(LINE_SAYS.keySame(hostName(host)));
+    const fingerprint = !same || !kept.key ? kernelFingerprintOf(pem) : null;
+    if (fingerprint) o.say(LINE_SAYS.kernelKey(fingerprint));
     return k;
   }
 

@@ -243,7 +243,8 @@ test('connected, the machine says once that it is connected and nothing is allow
   const l = await line(w)
   try {
     assert.deepEqual(l.joined, { n: 1, hello: { name: 'Ana\'s MacBook', system: 'darwin', can: ['chats'], on: [] } })
-    assert.deepEqual(l.said, [LINE_SAYS.waiting, 'Connected to Bayard. Nothing is allowed yet.'])
+    const taken = LINE_SAYS.kernelKey(kernelPrint(FIXTURE.publicKey))
+    assert.deepEqual(l.said, [taken, LINE_SAYS.waiting, 'Connected to Bayard. Nothing is allowed yet.'])
     assert.deepEqual(l.host.lines, [{ machine: MACHINE, name: 'Ana\'s MacBook' }], 'the line names the machine by its id and its own name, nothing more')
     const r = l.host.lastReport()
     assert.deepEqual({ machine: r.machine, name: r.name, system: r.system, allowed: r.allowed, asks: r.asks, chats: r.chats }, { machine: MACHINE, name: 'Ana\'s MacBook', system: 'darwin', allowed: [], asks: [], chats: { on: false, at: null } })
@@ -252,7 +253,7 @@ test('connected, the machine says once that it is connected and nothing is allow
     assert.equal(l.host.opened(), 2, 'the line opened again')
     l.host.join()
     await l.host.send({ joined: { agent: 'Bayard', pageEntries: 50, folderEntries: 1000 } })
-    assert.deepEqual(l.said, [LINE_SAYS.waiting, 'Connected to Bayard. Nothing is allowed yet.'], 'said once')
+    assert.deepEqual(l.said, [taken, LINE_SAYS.waiting, 'Connected to Bayard. Nothing is allowed yet.'], 'said once')
   } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
@@ -493,6 +494,27 @@ test('a new key is taken only on the host\'s name typed at a terminal, and anoth
     assert.ok(q.includes(words), words)
 })
 
+/* The fingerprint of the kernel's Ed25519 key `pem` as ssh-keygen -l prints one of a line key's, worked out here apart
+ * from the code: SHA256: and the base64 of the sha256 of its ssh blob, no padding. */
+function kernelPrint(pem) {
+  const raw = Buffer.from(crypto.createPublicKey(pem).export({ format: 'jwk' }).x, 'base64url'), str = (b) => { const n = Buffer.alloc(4); n.writeUInt32BE(b.length); return Buffer.concat([n, b]) }
+  return `SHA256:${crypto.createHash('sha256').update(Buffer.concat([str(Buffer.from('ssh-ed25519')), str(raw)])).digest('base64').replace(/=+$/, '')}`
+}
+
+test('the kernel\'s key is shown by its fingerprint, in the form of a line key\'s, with a sentence to compare it with her approve page, each time a key is taken and never when the one kept is read', async () => {
+  const w = world()
+  const first = await line(w, { key: OURS_PEM })
+  try {
+    assert.match(kernelPrint(OURS_PEM), /^SHA256:[A-Za-z0-9+/]{43}$/)
+    assert.equal(first.said.filter((t) => t === LINE_SAYS.kernelKey(kernelPrint(OURS_PEM))).length, 1)
+    assert.match(LINE_SAYS.kernelKey('SHA256:x'), /approve page/)
+  } finally { await first.stop() }
+  const later = await line(w, { key: OURS_PEM })
+  try {
+    assert.equal(later.said.some((t) => t.includes('SHA256:')), false, 'the key kept is not shown again')
+  } finally { await later.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
 test('a kept entry whose seal does not check never takes the host\'s key by itself: the run ends as for a changed key, and her act at a terminal takes it', async () => {
   const w = world()
   const first = await line(w, { key: OURS_PEM })
@@ -543,7 +565,7 @@ test('a key other than the one kept serves nothing and obeys no word until she c
   } finally { stopped.abort(); await stopped.done; await stopped.host.close() }
   const again = await line(w, { expires: '2027-01-12T10:00:00.000Z', confirmKey: (host, signal) => confirmedAt(terminal([nameOf(host)]))(host, signal) })
   try {
-    assert.deepEqual(again.said.slice(0, 3), [LINE_SAYS.keyTaken, LINE_SAYS.waiting, 'Connected to Bayard. Nothing is allowed yet.'])
+    assert.deepEqual(again.said.slice(0, 4), [LINE_SAYS.keyTaken, LINE_SAYS.kernelKey(kernelPrint(FIXTURE.publicKey)), LINE_SAYS.waiting, 'Connected to Bayard. Nothing is allowed yet.'])
     assert.equal((await again.host.send({ look: FOLDER })).refused, FOLDER_SAYS.notAllowed(FOLDER), 'an allowance under the old key is not carried over')
     await asked(again.host)
     assert.deepEqual(await again.host.send({ word: FIXTURE.order }), { n: 4, ok: true }, 'her answers are checked with the key she took')

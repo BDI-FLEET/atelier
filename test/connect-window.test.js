@@ -65,7 +65,7 @@ test('a window whose setup switches staying connected on hands the line to the b
     await b.t.answer([[TERMINAL_SAYS.another, enter], [TERMINAL_SAYS.stay, down, enter]])
     assert.equal(await settles(run, 3000), true, 'the window ends once the background holds the line')
     assert.deepEqual(await run, { code: 0, said: LINE_SAYS.staysConnected })
-    assert.deepEqual(b.said.window, [], 'the window said nothing of a line of its own')
+    assert.deepEqual(b.said.window.filter((t) => !t.startsWith(LINE_SAYS.kernelKey('').split(':')[0])), [], 'the window said nothing of a line of its own, only the system\'s key it took')
     assert.ok(await holder(b.host.url, (r) => r.background && r.connected), 'the background holds the line, connected')
     assert.equal(b.host.opened(), 1, 'only the background opened a line')
   } finally { await b.end(run) }

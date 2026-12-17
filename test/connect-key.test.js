@@ -9,11 +9,12 @@ import os from 'node:os'
 import path from 'node:path'
 import { PassThrough } from 'node:stream'
 import { machineKey, keptKey, keyAgain, keyAgainAt, keyPlace, KEY_SAYS, KEY_COMMENT } from '../connect-key.js'
-import { KEY_TYPE, keyLineOf, fingerprintOf, lineActivation } from '../machine-key.js'
+import { KEY_TYPE, keyLineOf, fingerprintOf, lineActivation, kernelFingerprintOf } from '../machine-key.js'
 import { MACHINE_KEY_LINE_CHARS } from '../limits.js'
 import { MACHINE_SYSTEMS } from '../machine.js'
 import { machineHost, SESSION, within } from './connect-host.js'
 import { atelierSpawn, atelierSync, atelierRun, FIXTURE, PERSON } from './connect-world.js'
+import { LINE_SAYS } from '../connect-line.js'
 import { FIXTURE_HOME } from '../connect-home.js'
 import { fakeKeygen, runsOf, publicLine } from './fake-ssh-keygen.js'
 
@@ -249,7 +250,8 @@ test('atelier connect key again with no terminal makes nothing, atelier connect 
     assert.ok(!fs.existsSync(path.dirname(keyPlace(host.url).dir)), 'and makes no key')
     const shown = await atelier(['connect', 'key', '--host', host.url], env)
     assert.equal(shown.code, 0, shown.err)
-    assert.equal(shown.out.trim(), KEY_SAYS.none(new URL(host.url).host))
+    const kernel = LINE_SAYS.kernelKey(kernelFingerprintOf(FIXTURE.publicKey))
+    assert.equal(shown.out.trim(), `${KEY_SAYS.none(new URL(host.url).host)}\n  ${kernel}`)
     const r = await atelier(['connect', 'key', 'again', '--host', host.url], env, `${new URL(host.url).host}\n`)
     assert.equal(r.code, 1, r.err)
     assert.equal(r.err.trim(), `atelier connect: ${KEY_SAYS.againAtTerminal}`)
@@ -257,7 +259,7 @@ test('atelier connect key again with no terminal makes nothing, atelier connect 
     process.env.XDG_CONFIG_HOME = p.config
     const made = await machineKey({ host: host.url, env: p.env, system: process.platform })
     const kept = await atelier(['connect', 'key', '--host', host.url], env)
-    assert.equal(kept.out.trim(), KEY_SAYS.kept(new URL(host.url).host, made.fingerprint))
+    assert.equal(kept.out.trim(), `${KEY_SAYS.kept(new URL(host.url).host, made.fingerprint)}\n  ${kernel}`, 'beside it the system\'s key this computer took')
     assert.equal(p.runs().length, 1, 'showing the key makes none')
   } finally { run.kill(); await host.close(); p.end() }
 })
