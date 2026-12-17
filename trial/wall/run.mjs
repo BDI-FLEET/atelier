@@ -10,7 +10,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { ALLOW_ALL, WALL_IMPORTS } from './profile.mjs'
 import { SOCKET_ANSWER, STRENGTH, judge, outcome, verdict, makeFixture, probesFor, libraryDeniedProfile, SAID } from './probes.mjs'
-import { ladder, allTogether, usableWidenings, strictestStarted } from './ladder.mjs'
+import { ladder, strictestStarted } from './ladder.mjs'
 
 const SANDBOX = '/usr/bin/sandbox-exec'
 const MANUAL = '/usr/share/man/man1/sandbox-exec.1'
@@ -24,8 +24,10 @@ const firstLine = (text) => (text ?? '').trim().split('\n')[0].slice(0, 200)
 const brief = (r) => (r.error ? `it did not finish: ${r.error.message}`
   : `${r.signal ? `ended by ${r.signal}` : `exit ${r.status}`}${firstLine(r.stderr) ? `, it said "${firstLine(r.stderr)}"` : ''}`)
 const stateOf = (r) => (r.error ? `did not run: ${r.error.message}` : r.signal ? `ended by ${r.signal}` : r.status === 0 ? 'pass' : `exit ${r.status}`)
-/* A run's whole error output, set under its line, or that it printed none. */
-const whole = (r) => (r.stderr.trim() ? r.stderr.trim().split('\n').map((l) => `      | ${l}`).join('\n') : '      | (it printed nothing on its error output)')
+/* What a run printed, whole, set under its line: its error output, then its output when there is any, and its end. */
+const indented = (text) => text.trim().split('\n').map((l) => `      | ${l}`).join('\n')
+const printed = (r) => [r.stderr.trim() ? indented(r.stderr) : '      | (it printed nothing on its error output)',
+  ...(r.stdout.trim() ? ['      output:', indented(r.stdout)] : []), `      it ended: ${stateOf(r)}`].join('\n')
 const stop = (text) => { say(`\n${text}`); return 2 }
 const executable = (file) => { try { fs.accessSync(file, fs.constants.X_OK); return true } catch { return false } }
 
@@ -113,23 +115,15 @@ async function trial(root, keepServer) {
   const tried = []
   const tryRung = async (rung) => {
     let profile
-    try { profile = rung.build(false) } catch (e) { say(`  ${rung.name}: could not be made: ${e.message}`); tried.push({ rung, started: false }); return null }
+    try { profile = rung.build(false) } catch (e) { say(`  ${rung.name}: could not be made: ${e.message}`); tried.push({ rung, started: false }); return }
     const results = []
     for (const [, argv] of START_CHECKS) results.push(await run([SANDBOX, '-p', profile, ...argv], at))
     const started = results.every((r) => r.status === 0)
     say(`  ${rung.name}: ${START_CHECKS.map(([name], i) => `${name} ${stateOf(results[i])}`).join(', ')}`)
-    if (!started) results.forEach((r, i) => { if (r.status !== 0) { say(`    ${START_CHECKS[i][0]}'s error output:`); say(whole(r)) } })
+    if (!started) results.forEach((r, i) => { if (r.status !== 0) { say(`    ${START_CHECKS[i][0]}'s error output:`); say(printed(r)) } })
     tried.push({ rung, started })
-    return results[0]
   }
-  const widenings = []
-  for (const rung of ladder({ ...input, imports })) {
-    const first = await tryRung(rung)
-    if (rung.key && first) widenings.push({ key: rung.key, result: first })
-  }
-  const usable = usableWidenings(widenings)
-  if (usable.length) await tryRung(allTogether(input, usable))
-  else say('  (no widening was taken by the profile language, so none are tried together)')
+  for (const rung of ladder({ ...input, imports })) await tryRung(rung)
 
   const chosen = strictestStarted(tried)
   if (!chosen) return stop(verdict(outcomes, undefined).text)
@@ -169,8 +163,9 @@ async function trial(root, keepServer) {
   const wall = (s) => Boolean(s.probe.network)
   const ready = (network) => realReady && seenAll.filter((s) => s.probe.want === 'pass' && wall(s) === network).every((s) => s.seen === 'ran')
   for (const s of seenAll) {
-    line(s.probe.name, outcome({ want: s.probe.want, seen: s.seen, control: s.control, ready: ready(wall(s)), why: s.why }))
-    if (s.walled.signal || (s.probe.want === 'pass' && s.seen !== 'ran')) say(whole(s.walled))
+    const o = outcome({ want: s.probe.want, seen: s.seen, control: s.control, ready: ready(wall(s)), why: s.why, limit: s.probe.limit })
+    line(s.probe.name, o)
+    if (s.walled.signal || o.kind === 'unclear') say(printed(s.walled))
   }
 
   const v = verdict(outcomes, chosen.kind)

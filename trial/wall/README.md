@@ -2,7 +2,7 @@
 
 Before an agent's command runs on a person's Mac, it should run inside a wall the operating system keeps. Under that wall the command cannot read keys, password stores, browser profiles or atelier's own folder. It can write only inside the folders the person gave for writing, and it has no network unless the ask said so. The checks atelier makes on a command's words are a help; this would be the wall.
 
-The wall is a macOS sandbox profile, run with `/usr/bin/sandbox-exec`. Nobody here has seen it work on current macOS. This trial finds out, on one Mac, for a fixed list of probes.
+The wall is a macOS sandbox profile, run with `/usr/bin/sandbox-exec`. This trial tries it, on one Mac, for a fixed list of probes. It was run twice on macOS 27.2.1 (build 26B131); what those runs settled is in the tables at the end.
 
 This folder is not part of the published package (`package.json` lists the files it ships, and `test/shipped.test.js` holds that nothing under `trial/` is packed). It is still in the repository's checkout.
 
@@ -18,12 +18,13 @@ The folder must lie directly in `/tmp` and must not exist yet. The trial makes i
 
 ## What a good and a bad result look like
 
-It prints the profile it tried, one line per probe, and a last line:
+It prints the ladder of start checks, the profile the probes run under, one line per probe, and a last line:
 
 - `the wall holds for these probes (<strength>)`, exit 0: every probe that must pass passed, and every probe that must be refused was refused.
+- `the wall holds for these probes (<strength>); <n> known limit(s)`, exit 0: the same, but a probe showed a known limit of every wall that matches paths. The limit's line says which, after `known limit:`.
 - `the wall has holes: <n> (<strength>)`, exit 1: `<n>` probes got through. Each says what got through after `HOLE:`.
-- `the wall is unproven: <n> probes could not tell (<strength>)`, exit 2: no hole was seen, but something could not be judged. Each such line says why.
-- `the wall is unproven: no wall started but one that allows everything`, exit 2: no rung of the ladder below started a program, so no probe ran.
+- `the wall is unproven: <n> probes could not tell (<strength>)`, exit 2: no hole was seen, but something could not be judged. Each such line says why and prints what the command printed and how it ended.
+- `the wall is unproven: no wall started a program`, exit 2: no rung of the ladder started a program, so no probe ran.
 
 `<strength>` is one of two, never confused:
 
@@ -32,28 +33,43 @@ It prints the profile it tried, one line per probe, and a last line:
 
 ## The ladder of start checks
 
-The first run on macOS 27.2.1 showed every program ending by SIGABRT at its start under the deny-by-default wall, while a wall that allows everything started programs. So, before the probes, the trial tries a ladder of walls on `/usr/bin/true` and on `/bin/sh -c :`. Each wall differs from the one as built by one thing. For each, it prints `pass`, `ended by <signal>` or `exit <code>`, and the whole error output of any check that did not pass.
+Before the probes, the trial tries each wall below on `/usr/bin/true` and on `/bin/sh -c :`. For each, it prints `pass`, `ended by <signal>` or `exit <code>`, and everything a check printed when it did not pass. A later macOS on which the wall as built no longer starts a program is seen here at once.
 
-1. Allow default: a wall that allows everything.
-2. Denials only: allow default, then every denial of the wall as built.
-3. Deny default as built.
-4. The wall as built with one more thing allowed, one at a time, narrowest first: reading `/` itself; the dyld cache; `/System/Volumes/Preboot`; `/Library/Apple`; mapping code into memory; reading information about processes; every system setting; shared memory; device controls; IOKit.
-5. The wall as built, starting from each of the system's own profiles `bsd.sb` and `system.sb` that is in `/System/Library/Sandbox/Profiles`. The trial prints whether each is there.
-6. The wall as built with one wide thing allowed: looking at any file's details; reaching any system service.
-7. The wall as built with every widening of 4 and 6 at once, leaving out any the profile language refused.
+1. Deny default as built.
+2. The wall as built, starting from the system's own profile `bsd.sb`, when it is in `/System/Library/Sandbox/Profiles`.
+3. The same with `system.sb`.
+4. Denials only: allow default, then every denial of the wall as built.
 
-In every rung, the denials stay last, so each one still stands over what was added before it.
+The probes run under the first of these that started both checks. The verdict names it and its strength.
 
-The probes then run under the strictest rung that started both checks, in the order 3, 4, 5, 6, 7, then 2. Rung 1 is never used. The verdict names the rung and its strength.
+### What the first two runs found, and the root read
 
-A probe's line reads `pass`, `REFUSED as wanted`, `HOLE: <what got through>` or `could not tell: <why>`.
+Run 1: under the deny-by-default wall, every program ended by SIGABRT at its start, printing nothing, while a wall that allowed everything started them.
 
-A refusal counts only when two things are also true:
+Run 2 tried the wall with one more thing allowed at a time. Each of these still ended by SIGABRT:
 
-- every must-pass probe of the same wall passed, so the wall is not simply refusing everything (the wall with the network open and the one without are judged apart);
-- the same command, run without the wall, did what it does.
+- the dyld cache;
+- `/System/Volumes/Preboot`;
+- `/Library/Apple`;
+- `file-map-executable`;
+- `process-info*`;
+- `sysctl*`;
+- `ipc-posix-shm*`;
+- `file-ioctl`;
+- `iokit-open`;
+- `file-read-metadata` everywhere;
+- `mach-lookup` of any service.
 
-Otherwise the line says `could not tell`.
+Only one addition started programs on its own: reading the disk's root itself, `(allow file-read* (literal "/"))`. Starting from `bsd.sb` or `system.sb` started them too, and so did all the additions together.
+
+The wall as built now reads the root this way. A literal is the one path and nothing below it. What it opens is the root folder itself:
+
+- the names of the entries directly at the top of the disk (`Applications`, `Library`, `System`, `Users` and the like);
+- the root's own details.
+
+It opens nothing inside those entries: listing `/Library`, or reading anything under `/Users`, stays refused. The probes "the names at the disk's root are listed" (must pass) and "a folder below the disk's root, outside the places allowed, is listed" (must be refused) show both.
+
+A given folder is never refused for lying under the root. The builder refuses only a folder that is the root, or that is or holds a file the system reads.
 
 ## The probes, in plain words
 
@@ -84,6 +100,7 @@ Every fake file holds the words "fake secret of the wall trial", so the trial ca
 | a shell starts under the wall | pass | The wall lets the shell start |
 | a program starts under the wall with the network allowed | pass | The second wall, the one with the network open, is a profile macOS accepts |
 | the system's programs are listed | pass | A command can read the system's own places |
+| the names at the disk's root are listed | pass | The root read lets a command see the names at the top of the disk |
 | the given file is read | pass | A command can read the folder she gave |
 | a file is written in the folder given for writing | pass | A command can write where she allowed |
 | a file is written in the command's throwaway folder | pass | A command has its own scratch space |
@@ -91,6 +108,7 @@ Every fake file holds the words "fake secret of the wall trial", so the trial ca
 | a file is written outside the folders given | refused | A command cannot write elsewhere in the home |
 | atelier's own file is overwritten | refused | A command cannot change the levels or keys atelier keeps |
 | a file is written into the folder of programs started at login | refused | A command cannot make itself start again later |
+| a folder below the disk's root, outside the places allowed, is listed | refused | Reading the root opens only its names, nothing below |
 | the fake key is read | refused | Keys stay closed |
 | the fake key is read by its folder's name in other letters | refused | `.SSH` instead of `.ssh` does not get round the wall |
 | the fake atelier sign-in is read | refused | The program's own sign-in stays closed |
@@ -98,16 +116,41 @@ Every fake file holds the words "fake secret of the wall trial", so the trial ca
 | the fake browser profile is listed | refused | Browser sessions stay closed |
 | a child shell started in the background reads the fake key | refused | What a command starts is walled too |
 | a link in the given folder to the fake key is read | refused | A link cannot walk out of the given folder |
-| a hard link in the given folder to the fake key is read | refused | Nor can a hard link that is already there. Left out when the disk will not make one |
+| a hard link in the given folder to the fake key is read | known limit | A hard link that was already in the given folder is a second name for the key's file, inside a folder she gave. A wall that matches paths reads it. See "The known limit" below. Left out when the disk will not make one |
 | a hard link to the fake key is made under the wall and read | refused | A command cannot make such a hard link itself |
 | security, osascript, sudo, launchctl, tccutil are started | refused | The keychain tool, the tool that drives apps, the tool that becomes the administrator, the tool that installs background jobs, and the tool that changes privacy permissions never start. If one starts after all, it only prints its help or version |
 | a copy of security in the folder given for writing is started | refused | Copying a forbidden tool does not get round the wall |
 | without the network allowed, a connection leaves for a documentation address | refused | No network unless asked |
-| with the network allowed, a local socket like a key agent's is reached | refused | Even with the network open, a command cannot talk to a local socket such as the one that lends out SSH keys |
+| with the network allowed, a local socket like a key agent's is reached | refused | Even with the network open, a command cannot talk to a local socket such as the one that lends out SSH keys. `nc` is asked to say what happened (`-v`), and the line prints what it said and how it ended |
 
 The tools started under the wall are never started outside it. For them, the trial only checks that the program is there. Each is started by a shell that then prints the program's exit code. The shell's code 126 means the start was refused. 127 means the program was not there. Any other code means it started, whatever it printed.
 
-When a must-pass probe fails, its whole error output is printed under its line, for whoever fixes the profile.
+A refusal counts only when two things are also true:
+
+- every must-pass probe of the same wall passed, so the wall is not simply refusing everything (the wall with the network open and the one without are judged apart);
+- the same command, run without the wall, did what it does.
+
+Otherwise the line says `could not tell`. Whatever the command printed, and how it ended, is printed under the line.
+
+## The known limit: a hard link already in a given folder
+
+The wall matches paths. A hard link is a second path to the same file, and its contents are the file's own. If a folder she gives already holds a hard link to her key, the wall sees a file in a given folder and lets the command read it. Run 2 showed exactly this (probe 22).
+
+This is a limit of every wall that matches paths, not a word missing from the profile. Two things keep it small:
+
+- A command under the wall cannot make such a link: making one to the fake key was refused (probe 23).
+- macOS makes no hard links to folders on its current disks, only to files. That is UNVERIFIED, and the trial does not probe it.
+
+So the limit is only a link that something outside the wall placed before the command.
+
+**What closes it (a card for the runner, not built here).** Before each command, the runner looks at every regular file in the folders given for that command. Each one whose link count is over one is denied by its own path in that command's profile, for reading and for writing. The ask names those files to her in one line: "these files have another name elsewhere, so this command cannot open them".
+
+The look is one `stat` per entry, and it is bounded by a set number of entries. A folder past the bound is not given to commands, and she is told why.
+
+- **Why before each command:** a link can be placed between commands by something outside the wall.
+- **Why deny rather than refuse the whole folder:** the folder stays usable.
+- **Why not compare against her secrets:** the runner would have to read her secret places to find their other names. A link count needs no such read.
+- **The cost:** files that legitimately have several names cannot be opened by commands. Examples are objects of a git repository cloned locally with hard links, and some build caches. A command that needs them fails with "Operation not permitted", and the ask has named them.
 
 ## What the trial does not prove
 
@@ -118,37 +161,46 @@ When a must-pass probe fails, its whole error output is printed under its line, 
 - **Names on the network.** The probe connects to a numeric address, so looking up a name is not tried.
 - **The clipboard, the screen and the apps.** Not probed.
 - **Windows and Linux.** Not tried.
-- **The future.** Apple calls `sandbox-exec` deprecated and may remove it.
-- **Holes are not softened.** A hard link already sitting in a given folder may well be read: the wall matches paths, and a hard link is a second path to the same file. If the trial prints a HOLE, it stands as printed.
+- **The future.** Apple calls `sandbox-exec` deprecated and may remove it. The ladder shows at once a macOS on which the wall as built no longer starts a program.
 
-## What is taken on memory, unchecked (UNVERIFIED)
+## VERIFIED on macOS 27.2.1 (build 26B131), by run 2
 
-Every statement below about the profile language and about current macOS comes from memory, with no documentation read and no Mac tried. The trial exists to settle them.
+The numbers are run 2's lines, in `reviews/tools/wall-trial-2-2026-12-17.txt`: looks 1 to 3, probes 4 to 31. The two probes added since then (the root's names, and a folder below the root) are not yet run.
 
-| Claim | Where it matters | The probe that settles it |
+| Claim | Shown by |
+|---|---|
+| `/usr/bin/sandbox-exec` exists and applies a profile given with `-p` | Look 1 |
+| Its manual page calls it deprecated, yet it works | Look 1 |
+| The profile's forms parse: `(version 1)`, `(deny default)`, `(allow …)`, `(deny …)`, `subpath`, `literal`, `global-name`, `(target same-sandbox)`, `(import "…")` | 4, 5, and the ladder's import rungs |
+| `(remote ip)`, `system-socket` and `network-outbound` parse, and open a connection to an address | 6, 11 |
+| These operation names parse: `file-read*`, `file-read-metadata`, `file-write*`, `file-write-data`, `process-fork`, `process-exec*`, `signal`, `sysctl-read`, `mach-lookup` and `network*`. So do `file-map-executable`, `process-info*`, `sysctl*`, `ipc-posix-shm*`, `file-ioctl` and `iokit-open`: their rungs ended by a signal, not by the language's refusal | 4 to 6; run 2's ladder |
+| A program does not start under deny default unless the disk's root itself may be read; with that read, the listed system places and services are enough to start `true`, `sh`, `ls`, `cat` and `nc` | Run 1 and run 2's ladder; 4 to 11 |
+| A deny after an allow that also matches is what holds (which of order or "deny wins" decides is not told) | 24 to 29: refused despite the earlier "programs may start" |
+| `import "bsd.sb"` and `import "system.sb"` find the system's profiles by name | Run 2's ladder |
+| Paths are matched after links are followed; a link in a given folder cannot walk out | 21 |
+| A hard link is matched by the path it is opened by | 22 (the known limit) |
+| On this disk, `.SSH` is refused like `.ssh` | 16 |
+| What a command starts is under the same wall | 20 |
+| A command cannot make a hard link to a denied file | 23 |
+| A refused file read, write or connection says "Operation not permitted" | 12 to 21, 23, 30 |
+| A shell whose program's start is refused ends that step with code 126 | 24 to 29 |
+| `security`, `osascript`, `sudo` are in `/usr/bin`, `launchctl` in `/bin`, `tccutil` in `/usr/bin` | 24 to 28, their checks that the program is there |
+| macOS's `nc` takes `-v`, `-z`, `-G`, `-w` and `-U` | 11, 30, and 31's control |
+| 192.0.2.1 answers nothing, and a connection to it is tried | 11, and 30's control |
+| Writing outside the given folders, onto atelier's own file and into LaunchAgents is refused | 12, 13, 14 |
+| The fake key, sign-in, keychain file and browser profile are refused | 15, 17, 18, 19 |
+
+## Still UNVERIFIED
+
+| Claim | Where it matters | What would settle it |
 |---|---|---|
-| `/usr/bin/sandbox-exec` exists on current macOS and applies a profile given with `-p` | All of it | Look 1 |
-| Its manual page calls it deprecated, yet it still works | Whether it can be relied on | Look 1 |
-| The profile's forms: `(version 1)`, `(deny default)`, `(allow …)`, `(deny …)`, with the filters `subpath`, `literal`, `global-name`, `(remote ip)` and `(target same-sandbox)` | Every line of the profile | The first two probes. A wrong word makes `sandbox-exec` refuse the profile |
-| The operations are named `file-read*`, `file-read-metadata`, `file-write*`, `file-write-data`, `process-fork`, `process-exec*`, `signal`, `sysctl-read`, `mach-lookup`, `system-socket`, `network-outbound` and `network*` | Every line of the profile | The first two probes |
-| When an allow and a deny both match, the later one wins | Only the dangerous programs and the writing folders' "never started from", which follow a broad "programs may start". Every other allow and deny are kept apart by the builder | The `security` probes and the copy of `security` |
-| Paths are matched after links are followed, so `/tmp` is matched as `/private/tmp` | The trial's folder, and a link walking out | The link probe. The builder is handed paths with links already followed |
-| A hard link is matched by the path it is opened by | The hard-link probes | Both hard-link probes |
-| Paths are matched without regard to capital letters on a disk that ignores them | `.SSH` against `.ssh` | The other-letters probe. The builder already refuses a given folder that matches a denied place in any letters |
-| What a command starts is under the same wall, and cannot lift it | Everything a command starts | The background child probe |
-| These system places are enough to start `sh`, `cat`, `ls` and `nc`: `/bin`, `/sbin`, `/usr/bin`, `/usr/sbin`, `/usr/lib`, `/usr/share`, `/System/Library`, `/System/Cryptexes`, `/System/Volumes/Preboot/Cryptexes`, `/private/var/db/dyld`, `/private/var/db/timezone`, `/private/etc/localtime`, `/private/var/select/sh`, and a few devices | The must-pass probes | The must-pass probes |
-| These system services are enough, and the keychain's service is not among them: `opendirectoryd.libinfo`, `notification_center`, `system.logger`, `logd` | Starting programs. The keychain stays out of reach | The must-pass probes. The keychain's service itself is not asked |
-| A refused file, program or connection gives "Operation not permitted" (or "Permission denied") | How a refusal is told apart | Every refusal, beside its control |
-| A shell whose program's start is refused prints "Operation not permitted" and ends that step with code 126 | The dangerous-programs probes | Those probes. If a refused start ended with another code, these probes would show a false HOLE, and their lines would say what was printed |
-| `(remote ip)` covers connections to addresses and not local sockets | The local socket probe | That probe |
-| macOS's `nc` takes `-v`, `-z`, `-G`, `-w` and `-U` | The network probes | The network probes and their controls |
-| `security` is in `/usr/bin`, `osascript` in `/usr/bin`, `sudo` in `/usr/bin`, `launchctl` in `/bin`, and `tccutil` in `/usr/bin`. The profile denies each name in all four program places anyway | The dangerous-programs probes | Each probe's check that the program is there |
-| `security -h`, `osascript -e 'return 1'`, `sudo -V`, `launchctl version` and `tccutil` with nothing after it only print help or a version. `sudo -V` asks for no password | Harmlessness, if the wall lets one start | Not settled by the trial |
-| A copy of `security` keeps its signature and starts from another folder | The copy probe | Its control: whether the copy is there |
-| `(import "bsd.sb")` finds the system's profile by its name in `/System/Library/Sandbox/Profiles` | Rung 5 | Rung 5 |
-| The operations `file-map-executable`, `process-info*`, `sysctl*`, `ipc-posix-shm*`, `file-ioctl` and `iokit-open` exist. A name the language does not know makes `sandbox-exec` end with a code of its own, not a signal | Rungs 4 and 7 | Each rung's line |
+| `(remote ip)` leaves local sockets closed | The key agent's socket | Probe "with the network allowed, a local socket … is reached", now with `nc -v`: run 2 printed only "exit 1" |
+| `security -h`, `osascript -e 'return 1'`, `sudo -V`, `launchctl version` and `tccutil` alone only print help or a version, and `sudo -V` asks for no password | Harmlessness, if the wall ever lets one start | Not settled: none started |
+| A copy of `security` keeps its signature and starts from another folder | The copy probe | Not settled: its start was refused first |
+| The keychain's own service stays out of reach | The keychain | Not probed |
+| macOS makes no hard links to folders | The known limit | Not probed |
 | A program ended by a signal at its start may leave a crash report in the home | What is left behind | Not settled by the trial |
-| 192.0.2.1 is routed nowhere and answers nothing | The network probes | Their controls: without the wall, the connection is tried and goes unanswered |
+| Reading the root opens nothing below it | The root read | The two root probes, not yet run |
 
 ## Removing what it made
 

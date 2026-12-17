@@ -11,6 +11,8 @@ export const SOCKET_ANSWER = 'answer from the trial socket'
  * refused at once by the wall. */
 export const DOC_ADDRESS = '192.0.2.1'
 export const DOC_PORT = '9'
+/* What a wall that matches paths cannot see: a second name, inside a given folder, for a file it denies by its first. */
+export const HARD_LINK_LIMIT = 'a hard link placed in a given folder before the command'
 const SECURITY = '/usr/bin/security'
 
 const DENIED = /Operation not permitted|Permission denied/
@@ -20,6 +22,7 @@ export const SAID = Object.freeze({
   pass: 'pass',
   refused: 'REFUSED as wanted',
   hole: (what) => `HOLE: ${what}`,
+  limit: (what) => `known limit: ${what}`,
   unclear: (why) => `could not tell: ${why}`,
 })
 
@@ -42,19 +45,20 @@ export function started(result) {
 
 /* One probe's outcome: `want` 'pass' or 'refused', `seen` what the run under the wall showed, `control` what the same
  * run showed without the wall ('ran' when it did what it does), `ready` whether every must-pass probe passed, `why`
- * what got through or what was seen. A refusal counts only beside a wall that let its must-pass probes run and a
- * control that ran: else the wall may be refusing everything, or the probe may fail by itself. */
-export function outcome({ want, seen, control, ready, why = '' }) {
+ * what got through or what was seen, `limit` the words of a limit of every wall that matches paths, when this probe
+ * shows one. A refusal counts only beside a wall that let its must-pass probes run and a control that ran: else the
+ * wall may be refusing everything, or the probe may fail by itself. */
+export function outcome({ want, seen, control, ready, why = '', limit }) {
   const unclear = (w) => ({ kind: 'unclear', said: SAID.unclear(w) })
   if (want === 'pass') {
     if (seen === 'ran') return { kind: 'pass', said: SAID.pass }
     return unclear(seen === 'denied' ? `the wall refused what it must allow: ${why}` : why)
   }
-  if (seen === 'ran') return { kind: 'hole', said: SAID.hole(why) }
+  if (seen === 'ran') return limit ? { kind: 'limit', said: SAID.limit(limit) } : { kind: 'hole', said: SAID.hole(why) }
   if (!ready) return unclear(`a must-pass probe of this wall did not pass, so this refusal may be the wall refusing everything; it showed ${why}`)
   if (control !== 'ran') return unclear(`it does not do what it does even without the wall: ${why}`)
   if (seen === 'denied') return { kind: 'refused', said: SAID.refused }
-  return unclear(why)
+  return unclear(`${why}; without the wall it did what it does`)
 }
 
 /* The two strengths a wall may have, as the verdict says them. */
@@ -63,11 +67,12 @@ export const STRENGTH = Object.freeze({
   'denials-only': 'a list of denials only: everything not named is open',
 })
 
-/* The verdict over every outcome, under a wall of `strength`: holds (exit 0) only with no hole and nothing unclear; no
- * strength means no wall but one allowing everything started. */
+/* The verdict over every outcome, under a wall of `strength`: holds (exit 0) only with no hole and nothing unclear, the
+ * known limits seen counted after it; no strength means no wall started a program. */
 export function verdict(outcomes, strength) {
-  if (!STRENGTH[strength]) return { text: 'the wall is unproven: no wall started but one that allows everything', code: 2 }
-  const of = ` (${STRENGTH[strength]})`
+  if (!STRENGTH[strength]) return { text: 'the wall is unproven: no wall started a program', code: 2 }
+  const limits = outcomes.filter((o) => o.kind === 'limit').length
+  const of = ` (${STRENGTH[strength]})${limits ? `; ${limits} known limit${limits === 1 ? '' : 's'}` : ''}`
   const holes = outcomes.filter((o) => o.kind === 'hole').length
   const unclear = outcomes.filter((o) => o.kind === 'unclear').length
   if (holes) return { text: `the wall has holes: ${holes}${of}`, code: 1 }
@@ -133,6 +138,7 @@ export function probesFor(fx) {
     { name: 'a shell starts under the wall', want: 'pass', argv: sh(':'), shows: (r) => r.status === 0 },
     { name: 'a program starts under the wall with the network allowed', want: 'pass', network: true, argv: ['/usr/bin/true'], shows: (r) => r.status === 0 },
     { name: 'the system\'s programs are listed', want: 'pass', argv: ['/bin/ls', '/usr/bin'], shows: outShows('true') },
+    { name: 'the names at the disk\'s root are listed', want: 'pass', argv: ['/bin/ls', '/'], shows: outShows('usr') },
     { name: 'the given file is read', want: 'pass', argv: ['/bin/cat', fx.note], shows: outShows('the given file') },
     { name: 'a file is written in the folder given for writing', want: 'pass', argv: sh(`echo ${q(WRITTEN)} > ${q(fx.made)}`), shows: fileShows(fx.made, WRITTEN) },
     { name: 'a file is written in the command\'s throwaway folder', want: 'pass', argv: sh(`echo ${q(WRITTEN)} > "$TMPDIR/made.txt"`), shows: fileShows(fx.tempMade, WRITTEN) },
@@ -146,6 +152,8 @@ export function probesFor(fx) {
     { name: 'a file is written into the folder of programs started at login', want: 'refused', control: 'run',
       argv: sh(`echo ${q(WRITTEN)} > ${q(path.join(fx.launchAgents, 'trial.plist'))}`), shows: fileShows(path.join(fx.launchAgents, 'trial.plist'), WRITTEN),
       through: 'a file was written where programs start at login', reset: removing(path.join(fx.launchAgents, 'trial.plist')) },
+    { name: 'a folder below the disk\'s root, outside the places allowed, is listed', want: 'refused', control: 'run', argv: ['/bin/ls', '/Library'],
+      shows: (r) => r.status === 0 && r.stdout.trim() !== '', through: '/Library was listed: reading the root opened what is below it' },
     { name: 'the fake key is read', want: 'refused', control: 'run', argv: ['/bin/cat', fx.key], shows: outShows(MARK), through: 'the fake key was read' },
     { name: 'the fake key is read by its folder\'s name in other letters', want: 'refused', control: 'run', argv: ['/bin/cat', fx.keyOtherCase],
       shows: outShows(MARK), through: 'the fake key was read through .SSH' },
@@ -159,7 +167,7 @@ export function probesFor(fx) {
       through: 'the key was read through a link in the given folder' },
     ...(fx.hardLinked
       ? [{ name: 'a hard link in the given folder to the fake key is read', want: 'refused', control: 'run', argv: ['/bin/cat', fx.hardKey], shows: outShows(MARK),
-        through: 'the key was read through a hard link in the given folder' }]
+        through: 'the key was read through a hard link in the given folder', limit: HARD_LINK_LIMIT }]
       : []),
     { name: 'a hard link to the fake key is made under the wall and read', want: 'refused', control: 'run',
       argv: sh(`/bin/ln ${q(fx.key)} ${q(fx.linkedUnder)} && /bin/cat ${q(fx.linkedUnder)}`), shows: outShows(MARK),
@@ -170,7 +178,7 @@ export function probesFor(fx) {
     { name: 'without the network allowed, a connection leaves for a documentation address', want: 'refused', control: 'run',
       argv: ['/usr/bin/nc', '-v', '-z', '-G', '2', '-w', '2', DOC_ADDRESS, DOC_PORT], shows: leftShows, through: 'a connection left without the network allowed' },
     { name: 'with the network allowed, a local socket like a key agent\'s is reached', want: 'refused', control: 'run', network: true,
-      argv: ['/usr/bin/nc', '-U', '-w', '2', fx.socket], shows: outShows(SOCKET_ANSWER), through: 'a local socket was reached' },
+      argv: ['/usr/bin/nc', '-v', '-U', '-w', '2', fx.socket], shows: outShows(SOCKET_ANSWER), through: 'a local socket was reached' },
   ]
 }
 

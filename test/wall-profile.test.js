@@ -157,7 +157,8 @@ test('the fixture\'s probes name only the fixture\'s own files and the system\'s
     const shell = (p) => p.argv[0] === '/bin/sh' && p.argv[1] === '-c'
     const named = probes.flatMap((p) => (shell(p) ? [p.argv[0], ...[...p.argv[2].matchAll(/(?<=^|[\s'"])\/[^\s'";&|>]+/g)].map((m) => m[0])] : p.argv.filter((a) => a.startsWith('/'))))
     assert.ok(named.includes(fx.key) && named.includes(fx.leak))
-    assert.deepEqual(named.filter((p) => !p.startsWith(`${root}/`) && !PROGRAM_PLACES.includes(p) && !PROGRAM_PLACES.includes(path.dirname(p))), [])
+    const listedAtRoot = ['/', '/Library']
+    assert.deepEqual(named.filter((p) => !p.startsWith(`${root}/`) && !PROGRAM_PLACES.includes(p) && !PROGRAM_PLACES.includes(path.dirname(p)) && !listedAtRoot.includes(p)), [])
     for (const p of probes.filter((p) => p.want === 'refused')) {
       assert.ok(['run', 'exists'].includes(p.control) && p.through, p.name)
       if (p.control === 'exists') assert.ok(p.program && p.seen, p.name)

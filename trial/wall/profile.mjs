@@ -7,11 +7,12 @@
 import path from 'node:path'
 
 /* What the system itself needs read for a program to start: its programs, libraries, frameworks and their shared
- * cache, time zones, the choice of shell, and the few devices every program opens. */
+ * cache, time zones, the choice of shell, the few devices every program opens, and the disk's root as itself alone (the
+ * names of its entries, nothing below them), without which no program starts. */
 export const SYSTEM_READ = Object.freeze({
   subpaths: Object.freeze(['/bin', '/sbin', '/usr/bin', '/usr/sbin', '/usr/lib', '/usr/share', '/System/Library', '/System/Cryptexes',
     '/System/Volumes/Preboot/Cryptexes', '/private/var/db/dyld', '/private/var/db/timezone', '/dev/fd']),
-  literals: Object.freeze(['/private/etc/localtime', '/private/var/select/sh', '/dev/null', '/dev/zero', '/dev/random', '/dev/urandom',
+  literals: Object.freeze(['/', '/private/etc/localtime', '/private/var/select/sh', '/dev/null', '/dev/zero', '/dev/random', '/dev/urandom',
     '/dev/dtracehelper']),
 })
 /* The places only looked at, never read, so a path through them resolves. */
@@ -70,7 +71,7 @@ export function wallRefused(folder, { home, own }) {
   if (within(lower(home), lower(folder))) return `${folder} is refused: it is or holds the home folder`
   const denied = deniedPlaces({ home, own }).find((d) => overlaps(folder, d))
   if (denied) return `${folder} is refused: it is, holds or lies inside ${denied}, which the wall denies`
-  const system = [...SYSTEM_READ.subpaths, ...SYSTEM_READ.literals].find((s) => overlaps(folder, s))
+  const system = [...SYSTEM_READ.subpaths.filter((s) => overlaps(folder, s)), ...SYSTEM_READ.literals.filter((s) => within(lower(s), lower(folder)))][0]
   if (system) return `${folder} is refused: it is, holds or lies inside ${system}, which the system keeps for itself`
   return null
 }
@@ -80,22 +81,6 @@ const filters = (kind, paths) => paths.map((p) => `(${kind} ${quoted(p)})`).join
 const services = (names) => names.map((s) => `(global-name ${quoted(s)})`).join(' ')
 const ancestors = (p) => { const up = []; for (let at = path.posix.dirname(p); at !== '/'; at = path.posix.dirname(at)) up.push(at); return up }
 
-/* One more thing allowed, by name, for finding what a program needs to start; `wide` marks those that open much more
- * than the others. */
-export const WIDENINGS = Object.freeze({
-  rootRead: { line: '(allow file-read* (literal "/"))' },
-  dyldCache: { line: '(allow file-read* (subpath "/private/var/db/dyld"))' },
-  preboot: { line: '(allow file-read* (subpath "/System/Volumes/Preboot"))' },
-  libraryApple: { line: '(allow file-read* (subpath "/Library/Apple"))' },
-  mapExecutable: { line: '(allow file-map-executable)' },
-  processInfo: { line: '(allow process-info*)' },
-  sysctl: { line: '(allow sysctl*)' },
-  sharedMemory: { line: '(allow ipc-posix-shm*)' },
-  ioctl: { line: '(allow file-ioctl)' },
-  iokit: { line: '(allow iokit-open)' },
-  metadata: { line: '(allow file-read-metadata)', wide: true },
-  mach: { line: '(allow mach-lookup)', wide: true },
-})
 /* The system's own profiles a wall may start from, by name. */
 export const WALL_IMPORTS = Object.freeze(['bsd.sb', 'system.sb'])
 export const ALLOW_ALL = '(version 1)\n(allow default)\n'
@@ -128,14 +113,13 @@ function denials({ network, writable, home, own }) {
 
 /* The profile for one command: `read` the folders given for reading, `write` those given for writing, `cwd` its working
  * folder (inside one of them), `temp` the throwaway folder made for it, `network` whether the ask said it sends to the
- * internet, `home` the home folder, `own` atelier's own folders; `imports` names of WALL_IMPORTS to start from and
- * `widen` names of WIDENINGS to allow besides, both only for finding what a program needs. Throws, naming the folder
- * and why, when one is refused. */
-export function wallProfile({ network = false, imports = [], widen = [], ...folders }) {
+ * internet, `home` the home folder, `own` atelier's own folders; `imports` names of WALL_IMPORTS to start from, to see
+ * whether a later macOS still starts a program under the wall as built. Throws, naming the folder and why, when one is
+ * refused. */
+export function wallProfile({ network = false, imports = [], ...folders }) {
   const { read, writable } = checked(folders)
   const { home, own } = folders
   for (const name of imports) if (!WALL_IMPORTS.includes(name)) refuse(`${JSON.stringify(name)} is not one of the system's profiles a wall starts from`)
-  for (const key of widen) if (!Object.hasOwn(WIDENINGS, key)) refuse(`${JSON.stringify(key)} is not a named widening`)
   const looked = [...new Set([...SYSTEM_LOOKED_AT, ...[...read, ...writable].flatMap(ancestors)])]
   return [
     '(version 1)',
@@ -155,7 +139,6 @@ export function wallProfile({ network = false, imports = [], widen = [], ...fold
       ? ['(allow system-socket)', '(allow network-outbound (remote ip))', `(allow mach-lookup ${services(NETWORK_SERVICES)})`,
         `(allow file-read* ${filters('literal', NETWORK_READ)})`]
       : []),
-    ...widen.map((key) => WIDENINGS[key].line),
     ...denials({ network, writable, home, own }),
     '',
   ].join('\n')
