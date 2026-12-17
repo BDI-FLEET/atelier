@@ -1,6 +1,6 @@
-/* atelier connect · the door to her Claude Code sessions running now on this machine: offered on a sealed joining alone
- * and where her computer handed its bounds, open only while she opened it at a terminal here (connect-terminal.js),
- * served by the line (connect-line.js).
+/* atelier connect · the door to her Claude Code sessions running now on this machine: offered only while DOOR_OFFERED,
+ * on a sealed joining alone and where her computer handed its bounds, open only while she opened it at a terminal here
+ * (connect-terminal.js), served by the line (connect-line.js).
  *
  * The list. One print-mode run of `claude` that is handed the slash command /list-agents on its standard input and
  * takes no model turn (a run that reports one is no list), with every tool and server taken away, from an empty folder
@@ -42,6 +42,10 @@ import {
   DOOR_PAGE_ENTRIES, DOOR_QUESTION_CHARS, DOOR_ANSWER_CHARS, DOOR_NAME_CHARS, DOOR_PRESS_WAIT_MS, DOOR_RUN_MS, DOOR_LIST_MS, DOOR_LIST_MAX_TURNS,
   DOOR_HELPER_MAX_TURNS, DOOR_KEY_BYTES, DOOR_MARK_BYTES, CHATS_STOP_GRACE_MS, CHATS_OUTPUT_BYTES, CHATS_VERSION_MS, CLAUDE_VERSION_FLOOR,
 } from './limits.js';
+
+/* Whether this program offers the door at all. While false the line never builds it: the hello never says it can,
+ * nothing of it is reported or given, the setup at a terminal never shows its row, and its frames are refused. */
+export const DOOR_OFFERED = false;
 
 /* The settings the door holds to, each named in limits.js; its bounds the lower of these and her computer's. */
 export const SESSIONS_SETTINGS = Object.freeze({

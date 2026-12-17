@@ -21,7 +21,7 @@
  * copy's list, a chat's answer) against them again once the wait is over. Her Claude chats
  * (connect-chats.js) only while her switch is on, and only in the folders allowed now, read fresh from the file at each frame: switched on only after
  * checkChats, closed as it comes, by `atelier connect chats off` and when the run ends. The door to her running Claude
- * Code sessions (connect-door.js) only on a sealed joining, only where her
+ * Code sessions (connect-door.js) only while it is offered (DOOR_OFFERED), only on a sealed joining, only where her
  * computer handed its bounds and only while she opened it at a terminal here: opened only there, never by a frame or an
  * op, closed by her word `machine-door` with `on` false, by her at a terminal and at every start and end of a run; a
  * question to a session is asked of her where she is by the same asker as a folder's request, one act at a time with
@@ -54,7 +54,7 @@ import { keptKey, KEY_SAYS } from './connect-key.js';
 import { SIGNIN_SAYS } from './connect-signin.js';
 import { askedFolder, givenFolder, reach, look, copyList, pieceOf, privacyRefused, FOLDER_SAYS } from './connect-folders.js';
 import { chatsDoor, CHATS_SYSTEMS, DOOR_SAYS as CHATS_HERE_SAYS } from './connect-chats.js';
-import { sessionsDoor, SESSIONS_SETTINGS, UNANSWERED } from './connect-door.js';
+import { sessionsDoor, SESSIONS_SETTINGS, UNANSWERED, DOOR_OFFERED } from './connect-door.js';
 import {
   changeEntry, changeAs, OTHER_PERSON, openDoor, claim, machineAt, allowedNow, allowIn, allowedOut, chatsAt, chatsOpened, chatsClosed, sessionsAt, sessionsOpened,
   sessionsClosed, sessionsOffered, logLine, lately, readState, statePath,
@@ -278,12 +278,12 @@ export function givingAt({ host, person, ctx, now = Date.now, chats = null, run 
 
 /**
  * Hold the line until it is ended: `o` = { host, session, expires, person, name, system, home, say(text), signal?,
- * settings?, now?, confirmKey?, chats? }. `chats` = { root, env, settings?, spawn? }, where her Claude chats are kept,
- * the environment a copy is asked in (connect-chats.js chatsDoor) and what starts `claude` for the door to her running
- * sessions (node's own unless given): without it, or on a system the door does not know, the machine says it cannot do
- * chats. `confirmKey(host, signal)`, given by atelier connect again, asks the host for its key
- * whatever is kept and is her act on a key other than the one kept (keyConfirmedAt): { taken: true } takes it, { why }
- * ends the run with nothing changed. `home` is the real home folder, `person` the id the host signed this machine in as,
+ * settings?, now?, confirmKey?, chats?, doorOffered? }. `chats` = { root, env, settings?, spawn? }, where her Claude chats
+ * are kept, the environment a copy is asked in (connect-chats.js chatsDoor) and what starts `claude` for the door to her
+ * running sessions (node's own unless given): without it, or on a system the door does not know, the machine says it
+ * cannot do chats. `doorOffered`, DOOR_OFFERED unless given, says whether that door is offered at all.
+ * `confirmKey(host, signal)`, given by atelier connect again, asks the host for its key whatever is kept and is her act
+ * on a key other than the one kept (keyConfirmedAt): { taken: true } takes it, { why } ends the run with nothing changed. `home` is the real home folder, `person` the id the host signed this machine in as,
  * `expires` its session's. `give(g, signal)`, given at a terminal (connect-terminal.js setupAt), is her setup, run once
  * the key is settled and before the line opens; `handsOver()`, asked once that setup is done, says the line goes to the
  * background instead (connect-window.js): the run then ends { code: 0, handedOver: true } with no line opened. `asker` = { folder({ agent, folder, why }, signal) →
@@ -324,7 +324,7 @@ export async function holdLine(o) {
     settings: o.run.settings, now, agent: () => agent ?? '?', busy: () => questionOn, key: () => key, notice: (text) => notice(null, text), report: () => report(),
     queue: (id) => { if (o.asker) { queued.push(id); void askNext(); } else { const v = runs.askOf(id); if (v) notice(null, COMMAND_SAYS.asked(v.agent, v.command)); } },
     unqueue: (id) => unasked(id), sendHere: (run, via) => { if (here && joining && joining === via) joining.send({ here: { run } }); }, joining: () => joining }) : null;
-  const toSessions = door && sealedAt ? sessionsDoor({ env: o.chats.env, spawn: o.chats.spawn, ctx,
+  const toSessions = door && sealedAt && (o.doorOffered ?? DOOR_OFFERED) ? sessionsDoor({ env: o.chats.env, spawn: o.chats.spawn, ctx,
     within: () => allowed().map((a) => a.folder), on: () => sessionsOpen(), agent: () => agent ?? '?', offered: () => sessionsHanded, press: (...a) => pressHere(...a),
     gate: oneAct, line: () => joining, told: (what, q) => doorTold(what, q), settings: S.door, now }) : null;
   const claimed = await claim(host, 'running', { token: runDoor.token, door: runDoor.door, pid: process.pid, since: iso(now()), connected: false, agent: null,

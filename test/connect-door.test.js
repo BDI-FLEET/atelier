@@ -580,3 +580,23 @@ test('the door\'s switch and her computer\'s offer of it are sealed with the ent
     assert.equal(readState()[host].sessionsOffer, undefined)
   } finally { clean(w) }
 })
+
+test('the door is not offered yet: where her computer hands its bounds on a sealed line, the hello, what it gives and the report say nothing of it, the setup has no row for it, no offer is kept, and its frames are refused with nothing run', async () => {
+  need()
+  const w = world()
+  fakeClaude(w, { list: listed(['idle', 'halden', at(w, 'code', 'halden-site')]) })
+  let setupDoor
+  const l = await doorLine(w, { offered: false, before: (url) => changeEntry(url, (e) => { e.sessionsOffer = { agent: 'Bayard' } }), held: { give: async (g) => { setupDoor = g.door } } })
+  try {
+    assert.deepEqual(l.joined.hello, { name: NAME, system: 'darwin', can: ['chats'], on: [] })
+    assert.equal(setupDoor, null, 'the setup at a terminal is given no row for it')
+    assert.equal('door' in (await l.host.send({ given: {} })).gives, false)
+    assert.equal((await l.host.send({ running: {} })).refused, M.DOOR_SAYS.off)
+    assert.equal((await asking(l, { session: 'rs-00000000' })).refused, M.DOOR_SAYS.off)
+    assert.equal('door' in l.host.lastReport(), false)
+    assert.equal(keptAt(w, l.host.url).sessionsOffer, undefined, 'no offer kept for a later setup')
+    assert.deepEqual(records(w), [], 'nothing ran')
+    assert.deepEqual(l.claude.started, [], 'claude was never started')
+    assert.equal(door.DOOR_OFFERED, false, 'one constant, in connect-door.js')
+  } finally { await l.stop(); clean(w) }
+})

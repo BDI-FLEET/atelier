@@ -53,6 +53,7 @@ import { stayOn, stayOff, stayState, stayStart, stableNode, backgroundSay, backg
 import { dialogAsker } from './connect-dialog.js';
 import { terminalUi, outsideLine } from './terminal-select.js';
 import { claudeRoot, CHATS_SYSTEMS } from './connect-chats.js';
+import { DOOR_OFFERED } from './connect-door.js';
 import { ownForm } from './connect-folders.js';
 import { homeOf, wallSpawnOf } from './connect-home.js';
 import { atTerminal } from './value-in.js';
@@ -334,7 +335,7 @@ async function heldSetup() {
     ? { on: () => chatsAt(host, person).on, since: () => chatsAt(host, person).at, open: chatsOpenedHere } : null;
   const run = way === 'door' && RUN_SYSTEMS.includes(process.platform) ? runGiving({ host, person, name: line.name, wall: await wallHere(),
     token: () => readState()[host]?.running?.token ?? null, did: (what) => logLine(host, what, null, new Date().toISOString()) }) : null;
-  return setupAt(ui, { cwd: process.cwd(), stay, system: process.platform })(givingAt({ host, person, ctx: here, chats, run, door: way === 'door' && CHATS_SYSTEMS.includes(process.platform) }), ac.signal);
+  return setupAt(ui, { cwd: process.cwd(), stay, system: process.platform })(givingAt({ host, person, ctx: here, chats, run, door: DOOR_OFFERED && way === 'door' && CHATS_SYSTEMS.includes(process.platform) }), ac.signal);
 }
 
 const stay = ui ? await stayHere() : null;
