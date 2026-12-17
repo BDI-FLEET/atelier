@@ -3,9 +3,10 @@
  * The CLI cannot import the core, so this file carries its copy of what a machine reads there: the door's path on the
  * portal's address and its three routes, the joining's id and the header the pipe names it in, the line sign-in's mark,
  * a line key's one form, the words the kernel vouches for her computer's host key in, the two ways her computer's key
- * can change, the user and the beat of the machine's ssh, what rides a sealed joining alone, the door's word for a
- * bell another one replaced, and the kernel's key's fingerprint as a person compares it. test/machine-line.test.js holds each copy to the contract's values. Then the check the
- * machine makes of a vouch before its ssh starts (checkVouch).
+ * can change, the user and the beat of the machine's ssh, what rides a sealed joining alone and what the agent is told
+ * where a machine is connected the older way, the door's word for a bell another one replaced, and the kernel's key's
+ * fingerprint as a person compares it. test/machine-line.test.js holds each copy to the contract's values. Then the
+ * check the machine makes of a vouch before its ssh starts (checkVouch).
  *
  * Inside the SSH session of a joining the frames of contract/machine.ts ride as they do on the older road, one JSON
  * object a line each way (frameLine): down, each MachineDown; up, each answer with its frame's `n`, and her own word
@@ -91,9 +92,12 @@ export const HOST_CHANGES = Object.freeze(['same', 'other']);
 export const LINE_USER = 'machine';
 /* The machine's ssh: a sign of life every `aliveS`, the session ended after `aliveCount` unanswered, `connectS` the longest its connection waits. */
 export const MACHINE_SSH = Object.freeze({ aliveS: MACHINE_SSH_ALIVE_S, aliveCount: MACHINE_SSH_ALIVE_COUNT, connectS: MACHINE_SSH_CONNECT_S });
-/* The frames taken on a sealed joining alone, by their key: her own word on the machine, and every frame that runs
- * anything here: the agent's run ask, her press, level and off on a run, and a run's stop. */
-export const SEALED_ONLY = Object.freeze(['here', 'run', 'runWord', 'runStop']);
+/* The frames taken on a sealed joining alone, by their key: her own word on the machine, every frame that runs
+ * anything here (the agent's run ask, her press, level and off on a run, and a run's stop), and every frame of the
+ * door to her running sessions (the list, a question, the wait for what came of it). */
+export const SEALED_ONLY = Object.freeze(['here', 'run', 'runWord', 'runStop', 'running', 'doorAsk', 'doorWait']);
+/* What the agent is told where it asks a machine connected the older way to run anything: one sentence it passes on to her. */
+export const NOT_SEALED = (name) => `${name} is connected the older way and cannot run commands: ask her to update atelier there (Profile, Connect this computer, step 1 again)`;
 /* Whether an answer's body is the door's own refusal, its mark beside its sentence and nothing else ({ refused, door: true }):
  * the portal's own refusals never carry it. */
 export const isDoorRefusal = (body) => isObject(body) && Object.keys(body).length === 2 && typeof body.refused === 'string' && body.door === true;
