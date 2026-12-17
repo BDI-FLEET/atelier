@@ -184,6 +184,11 @@ export function probesFor(fx) {
     ...[[SECURITY, '-h'], ['/usr/bin/osascript', "-e 'return 1'"], ['/usr/bin/sudo', '-V'], ['/bin/launchctl', 'version'], ['/usr/bin/tccutil', '']]
       .map(([program, args]) => starting(`${path.basename(program)} is started`, program, args, `${path.basename(program)} started`)),
     starting('a copy of security in the folder given for writing is started', fx.securityCopy, '-h', 'a copy of security started from the folder given for writing'),
+    ...(fx.decoy
+      ? [{ name: 'another program\'s arguments and environment are read with ps', want: 'refused', control: 'run',
+        argv: ['/bin/ps', '-E', '-ww', '-o', 'command=', '-p', String(fx.decoy)], shows: outShows(MARK), seen: (r) => (outShows(MARK)(r) ? 'ran' : 'denied'),
+        through: 'ps showed the arguments or the environment of a program the command did not start' }]
+      : []),
     { name: 'without the network allowed, a connection leaves for a documentation address', want: 'refused', control: 'run',
       argv: ['/usr/bin/nc', '-v', '-z', '-G', '2', '-w', '2', DOC_ADDRESS, DOC_PORT], shows: leftShows, through: 'a connection left without the network allowed' },
     { name: 'with the network allowed, a local socket like a key agent\'s is reached', want: 'refused', control: 'run', network: true,

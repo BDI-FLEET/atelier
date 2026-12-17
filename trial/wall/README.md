@@ -201,6 +201,7 @@ The numbers are run 2's lines, in `reviews/tools/wall-trial-2-2026-12-17.txt`: l
 | macOS makes no hard links to folders | The known limit | Not probed |
 | A program ended by a signal at its start may leave a crash report in the home | What is left behind | Not settled by the trial |
 | Reading the root opens nothing below it | The root read | The two root probes, not yet run |
+| Another program's arguments and environment stay unread: the profile allows the system's counters but denies those whose names begin with `kern.procargs` (machine-wall.js PROCESS_WORDS), which `ps -E` reads | A command's `ps eww` showing the environment of a program of hers, a key among it | Probe "another program's arguments and environment are read with ps", against a program the trial starts with the fake secret in its arguments and environment and ends at its end; not yet run. Showing nothing of it counts as refused |
 | Inside a given folder, every name beginning with a dot and everything below it, and every password store or mail archive by its ending in any letters, is refused by the profile's denials by pattern (`(regex #"…")`, machine-wall.js) | `.env`, `.git/config` and `.npmrc` in a folder she gave; `grep -r KEY .` there | The three probes "a dot-named file …", "a file in a dot-named folder …" and "a password store … in capitals", not yet run. A macOS that cannot read such a pattern refuses the whole profile: the start check carries the same denials, so there the wall does not hold and no command runs |
 
 ## Removing what it made
@@ -213,4 +214,4 @@ If the trial is ended harder than that, for example by the machine turning off o
 rm -rf /tmp/atelier-wall-trial
 ```
 
-Nothing else is left behind by the trial: no setting, no file outside that folder, no running program. One thing may be left by macOS itself: a program that ends by a signal at its start may make the system write a crash report in the home's `Library/Logs/DiagnosticReports`. The trial neither reads nor removes them.
+Nothing else is left behind by the trial: no setting, no file outside that folder, no running program (the program the ps probe reads is ended with the trial, and by Ctrl-C). One thing may be left by macOS itself: a program that ends by a signal at its start may make the system write a crash report in the home's `Library/Logs/DiagnosticReports`. The trial neither reads nor removes them.

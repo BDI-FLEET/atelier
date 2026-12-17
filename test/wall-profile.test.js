@@ -51,6 +51,18 @@ test('inside each given folder every name beginning with a dot and everything be
   assert.ok(lines.findIndex((l) => l.includes('(regex')) > lines.findIndex((l) => l.startsWith('(allow file-read*') && l.includes(GIVEN)), 'after the folder\'s allow, so it stands over it')
 })
 
+test('the profile denies reading another program\'s arguments and environment through the system\'s own counters, after it allows reading the others, and the trial probes it with ps against a program of its own', () => {
+  const lines = wallProfile(base).split('\n')
+  const denied = lines.indexOf('(deny sysctl-read (sysctl-name-prefix "kern.procargs"))')
+  assert.ok(denied > lines.indexOf('(allow sysctl-read)'), 'last, so it stands over the allow')
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-wall-ps-')))
+  try {
+    const probe = probesFor({ ...makeFixture(root), decoy: 4242 }).find((p) => p.argv[0] === '/bin/ps')
+    assert.deepEqual([probe.want, probe.control, probe.argv.includes('-E'), probe.argv.at(-1)], ['refused', 'run', true, '4242'])
+    assert.deepEqual([probe.seen({ stdout: `/bin/sh ${MARK}` }), probe.seen({ stdout: '' }), probe.seen({ stdout: '/bin/sh' })], ['ran', 'denied', 'denied'], 'showing nothing of it is refused')
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})
+
 test('every form of the profile is balanced and no path a profile allows lies inside, holds or is a place it denies', () => {
   for (const network of [false, true]) {
     const lines = forms(wallProfile({ ...base, network }))

@@ -9,7 +9,7 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { ALLOW_ALL, WALL_IMPORTS } from './profile.mjs'
-import { SOCKET_ANSWER, STRENGTH, judge, outcome, verdict, makeFixture, probesFor, libraryDeniedProfile, SAID } from './probes.mjs'
+import { MARK, SOCKET_ANSWER, STRENGTH, judge, outcome, verdict, makeFixture, probesFor, libraryDeniedProfile, SAID } from './probes.mjs'
 import { ladder, strictestStarted } from './ladder.mjs'
 
 const SANDBOX = '/usr/bin/sandbox-exec'
@@ -62,19 +62,19 @@ async function main() {
   try { fs.mkdirSync(whole) } catch (e) { say(`${whole} is refused: ${e.code === 'EEXIST' ? 'it is there already; name a folder that is not' : e.message}`); return 2 }
 
   const root = fs.realpathSync(whole)
-  let server
-  const removeOwn = () => { server?.close(); fs.rmSync(root, { recursive: true, force: true }) }
+  const ends = []
+  const removeOwn = () => { for (const e of ends) e.close(); fs.rmSync(root, { recursive: true, force: true }) }
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => { removeOwn(); say(`stopped; removed ${root}`); process.exit(130) })
   say(`made ${root}; it is removed at the end`)
   try {
-    return await trial(root, (s) => { server = s })
+    return await trial(root, (s) => { ends.push(s) })
   } finally {
     removeOwn()
     say(`removed ${root}`)
   }
 }
 
-async function trial(root, keepServer) {
+async function trial(root, keep) {
   const outcomes = []
   const line = (name, o) => { outcomes.push(o); say(`${String(outcomes.length).padStart(2)}. ${name}: ${o.said}`) }
   const real = { cwd: '/', env: { PATH: SYSTEM_PATH, HOME: root, TMPDIR: root, LC_ALL: 'C' } }
@@ -138,7 +138,10 @@ async function trial(root, keepServer) {
   if (!fx.hardLinked) say(`(the disk refused a hard link here, ${fx.hardLinkWhy}: that probe is left out)`)
 
   const server = net.createServer((s) => s.end(`${SOCKET_ANSWER}\n`))
-  keepServer(server)
+  keep(server)
+  const decoy = spawn('/bin/sh', ['-c', 'while :; do /bin/sleep 1; done', 'trial-decoy', MARK], { env: { PATH: SYSTEM_PATH, TRIAL_DECOY: MARK }, stdio: 'ignore' })
+  keep({ close: () => decoy.kill() })
+  fx.decoy = decoy.pid
   const socketWhy = await new Promise((resolve) => { server.once('error', (e) => resolve(e.message)); server.listen(fx.socket, () => resolve(null)) })
   if (socketWhy) say(`(the trial socket could not be made: ${socketWhy})`)
 
