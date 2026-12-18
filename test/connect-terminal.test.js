@@ -680,7 +680,7 @@ test('after a setup she is asked once whether this computer stays connected, Yes
   const answering = (async () => {
     await t.answer([setupPicked('read'), [TERMINAL_SAYS.another, enter]])
     await t.shows(TERMINAL_SAYS.stayMac)
-    assert.ok(t.text().includes(`${TERMINAL_SAYS.stay}\n  ${TERMINAL_SAYS.stayMac}\n❯ ${TERMINAL_SAYS.stayChoices[0]}\n  ${TERMINAL_SAYS.stayChoices[1]}`), t.text())
+    assert.ok(t.text().includes(`${TERMINAL_SAYS.stay}\n  ${TERMINAL_SAYS.stayMac}\n\n❯ ${TERMINAL_SAYS.stayChoices[0]}\n  ${TERMINAL_SAYS.stayChoices[1]}`), t.text())
     t.press(enter)
   })()
   const l = await run

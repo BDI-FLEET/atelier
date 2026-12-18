@@ -125,7 +125,7 @@ const ui = sub !== 'background' && atTerminal(process.stdin, process.stdout) ? t
 /* What the machine says where it runs, each time one bounded line (outsideLine): the time, then the words; in the
  * background, a line of its own log. */
 const sayOut = sub === 'background' ? backgroundSay({ file: backgroundLog(credentialsDir(), host) })
-  : (text) => (ui ? ui.print : console.log)(`  ${localTime(new Date().toISOString())} · ${text}`);
+  : (text) => (ui ? ui.dated : console.log)(`  ${localTime(new Date().toISOString())} · ${text}`);
 const say = (text) => sayOut(outsideLine(text, SAID_LINE_CHARS));
 /* A name or a path kept from outside, as atelier connect status shows it. */
 const nameOf = (words) => outsideLine(words, SAID_NAME_CHARS), pathOf = (words) => outsideLine(words, SAID_PATH_CHARS);

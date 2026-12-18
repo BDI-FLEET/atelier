@@ -45,9 +45,9 @@ export const TERMINAL_SAYS = Object.freeze({
   setupTitle: (agent) => `How should this computer work with ${agent}?`,
   setupMeans: 'You can change any part of it later.',
   setups: Object.freeze({
-    read: Object.freeze({ name: 'Read only', means: (agent) => `${agent} reads the folders you pick. Nothing else.` }),
-    work: Object.freeze({ name: 'Work with me', means: (agent) => `${agent} reads, runs commands that only read, and asks your Claude sessions. Anything that changes or downloads asks you first.` }),
-    full: Object.freeze({ name: 'Full access', means: (agent) => `${agent} runs commands and asks any of your sessions without asking you. For a computer you trust ${agent} with.`,
+    read: Object.freeze({ name: 'Read only', means: (agent, Agent) => `${Agent} reads the folders you pick. Nothing else.` }),
+    work: Object.freeze({ name: 'Work with me', means: (agent, Agent) => `${Agent} reads, runs commands that only read, and asks your Claude sessions. Anything that changes or downloads asks you first.` }),
+    full: Object.freeze({ name: 'Full access', means: (agent, Agent) => `${Agent} runs commands and asks any of your sessions without asking you. For a computer you trust ${agent} with.`,
       warn: 'Commands still run inside the wall, with no network, and a command that deletes, sends, installs or runs a script still asks you.' }),
     each: Object.freeze({ name: 'Choose each one', means: () => 'Go through every setting yourself.' }),
   }),
@@ -95,6 +95,7 @@ export const TERMINAL_SAYS = Object.freeze({
   givenAlready: (folder) => `${outsideLine(folder, SAID_PATH_CHARS)} is given already, by that name: nothing changed.`,
   folderGiven: ({ folder, kind }) => `${outsideLine(folder, SAID_PATH_CHARS)} · ${kind === 'once' ? 'allowed once' : 'always allowed'}`,
   chats: 'Let your agent ask your Claude chats in the folders you give?',
+  chatsShort: 'It could list your saved Claude chats in those folders and ask a copy of one a question.',
   chatsWhat: 'It could see the list of your Claude chats whose project is in a folder you give here, and ask a copy of one a question. Your chat files stay on this computer: only their titles, folders, dates and sizes and the copies\' answers reach your agent. The copies use your own Claude.',
   chatsChoices: Object.freeze(['No', 'Yes, until you close them']),
   chatsOpen: (since) => `Your Claude chats: open${since ? `, since ${localTime(since)}` : ''}. atelier connect chats off closes them.`,
@@ -117,6 +118,7 @@ export const TERMINAL_SAYS = Object.freeze({
   chatsNotOpened: (said) => `Your Claude chats were not opened: ${said}. You can open them on your Profile page.`,
   notGiven: (folder) => `${folder} was not given: this computer's line is signed in as another person.`,
   runs: 'Let your agent run commands on this computer?',
+  runsShort: 'It could run commands here as you. Anything that deletes, sends, installs or runs a script asks you first.',
   runsWhat: Object.freeze([
     'Once you let your agent run commands on your computer, it can do on that computer most of what you can do in a terminal. We hold it back three ways. It asks you first for anything that deletes, sends, installs or runs a script; a command that only reads, like ls or grep, in a folder you gave, runs without asking. It is refused your passwords, keys and logged-in sessions, where your computer lets us enforce that. You can see and stop everything it did.',
     'What we cannot promise. A message, web page or file your agent reads can try to talk it into something. If you say yes to a command you did not read, or set it to run everything without asking, that command runs as you. Whatever a command shows your agent can leave your computer. Your approval is only as safe as your phone, your Signal account and our servers.',
@@ -150,6 +152,19 @@ export const ASKER_ANSWERS = Object.freeze(['no', 'once', 'always']);
 export const PRESS_ANSWERS = Object.freeze(['no', 'send']);
 /* Her two answers to an answer she held to read first, in the order DOOR_HERS.releaseButtons offers them. */
 export const RELEASE_ANSWERS = Object.freeze(['keep', 'go']);
+
+const labelOf = (c) => (typeof c === 'string' ? c : c.text);
+/* A question of the setup with What does this mean? as its last choice, which says `means`, a paragraph each, and asks
+ * again. → the index of one of `q.choices`, or null when she stopped. */
+async function askedWithMeans(ui, q, means, signal) {
+  const choices = [...q.choices, TERMINAL_SAYS.whatMeans];
+  for (;;) {
+    const pick = await ui.one({ said: (i) => `${q.title} · ${labelOf(choices[i])}`, ...q, choices, air: true }, signal);
+    if (pick === null || pick < q.choices.length) return pick;
+    for (const l of means) { ui.print(''); ui.note(l); }
+    ui.print('');
+  }
+}
 
 const FOLDERS = {
   label: TERMINAL_SAYS.rows.folders,
@@ -223,7 +238,7 @@ const RUN = {
   async ask(ui, g, signal) {
     if (!g.run || (!g.run.here() && !g.run.on())) { if (g.run) ui.note(TERMINAL_SAYS.runsNoWall); return false; }
     if (!g.run.on()) {
-      const yes = await ui.one({ title: TERMINAL_SAYS.runs, lines: TERMINAL_SAYS.runsWhat, choices: TERMINAL_SAYS.runsChoices }, signal);
+      const yes = await askedWithMeans(ui, { title: TERMINAL_SAYS.runs, lines: [TERMINAL_SAYS.runsShort], choices: TERMINAL_SAYS.runsChoices }, TERMINAL_SAYS.runsWhat, signal);
       if (yes === null) return null;
       if (yes !== 1) return false;
       const typed = await ui.line({ title: TERMINAL_SAYS.runsType(g.run.name) }, signal);
@@ -233,7 +248,7 @@ const RUN = {
     }
     const levels = g.run.here() ? Object.keys(TERMINAL_SAYS.runsLevels) : [];
     const choices = [TERMINAL_SAYS.runsKeep, ...levels.map((l) => TERMINAL_SAYS.runsLevels[l]), TERMINAL_SAYS.runsTurnOff];
-    const pick = await ui.one({ title: TERMINAL_SAYS.runsChange, lines: g.run.here() ? [] : [TERMINAL_SAYS.runsNoWall], choices }, signal);
+    const pick = await ui.one({ title: TERMINAL_SAYS.runsChange, lines: g.run.here() ? [] : [TERMINAL_SAYS.runsNoWall], choices, air: true }, signal);
     if (pick === null) return null;
     return pick === 0 ? false : pick === choices.length - 1 ? { off: true } : { level: levels[pick - 1] };
   },
@@ -270,12 +285,12 @@ const DOOR = {
   async ask(ui, g, signal, { folders }) {
     if (!g.door) return false;
     if (!folders.length) { ui.note(g.door.on() ? TERMINAL_SAYS.doorOpen(g.door.agent, g.door.level?.(), g.door.reach?.()) : TERMINAL_SAYS.doorOnceAFolder); return false; }
-    const yes = await ui.one({ title: DOOR_HERS.setup(g.door.agent), lines: [DOOR_HERS.setupMeans], choices: DOOR_HERS.setupAnswers }, signal);
+    const yes = await ui.one({ title: DOOR_HERS.setup(g.door.agent), lines: [DOOR_HERS.setupMeans], choices: DOOR_HERS.setupAnswers, air: true }, signal);
     if (yes === null) return null;
     if (yes !== 1 || !g.door.reads) return { open: yes === 1 };
-    const level = await ui.one({ title: DOOR_HERS.level(g.door.agent), lines: [DOOR_HERS.levelMeans], choices: DOOR_LEVELS.map((l) => DOOR_HERS.levels[l]) }, signal);
+    const level = await ui.one({ title: DOOR_HERS.level(g.door.agent), lines: [DOOR_HERS.levelMeans], choices: DOOR_LEVELS.map((l) => DOOR_HERS.levels[l]), air: true }, signal);
     if (level === null) return null;
-    const reach = await ui.one({ title: DOOR_HERS.reach(g.door.agent), lines: [DOOR_HERS.anyMeans], choices: DOOR_REACHES.map((r) => DOOR_HERS.reaches[r]) }, signal);
+    const reach = await ui.one({ title: DOOR_HERS.reach(g.door.agent), lines: [DOOR_HERS.anyMeans], choices: DOOR_REACHES.map((r) => DOOR_HERS.reaches[r]), air: true }, signal);
     if (reach === null) return null;
     return { open: true, level: DOOR_LEVELS[level], reach: DOOR_REACHES[reach] };
   },
@@ -305,7 +320,7 @@ const CHATS = {
     const on = g.chats.on();
     if (!folders.length) { ui.note(on ? TERMINAL_SAYS.chatsOpen(g.chats.since?.()) : TERMINAL_SAYS.chatsOnceAFolder); return false; }
     const [no, yes] = TERMINAL_SAYS.chatsChoices, choices = on ? [yes, no] : [no, yes];
-    const pick = await ui.one({ title: TERMINAL_SAYS.chats, lines: [TERMINAL_SAYS.chatsWhat], choices }, signal);
+    const pick = await askedWithMeans(ui, { title: TERMINAL_SAYS.chats, lines: [TERMINAL_SAYS.chatsShort], choices }, [TERMINAL_SAYS.chatsWhat], signal);
     return pick === null ? null : { on: choices[pick] === yes };
   },
   setup(g, setup, { folders }) {
@@ -329,7 +344,7 @@ const STAY = {
   gives: (g) => g.stay?.on === true,
   async ask(ui, g, signal, { system }) {
     if (!g.stay) return false;
-    const pick = await ui.one({ title: TERMINAL_SAYS.stay, lines: system === 'darwin' ? [TERMINAL_SAYS.stayMac] : [], choices: TERMINAL_SAYS.stayChoices }, signal);
+    const pick = await ui.one({ title: TERMINAL_SAYS.stay, lines: system === 'darwin' ? [TERMINAL_SAYS.stayMac] : [], choices: TERMINAL_SAYS.stayChoices, air: true }, signal);
     return pick === null ? null : { on: pick === 0 };
   },
   async apply(g, choice) {
@@ -360,24 +375,20 @@ const lined = (summary) => {
 /* The first question: a ready setup, or going through every setting; what each means said on her ask, then asked again.
  * → one of SETUPS, EACH, or null when she stopped. */
 async function setupPicked(ui, agent, signal) {
-  const picks = [...SETUPS, EACH];
-  const choices = [...picks.map((k) => {
+  const picks = [...SETUPS, EACH], title = TERMINAL_SAYS.setupTitle(agent);
+  const choices = picks.map((k) => {
     const s = TERMINAL_SAYS.setups[k];
-    return { text: `${s.name.padEnd(SETUP_NAME_CELLS)}${s.means(agent)}`, hang: SETUP_NAME_CELLS, ...(s.warn ? { note: s.warn } : {}) };
-  }), TERMINAL_SAYS.whatMeans];
-  for (;;) {
-    const pick = await ui.one({ title: TERMINAL_SAYS.setupTitle(agent), lines: [TERMINAL_SAYS.setupMeans], choices,
-      said: (i) => `${TERMINAL_SAYS.setupTitle(agent)} · ${i < picks.length ? TERMINAL_SAYS.setups[picks[i]].name : TERMINAL_SAYS.whatMeans}` }, signal);
-    if (pick === null) return null;
-    if (pick < picks.length) return picks[pick];
-    for (const l of TERMINAL_SAYS.setupsMean(agent)) { ui.print(''); ui.note(l); }
-    ui.print('');
-  }
+    return { text: `${s.name.padEnd(SETUP_NAME_CELLS)}${s.means(agent, `${agent[0].toUpperCase()}${agent.slice(1)}`)}`, hang: SETUP_NAME_CELLS, ...(s.warn ? { note: s.warn } : {}) };
+  });
+  const pick = await askedWithMeans(ui, { title, lines: [TERMINAL_SAYS.setupMeans], choices,
+    said: (i) => `${title} · ${i < picks.length ? TERMINAL_SAYS.setups[picks[i]].name : TERMINAL_SAYS.whatMeans}` }, TERMINAL_SAYS.setupsMean(agent), signal);
+  return pick === null ? null : picks[pick];
 }
 
 /* This computer's name typed once for the whole setup. → whether it was typed, null when she stopped. */
 async function confirmed(ui, name, signal) {
   if (!name) { ui.note(TERMINAL_SAYS.noName); return false; }
+  ui.print('');
   const typed = await ui.line({ title: TERMINAL_SAYS.confirmType(name) }, signal);
   if (typed === null) return null;
   if (typed.toLowerCase() === name.toLowerCase()) return true;
@@ -400,10 +411,12 @@ async function chosenFor(ui, g, signal, { kind, rows, at, name }) {
       made = true;
       continue;
     }
+    if ((r.shown?.(g) ?? null) === null) { choices.push(false); continue; }
     if (made && confirms) {
       if ((await confirmed(ui, name, signal)) !== true) return null;
       confirms = false;
     }
+    ui.print('');
     const c = await r.ask(ui, g, signal, here);
     if (c === null || signal?.aborted) return null;
     choices.push(c);
@@ -431,7 +444,7 @@ export const setupAt = (ui, { cwd, stay = null, system = process.platform, rows 
   if (rows.some((r) => r.gives(g))) {
     const offered = rows.filter((r) => (r.shown?.(g) ?? null) !== null), summary = summaryOf(g, offered, agent);
     const choices = [TERMINAL_SAYS.leave, ...lined(summary), TERMINAL_SAYS.different];
-    const pick = await ui.one({ title: summary.title, lines: [TERMINAL_SAYS.changeMeans], choices,
+    const pick = await ui.one({ title: summary.title, lines: [TERMINAL_SAYS.changeMeans], choices, air: true,
       said: (i) => `${summary.title} · ${i === 0 || i === choices.length - 1 ? choices[i] : offered[i - 1].label}` }, signal);
     if (pick === null) return null;
     if (pick === 0) { ui.print(''); return true; }
@@ -445,7 +458,6 @@ export const setupAt = (ui, { cwd, stay = null, system = process.platform, rows 
   if (!chosen) {
     const kind = await setupPicked(ui, agent, signal);
     if (kind === null) return null;
-    ui.print('');
     chosen = await chosenFor(ui, g, signal, { kind, rows, at, name: name ?? g.run?.name ?? null });
     if (chosen === null || signal?.aborted) return null;
   }
