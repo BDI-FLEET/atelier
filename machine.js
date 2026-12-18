@@ -15,7 +15,7 @@
  * Kept free of packages (node builtins, limits.js and machine-run.js).
  */
 import crypto from 'node:crypto';
-import { MACHINE_ID_BYTES, MACHINE_SAID_CHARS } from './limits.js';
+import { MACHINE_ID_BYTES, MACHINE_SAID_CHARS, RUN_KINDS_MOST, RUN_KIND_CHARS } from './limits.js';
 import { RUN_SAYS, runDigest, runRefusedSaid } from './machine-run.js';
 
 export {
@@ -62,10 +62,9 @@ export const PAGE_RUN_LEVELS = Object.freeze(['ask', 'kind']);
 export const RUN_PROGRAM = /^[a-z0-9][a-z0-9._+-]*$/i;
 /* A plain word of a command: letters and digits of any script and `- _ . / : , = + @ % ~`. */
 export const RUN_WORD = /^[\p{L}\p{N}\p{M}_./:,=+@%~-]+$/u;
-/* The kinds she allowed always kept here, at most RUN_KINDS_MOST, each at most RUN_KIND_CHARS characters: a kind past
- * either is never kept, and the press or answer that would keep it is refused before anything runs. */
-export const RUN_KINDS_MOST = 50;
-export const RUN_KIND_CHARS = 200;
+/* The kinds she allowed always kept here, at most RUN_KINDS_MOST, each at most RUN_KIND_CHARS characters (limits.js): a
+ * kind past either is never kept, and the press or answer that would keep it is refused before anything runs. */
+export { RUN_KINDS_MOST, RUN_KIND_CHARS };
 /* Whether a word is a kind as runClass forms it: a program's name in lower case, then one space and its first word where
  * it has one, within RUN_KIND_CHARS. */
 export const isRunKind = (v) => {
