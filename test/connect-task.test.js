@@ -372,3 +372,24 @@ test('the time bound ends the session by its pid and says it timed out', async (
     assert.deepEqual(signals(w), ['SIGINT', 'SIGTERM'])
   } finally { await l.stop(); clean(w) }
 })
+
+test('at the terminal her press counts only where this computer\'s own word counts: elsewhere she is never asked and nothing starts, and here her Start starts it by her word here', async () => {
+  const w = world()
+  calendar(w)
+  fakeClaude(w)
+  const asked = []
+  const asker = { folder: async () => null, task: async (ask) => { asked.push(ask); return 'start' } }
+  const away = await taskLine(w, { asker, bounds: { ...TBOUNDS, pressWaitMs: 300 } })
+  try {
+    await givenOf(away)
+    assert.equal((await overOf(away)).outcome, 'unsent')
+    assert.deepEqual([asked, sessions(w)], [[], []], 'not asked at the terminal, nothing started')
+  } finally { await away.stop() }
+  const here = await taskLine(w, { asker, here: true })
+  try {
+    await giving(here)
+    const over = await overOf(here)
+    assert.deepEqual([over.outcome, over.by, asked.length, asked[0].task, asked[0].folder], ['answered', 'here', 1, TASK, 'code/calendar'])
+    assert.equal(sessions(w).length, 1)
+  } finally { await here.stop(); clean(w) }
+})
