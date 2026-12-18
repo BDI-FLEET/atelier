@@ -7,11 +7,12 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { runCommand, linkedFiles, wallStarts, commandEnv, systemVersion, SYSTEM_PATH, START_CHECK } from '../connect-runner.js'
+import { runCommand, wallStarts, commandEnv, systemVersion, SYSTEM_PATH, START_CHECK } from '../connect-runner.js'
 import { SANDBOX, verifiedOn, WALL_VERIFIED_ON } from '../machine-wall.js'
 import { SECRET_HIDDEN } from '../machine.js'
 import { NAMED_ANTHROPIC_SAMPLE, ANTHROPIC_SAMPLE } from './secret-samples.js'
 import { fakeSpawn } from './fake-spawn.js'
+import { lookThrough } from '../connect-look.js'
 
 /* Every fixture folder made here, each removed by its exact name once the tests ended. */
 const made = []
@@ -152,25 +153,13 @@ function linked() {
 
 test('a file of a given folder with another name on the disk is found before a command runs and denied by its own path in that command\'s profile, the folder still given', async () => {
   const f = linked(), fake = fakeSpawn()
-  const found = linkedFiles([f.given], { walkEntries: 100, closedFiles: 10 })
-  assert.deepEqual(found, { closed: [f.copy], left: [] })
-  await runCommand({ ...base(f, { closed: found.closed }), spawn: fake.spawn, killGroup: fake.killGroup }).done
+  const found = await lookThrough(f.given, { walkEntries: 100, closedFiles: 10, lookWidth: 4 })
+  assert.deepEqual(found, { found: [f.copy], why: null })
+  await runCommand({ ...base(f, { closed: found.found }), spawn: fake.spawn, killGroup: fake.killGroup }).done
   const profile = fake.calls[0].args[1]
   assert.ok(profile.includes(`(deny file-read* file-write* (literal "${f.copy}"))`))
   assert.ok(profile.indexOf(`(literal "${f.copy}")`) > profile.indexOf(`(subpath "${f.given}")`), 'the denial after the folder\'s allow, so it stands over it')
   assert.ok(profile.includes(`(allow file-read* (subpath "${f.given}"))`))
-})
-
-test('a folder too large to look through, one holding more files with another name than a profile carries, or one whose such file the profile cannot name is left out whole', () => {
-  const f = linked()
-  for (let i = 0; i < 5; i++) fs.writeFileSync(path.join(f.given, `f${i}.txt`), 'x')
-  assert.deepEqual(linkedFiles([f.given], { walkEntries: 3, closedFiles: 10 }), { closed: [], left: [{ folder: f.given, why: 'large' }] })
-  assert.deepEqual(linkedFiles([f.given], { walkEntries: 100, closedFiles: 0 }), { closed: [], left: [{ folder: f.given, why: 'many' }] })
-  fs.linkSync(f.key, path.join(f.given, 'scan (1).pdf'))
-  assert.deepEqual(linkedFiles([f.given], { walkEntries: 100, closedFiles: 10 }), { closed: [], left: [{ folder: f.given, why: 'name' }] })
-  fs.symlinkSync(f.key, path.join(f.given, 'link-to-key'))
-  fs.unlinkSync(path.join(f.given, 'scan (1).pdf'))
-  assert.deepEqual(linkedFiles([f.given], { walkEntries: 100, closedFiles: 10 }), { closed: [f.copy], left: [] }, 'a link is never followed: the wall follows it itself and finds it outside')
 })
 
 test('the wall is said to hold only on darwin, on the macOS it was verified on or a later one, and only where /usr/bin/true started and ended well under it', async () => {

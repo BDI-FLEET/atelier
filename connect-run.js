@@ -13,7 +13,9 @@
  * attached and on her Profile page (the report's runAsk), over after its wait. Her press (MachineRunWord) is obeyed only
  * once checkRun passed; Don't run, a lower level and Turn off are obeyed as they come, since they only close. Her answer
  * at the terminal counts only where this machine's own word counts, and goes up as its own word (RunHere). A kind is kept
- * only there too, sealed. Each command is one line of the log (runLine): when, its folder, its words, who let it run,
+ * only there too, sealed. The folders given are looked through once as they are given, while commands are on and the
+ * wall holds, and kept true as they change (connect-look.js); each command waits for that look to be proved current.
+ * Each command is one line of the log (runLine): when, its folder, its words, who let it run,
  * its exit, how it ended and how long it ran; never what it printed. The run itself is connect-runner.js.
  */
 import fs from 'node:fs';
@@ -22,7 +24,8 @@ import {
   RUN_ASK_ID, RUN_SAYS, MACHINE_CANNOTS, MACHINE_CANNOT_SAYS, RUN_ASKS_SAID, PAGE_RUN_LEVELS, RUN_LEVELS, WORD_SAYS, runClass, runDigest, runRefusedSaid, checkRun, argsOf, folderPath,
 } from './machine.js';
 import { wallRefused } from './machine-wall.js';
-import { runCommand, linkedFiles, commandsOffered, RUNNER_SETTINGS } from './connect-runner.js';
+import { runCommand, commandsOffered, RUNNER_SETTINGS } from './connect-runner.js';
+import { keptLooks, LOOK_SETTINGS } from './connect-look.js';
 import { reach, onDisk, diskPath } from './connect-folders.js';
 import { runAt, runChanged, runSwitchedOn, runSwitchedOff, runLine, logLine, changeAs, readState, OTHER_PERSON } from './connect-state.js';
 import { outsideLine } from './terminal-select.js';
@@ -36,7 +39,7 @@ export const RUN_OFF_SAYS = Object.freeze({
 
 /* The settings the commands hold to, each named in limits.js; the bounds the lower of these and her computer's. */
 export const RUN_SETTINGS = Object.freeze({
-  ...RUNNER_SETTINGS, askWaitMs: RUN_ASK_WAIT_MS, commandChars: RUN_COMMAND_CHARS, whyChars: SAID_WHY_CHARS, everythingMs: RUN_EVERYTHING_MS,
+  ...RUNNER_SETTINGS, ...LOOK_SETTINGS, askWaitMs: RUN_ASK_WAIT_MS, commandChars: RUN_COMMAND_CHARS, whyChars: SAID_WHY_CHARS, everythingMs: RUN_EVERYTHING_MS,
   clockMarginMs: MACHINE_CLOCK_MARGIN_MS,
 });
 /* The bounds her computer hands in its first frame (the contract's RunBounds). */
@@ -47,6 +50,7 @@ export const RUN_SYSTEMS = Object.freeze(['darwin']);
 /* Why a folder she gave is not given to a command, in words she reads. */
 const LEFT_WHY = Object.freeze({
   large: 'it holds too many files to look through before each command',
+  looking: 'this computer is still looking through it, so ask again in a moment',
   many: 'it holds too many files that have another name elsewhere on this computer',
   name: 'it holds a file that has another name elsewhere and a name the wall cannot carry',
   unreadable: 'this computer could not look through all of it',
@@ -106,19 +110,37 @@ export function commandsDoor(o) {
   const record = (line) => runLine(host, line, iso(now()));
   const agent = () => outsideLine(o.agent(), SAID_NAME_CHARS) || '?';
 
-  /* The folders given now, where they really are, each left out of a command where the wall cannot give it or its files
-   * with another name could not all be found (linkedFiles); the working folder resolved through the one gate of every
-   * read (connect-folders.js reach). → { cwd, read, closed, left } or { refused }. */
-  function prepared(folder) {
-    const forms = o.allowed(), left = [], read = [];
-    for (const form of forms) {
+  /* The folders given now where they really are, each a whole path on the disk, and those the wall cannot give. */
+  function givenNow() {
+    const left = [], read = [];
+    for (const form of o.allowed()) {
       const real = onDisk(diskPath(form, ctx.home), ctx.system).real;
       if (!real) continue;
       if (wallRefused(real, { home: ctx.home, own: o.own })) left.push({ folder: form, real, why: 'wall' });
       else read.push({ folder: form, real });
     }
-    const linked = linkedFiles(read.map((r) => r.real), S);
-    for (const l of linked.left) { const r = read.find((x) => x.real === l.folder); left.push({ folder: r.folder, real: r.real, why: l.why }); }
+    return { read, left };
+  }
+
+  /* The looks kept while commands are on where the wall holds, for the folders given now; none otherwise. */
+  let looks = null;
+  function keepLooks() {
+    if (!walled() || !state().on) { looks?.end(); looks = null; return; }
+    looks ??= keptLooks({ settings: S, now });
+    looks.keep(givenNow().read.map((r) => r.real));
+  }
+
+  /* The folders given now, each left out of a command where the wall cannot give it or its files with another name are
+   * not known now (connect-look.js ready); the working folder resolved through the one gate of every read
+   * (connect-folders.js reach). → { cwd, read, closed, left } or { refused }, in the turn the look was proved current. */
+  async function prepared(folder) {
+    keepLooks();
+    const asked = givenNow();
+    const linked = looks ? await looks.ready(asked.read.map((r) => r.real), S.lookWaitMs) : { closed: [], left: asked.read.map((r) => ({ folder: r.real, why: 'looking' })) };
+    const forms = o.allowed(), still = new Set(givenNow().read.map((r) => r.real)), left = asked.left;
+    const read = asked.read.filter((r) => still.has(r.real));
+    linked.closed = linked.closed.filter((f) => read.some((r) => f.startsWith(r.real + path.sep)));
+    for (const l of linked.left.filter((x) => still.has(x.folder))) { const r = read.find((x) => x.real === l.folder); left.push({ folder: r.folder, real: r.real, why: l.why }); }
     const given = read.filter((r) => !left.some((l) => l.real === r.real));
     let cwd = null;
     if (folder !== null) {
@@ -126,17 +148,25 @@ export function commandsDoor(o) {
       if (r.refused) return { refused: r.refused };
       const out = left.find((l) => r.real === l.real || r.real.startsWith(l.real + path.sep));
       if (out) return { refused: COMMAND_SAYS.leftOut(outsideLine(out.folder, SAID_PATH_CHARS), out.why) };
+      if (!given.some((g) => r.real === g.real || r.real.startsWith(g.real + path.sep))) return { refused: COMMAND_SAYS.leftOut(outsideLine(folder, SAID_PATH_CHARS), 'looking') };
       cwd = r.real;
     }
     return { cwd, read: given.map((r) => r.real), closed: linked.closed, left: left.map(({ folder: f, why }) => ({ folder: f, why })) };
   }
 
-  /* A command run now, its folders looked at again just before it starts, under the wall where it holds: → RunRan, or a
-   * refusal where it could not start; its line of the log either way. */
+  /* A command run now, its folders' look proved current just before it starts and its process started in that same turn,
+   * under the wall where it holds: → RunRan (stopped, nothing started, where a stop or Turn off came during that wait), or
+   * a refusal where it could not start; its line of the log either way. */
   async function go({ id, command, folder }, by) {
-    const askedOn = o.joining?.() ?? null;
+    const askedOn = o.joining?.() ?? null, mine = act;
     if (!state().on) { act = null; record({ did: 'run-refused', folder, command, why: RUN_SAYS.off }); return { refused: RUN_SAYS.off }; }
-    const p = prepared(folder);
+    const p = await prepared(folder);
+    if (act !== mine || mine.running.stopped || !state().on) {
+      if (act === mine) act = null;
+      record({ did: 'run-stopped', folder, command, by, exit: null, ended: 'stopped', ms: 0 });
+      void o.report();
+      return { ran: { exit: null, ended: 'stopped', output: '', hidden: 0, cut: false, ms: 0, by } };
+    }
     if (p.refused) { act = null; record({ did: 'run-refused', folder, command, why: p.refused }); return { refused: p.refused }; }
     const run = runCommand({ command, cwd: p.cwd, read: p.read, closed: p.closed, home: ctx.home, own: o.own,
       spawn: o.spawn, killGroup: o.killGroup, settings: S, now });
@@ -150,6 +180,9 @@ export function commandsDoor(o) {
     void o.report();
     return { ran: { ...r, by } };
   }
+
+  /* The act of a command about to start, its folders' look awaited: a stop then keeps it from starting. */
+  const waiting = (id) => { const running = { id, stopped: false, stop: () => { running.stopped = true; } }; return { running }; };
 
   /* The ask held dropped: `did` its line of the log where it has one. */
   function drop(did) {
@@ -179,13 +212,18 @@ export function commandsDoor(o) {
     if (!why) return { refused: COMMAND_SAYS.noWhy };
     const c = classOf(r.command, r.folder);
     if (c.refused) { record({ did: 'run-refused', folder: null, command: r.command, why: runRefusedSaid(c) }); return { refused: runRefusedSaid(c), why: c.refused }; }
-    const p = prepared(folder);
-    if (p.refused) { record({ did: 'run-refused', folder, command: r.command, why: p.refused }); return { refused: p.refused }; }
-    const level = levelNow(), kept = state().kinds;
-    if (c.kind !== undefined && here() && (level === 'everything' || (level === 'kind' && kept.includes(c.kind)))) {
-      act = { running: { id: r.id, stop: () => {} } };
-      return go({ id: r.id, command: r.command, folder }, 'level');
+    const mine = act = waiting(r.id);
+    const p = await prepared(folder);
+    if (act !== mine || mine.running.stopped || !state().on) {
+      if (act === mine) act = null;
+      const said = state().on ? RUN_SAYS.stopped : RUN_SAYS.off;
+      record({ did: 'run-refused', folder, command: r.command, why: said });
+      return { refused: said };
     }
+    if (p.refused) { act = null; record({ did: 'run-refused', folder, command: r.command, why: p.refused }); return { refused: p.refused }; }
+    const level = levelNow(), kept = state().kinds;
+    if (c.kind !== undefined && here() && (level === 'everything' || (level === 'kind' && kept.includes(c.kind)))) return go({ id: r.id, command: r.command, folder }, 'level');
+    act = null;
     const ask = { id: r.id, command: r.command, folder, why, agent: agent(), at: iso(now()), kind: c.kind ?? null, asks: c.asks ?? null, closed: p.closed.length, left: p.left };
     ask.timer = later(S.askWaitMs, () => { if (act?.ask?.id === ask.id) { drop('run-unanswered'); o.notice(COMMAND_SAYS.unanswered(ask.command)); } });
     act = { ask };
@@ -249,7 +287,7 @@ export function commandsDoor(o) {
     }
     const ask = drop(null);
     if (checked.args.answer === 'kind') keepKind(checked.class.kind);
-    act = { running: { id: ask.id, stop: () => {} } };
+    act = waiting(ask.id);
     return go(ask, 'press');
   }
 
@@ -278,7 +316,7 @@ export function commandsDoor(o) {
     if (answer === 'kind' && c.asks) return { said: RUN_SAYS.alwaysAsks };
     drop(null);
     if (answer === 'kind') keepKind(c.kind);
-    act = { running: { id, stop: () => {} } };
+    act = waiting(id);
     const ran = await go(ask, 'here');
     o.sendHere({ ask: id, answer, commandDigest, ...(ran.ran ? { result: ran.ran } : {}) }, askedOn);
     return ran.refused ? { said: ran.refused } : { ok: true };
@@ -317,11 +355,13 @@ export function commandsDoor(o) {
     /* The joining the act was asked on ended: the command running ended by its group, an ask held dropped. */
     apart: () => closeAct(),
     /* Her commands read again from the file another terminal may have written: off there closes the act here. */
-    watch() { if (act && !state().on) closeAct(); },
+    watch() { if (act && !state().on) closeAct(); keepLooks(); },
     end() {
       for (const t of timers) clearTimeout(t);
       timers.clear();
       closeAct();
+      looks?.end();
+      looks = null;
     },
   };
 }

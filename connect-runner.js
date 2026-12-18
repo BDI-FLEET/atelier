@@ -6,7 +6,9 @@
  * a process group of its own, ended by that group at its time and at a stop; once its shell ended, whatever it started
  * that still holds its streams has its grace, then the streams are closed and its result said, so no run stays busy. It runs under sandbox-exec alone, with the
  * profile machine-wall.js makes for the folders given now, read only, the throwaway folder its one place to write, the network denied (an ask carries no word that would open it), and every file of those folders
- * with another name on the disk denied by its own path (linkedFiles), looked for again just before it starts. What it
+ * with another name on the disk denied by its own path, as the kept look proved current just before says (connect-look.js:
+ * the profile is made and the process started in the same turn of the event loop as that proof, a window of a few
+ * milliseconds that connect-look.js describes). What it
  * printed, its two streams in the order they came, is read up to a bound and past it as far as a secret reaches, its
  * secrets hidden whole, then cut, so no cut leaves a piece of a secret (machine.js hideSecretsBefore).
  *
@@ -18,13 +20,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { RUN_SHELL, hideSecretsBefore } from './machine.js';
-import { SANDBOX, wallProfile, notPlain, verifiedOn } from './machine-wall.js';
-import { RUN_COMMAND_MS, RUN_OUTPUT_CHARS, RUN_OUTPUT_BYTES, RUN_OUTPUT_SECRET_BYTES, RUN_STOP_GRACE_MS, RUN_WALK_ENTRIES, RUN_CLOSED_FILES, WALL_START_MS } from './limits.js';
+import { SANDBOX, wallProfile, verifiedOn } from './machine-wall.js';
+import { RUN_COMMAND_MS, RUN_OUTPUT_CHARS, RUN_OUTPUT_BYTES, RUN_OUTPUT_SECRET_BYTES, RUN_STOP_GRACE_MS, WALL_START_MS } from './limits.js';
 
 /* The settings a run holds to, each named in limits.js; a run's own bounds the lower of these and her computer's. */
 export const RUNNER_SETTINGS = Object.freeze({
   runMs: RUN_COMMAND_MS, outputChars: RUN_OUTPUT_CHARS, outputBytes: RUN_OUTPUT_BYTES, secretBytes: RUN_OUTPUT_SECRET_BYTES, stopGraceMs: RUN_STOP_GRACE_MS,
-  walkEntries: RUN_WALK_ENTRIES, closedFiles: RUN_CLOSED_FILES, startMs: WALL_START_MS,
+  startMs: WALL_START_MS,
 });
 
 /* The places the system keeps its own programs, the only PATH a command is given. */
@@ -53,41 +55,6 @@ export function throwaway(base = os.tmpdir()) {
 
 /* The end of a process group by its leader's pid, as the system's own kill does it: a group already gone is no error. */
 export const killGroup = (pid, signal) => { try { process.kill(-pid, signal); } catch {} };
-
-/**
- * The files of `folders` (whole paths on the disk, links already followed) that have another name on the disk, a hard
- * link, which a wall that matches paths would read by the name inside the folder: every entry below each folder looked
- * at in turn, a link never followed, at most `walkEntries` a folder, a plain file's link count read by lstat. → { closed,
- * left }: `closed` the whole path of each such file, `left` each folder left out of the command whole, with why: `large`,
- * past its entries; `many`, its files with another name past `closedFiles` in all; `name`, such a file whose path the
- * profile cannot carry (notPlain), so it cannot be denied by its name; `unreadable`, a folder of it that could not be
- * read, so it was not looked at whole.
- */
-export function linkedFiles(folders, { walkEntries, closedFiles }) {
-  const closed = [], left = [];
-  for (const folder of folders) {
-    const found = [];
-    let seen = 0, why = null;
-    for (const queue = [folder]; queue.length && !why;) {
-      const at = queue.pop();
-      let d;
-      try { d = fs.opendirSync(at); } catch { why = 'unreadable'; break; }
-      try {
-        for (let e = d.readSync(); e; e = d.readSync()) {
-          if (++seen > walkEntries) { why = 'large'; break; }
-          const p = path.join(at, e.name);
-          if (e.isDirectory()) queue.push(p);
-          else if (e.isFile() && fs.lstatSync(p).nlink > 1) found.push(p);
-        }
-      } catch { why = 'unreadable'; } finally { d.closeSync(); }
-    }
-    if (!why && found.some((p) => notPlain(p))) why = 'name';
-    if (!why && closed.length + found.length > closedFiles) why = 'many';
-    if (why) left.push({ folder, why });
-    else closed.push(...found);
-  }
-  return { closed, left };
-}
 
 /**
  * One command: `o` = { command, cwd (a whole path on the disk inside a folder of `read`, or null for the throwaway

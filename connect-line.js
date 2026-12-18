@@ -923,7 +923,7 @@ export async function holdLine(o) {
       if (!(k instanceof crypto.KeyObject)) return 'dropped';
       key = k;
     }
-    if (runs && !wallAsked) { wallAsked = true; Object.assign(wall, await o.run.starts()); }
+    if (runs && !wallAsked) { wallAsked = true; Object.assign(wall, await o.run.starts()); runs.watch(); }
     if (o.give && !gaveAt) {
       gaveAt = true;
       await o.give(giving, stop.signal);

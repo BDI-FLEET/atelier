@@ -278,6 +278,22 @@ test('with the wall a kind she pressed is kept and runs the next time by her lev
   } finally { await cleanup(s, w) }
 })
 
+test('a file given another name after the folder was looked through, a name inside for a file outside or a name outside for a file inside, is denied by its path in the next command\'s profile', async () => {
+  const w = world(), s = await sealed(w, { before: switchedOn })
+  try {
+    await joined(s)
+    await runAsk(s, 2)
+    assert.equal((await word(s, 3, press(s, { answer: 'kind' }))).ran.by, 'press')
+    const first = s.fake.calls[0].args[1], inside = path.join(w.inv, 'sub', 'x-copy.txt'), linked = path.join(w.inv, 'b.pdf')
+    assert.ok(!first.includes(`(literal "${inside}")`) && !first.includes(`(literal "${linked}")`))
+    fs.linkSync(path.join(w.top, 'outside', 'x.txt'), inside)
+    fs.linkSync(linked, path.join(w.top, 'outside', 'b-elsewhere.pdf'))
+    assert.equal((await runAsk(s, 4, { id: ASK2 })).ran.by, 'level')
+    const next = s.fake.calls[1].args[1]
+    for (const file of [inside, linked]) assert.ok(next.includes(`(deny file-read* file-write* (literal "${file}"))`), file)
+  } finally { await cleanup(s, w) }
+})
+
 test('with the wall a press the kernel did not sign is refused on this computer and runs nothing, and a command always asked is asked again under allow everything', async () => {
   const w = world(), s = await sealed(w, { before: switchedOn })
   try {

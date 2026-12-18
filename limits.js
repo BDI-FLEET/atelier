@@ -408,8 +408,20 @@ export const RUN_COMMAND_CHARS = 1000;
 /* The longest allow everything lasts on a connected machine once she sets it at its terminal, whatever her computer asks for. */
 export const RUN_EVERYTHING_MS = 60 * 60_000;
 
-/* The most entries of one given folder looked at for files with another name on the disk before each command, one lstat each: a folder holding more is not given to commands, since a file in it that the wall would read by a second name could not be found in time. */
-export const RUN_WALK_ENTRIES = 20_000;
+/* The most entries of one given folder looked through for files with another name on the disk, once as it is given and again on its changes (connect-look.js), one lstat each: a folder holding more is not given to commands, since the look would take too long and too much of the computer. A folder of about 650,000 entries is looked through in a few seconds. */
+export const RUN_WALK_ENTRIES = 5_000_000;
+
+/* How many folders of a given folder are read side by side while it is looked through, their files' link counts asked one by one each. */
+export const RUN_LOOK_WIDTH = 16;
+
+/* How long a command waits for the look at its folders to be proved current before a folder not yet true is left out of it, as still being looked through. */
+export const RUN_LOOK_WAIT_MS = 5000;
+
+/* The most paths of one given folder changed and not yet looked at again: past them the folder is looked through again whole, since in such a flood the system coalesces and drops events. */
+export const RUN_LOOK_PENDING = 10_000;
+
+/* How often each given folder is looked through again whole while its look stays true, so an event the system dropped without a word stays unseen no longer than this. */
+export const RUN_LOOK_AGAIN_MS = 10 * 60_000;
 
 /* The most files with another name one command's wall denies one by one, each a line of the profile its argument carries: a folder holding more is not given to that command. */
 export const RUN_CLOSED_FILES = 500;
