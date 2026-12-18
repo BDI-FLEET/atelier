@@ -2,6 +2,12 @@
 
 Still pre-1.0 — anything in the shell surface (URLs, ctx shape, config schema) can move between minor versions until 1.0. The pace will slow as real users land, but for now: assume any 0.x bump may break a module that hardcoded an internal.
 
+## 0.24.0
+
+**Your agent may run a command on this Mac, once you switch commands on here, and only where the wall around a command holds.** As `atelier connect` starts it checks, once, that macOS can hold a command inside a wall (`sandbox-exec`, on the macOS the wall was verified on or a later one, one start check of `/usr/bin/true` under it). Where it holds, the setup at a terminal offers to switch commands on, only by typing this computer's name; every command your agent asks is classed first (some never run, some are always asked, the rest are plain kinds), asked of you at the terminal and on your Profile page unless your level lets it run, and runs under the wall alone, with a bare environment, from a throwaway folder, in a process group of its own ended at its time; your press is obeyed only once this computer checked the kernel's signature on it itself. `atelier connect run off` and Turn off on your Profile page switch them off at once ([docs/CLI.md](./docs/CLI.md#a-machine-connected-to-her-own-computer)).
+
+**Where the wall does not hold, this computer says so instead of staying silent.** Its hello says it cannot run commands, so your agent is told before it asks that commands do not run on this computer and why, every ask and every press that would run one is refused in that same sentence, your Profile page says it in one line where the commands row would be, and the setup offers no switch (Turn off alone, where they were on). `atelier connect run off` works whether or not the wall holds.
+
 ## 0.23.0
 
 **Where this computer stays connected, a window never holds the line once its setup is done.** A setup that switches staying connected on hands the line to the connection without a window (started, then looked for until it holds the line) with what it gave, your chats among it, and the window ends with `This computer is connected and stays connected. You can close this window.`; a window started where it stays connected and nothing holds the line starts that connection first and gives through it. Only where it does not come in time does the window hold the line, saying so, and closed or ended with Ctrl-C it starts that connection on its way out ([docs/CLI.md](./docs/CLI.md#a-machine-connected-to-her-own-computer)).
