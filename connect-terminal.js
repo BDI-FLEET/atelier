@@ -309,7 +309,7 @@ const terminalQuestion = (ui, sealed) => ({
     const lines = linesWhole(ask.question);
     if (!name || !project || !lines) return null;
     const buttons = DOOR_HERS.pressButtons;
-    const pick = await ui.one({ title: DOOR_HERS.press(agent, name, project), outside: true, whole: true, wholeQuoted: true, quoted: lines, after: [DOOR_HERS.pressMeans],
+    const pick = await ui.one({ title: DOOR_HERS.press(agent, name, project), outside: true, whole: true, wholeQuoted: true, quoted: lines, after: [DOOR_HERS.mode],
       choices: buttons, said: (i) => TERMINAL_SAYS.pressed(agent, name, buttons[i]) }, signal);
     return pick === null ? null : PRESS_ANSWERS[pick];
   },

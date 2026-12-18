@@ -166,7 +166,7 @@ const SESSION_ASK = { agent: 'Bayard', name: 'halden', project: 'code/halden-sit
 test('the door\'s dialog says who asks, the session, its project and the whole question, Don\'t send first and the default, and every word reaches it as data after the script', () => {
   assert.equal(typeof D.sessionWords, 'function', 'the dialog has the door\'s words')
   const w = D.sessionWords(SESSION_ASK)
-  assert.deepEqual(w, { title: 'Atelier', text: `${M.DOOR_HERS.press('Bayard', 'halden', 'code/halden-site')}\n\nWhat did we decide?\nAnd why?\n\n${M.DOOR_HERS.pressMeans}`, no: 'Don\'t send', send: 'Send' })
+  assert.deepEqual(w, { title: 'Atelier', text: `${M.DOOR_HERS.press('Bayard', 'halden', 'code/halden-site')}\n\nWhat did we decide?\nAnd why?\n\n${M.DOOR_HERS.mode}`, no: 'Don\'t send', send: 'Send' })
   const script = D.MAC_SESSION_SCRIPT.flatMap((l) => ['-e', l])
   const mac = dialogCall('darwin', w, { kind: 'session' })
   assert.equal(mac.cmd, '/usr/bin/osascript')

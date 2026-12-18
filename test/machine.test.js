@@ -93,7 +93,7 @@ test('the stamp\'s signed bytes, the digest of an order\'s marks, the shapes of 
   assert.notEqual(newMachineId(), made, 'made at random')
   assert.deepEqual([...ALLOW_KINDS], ['once', 'always'])
   assert.deepEqual([...MACHINE_DIDS], ['asked', 'allowed', 'declined', 'removed', 'looked', 'copied', 'refused', 'chats-listed', 'chat-asked',
-    'run-asked', 'ran', 'run-declined', 'run-unanswered', 'run-refused', 'run-stopped', 'door-sent', 'door-unsent', 'door-answered'])
+    'run-asked', 'ran', 'run-declined', 'run-unanswered', 'run-refused', 'run-stopped', ...M.DOOR_OUTCOMES.map((o) => `door-${o}`)])
   assert.deepEqual([...MACHINE_CANS], ['chats', 'run', 'run-here', 'door'])
   for (const id of ['0b6c1f9e-3a2d-4e5f-8a7b-9c0d1e2f3a4b']) assert.match(id, CHAT_SESSION_ID)
   for (const id of ['0B6C1F9E-3A2D-4E5F-8A7B-9C0D1E2F3A4B', '0b6c1f9e3a2d4e5f8a7b9c0d1e2f3a4b', '--fork-session', '../0b6c1f9e-3a2d-4e5f-8a7b-9c0d1e2f3a4b', '0b6c1f9e-3a2d-4e5f-8a7b-9c0d1e2f3a4b.jsonl'])
@@ -156,18 +156,31 @@ test('her switch for Claude chats is obeyed only when the kernel signed it for h
 })
 
 test('the door\'s words to her agent and to her, the shape of a running session\'s key and of a question\'s id, and the checks of a question are the contract\'s', () => {
-  assert.deepEqual(Object.keys(M.DOOR_SAYS ?? {}), ['off', 'notListed', 'sharedName', 'busy', 'noQuestion', 'tooLong', 'unseen', 'tooMany', 'notHeld'])
+  assert.deepEqual(Object.keys(M.DOOR_SAYS ?? {}), ['off', 'notListed', 'unmarked', 'sharedName', 'busy', 'noQuestion', 'tooLong', 'unseen', 'tooMany', 'notHeld', 'otherPress', 'notWaiting'])
   assert.equal(M.DOOR_SAYS.tooLong(2000), 'a question to a session is at most 2000 characters: ask a shorter one')
-  assert.deepEqual(Object.keys(M.DOOR_HERS), ['setup', 'setupMeans', 'setupAnswers', 'press', 'pressMeans', 'pressButtons', 'notSent'])
+  assert.deepEqual(Object.keys(M.DOOR_HERS), ['setup', 'setupMeans', 'setupAnswers', 'mark', 'press', 'state', 'mode', 'last', 'hold', 'pressButtons', 'release', 'releaseButtons', 'notSent', 'failed'])
   assert.deepEqual([[...M.DOOR_HERS.setupAnswers], [...M.DOOR_HERS.pressButtons]], [['No', 'Yes, until atelier connect ends'], ['Don\'t send', 'Send']])
   assert.equal(M.DOOR_HERS.notSent('Bayard', 'halden'), 'Bayard\'s question to halden was not sent')
   assert.match('rs-0a1b2c3d', M.RUNNING_KEY)
   for (const key of ['rs-0A1B2C3D', 'rs-0a1b2c3', 'rs-0a1b2c3d4', 'fa-0a1b2c3d']) assert.doesNotMatch(key, M.RUNNING_KEY, key)
   assert.match(`dq-${'ab'.repeat(16)}`, M.DOOR_ASK_ID)
-  assert.deepEqual([[...M.RUNNING_STATES], [...M.DOOR_OUTCOMES]], [['idle', 'busy'], ['answered', 'unanswered', 'undelivered', 'unsent']])
+  assert.deepEqual([[...M.RUNNING_STATES], [...M.DOOR_OUTCOMES]], [['idle', 'busy'], ['unsent', 'busy', 'gone', 'held', 'answered', 'sent', 'unanswered', 'failed']])
   assert.equal(M.questionRefused('What did we decide?\nAnd why?', 2000), null, 'a line break is allowed')
   assert.equal(M.questionRefused('  ', 2000), M.DOOR_SAYS.noQuestion)
   assert.equal(M.questionRefused('a'.repeat(2001), 2000), M.DOOR_SAYS.tooLong(2000))
   assert.equal(M.questionRefused('send it\u202e there', 2000), M.DOOR_SAYS.unseen)
   assert.equal(M.questionRefused('a\tb', 2000), M.DOOR_SAYS.unseen, 'a tab is a character a screen hides')
+})
+
+test('a running session is bound to its session id, pid and start, named by its binding, marked by her alone, and a press names the question, the binding and the whole text, as the contract computes them', () => {
+  const id = '6f1d2c3b-0a1b-4c2d-9e8f-0123456789ab', at = '2026-12-17T09:00:00.000Z'
+  const binding = M.sessionBinding(id, 4242, at)
+  assert.equal(binding, 'e6a5d764d10b813057e1500aed6dc94c4b5e63a9212373c3a9696caf90321bca')
+  assert.equal(M.runningKey(binding), 'rs-e6a5d764')
+  assert.notEqual(M.sessionBinding(id, 4243, at), binding, 'a session started again under its name is another')
+  assert.equal(M.sessionBinding(id, '4242', at), null, 'a pid is a whole number')
+  assert.deepEqual([`${M.DOOR_MARK}halden`, 'halden', M.DOOR_MARK].map(M.doorMarked), [true, false, false])
+  const text = M.DOOR_FRAME('Bayard', 'What did we decide?')
+  assert.equal(text.split('\n')[0], '[atelier · a question from Bayard]')
+  assert.equal(M.doorDigest(`dq-${'cd'.repeat(16)}`, binding, text), '1800117ef0e92defa84f78737a0bc4efdee35bb2b0df4490f8c8199817b74ee9')
 })

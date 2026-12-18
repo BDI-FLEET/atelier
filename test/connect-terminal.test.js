@@ -939,7 +939,7 @@ test('her press at the terminal shows the agent, the session and its project, th
     const pick = asker.session(PRESSED)
     await t.shows('Enter to answer')
     const flowing = t.flowing().replace(/│ /g, ''), rows = t.visible()
-    const order = [M.DOOR_HERS.press('Bayard', 'halden', 'code/halden-site'), 'What did we decide about the launch?', 'And who signs the contract?', M.DOOR_HERS.pressMeans].map((x) => flowing.indexOf(x))
+    const order = [M.DOOR_HERS.press('Bayard', 'halden', 'code/halden-site'), 'What did we decide about the launch?', 'And who signs the contract?', M.DOOR_HERS.mode].map((x) => flowing.indexOf(x))
     assert.ok(order.every((x, i) => x >= 0 && (i === 0 || x > order[i - 1])), `${order} ${flowing}`)
     for (const r of rows.filter((x) => x.includes('decide') || x.includes('signs'))) assert.match(r, /^\s*│/, `a row of the agent's words is marked apart: ${r}`)
     assert.ok(rows.includes('❯ Don\'t send'), rows.join(' | '))

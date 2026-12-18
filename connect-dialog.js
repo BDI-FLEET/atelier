@@ -42,7 +42,7 @@ export const DIALOG_SAYS = Object.freeze({
     + 'Only this folder is read, and only to read: nothing on this computer is changed. You can also answer on your Profile page, under Connected devices.',
   no: 'Don\'t allow', once: 'Allow once', always: 'Always allow this folder',
   notice: (agent, folder) => `${agent} asks to read the folder ${folder}. Answer on your Profile page, under Connected devices.`,
-  session: (agent, name, project, question) => `${DOOR_HERS.press(agent, name, project)}\n\n${question}\n\n${DOOR_HERS.pressMeans}`,
+  session: (agent, name, project, question) => `${DOOR_HERS.press(agent, name, project)}\n\n${question}\n\n${DOOR_HERS.mode}`,
 });
 
 /* The systems whose own dialog this file knows. */

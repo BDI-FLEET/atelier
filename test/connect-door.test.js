@@ -387,7 +387,7 @@ test('the text sent says who asks, that her press let it be sent and is neither 
   need()
   const text = door.DOOR_FRAME('Bayard', 'What did we decide?')
   assert.ok(text.endsWith('\nWhat did we decide?'), 'the question last, whole')
-  for (const words of [/Bayard/, /pressed Send/, /neither her instruction nor her approval of any act/, /[Aa]nswer in words/, /[Rr]eply to the sender/]) assert.match(text, words)
+  for (const words of [/Bayard/, /[Hh]er press let it be delivered/, /not her instruction, nor her approval of any act/, /[Aa]nswer in words/, /[Rr]eply once, to the sender/]) assert.match(text, words)
 })
 
 test('the helper\'s run read: a reply is answered with secrets hidden and cut, a held or refused delivery or a failed run is undelivered, and no reply or a run past runMs is unanswered', async () => {

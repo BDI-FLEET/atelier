@@ -35,7 +35,7 @@ test("the door's path, its routes, the joining's header and id, the line sign-in
   assert.deepEqual([LINE_KEY_TYPE, LINE_HOST_WORDS, VOUCH, LINE_USER], ['ssh-ed25519', 'machine-line-host', 'vouch', 'machine'])
   assert.deepEqual([...HOST_CHANGES], ['same', 'other'])
   assert.deepEqual(MACHINE_SSH, { aliveS: 15, aliveCount: 3, connectS: 30 })
-  assert.deepEqual([...SEALED_ONLY], ['here', 'run', 'runWord', 'runStop', 'running', 'doorAsk', 'doorWait'], "her word, the commands' frames and the door's, each the contract's")
+  assert.deepEqual([...SEALED_ONLY], ['here', 'run', 'runWord', 'runStop', 'running', 'doorAsk', 'doorWord', 'doorWait'], "her word, the commands' frames and the door's, her press among them, each the contract's")
   assert.equal(NOT_SEALED("Ana's MacBook"), "Ana's MacBook is connected the older way and cannot run commands: ask her to update atelier there (Profile, Connect this computer, step 1 again)")
   assert.equal(MACHINES_DOOR_SAYS.replaced, 'another line of this sign-in opened')
 })
