@@ -106,6 +106,7 @@ export const DOOR_SAYS = Object.freeze({
   tooLong: (most) => `a question to a session is at most ${most} characters: ask a shorter one`,
   unseen: 'that question holds characters a screen hides, so she could not read it as it would be sent: ask it in plain words',
   tooMany: (most) => `${most} questions to her sessions in the last hour already: no more until an hour has passed since the first of them`,
+  noWarrant: 'a question to her sessions is asked only on a message of hers in her own chat sent a short time ago: ask her first',
   notHeld: 'that computer holds no such question now: nothing more will come of it',
   otherPress: 'that press names another question or session than the one this machine showed',
   notWaiting: 'that question is not waiting on this machine',
