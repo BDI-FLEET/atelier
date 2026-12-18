@@ -26,7 +26,10 @@
  * After her Send, or her standing word, it lists again: a session no longer the one she pressed, or no longer in her
  * reach, gets nothing (`gone`); one not idle gets nothing yet: where her computer reads it the question is held, said to
  * her and up to a wait once (DoorWaiting), and the list read again every `idleEveryMs` until it is idle, then sent, the
- * same checks made again at that moment, or past `idleWaitMs` given up (`busy`); elsewhere it is `busy` at once. Else one run of Claude Code carries the text, its events read as they come: exactly one send, to that
+ * same checks made again at that moment, or past `idleWaitMs` given up (`busy`); elsewhere it is `busy` at once. A held
+ * question lets go of the one act while it waits, so commands, looks and her chats go on; it takes the act again only to
+ * look and send, and waits on where something else holds it. One question is held a session: another for the same
+ * session is refused while one waits there. Else one run of Claude Code carries the text, its events read as they come: exactly one send, to that
  * name, with that text; a second send, another recipient or other words end it by its pid as `failed`, and the door here
  * is closed until she opens it at a terminal again (the send has happened by then: the reading sees it, it cannot stop
  * it). The reply is the body of the first message from another session whose vouched pid is the pressed session's;
@@ -187,7 +190,7 @@ export function sessionsDoor(o) {
     q.stop.abort();
     q.over = { id: q.id, outcome, project: q.project, ...(outcome !== 'unsent' && q.by ? { by: q.by } : {}), ...more };
     o.told(outcome, q);
-    o.gate.free();
+    if (q.gated) { q.gated = false; o.gate.free(); }
     void o.report();
     for (const done of q.waiters.splice(0)) done();
     const t = setTimeout(() => { timers.delete(t); questions.delete(q.id); }, q.keepMs);
@@ -263,13 +266,20 @@ export function sessionsDoor(o) {
       if (s && s.state !== 'idle' && reads() && B.idleWaitMs > 0) {
         q.waiting = { until: now() + B.idleWaitMs, said: false };
         q.keepMs += B.idleWaitMs;
+        q.gated = false;
+        o.gate.free();
         o.told('waiting', q);
         void o.report();
         for (const done of q.waiters.splice(0)) done();
-        while (s && s.state !== 'idle' && !q.stop.signal.aborted && o.on() && now() < q.waiting.until) {
+        for (;;) {
           await pausing(q, S.idleEveryMs);
-          if (q.stop.signal.aborted || !o.on()) break;
+          if (q.stop.signal.aborted || !o.on() || now() >= q.waiting.until) break;
+          if (!o.gate.take()) continue;
+          q.gated = true;
           s = stillThere(await listNow(), q);
+          if (!s || s.state === 'idle') break;
+          q.gated = false;
+          o.gate.free();
         }
       }
       if (!s || q.stop.signal.aborted || !o.on()) return over(q, 'gone');
@@ -337,6 +347,7 @@ export function sessionsDoor(o) {
         const s = listed.sessions.find((x) => x.key === a.session);
         if (!s) return { refused: DOOR_SAYS.notListed };
         if (s.name === null) return { refused: DOOR_SAYS.noName };
+        if ([...questions.values()].some((x) => x.waiting && !x.over && x.binding === s.binding)) return { refused: DOOR_SAYS.waitsThere };
         const word = standing();
         if (!s.marked && word.reach !== 'any') return { refused: DOOR_SAYS.unmarkedOnly };
         const why = word.level === 'ask' ? null : a.warrant === undefined ? 'no message of hers it rests on was handed' : o.warrant(a.warrant);
@@ -345,6 +356,7 @@ export function sessionsDoor(o) {
         const text = DOOR_FRAME(o.agent(), plainQuestion(a.question), unasked ? 'level' : 'press');
         const q = { id: a.id, key: s.key, binding: s.binding, pid: s.pid, name: s.name, project: s.project, place: s.place, state: s.state, text, at: new Date(now()).toISOString(),
           until: now() + B.pressWaitMs, keepMs: B.pressWaitMs + B.runMs, over: null, pressed: false, waiters: [], stop: new AbortController(), timer: null, pressTimer: null, by: null, hold: false, waiting: null };
+        q.gated = true;
         questions.set(q.id, q);
         taken = true;
         if (unasked) {

@@ -98,7 +98,7 @@ export const TERMINAL_SAYS = Object.freeze({
   runIn: (folder) => (folder === null ? 'in an empty folder of its own' : `in ${folder}`),
   runAnswers: Object.freeze(["Don't run", 'Run once']),
   runKind: (kind) => `Always allow ${kind}`,
-  runWaits: 'Your answer waits on your Profile page, under Connected devices.',
+  runWaits: 'Your answer waits on your Profile page, under Connected computers.',
   runSent: (title, answer) => `${title} · ${answer}: done on this computer, and said to your computer`,
 });
 

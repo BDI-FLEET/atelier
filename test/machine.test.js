@@ -156,7 +156,7 @@ test('her switch for Claude chats is obeyed only when the kernel signed it for h
 })
 
 test('the door\'s words to her agent and to her, the shape of a running session\'s key and of a question\'s id, and the checks of a question are the contract\'s', () => {
-  assert.deepEqual(Object.keys(M.DOOR_SAYS ?? {}), ['off', 'notListed', 'unmarked', 'unmarkedOnly', 'noName', 'sharedName', 'busy', 'noQuestion', 'tooLong', 'unseen', 'tooMany', 'noWarrant', 'notHeld', 'otherPress', 'notWaiting'])
+  assert.deepEqual(Object.keys(M.DOOR_SAYS ?? {}), ['off', 'notListed', 'unmarked', 'unmarkedOnly', 'noName', 'waitsThere', 'sharedName', 'busy', 'noQuestion', 'tooLong', 'unseen', 'tooMany', 'noWarrant', 'notHeld', 'otherPress', 'notWaiting'])
   assert.equal(M.DOOR_SAYS.tooLong(2000), 'a question to a session is at most 2000 characters: ask a shorter one')
   assert.deepEqual(Object.keys(M.DOOR_HERS), ['setup', 'setupMeans', 'setupAnswers', 'mark', 'press', 'state', 'mode', 'last', 'hold', 'pressButtons', 'release', 'releaseButtons', 'notSent', 'failed',
     'level', 'levelMeans', 'levels', 'reach', 'anyMeans', 'reaches', 'stayedBusy'])

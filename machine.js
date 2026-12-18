@@ -114,6 +114,7 @@ export const DOOR_SAYS = Object.freeze({
   unmarked: `only a session she marked can be asked: she types /rename ${DOOR_MARK}<a name> in it, in a folder she gave there; tell her so`,
   unmarkedOnly: `she lets questions reach only sessions she marked there: she marks it with /rename ${DOOR_MARK}<a name>, or picks any of her sessions at a terminal there; tell her so`,
   noName: 'that session has no name, so a question cannot be delivered to it: she names it there with /rename <a name>, then you list her sessions again',
+  waitsThere: 'a question of yours already waits there for that session to be idle: wait for what came of it, then ask it the next',
   sharedName: 'another of her running sessions there bears that name: she renames one there with /rename, then you list them again',
   busy: 'a question to one of her chats or sessions on that computer still waits for her or its answer: wait for it, then ask the next',
   noQuestion: 'a question to a session needs words',

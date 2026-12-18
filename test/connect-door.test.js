@@ -20,7 +20,7 @@ import { FIXTURE_HOME } from '../connect-home.js'
 import { keepLineSignin } from '../connect-signin.js'
 import { machineKey } from '../connect-key.js'
 import { lineKeyOf, MACHINES_DOOR_PATH, NOT_SEALED } from '../machine-line.js'
-import { changeEntry, changeAs, allowIn, allowedOut, readState, sessionsAt, sessionsWordAt, sessionsWordSet, statePath, sealKeyPath, runSwitchedOn, logPath } from '../connect-state.js'
+import { changeEntry, changeAs, allowIn, allowedOut, readState, sessionsAt, sessionsWordAt, sessionsWordSet, statePath, sealKeyPath, runSwitchedOn, runChanged, logPath } from '../connect-state.js'
 import { orderOf, within, messageStampOf } from './connect-host.js'
 import { PERSON, MACHINE, OURS, OURS_PEM, CHAT, CHAT_BOUNDS, AT, world, keptAt, fixtureEnv, line } from './connect-world.js'
 import { fakeKeygen, publicLine } from './fake-ssh-keygen.js'
@@ -570,6 +570,28 @@ test('with her standing word a session started again under its name before the s
     assert.equal((await askedUnasked(l, halden)).by, 'level')
     assert.deepEqual(await outcomeOf(l), { id: `dq-${'a'.repeat(32)}`, outcome: 'gone', project: 'code/halden-site', by: 'level' })
     assert.deepEqual(sendRuns(w), [])
+  } finally { await l.stop(); clean(w) }
+})
+
+test('a question held for a busy session lets go of the one act: a command at her level runs meanwhile, and the question is sent exactly once when the session turns idle', async () => {
+  need()
+  const w = world(), halden = row('door-halden', at(w, 'code', 'halden-site')), stream = [{ send: {} }, { peer: { pid: halden.pid, body: 'Friday.' } }]
+  fakeClaude(w, { agentsSeq: [[halden], [{ ...halden, status: 'busy' }]], stream })
+  const runOn = (url) => changeAs(url, PERSON, { gives: true }, (e) => runSwitchedOn(e, new Date(AT).toISOString()))
+  const l = await doorLine(w, { reads: true, before: runOn, settings: { door: { idleWaitMs: 60_000, idleEveryMs: 30 } } })
+  try {
+    changeAs(l.host.url, PERSON, { gives: true }, (e) => runChanged(e, PERSON, { level: 'everything', until: l.clock.at + 3_600_000, lasts: e.running.token }, new Date(l.clock.at).toISOString()))
+    standing(l, 'connect')
+    assert.equal((await askedUnasked(l, halden)).by, 'level')
+    assert.ok((await l.host.send({ doorWait: `dq-${'a'.repeat(32)}` })).doorWaiting, 'held for the busy session')
+    const ran = await l.host.send({ run: { id: `ra-${'c'.repeat(32)}`, command: 'ls', folder: null, why: 'to see the folder' } })
+    assert.equal(ran.ran?.by, 'level', `a command runs while the question waits: ${JSON.stringify(ran)}`)
+    assert.equal((await asking(l, { id: `dq-${'b'.repeat(32)}`, session: keyFor(halden), warrant: hersAt(l) })).refused, M.DOOR_SAYS.waitsThere, 'one held question a session')
+    assert.deepEqual(sendRuns(w), [], 'nothing sent while it is busy')
+    fakeClaude(w, { agents: [halden], stream })
+    const over = await outcomeOf(l)
+    assert.deepEqual([over.outcome, over.by], ['answered', 'level'])
+    assert.equal(sendRuns(w).length, 1, 'sent once')
   } finally { await l.stop(); clean(w) }
 })
 
