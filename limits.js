@@ -169,7 +169,7 @@ export const MACHINE_ASKS_PER_HOUR = 20;
 export const MACHINE_ASKS_WINDOW_MS = 60 * 60_000;
 
 /* How long an ask waits on a connected machine for her answer before it is dropped, when its computer never said it was over: past its computer's own wait. */
-export const MACHINE_ASK_WAIT_MS = 10 * 60_000;
+export const MACHINE_ASK_WAIT_MS = 20 * 60_000;
 
 /* How far a connected machine's clock may be behind the kernel's when it reads whether her allowance expired: no more is allowed. */
 export const MACHINE_CLOCK_MARGIN_MS = 2 * 60_000;
@@ -295,13 +295,13 @@ export const CHATS_TAIL_BYTES = 64 * 1024;
 export const CHATS_TITLE_CHARS = 80;
 
 /* The longest question about a chat the machine takes, whatever her computer asks for. */
-export const CHATS_QUESTION_CHARS = 2000;
+export const CHATS_QUESTION_CHARS = 4000;
 
 /* The longest answer that leaves the machine, whatever her computer asks for: an answer is a few lines, never a transcript. */
-export const CHATS_ANSWER_CHARS = 4000;
+export const CHATS_ANSWER_CHARS = 12_000;
 
 /* How long a copy of a chat may take to answer before the machine stops it (SIGINT, then SIGTERM): under the wait of her computer for the answer. */
-export const CHATS_RUN_MS = 2 * 60_000;
+export const CHATS_RUN_MS = 10 * 60_000;
 
 /* How long a copy stopped with SIGINT has to end before it is sent SIGTERM. */
 export const CHATS_STOP_GRACE_MS = 5000;
@@ -322,7 +322,7 @@ export const CHATS_CHAT_BYTES = 5_000_000_000;
 export const CLAUDE_VERSION_FLOOR = '2.1.259';
 
 /* The most questions about her chats a connected machine takes in MACHINE_ASKS_WINDOW_MS: a second wall behind its computer's own count, each one her own Claude usage. */
-export const CHATS_ASKS_PER_HOUR = 20;
+export const CHATS_ASKS_PER_HOUR = 60;
 
 /* Whether a copy is asked with --no-session-persistence, so it writes no file at all; a copy's file that appears all the same is removed by its id. */
 export const CHATS_NO_SESSION_PERSISTENCE = true;
@@ -352,25 +352,25 @@ export const DIALOG_TASK_CHARS = 2600;
 export const DOOR_PAGE_ENTRIES = 50;
 
 /* The longest question to a running session the machine takes, whatever her computer asks for. */
-export const DOOR_QUESTION_CHARS = 2000;
+export const DOOR_QUESTION_CHARS = 4000;
 
 /* The longest answer of a running session that leaves the machine, its secrets hidden first, whatever her computer asks for. */
-export const DOOR_ANSWER_CHARS = 4000;
+export const DOOR_ANSWER_CHARS = 12_000;
 
 /* The longest name of a running session in a list, whatever her computer asks for: one line in the agent's list. */
 export const DOOR_NAME_CHARS = 80;
 
 /* How long her press on one question to a running session is waited for at the machine, from when it was taken, whatever her computer asks for: with no press of Send nothing is sent. */
-export const DOOR_PRESS_WAIT_MS = 5 * 60_000;
+export const DOOR_PRESS_WAIT_MS = 15 * 60_000;
 
 /* How long a question she sent may take to be answered before the machine stops the run that carries it and says no answer came, whatever her computer asks for. */
-export const DOOR_RUN_MS = 5 * 60_000;
+export const DOOR_RUN_MS = 15 * 60_000;
 
 /* How long the run that lists her running sessions may take before it is stopped: it takes no model turn, and was seen to end in tens of milliseconds. */
 export const DOOR_LIST_MS = 30_000;
 
 /* How long a question she sent, or her standing word sent, is held for a session read busy before it is given up, whatever her computer asks for: the one act at a time on this machine waits that long with it. */
-export const DOOR_IDLE_WAIT_MS = 10 * 60_000;
+export const DOOR_IDLE_WAIT_MS = 30 * 60_000;
 
 /* How often the list is read again while a question waits for its session to be idle: each read is one run of the list, no model turn. */
 export const DOOR_IDLE_EVERY_MS = 15_000;
@@ -387,16 +387,16 @@ export const DOOR_HELPER_MAX_TURNS = 4;
 export const DOOR_MARK_BYTES = 8;
 
 /* The longest task the machine takes, whatever her computer asks for. */
-export const TASK_CHARS = 2000;
+export const TASK_CHARS = 8000;
 
 /* The longest answer of a task's session that leaves the machine, its secrets hidden first, whatever her computer asks for: past it the answer is cut and said cut. */
-export const TASK_ANSWER_CHARS = 4000;
+export const TASK_ANSWER_CHARS = 16_000;
 
 /* How long her press on one task is waited for at the machine, from when it was taken, whatever her computer asks for: with no press of Start nothing starts. */
-export const TASK_PRESS_WAIT_MS = 5 * 60_000;
+export const TASK_PRESS_WAIT_MS = 15 * 60_000;
 
 /* The longest the session started for one task runs before the machine ends it by its pid, whatever her computer asks for. */
-export const TASK_RUN_MS = 15 * 60_000;
+export const TASK_RUN_MS = 60 * 60_000;
 
 /* The most ends of tasks kept on this machine for one host until each is handed up to its computer: the oldest goes first. */
 export const TASK_ENDS_KEPT = 16;
@@ -408,7 +408,7 @@ export const TASK_END_KEPT_MS = 7 * 24 * 60 * 60_000;
 export const TASK_WARRANT_MS = 30 * 60_000;
 
 /* The turns the session started for one task is bound to: a guard against a session that never ends by itself, well above what a task of a few steps takes; untried with the real program. */
-export const TASK_MAX_TURNS = 40;
+export const TASK_MAX_TURNS = 150;
 
 /* The most bytes the log of a machine that stays connected holds before it is moved aside and a new one starts. */
 export const STAY_LOG_BYTES = 1_000_000;
@@ -430,16 +430,16 @@ export const STAY_LOOK_MS = 200;
 export const STAY_SYSTEM_MS = 30_000;
 
 /* How long a run ask waits on a connected machine for her answer before it is dropped, when its computer never said it was over: past its computer's own wait. */
-export const RUN_ASK_WAIT_MS = 10 * 60_000;
+export const RUN_ASK_WAIT_MS = 20 * 60_000;
 
 /* The longest one command runs on a connected machine, whatever her computer asks for, before its process group is ended: her computer asks for less. */
-export const RUN_COMMAND_MS = 5 * 60_000;
+export const RUN_COMMAND_MS = 10 * 60_000;
 
 /* How long a command's process group, sent SIGTERM at its end, has before it is sent SIGKILL. */
 export const RUN_STOP_GRACE_MS = 5000;
 
 /* The most characters of what a command printed that leave the machine, secrets hidden first, then cut, whatever her computer asks for: her computer asks for fewer. */
-export const RUN_OUTPUT_CHARS = 16_000;
+export const RUN_OUTPUT_CHARS = 20_000;
 
 /* The most bytes of what a command prints that are read before its secrets are hidden and it is cut: past them the rest is drained unread, so a command that prints without end holds no more of the machine's memory. */
 export const RUN_OUTPUT_BYTES = 1024 * 1024;
