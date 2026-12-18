@@ -127,7 +127,7 @@ export const DOOR_HERS = Object.freeze({
   release: (agent, name) => `Your session ${name} answered. Let this answer go to ${agent}?`,
   releaseButtons: Object.freeze(['Keep it here', 'Let it go']),
   notSent: (agent, name) => `${agent}'s question to ${name} was not sent`,
-  failed: (agent) => `The run that carried ${agent}'s question did not do as told, so nothing of it was passed on, and questions to your sessions are off until you switch them on here.`,
+  failed: (agent) => `The run that carried ${agent}'s question did not do as told: nothing of it was passed on, a message it sent may have reached a session, and questions to your sessions are off until you switch them on here.`,
 });
 /* The text a running session is sent: the program's own fixed words around the agent's question, its first line the one
  * her session's preview of a message shows, the question last. */
@@ -224,10 +224,10 @@ export function folderPath(path) {
 const sha256Hex = (text) => crypto.createHash('sha256').update(text, 'utf8').digest('hex');
 
 /* The binding of a running session as Claude Code's list of live sessions gives it: sha256 of `running-session`, a line
- * break and its session id, pid and start as one JSON list; null where one is not of its shape. */
+ * break and its session id, pid and start (milliseconds since 1970) as one JSON list; null where one is not of its shape. */
 export function sessionBinding(sessionId, pid, startedAt) {
-  const text = (v) => typeof v === 'string' && v.trim() !== '' && !UNSEEN.test(v);
-  if (!text(sessionId) || !Number.isSafeInteger(pid) || pid <= 0 || !text(startedAt)) return null;
+  const whole = (v) => Number.isSafeInteger(v) && v > 0;
+  if (typeof sessionId !== 'string' || !sessionId.trim() || UNSEEN.test(sessionId) || !whole(pid) || !whole(startedAt)) return null;
   return sha256Hex(`running-session\n${JSON.stringify([sessionId, pid, startedAt])}`);
 }
 /* A running session's key: `rs-` and the first 8 hex of its binding. */

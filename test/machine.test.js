@@ -173,14 +173,14 @@ test('the door\'s words to her agent and to her, the shape of a running session\
 })
 
 test('a running session is bound to its session id, pid and start, named by its binding, marked by her alone, and a press names the question, the binding and the whole text, as the contract computes them', () => {
-  const id = '6f1d2c3b-0a1b-4c2d-9e8f-0123456789ab', at = '2026-12-17T09:00:00.000Z'
+  const id = '6f1d2c3b-0a1b-4c2d-9e8f-0123456789ab', at = 1765962000000
   const binding = M.sessionBinding(id, 4242, at)
-  assert.equal(binding, 'e6a5d764d10b813057e1500aed6dc94c4b5e63a9212373c3a9696caf90321bca')
-  assert.equal(M.runningKey(binding), 'rs-e6a5d764')
+  assert.equal(binding, 'fa66a7e92a9171ef6a1e7644b9db88000ebc0e3690c5e44fde7e9828c9add1f4')
+  assert.equal(M.runningKey(binding), 'rs-fa66a7e9')
   assert.notEqual(M.sessionBinding(id, 4243, at), binding, 'a session started again under its name is another')
-  assert.equal(M.sessionBinding(id, '4242', at), null, 'a pid is a whole number')
+  assert.deepEqual([M.sessionBinding(id, '4242', at), M.sessionBinding(id, 4242, String(at))], [null, null], 'a pid and a start are whole numbers')
   assert.deepEqual([`${M.DOOR_MARK}halden`, 'halden', M.DOOR_MARK].map(M.doorMarked), [true, false, false])
   const text = M.DOOR_FRAME('Bayard', 'What did we decide?')
   assert.equal(text.split('\n')[0], '[atelier · a question from Bayard]')
-  assert.equal(M.doorDigest(`dq-${'cd'.repeat(16)}`, binding, text), '1800117ef0e92defa84f78737a0bc4efdee35bb2b0df4490f8c8199817b74ee9')
+  assert.equal(M.doorDigest(`dq-${'cd'.repeat(16)}`, binding, text), '8118013a6d82969ec68263fe9abbef6a6737069221f48379a9c5cfa325ae09c0')
 })
