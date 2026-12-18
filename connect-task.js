@@ -206,7 +206,7 @@ export function tasksDoor(o) {
         t.pressTimer = setTimeout(() => pressed(t, 'no', null, B), B.pressWaitMs);
         void o.report();
         if (o.here() && o.press) {
-          void o.press({ agent: o.agent(), folder: t.folder, task, text: t.text }, t.until, t.stop.signal)
+          void o.press({ agent: o.agent(), folder: t.folder, task, text: t.text, here: true }, t.until, t.stop.signal)
             .then((pick) => { if (pick === 'start' || pick === 'no') pressed(t, pick, 'here', B); }, () => {});
         } else o.told('asked', t);
         return { ok: true };

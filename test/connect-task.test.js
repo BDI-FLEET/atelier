@@ -28,6 +28,9 @@ import { machinesDoor, fakeSsh, vouchOf, LINE_SESSION } from './machine-door.js'
 import { fakeClaude } from './fake-claude.js'
 import { fakeSpawn } from './fake-spawn.js'
 import { AWS_SAMPLE } from './secret-samples.js'
+import { dialogAsker } from '../connect-dialog.js'
+import { EventEmitter } from 'node:events'
+import { PassThrough } from 'node:stream'
 
 const adapter = await import('../connect-task-claude.js').catch(() => ({}))
 
@@ -430,4 +433,40 @@ test('where the commands\' wall does not hold her own word here still counts for
     const over = (await here.host.send({ taskWait: `tq-${'c'.repeat(32)}` })).taskOver
     assert.deepEqual([over.outcome, over.by, asked.length], ['answered', 'here', 1], 'her Start at this computer counts')
   } finally { await here.stop(); clean(w) }
+})
+
+/* The system's dialog as the background run asks it, its child a stand-in printing `out` and ending with `code`. */
+const dialogSaying = (out, code = 0) => {
+  const shown = []
+  const spawn = (cmd, args) => {
+    const c = Object.assign(new EventEmitter(), { stdout: new PassThrough(), kill: () => true })
+    shown.push(args)
+    setImmediate(() => { c.stdout.end(out); setImmediate(() => c.emit('close', code, null)) })
+    return c
+  }
+  return { asker: dialogAsker({ system: 'darwin', env: {}, spawn }), shown }
+}
+
+test('in the background a task is asked in the system\'s dialog where this computer\'s own word counts: its Start starts the session by her word here, and a dialog closed or failing starts nothing', async () => {
+  const w = world()
+  calendar(w)
+  fakeClaude(w)
+  const start = dialogSaying('start\n')
+  const l = await taskLine(w, { asker: start.asker, here: true })
+  try {
+    await giving(l)
+    const over = await overOf(l)
+    assert.deepEqual([over.outcome, over.by, sessions(w).length], ['answered', 'here', 1])
+    assert.ok(start.shown[0].includes(TASK.split('\n')[0]) || start.shown[0].some((a) => a.includes(TASK)), 'the whole task shown')
+  } finally { await l.stop() }
+  for (const [out, code] of [['', 0], ['start\n', 1], ['failed', 0]]) {
+    const none = dialogSaying(out, code)
+    const n = await taskLine(w, { asker: none.asker, here: true, bounds: { ...TBOUNDS, pressWaitMs: 300 } })
+    try {
+      await giving(n)
+      assert.equal((await overOf(n)).outcome, 'unsent', JSON.stringify([out, code]))
+    } finally { await n.stop() }
+  }
+  assert.equal(sessions(w).length, 1, 'nothing more started')
+  clean(w)
 })
