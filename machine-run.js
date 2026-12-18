@@ -243,5 +243,9 @@ export const runDigest = (ask, folder, command) => {
  * names, compared with the digest of each kind kept here. */
 export const runKindDigest = (kind) => sha256Hex(`machine-kind\n${kind}`);
 
+/* What her card, her dialog and her terminal say of a command asked in a folder she gave: run on her answer, it may change
+ * files there, and nothing outside it. */
+export const RUN_MAY_CHANGE = 'If you let it run now, it may change files in that folder, and nothing outside it.';
+
 /* How a command ended: it exited by itself, it was stopped, or it ran out of its time. */
 export const RUN_ENDS = Object.freeze(['exit', 'stopped', 'timeout']);

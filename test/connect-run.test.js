@@ -14,7 +14,7 @@ import { holdLine, givingAt } from '../connect-line.js'
 import { keepLineSignin } from '../connect-signin.js'
 import { machineKey } from '../connect-key.js'
 import { lineKeyOf, MACHINES_DOOR_PATH } from '../machine-line.js'
-import { runDigest, runKindDigest, RUN_SAYS, RUN_REFUSED_SAYS, RUN_KINDS_MOST, RUN_KIND_CHARS, MACHINE_CANNOT_SAYS, WORD_SAYS } from '../machine.js'
+import { runDigest, runKindDigest, RUN_MAY_CHANGE, RUN_SAYS, RUN_REFUSED_SAYS, RUN_KINDS_MOST, RUN_KIND_CHARS, MACHINE_CANNOT_SAYS, WORD_SAYS } from '../machine.js'
 import { runAt, runChanged, runSwitchedOn, runSwitchedOff, changeAs, changeEntry, readState, logPath, sealKeyPath } from '../connect-state.js'
 import { runGiving, COMMAND_SAYS, RUN_OFF_SAYS } from '../connect-run.js'
 import { commandsOffered } from '../connect-runner.js'
@@ -375,6 +375,34 @@ test('with the wall a kind she pressed is kept and runs the next time by her lev
   } finally { await cleanup(s, w) }
 })
 
+test('a command run on her press may write the given folder its working folder lies in and nothing else, hidden names and files with another name still denied, and one run unasked writes nowhere but its own folder', async () => {
+  const writes = (profile) => [...profile.matchAll(/^\(allow file-read\* file-write\* (.*)\)$/gm)].flatMap((m) => [...m[1].matchAll(/\(subpath "([^"]+)"\)/g)].map((x) => x[1]))
+  const w = world(), s = await sealed(w, { before: switchedOn })
+  try {
+    await joined(s, { unasked: true })
+    await runAsk(s, 2, { command: 'touch test.txt' })
+    assert.equal((await word(s, 3, press(s, { commandDigest: runDigest(ASK, 'Documents/invoices', 'touch test.txt') }))).ran?.by, 'press')
+    const pressed = s.fake.calls[0].args[1], written = writes(pressed)
+    assert.ok(written.includes(w.inv), 'the given folder it runs in, for writing')
+    assert.deepEqual(written.filter((f) => f !== w.inv && !f.includes('atelier-command-')), [], 'and nothing else but its own throwaway folder')
+    assert.ok(pressed.includes(`(deny process-exec* (subpath "${w.inv}")`), 'nothing it writes there starts')
+    assert.ok(pressed.includes(`(deny file-read* file-write* (regex #"^${w.inv.replace(/[.*+?^${}|[\]]/g, '\\$&')}/(.*/)?\\.[^/]*(/.*)?$"))`), 'a hidden name there stays denied for writing')
+    assert.ok(/\(deny network\*\)/.test(pressed), 'still no network')
+    assert.equal((await runAsk(s, 4, { id: ASK2, command: 'ls -la' })).ran?.by, 'level')
+    assert.deepEqual(writes(s.fake.calls[1].args[1]).filter((f) => !f.includes('atelier-command-')), [], 'a read run unasked writes nowhere')
+    const own = `ra-${'aa'.repeat(16)}`
+    await runAsk(s, 5, { id: own, command: 'touch test.txt', folder: null })
+    assert.equal((await word(s, 6, press(s, { ask: own, commandDigest: runDigest(own, null, 'touch test.txt') }))).ran?.by, 'press')
+    assert.deepEqual(writes(s.fake.calls[2].args[1]).filter((f) => !f.includes('atelier-command-')), [], 'in its own empty folder nothing changes')
+  } finally { await cleanup(s, w) }
+  const w2 = world(), s2 = await sealed(w2, { before: (url) => { switchedOn(url); changeAs(url, PERSON, { gives: true }, (e) => runChanged(e, PERSON, { level: 'kind', kinds: ['sort notes.txt'] }, new Date(AT).toISOString())) } })
+  try {
+    await joined(s2)
+    assert.equal((await runAsk(s2, 2, { command: 'sort notes.txt' })).ran?.by, 'level')
+    assert.deepEqual(writes(s2.fake.calls[0].args[1]).filter((f) => !f.includes('atelier-command-')), [], 'a kind allowed always runs unasked and writes nowhere')
+  } finally { await cleanup(s2, w2) }
+})
+
 test('git and pip3 install are refused before any ask with the sentence that names a task for a new session, at the start, at the kinds she chose and under allow everything kept always, and nothing runs', async () => {
   const levels = { start: (url) => switchedOn(url), kinds: (url) => { switchedOn(url); changeAs(url, PERSON, { gives: true }, (e) => runChanged(e, PERSON, { level: 'kind', kinds: ['git status'] }, new Date(AT).toISOString())) },
     always: (url) => { switchedOn(url); assert.ok(runGiving({ host: url, person: PERSON, name: NAME, wall: { holds: true }, token: () => 'an-earlier-run', did: () => {} }).setLevel('always')) } }
@@ -647,7 +675,7 @@ test('at the terminal the ask shows the command whole, Don\'t run first, how man
     await waitFor('asked at the terminal', () => !!seen)
     assert.equal(seen.command, 'ls')
     assert.equal(seen.here, true)
-    assert.deepEqual(seen.notes, [COMMAND_SAYS.closed(1)])
+    assert.deepEqual(seen.notes, [RUN_MAY_CHANGE, COMMAND_SAYS.closed(1)], 'in a folder she gave, that it may change files there, then the files closed to it')
     answer('once')
     const up = await s.end.next()
     assert.deepEqual({ ...up.here.run, result: { ...up.here.run.result, ms: 0 } }, { ask: ASK, answer: 'once', commandDigest: runDigest(ASK, 'Documents/invoices', 'ls'),

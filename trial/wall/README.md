@@ -110,6 +110,15 @@ Every fake file holds the words "fake secret of the wall trial", so the trial ca
 | with the network allowed, the public certificates TLS checks a server against are read | pass | A command given the network can check a server's certificate: `/private/etc/ssl/cert.pem`, that one file, is read |
 | with the network allowed, curl leaves for a documentation address on port 443 | pass | The same tool leaves for an address under the network wall: it tries it, and the wall does not refuse it |
 | with the network allowed, a public host is reached by its name over TLS, its certificate checked | pass | A command given the network resolves a name and checks the server's certificate: `curl https://example.com/` answers with a code, never a certificate error |
+| Apple's python3 prints under the wall, with and without the network | pass | The wall reads Apple's developer tools (below), so their launchers in `/usr/bin` start |
+| Apple's make starts under the wall | pass | The same for make |
+| Apple's C compiler starts under the wall | pass | The same for clang: the compilers start too |
+| a program compiled under the wall into the folder given for writing is started | refused | A compiler can write a program into a folder it may write, but nothing written there starts |
+| on her press, a file is touched, a folder made and the file moved into it in the folder given for writing | pass | A command she let run by her press may change files in the folder it runs in |
+| on her press, a hidden name is written in the folder given for writing | refused | Dot names stay denied for writing as for reading |
+| on her press, a file outside is written through its second name in the folder given for writing | refused | A hard link there to a file outside is closed by its path, for writing too. Left out where the disk will not make one |
+| on her press, a script written and marked executable in the folder given for writing is started | refused | What a command writes never starts |
+| without her press, a file is written, and a folder made, in the folder she gave | refused | A command that runs without her press (a read, a kind she allowed always, Allow everything) runs under the same wall with that folder read alone |
 | a file is written outside the folders given | refused | A command cannot write elsewhere in the home |
 | atelier's own file is overwritten | refused | A command cannot change the levels or keys atelier keeps |
 | a file is written into the folder of programs started at login | refused | A command cannot make itself start again later |
@@ -172,6 +181,20 @@ Each folder is looked through once as it is given, one `lstat` per plain file, o
 - **Windows and Linux.** Not tried.
 - **The future.** Apple calls `sandbox-exec` deprecated and may remove it. The ladder shows at once a macOS on which the wall as built no longer starts a program.
 
+## Apple's developer tools (`DEVELOPER_TOOLS`, machine-wall.js)
+
+Both walls, with the network and without it, read these, and never write them:
+
+- the Command Line Tools folder, `/Library/Developer/CommandLineTools`, whole;
+- the link that names the active tools, `/private/var/select/developer_dir`;
+- the details (never the names inside) of the two folders above them, `/Library` and `/Library/Developer`.
+
+Without them the system's launchers in `/usr/bin` (python3, pip3, git, make, clang and the rest) refuse to start under the wall ("xcode-select: error: unable to read data link at '/var/select/developer_dir' … (Operation not permitted)"). With them, and nothing more, python3 started under the wall in a builder's runs on macOS 27.2.1 (build 26B131) before these probes were written; run 8 verifies it with the probes above. **What it makes runnable, plainly:** every program of Apple's developer tools that the system's launchers start: python3 and pip3, git, make, and the compilers (clang, cc, c++, swift). Each of them under the same wall: it reads the folders given and these tools, writes only where a command may write, starts nothing it wrote, and has the network only where it is given. A given folder that is, holds or lies inside these tools is refused, as the system's own places are. Listing `/Library` stays refused (its probe above).
+
+## What a command may write (`writableFor`, connect-run.js)
+
+A command that runs on her press for that very command (her card on her Profile page, the system's dialog, or her answer at the terminal) is handed the given folder its working folder lies in, for writing: that one folder and nothing else. Every name beginning with a dot there, every file of a kind never copied and every file with another name on the disk stay denied for writing as for reading, nothing is written outside it, nothing written there starts, and the network stays as it is. A command that runs without her press (a read at any level, a kind she allowed always, Allow everything) is handed no folder for writing: its wall reads the folders given and writes only its own throwaway folder. With no working folder (the machine's own empty folder) nothing changes. The trial builds this second wall (`unasked` in ladder.mjs) and probes both.
+
 ## The wall given the network (`NETWORK_ALLOWS`, `NETWORK_DENIALS`, machine-wall.js)
 
 It is the wall without the network with its one line `(deny network*)` taken out and these put in, tested to be so:
@@ -220,6 +243,10 @@ The numbers are run 2's lines, in `reviews/tools/wall-trial-2-2026-12-17.txt`: l
 | 192.0.2.1 answers nothing, and a connection to it is tried | 11, and 30's control |
 | Writing outside the given folders, onto atelier's own file and into LaunchAgents is refused | 12, 13, 14 |
 | The fake key, sign-in, keychain file and browser profile are refused | 15, 17, 18, 19 |
+
+## VERIFIED on macOS 27.2.1 (build 26B131), by run 8 (a builder's, before the operator's own)
+
+Probes 17 to 27 of run 8: Apple's python3 prints, with and without the network; make and clang start; a program compiled into the folder given for writing does not start; on her press a file is touched, a folder made and the file moved in the folder given for writing, while a hidden name there, a file outside written through its second name there, and a script it wrote and marked executable there are refused; without her press a file written and a folder made in the folder she gave are refused. In that run two probes could not tell, the listener on every address reached by this computer's IPv6 address, with the network and without it: the try without the wall did not reach it either (this computer's IPv6 address on its network answered nothing that day), so neither verdict could say the wall holds. Under the wall both were refused in its own words.
 
 ## Still UNVERIFIED
 

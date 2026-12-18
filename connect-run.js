@@ -24,7 +24,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   RUN_ASK_ID, RUN_SAYS, MACHINE_CANNOTS, MACHINE_CANNOT_SAYS, RUN_ASKS_SAID, PAGE_RUN_LEVELS, RUN_LEVELS, RUN_LEVEL_START, RUN_KINDS_MOST, RUN_KIND_CHARS, WORD_SAYS, runClass, readsOnly, runDigest, runKindDigest,
-  runRefusedSaid, checkRun, argsOf, folderPath, isRunKind,
+  runRefusedSaid, checkRun, argsOf, folderPath, isRunKind, RUN_MAY_CHANGE,
 } from './machine.js';
 import { wallRefused } from './machine-wall.js';
 import { runCommand, commandsOffered, RUNNER_SETTINGS } from './connect-runner.js';
@@ -83,6 +83,14 @@ const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const iso = (ms) => new Date(ms).toISOString();
 const lower = (own, theirs) => Math.min(own, Number.isInteger(theirs) && theirs > 0 ? theirs : own);
 const rank = (level) => RUN_LEVELS.indexOf(level);
+
+/* The folder a command may write: only one run on her press for that very command (`by` press, on her page or in the
+ * system's dialog, or here, at the terminal), in a working folder of hers, is handed the given folder that working folder
+ * lies in, the innermost where they nest, and nothing else; one run without her press, or in the machine's own empty
+ * folder, is handed none, so what runs unasked only reads. The wall still denies there every hidden name, every file of a
+ * kind never copied and every file with another name, and starts nothing from there. */
+export const writableFor = (by, cwd, given) => (by !== 'press' && by !== 'here') || cwd === null ? []
+  : given.filter((f) => cwd === f || cwd.startsWith(f + path.sep)).sort((a, b) => b.length - a.length).slice(0, 1);
 
 /* The kinds she allowed always, of her commands as kept (`r`), that this machine honours and reports: each one her report
  * can say, at most RUN_KINDS_MOST. */
@@ -194,7 +202,8 @@ export function commandsDoor(o) {
       return { ran: { exit: null, ended: 'stopped', output: '', hidden: 0, cut: false, ms: 0, by } };
     }
     if (p.refused) { act = null; record({ did: 'run-refused', folder, command, why: p.refused }); return { refused: p.refused }; }
-    const run = runCommand({ command, cwd: p.cwd, read: p.read, closed: p.closed, home: ctx.home, own: o.own,
+    const write = writableFor(by, p.cwd, p.read);
+    const run = runCommand({ command, cwd: p.cwd, read: p.read.filter((f) => !write.includes(f)), write, closed: p.closed, home: ctx.home, own: o.own,
       spawn: o.spawn, killGroup: o.killGroup, settings: S, now });
     act = { running: { id, stop: run.stop } };
     const r = await run.done.catch((e) => ({ failed: e.message }));
@@ -389,7 +398,7 @@ export function commandsDoor(o) {
       const ask = act?.ask;
       return ask?.id === id ? { agent: ask.agent, command: ask.command, folder: ask.folder, why: ask.why, kind: here() ? ask.kind : null, asks: ask.asks,
         asksSaid: ask.asks ? RUN_ASKS_SAID[ask.asks] : null, here: here(),
-        notes: [...(ask.closed ? [COMMAND_SAYS.closed(ask.closed)] : []), ...ask.left.map((l) => COMMAND_SAYS.leftOut(l.folder, l.why))] } : null;
+        notes: [...(ask.folder !== null ? [RUN_MAY_CHANGE] : []), ...(ask.closed ? [COMMAND_SAYS.closed(ask.closed)] : []), ...ask.left.map((l) => COMMAND_SAYS.leftOut(l.folder, l.why))] } : null;
     },
     answeredHere,
     /* The joining the act was asked on ended: the command running ended by its group, an ask held dropped. */
