@@ -2,7 +2,7 @@
  * user alone:
  *
  *   machine.json   per host: { machine, key, keyFor, door, computer, person, allowed: [{ folder, kind, at, ask?, until? }],
- *                  seen: { <order id>: <ms> }, chats?: { on, at }, run?: { on, level, kinds, until, lasts, at, seal },
+ *                  seen: { <order id>: <ms> }, chats?: { on, at }, run?: { on, level, kinds, until, lasts, at, always?, seal },
  *                  sessions?: { on, at }, sessionsOffer?: { agent },
  *                  running?: { token, door, pid, since, connected, agent, off?, background? }, waiting?: { token, door,
  *                  pid, since }, a background waiting to take the line, offAt?, when an off last ended it, seal,
@@ -22,7 +22,10 @@
  * commands, her level and the kinds she allowed always: on only as she switched it on by typing this computer's name at
  * a terminal here, sealed then with seal.key, so an edit of this file never turns it on, raises its level or adds a kind
  * (a record that does not check reads as off); its off is kept plain, and closes it whoever writes it. Allow everything
- * lasts until `until` and only while the run that held the line when she set it (`lasts`, its token) still holds it.
+ * for an hour lasts until `until` and only while the run that held the line when she set it (`lasts`, its token) still
+ * holds it; allow everything kept always (`always`, with no `until` and no `lasts`) lasts across runs until she changes
+ * her level, turns commands off, or another person or another key of the system's takes this computer. `always` is
+ * sealed by its name and only where held, so the seal of a record written before it still checks.
  * `sessions` is her switch for the door to her running Claude Code sessions, opened only by her at a terminal here, on
  * her own entry, and closed at every start and end of a run; `sessionsOffer` says her computer offered that door at its
  * last joining, and the agent's name then, which the setup at a terminal asks by before the line opens.
@@ -216,18 +219,19 @@ function sealKey({ make = false } = {}) {
   return k;
 }
 const sealOf = (key, entry, r) => crypto.createHmac('sha256', key)
-  .update(JSON.stringify([entry.person, entry.machine ?? null, r.on, r.level, r.kinds, r.until, r.lasts, r.at])).digest('hex');
+  .update(JSON.stringify([entry.person, entry.machine ?? null, r.on, r.level, r.kinds, r.until, r.lasts, r.at, ...(r.always === true ? [['always', true]] : [])])).digest('hex');
 const sealed = (key, entry, r) => typeof r.seal === 'string' && r.seal.length === 64 && crypto.timingSafeEqual(Buffer.from(sealOf(key, entry, r)), Buffer.from(r.seal));
 const isRecord = (r) => r.on === true && RUN_LEVELS.includes(r.level) && Array.isArray(r.kinds) && r.kinds.every((k) => typeof k === 'string')
-  && (r.until === null || Number.isFinite(r.until)) && (r.lasts === null || typeof r.lasts === 'string') && typeof r.at === 'string';
+  && (r.until === null || Number.isFinite(r.until)) && (r.lasts === null || typeof r.lasts === 'string') && typeof r.at === 'string'
+  && (r.always === undefined || (r.always === true && r.level === 'everything' && r.until === null && r.lasts === null));
 
-/* Her commands at a host for `person` as kept in `entry`: { on, level, kinds, until, lasts, at }, read as off for anyone
- * else, where nothing is kept, and wherever the record does not check against seal.key. */
+/* Her commands at a host for `person` as kept in `entry`: { on, level, kinds, until, lasts, always, at }, read as off for
+ * anyone else, where nothing is kept, and wherever the record does not check against seal.key. */
 export function runOf(entry, person) {
-  const r = entry?.run, off = { on: false, level: RUN_LEVEL_START, kinds: [], until: null, lasts: null, at: typeof r?.at === 'string' ? r.at : null };
+  const r = entry?.run, off = { on: false, level: RUN_LEVEL_START, kinds: [], until: null, lasts: null, always: false, at: typeof r?.at === 'string' ? r.at : null };
   if (!entry || entry.person !== person || !r || typeof r !== 'object' || !isRecord(r)) return off;
   const key = sealKey();
-  return key && sealed(key, entry, r) ? { on: true, level: r.level, kinds: [...r.kinds], until: r.until, lasts: r.lasts, at: r.at } : off;
+  return key && sealed(key, entry, r) ? { on: true, level: r.level, kinds: [...r.kinds], until: r.until, lasts: r.lasts, always: r.always === true, at: r.at } : off;
 }
 export const runAt = (host, person) => runOf(readState()[host], person);
 
@@ -237,12 +241,14 @@ export function runSwitchedOn(entry, at) {
   const r = { on: true, level: RUN_LEVEL_START, kinds: [], until: null, lasts: null, at };
   entry.run = { ...r, seal: sealOf(sealKey({ make: true }), entry, r) };
 }
-/* Her commands, still on, given `change` ({ level?, until?, lasts?, kinds? }) at `at`, sealed again; nothing changed
- * where they are off. → whether they were changed. */
+/* Her commands, still on, given `change` ({ level?, until?, lasts?, kinds?, always? }) at `at`, sealed again; nothing
+ * changed where they are off. A change that names a level keeps allow everything always only where it says `always`
+ * itself; one that names none keeps it as it was. → whether they were changed. */
 export function runChanged(entry, person, change, at) {
   const now = runOf(entry, person), key = sealKey();
   if (!now.on || !key) return false;
-  const r = { on: true, level: now.level, kinds: now.kinds, until: now.until, lasts: now.lasts, ...change, at };
+  const { always: kept, ...rest } = change, always = 'level' in change ? kept === true : now.always;
+  const r = { on: true, level: now.level, kinds: now.kinds, until: now.until, lasts: now.lasts, ...rest, at, ...(always ? { always: true } : {}) };
   entry.run = { ...r, seal: sealOf(key, entry, r) };
   return true;
 }

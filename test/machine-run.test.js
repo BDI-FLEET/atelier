@@ -6,7 +6,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import {
-  runClass, runDigest, runRefusedSaid, checkRun, REFUSED, ALWAYS_ASKS, ASKED_BY_WORD, RUN_SHELL, RUN_OWN_PLACES, RUN_SAYS, RUN_ASKS_SAID, RUN_REFUSED_SAYS, WORD_SAYS,
+  runClass, readsOnly, runDigest, runRefusedSaid, checkRun, REFUSED, ALWAYS_ASKS, ASKED_BY_WORD, READS, RUN_SHELL, RUN_OWN_PLACES, RUN_SAYS, RUN_ASKS_SAID, RUN_REFUSED_SAYS, WORD_SAYS,
   RUN_ASK_ID, RUN_LEVELS, RUN_LEVEL_START, PAGE_RUN_LEVELS, RUN_ANSWERS, RUN_BY, RUN_ASKS_WHYS, RUN_CANS, RUN_DIDS, MACHINE_CANS, MACHINE_CANNOTS, MACHINE_CANNOT_SAYS, MACHINE_DIDS, cutToLine,
 } from '../machine.js'
 import { orderOf } from './connect-host.js'
@@ -27,7 +27,19 @@ test('the run\'s ids, levels, answers, who let it run, why it asks, the abilitie
   assert.deepEqual(MACHINE_DIDS.slice(runFrom, runFrom + RUN_DIDS.length), [...RUN_DIDS])
   assert.deepEqual(RUN_SHELL, { darwin: ['/bin/sh', '-c'] })
   assert.deepEqual(RUN_OWN_PLACES, { darwin: ['~/.atelier', '~/.config/atelier'] })
-  for (const table of [REFUSED, ALWAYS_ASKS, ASKED_BY_WORD]) assert.deepEqual(Object.keys(table), ['darwin'])
+  for (const table of [REFUSED, ALWAYS_ASKS, ASKED_BY_WORD, READS]) assert.deepEqual(Object.keys(table), ['darwin'])
+})
+
+test('the programs that only read are the contract\'s, and a command only reads where it is a plain kind of one in a folder she gave, never by an option that writes or runs, a sign or the empty folder', () => {
+  assert.deepEqual(READS, { darwin: ['ls', 'cat', 'head', 'tail', 'wc', 'stat', 'du', 'df', 'pwd', 'whoami', 'basename', 'dirname', 'realpath', 'readlink', 'cut', 'tr', 'nl', 'column', 'cmp',
+    'grep', 'egrep', 'fgrep', 'find', 'which', 'uname', 'sw_vers', 'md5', 'hexdump'] })
+  const reads = (command, at = {}) => readsOnly(classOf(command, at), { ...AT, ...at })
+  for (const command of ['ls', 'cat notes.txt', 'grep -rn total invoices', 'find . -name invoice.pdf', 'LS']) assert.equal(reads(command), true, command)
+  for (const command of ['find . -delete', 'find . -execdir ls', 'find . -ok ls', 'sort -o out.txt notes.txt', 'uniq a b', 'xxd -r a b', 'git status', 'less notes.txt', 'cat2 x', 'ls | sh',
+    'ls > x', 'cat ~/Desktop/x', 'rm x'])
+    assert.equal(reads(command), false, command)
+  assert.equal(reads('ls', { folder: null }), false)
+  assert.deepEqual(classOf('ls', { folder: 'Downloads' }), { refused: 'folder' })
 })
 
 test('a command is classed as the contract classes it: refused by group, place or shape, always asked by its reason, or a plain kind, and on no other system than darwin', () => {

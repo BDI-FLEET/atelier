@@ -34,7 +34,7 @@
  * Connecting allows nothing by itself. At a terminal it first says what this computer gives your agent and lets you
  * change it: folders to read, your Claude chats for this run, and whether it stays connected (connect-terminal.js).
  * Your agent may also ask to read one folder: at a terminal you answer there, in the background in the system's own
- * dialog (connect-dialog.js), and on your Profile page, under Connected devices, whichever comes first; with neither,
+ * dialog (connect-dialog.js), and on your Profile page, under Connected computers, whichever comes first; with neither,
  * only there, and nothing typed is read. Only a folder you allowed is read, only to read; nothing on this machine is
  * changed. The line, its checks and what is kept are connect-line.js, connect-folders.js, connect-chats.js,
  * connect-door.js, connect-state.js and connect-stay.js; this computer's own key is connect-key.js.
@@ -198,7 +198,7 @@ if (sub === 'status') {
   for (const a of allowed) lines.push(`  ${pathOf(a.folder)} · ${a.kind === 'always' ? `always allowed, since ${localTime(a.at)}` : `allowed once, until ${localTime(a.until)}`}`);
   const chats = chatsAt(host, e.person);
   lines.push(chats.on ? `Your Claude chats: open, since ${localTime(chats.at)}. atelier connect chats off closes them.`
-    : 'Your Claude chats: closed. You open them on your Profile page, under Connected devices, or as atelier connect starts at a terminal.');
+    : 'Your Claude chats: closed. You open them on your Profile page, under Connected computers, or as atelier connect starts at a terminal.');
   const run = runAt(host, e.person);
   if (RUN_SYSTEMS.includes(process.platform)) lines.push(run.on ? 'Commands: on. atelier connect run off switches them off.' : 'Commands: off. Where the wall around a command holds, you switch them on at a terminal as atelier connect starts.');
   const stays = await stayState(stayOf());

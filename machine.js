@@ -17,7 +17,7 @@ import { MACHINE_ID_BYTES, MACHINE_SAID_CHARS } from './limits.js';
 import { RUN_SAYS, runDigest, runRefusedSaid } from './machine-run.js';
 
 export {
-  REFUSED_GROUPS, RUN_REFUSED_WHYS, REFUSED, ALWAYS_ASKS, ASKED_BY_WORD, RUN_SHELL, RUN_OWN_PLACES, runClass, RUN_REFUSED_SAYS, runRefusedSaid, RUN_ASKS_SAID, RUN_SAYS,
+  REFUSED_GROUPS, RUN_REFUSED_WHYS, REFUSED, ALWAYS_ASKS, ASKED_BY_WORD, READS, RUN_SHELL, RUN_OWN_PLACES, runClass, readsOnly, RUN_REFUSED_SAYS, runRefusedSaid, RUN_ASKS_SAID, RUN_SAYS,
   runDigest, RUN_ENDS, MACHINE_CANNOT_SAYS,
 } from './machine-run.js';
 
