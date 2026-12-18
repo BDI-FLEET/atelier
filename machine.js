@@ -45,8 +45,9 @@ export const MACHINE_DIDS = Object.freeze(['asked', 'allowed', 'declined', 'remo
  * send one a question of her agent once she pressed Send; and start a new Claude Code session there, as her, in a folder
  * she gave, to do one task of her agent once she pressed Start, said only where her computer handed a task's bounds; and
  * send a question or start a task by her standing word only on the kernel's ticket for that one ask (checkStandingWord),
- * said where the door's or a task's bounds were handed. */
-export const MACHINE_CANS = Object.freeze(['chats', 'run', 'run-here', 'door', 'task', 'one-ask']);
+ * said where the door's or a task's bounds were handed; and say that its own word counts for the door and tasks, on a
+ * sealed joining whose computer said here and ownWord, whether or not its wall holds, since neither runs inside it. */
+export const MACHINE_CANS = Object.freeze(['chats', 'run', 'run-here', 'door', 'task', 'one-ask', 'own-word']);
 /* The abilities of a run, which a program older than them does not say. MACHINE_CANS is said in its order, the contract's. */
 export const RUN_CANS = Object.freeze(['run', 'run-here']);
 /* What this program knows but cannot do on this machine, said in the hello in place of what it can: commands, where the

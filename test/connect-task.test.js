@@ -81,7 +81,7 @@ const walled = () => { const f = fakeSpawn(); return { spawn: f.spawn, killGroup
 /* One run of the sealed line whose computer joins it with a task's `bounds` (none: her computer does not offer tasks),
  * tasks switched on as her setup at a terminal switches them on unless `on` is false, and `given` folders always allowed;
  * `here`, this machine's own word counting (the wall holds, her computer takes it). */
-async function taskLine(w, { bounds = TBOUNDS, on = true, given = ['code'], settings = {}, before = () => {}, here = false, asker = null, shell = null } = {}) {
+async function taskLine(w, { bounds = TBOUNDS, on = true, given = ['code'], settings = {}, before = () => {}, here = false, wall = here, ownWord = false, asker = null, shell = null } = {}) {
   process.env.XDG_CONFIG_HOME = w.config
   const machines = await machinesDoor({ key: OURS_PEM })
   fs.mkdirSync(path.join(w.config, 'atelier'), { recursive: true })
@@ -100,14 +100,14 @@ async function taskLine(w, { bounds = TBOUNDS, on = true, given = ['code'], sett
   const done = holdLine({ host: machines.url, sealedAt: MACHINES_DOOR_PATH, session: LINE_SESSION, expires: EXPIRES, person: PERSON, name: NAME, system: 'darwin', home: w.home,
     say: (t) => said.push(t), signal: ac.signal, now: () => clock.at, env: fixtureEnv({ HOME: w.home, XDG_CONFIG_HOME: w.config, [FIXTURE_HOME]: w.home, PATH: bin }),
     settings: { retryFirstMs: 10, retryMaxMs: 40, watchMs: 20, ...settings }, chats: { root: w.root, env: claudeEnv(w), spawn: claude.spawn, shell: () => shell },
-    ...(asker ? { asker } : {}), ...(here ? { run: walled() } : {}) })
+    ...(asker ? { asker } : {}), ...(wall ? { run: walled() } : here ? { run: { ...walled(), starts: async () => ({ holds: false }) } } : {}) })
   await machines.open()
   let line = null
   const j = machines.joined(vouchOf({ privateKey: OURS, person: PERSON, computer: COMPUTER, hostKey, at: new Date(clock.at).toISOString() }))
   const end = await j.dialled()
   end.hostKey(hostKey)
   line = wired(end)
-  const joined = await line.joined({ joined: { agent: 'Bayard', pageEntries: 50, folderEntries: 1000, chats: CHAT_BOUNDS, ...(bounds ? { task: bounds } : {}), ...(here ? { here: true } : {}) } })
+  const joined = await line.joined({ joined: { agent: 'Bayard', pageEntries: 50, folderEntries: 1000, chats: CHAT_BOUNDS, ...(bounds ? { task: bounds } : {}), ...(here ? { here: true } : {}), ...(ownWord ? { ownWord: true } : {}) } })
   const host = {
     url: machines.url,
     send: (frame) => line.send(frame),
@@ -399,5 +399,35 @@ test('at the terminal her press counts only where this computer\'s own word coun
     const over = await overOf(here)
     assert.deepEqual([over.outcome, over.by, asked.length, asked[0].task, asked[0].folder], ['answered', 'here', 1, TASK, 'code/calendar'])
     assert.equal(sessions(w).length, 1)
+  } finally { await here.stop(); clean(w) }
+})
+
+test('where the commands\' wall does not hold her own word here still counts for tasks on a sealed joining whose computer takes it: her standing word starts one and her Start here starts one, no command runs, and a computer that does not say ownWord keeps her press', async () => {
+  const w = world()
+  calendar(w)
+  fakeClaude(w)
+  const older = await taskLine(w, { here: true, wall: false })
+  try {
+    assert.equal(older.joined.hello.can.includes('own-word'), false, 'not said to a computer that does not take it')
+    standing(older, 'always')
+    const warrant = hersAt(older), a = await older.host.send({ taskAsk: { id: ID, folder: 'code/calendar', task: TASK, warrant, ticket: ticketFor(older, { id: ID, folder: 'code/calendar', task: TASK, warrant }) } })
+    assert.deepEqual([a.ok, a.by], [true, undefined], 'an older computer: it waits for her press')
+    assert.equal((await older.host.send({ word: wordOf(older, { stop: ID }) })).ok, true)
+  } finally { await older.stop() }
+  const l = await taskLine(w, { here: true, wall: false, ownWord: true })
+  try {
+    assert.deepEqual([l.joined.hello.can.includes('own-word'), l.joined.hello.can.includes('run-here'), l.joined.hello.cannot], [true, false, ['run']], 'its own word said, its wall not')
+    standing(l, 'always')
+    const warrant = hersAt(l), a = await l.host.send({ taskAsk: { id: ID, folder: 'code/calendar', task: TASK, warrant, ticket: ticketFor(l, { id: ID, folder: 'code/calendar', task: TASK, warrant }) } })
+    assert.deepEqual([a.ok, a.by], [true, 'level'], 'started by her standing word')
+    assert.deepEqual([(await overOf(l)).outcome, sessions(w).length], ['answered', 1])
+    assert.equal((await l.host.send({ run: { id: `rq-${'b'.repeat(32)}`, command: 'ls', folder: 'code', why: 'to list' } })).refused !== undefined, true, 'no command runs here')
+  } finally { await l.stop() }
+  const asked = []
+  const here = await taskLine(w, { here: true, wall: false, ownWord: true, asker: { folder: async () => null, task: async (ask) => { asked.push(ask); return 'start' } } })
+  try {
+    await giving(here, { id: `tq-${'c'.repeat(32)}` })
+    const over = (await here.host.send({ taskWait: `tq-${'c'.repeat(32)}` })).taskOver
+    assert.deepEqual([over.outcome, over.by, asked.length], ['answered', 'here', 1], 'her Start at this computer counts')
   } finally { await here.stop(); clean(w) }
 })
