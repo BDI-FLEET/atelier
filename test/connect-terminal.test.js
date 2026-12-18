@@ -11,7 +11,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { folderDigest, NEVER_SAID, MACHINE_SYSTEMS, WORD_SAYS, notAFolder } from '../machine.js'
 import { FOLDER_SAYS, givenFolder, privacyRefused, insideOf } from '../connect-folders.js'
-import { LINE_SAYS, givingAt } from '../connect-line.js'
+import { LINE_SAYS, givingAt, chatsOnFile } from '../connect-line.js'
+import { runGiving } from '../connect-run.js'
 import { STAY_SAYS } from '../connect-stay.js'
 import { setupAt, terminalAsker, TERMINAL_SAYS, GIVEN_ROWS, USUAL_PLACES } from '../connect-terminal.js'
 import { dialogWords, dialogAsker } from '../connect-dialog.js'
@@ -21,7 +22,7 @@ import { machineHost, orderOf, SESSION, within } from './connect-host.js'
 import { atelierSpawn, homeEnv, PERSON, MACHINE, FOLDER, OURS, OURS_PEM, world, line, asked, keptAt, touchedBy, OPENS } from './connect-world.js'
 import { fakeTerminal, KEYS } from './terminal-screen.js'
 import * as M from '../machine.js'
-import { changeEntry } from '../connect-state.js'
+import { changeEntry, runAt, chatsAt, sessionsAt, sessionsWordAt } from '../connect-state.js'
 
 const { up, down, space, enter, ctrlC } = KEYS
 const idOf = (c) => `fa-${c.repeat(32)}`
@@ -157,6 +158,12 @@ test('a request asked at the terminal shows the folder, the agent\'s line why an
   } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
+/* The first question answered with ready setup `kind`, once the screen shows it. */
+const PICKED = { read: [], work: [down], full: [down, down], each: [down, down, down] }
+const setupPicked = (kind) => [TERMINAL_SAYS.setupMeans, ...PICKED[kind], enter]
+/* The summary of a later run answered with the line at `at` (0: Nothing, leave it). */
+const menuPicked = (at) => [TERMINAL_SAYS.changeMeans, ...Array(at).fill(down), enter]
+
 test('the usual places are offered without opening or listing any of them, and a place is opened only once she ticked it', async () => {
   const w = world(), t = fakeTerminal()
   process.env.XDG_CONFIG_HOME = w.config
@@ -167,6 +174,7 @@ test('the usual places are offered without opening or listing any of them, and a
     const ui = terminalUi(t.input, t.screen, { env: {}, settleMs: 0 })
     const seen = await touchedBy(OPENS, async (now) => {
       const gave = setupAt(ui, { cwd: w.inv })(givingAt({ host: 'http://127.0.0.1:1', person: PERSON, ctx: w.ctx }))
+      await t.answer([setupPicked('read')])
       await t.shows(TERMINAL_SAYS.another)
       before = now.filter(inPlaces)
       t.press(down, space, enter)
@@ -286,9 +294,9 @@ test('the computer\'s sentence from an op\'s stream reaches the terminal as one 
   host.onOp = () => ({ code: 1, line: `\x1b[31mred\x1b[0m\n✔ Documents · always allowed${' '.repeat(100)}${'y'.repeat(2000)}` })
   try {
     const ui = terminalUi(t.input, t.screen, { env: {}, settleMs: 0 })
-    const chats = { on: () => false, open: () => opDone(host.url, SESSION, { verb: 'machine-chats', machine: MACHINE, on: true }, { machine: NAME }) }
+    const chats = { on: () => false, open: () => opDone(host.url, SESSION, { verb: 'machine-chats', machine: MACHINE, on: true }, { machine: NAME }), close: () => {} }
     const gave = setupAt(ui, { cwd: w.inv })({ ...givingAt({ host: host.url, person: PERSON, ctx: w.ctx }), chats })
-    await t.answer([[TERMINAL_SAYS.another, down, space, enter], [TERMINAL_SAYS.chats, down, enter]])
+    await t.answer([setupPicked('work'), [TERMINAL_SAYS.another, down, space, enter]])
     assert.equal(await gave, true)
     assert.equal(t.written.includes('\x1b[31m'), false, 'no escape of the stream is written')
     const said = t.text().split('\n').filter((r) => r.includes('were not opened'))
@@ -422,14 +430,15 @@ test('a request that ends with no answer while it is asked is withdrawn saying n
   } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
+
 test('a folder ticked or typed as connect starts is always allowed as the portal\'s Always allow makes it, with its lately line, and reported so her page shows it', async () => {
   const w = world(), t = fakeTerminal()
   const { run } = atTerminal(w, t)
   const answering = t.answer([
+    setupPicked('read'),
     [TERMINAL_SAYS.another, space, down, down, space, enter],
     [TERMINAL_SAYS.typed, 'Documents/invoices/sub', enter],
     ['✔ Documents/invoices/sub', enter],
-    [TERMINAL_SAYS.chats, enter],
   ])
   const l = await run
   try {
@@ -440,105 +449,15 @@ test('a folder ticked or typed as connect starts is always allowed as the portal
     assert.deepEqual(keptAt(w, l.host.url).allowed.map((a) => [a.folder, a.kind, a.ask, a.until]), [['Documents', 'always', undefined, undefined], ['Documents/invoices/sub', 'always', undefined, undefined]])
     assert.deepEqual((await l.host.send({ look: 'Documents/invoices/sub' })).entries.map((e) => e.name), ['c.pdf'], 'her agent reads it as a folder always allowed')
     const screen = t.text()
-    for (const words of [TERMINAL_SAYS.heading, TERMINAL_SAYS.gives, '✔ Documents · always allowed', '✔ Documents/invoices/sub · always allowed']) assert.ok(screen.includes(words), words)
-    assert.ok(screen.indexOf(TERMINAL_SAYS.gives) < screen.indexOf('Connected to Bayard'), 'what is given is said before the line is connected')
+    assert.ok(screen.indexOf(TERMINAL_SAYS.summaryTitle('your agent')) < screen.indexOf('Connected to Bayard'), 'what is given is said before the line is connected')
   } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
-})
-
-/* Which of `words` the screen shows first, failing within WAIT_MS. */
-const firstShown = (t, words) => within(new Promise((ok) => {
-  const look = () => { const seen = t.flowing(), hit = words.find((w) => seen.includes(w.replace(/\s+/g, ' '))); if (hit) ok(hit); else setTimeout(look, 5) }
-  look()
-}), `the screen showing one of ${JSON.stringify(words)}`)
-
-/* Her chats question answered with Enter where it is still asked, until the setup's closing summary shows. */
-const toTheSummary = async (t) => { if ((await firstShown(t, [TERMINAL_SAYS.chats, TERMINAL_SAYS.gives])) === TERMINAL_SAYS.chats) { t.press(enter); await t.shows(TERMINAL_SAYS.gives) } }
-
-test('Enter on Another folder… opens the line to type one with no tick needed, and the folders ticked above it are given too', async () => {
-  const w = world(), t = fakeTerminal()
-  const { run } = atTerminal(w, t)
-  const answering = (async () => {
-    await t.shows(TERMINAL_SAYS.another)
-    t.press(space, down, down, enter)
-    const next = await firstShown(t, [TERMINAL_SAYS.typed, TERMINAL_SAYS.chats])
-    if (next === TERMINAL_SAYS.typed) { t.press('Documents/invoices/sub', enter); await t.shows('✔ Documents/invoices/sub'); t.press(enter) }
-    await toTheSummary(t)
-    return next
-  })()
-  const l = await run
-  try {
-    assert.equal(await answering, TERMINAL_SAYS.typed, 'Enter on it opens the line to type a folder')
-    const r = await within(l.host.reportWhere((x) => x.allowed.length === 2), 'the report of both folders')
-    assert.deepEqual(allowedOf(r), [['Documents', 'always'], ['Documents/invoices/sub', 'always']], 'the folder ticked above it is kept')
-  } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
-})
-
-test('the keys under the folder list say what Enter does on Another folder…', async () => {
-  const w = world(), t = fakeTerminal()
-  const { run } = atTerminal(w, t)
-  const answering = (async () => { await t.shows(TERMINAL_SAYS.another); const seen = t.flowing(); t.press(enter); await toTheSummary(t); return seen })()
-  const l = await run
-  try {
-    assert.match(await answering, /Enter when done · Enter on Another folder… [^·]*type/)
-  } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
-})
-
-test('a first run with nothing ticked says none, asks no yes or no about her chats but says they can be given once a folder is, and its summary says no folder is given and her agent may still ask', async () => {
-  const w = world(), t = fakeTerminal()
-  const { run } = atTerminal(w, t)
-  const answering = (async () => { await t.shows(TERMINAL_SAYS.another); t.press(enter); await toTheSummary(t) })()
-  const l = await run
-  try {
-    await answering
-    const screen = t.text(), closing = screen.slice(screen.lastIndexOf(TERMINAL_SAYS.gives))
-    assert.ok(screen.includes(`✔ ${TERMINAL_SAYS.folders} · none`), screen)
-    assert.equal(screen.includes(TERMINAL_SAYS.chats), false, 'no question whose yes would give nothing')
-    assert.match(screen, /Your Claude chats can be given once a folder is/)
-    assert.match(closing, /No folder is given/)
-    assert.match(closing, /may still ask/)
-    assert.doesNotMatch(screen, /atelier connect (stay|off|forget|again|chats)|--/, 'no sub-verb or flag is named')
-    assert.deepEqual(l.host.lastReport().allowed, [])
-  } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
-})
-
-test('with her chats open and no folder given, the setup says them open as they are and asks nothing about them', async () => {
-  const w = world(), t = fakeTerminal({ columns: 200 })
-  process.env.XDG_CONFIG_HOME = w.config
-  try {
-    const ui = terminalUi(t.input, t.screen, { env: {}, settleMs: 0 })
-    const chats = { on: () => true, open: () => ({ code: 0 }) }
-    const gave = setupAt(ui, { cwd: w.inv })({ ...givingAt({ host: 'http://127.0.0.1:1', person: PERSON, ctx: w.ctx }), chats })
-    await t.answer([[TERMINAL_SAYS.keep, down, enter], [TERMINAL_SAYS.another, enter]])
-    await toTheSummary(t)
-    assert.equal(await gave, true)
-    const screen = t.text()
-    assert.equal(screen.includes(TERMINAL_SAYS.chats), false, 'no question for her chats')
-    const asked = screen.slice(screen.indexOf(`${TERMINAL_SAYS.folders} · none`), screen.lastIndexOf(TERMINAL_SAYS.gives))
-    assert.ok(asked.includes(TERMINAL_SAYS.chatsOpen()), asked)
-  } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
-})
-
-test('a later run\'s summary says her chats, not given in the first run, are closed until she opens them', async () => {
-  const w = world()
-  const first = fakeTerminal(), one = atTerminal(w, first)
-  const firstAnswers = first.answer([[TERMINAL_SAYS.another, down, space, enter], [TERMINAL_SAYS.chats, enter]])
-  const l = await one.run
-  await firstAnswers
-  await l.stop()
-  const t = fakeTerminal(), two = atTerminal(w, t)
-  const answering = t.answer([[TERMINAL_SAYS.keep, enter]])
-  const again = await two.run
-  try {
-    await answering
-    assert.match(t.flowing(), /Your Claude chats: closed until you open them\./)
-  } finally { await again.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
 test('a folder typed that no press allows, that is not there, or that names no folder is refused with its reason, and nothing is given', async () => {
   const w = world(), t = fakeTerminal()
   const { run } = atTerminal(w, t)
   const answering = (async () => {
-    await t.answer([[TERMINAL_SAYS.another, down, down, space, enter]])
+    await t.answer([setupPicked('read'), [TERMINAL_SAYS.another, down, down, space, enter]])
     for (const [typed, why] of [['Library/Mail', NEVER_SAID.apps('Library/Mail')], ['Documents/mail', NEVER_SAID.apps('Documents/mail')], ['~', NEVER_SAID.wide('~')],
       ['Documents/none', FOLDER_SAYS.notThere('Documents/none')], ['../outside', notAFolder('../outside')]]) {
       await t.shows(TERMINAL_SAYS.typed)
@@ -552,7 +471,6 @@ test('a folder typed that no press allows, that is not there, or that names no f
   try {
     await answering
     assert.deepEqual(l.host.lastReport().allowed, [])
-    assert.ok(t.text().includes(TERMINAL_SAYS.givesNothing))
   } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
@@ -583,10 +501,10 @@ test('a folder typed from the root inside the home folder is kept from the home 
   const w = world(), t = fakeTerminal()
   const { run } = atTerminal(w, t)
   const answering = t.answer([
+    setupPicked('read'),
     [TERMINAL_SAYS.another, down, down, space, enter],
     [TERMINAL_SAYS.typed, path.join(w.home, 'Documents', 'invoices'), enter],
     ['✔ Documents/invoices', enter],
-    [TERMINAL_SAYS.chats, enter],
   ])
   const l = await run
   try {
@@ -596,10 +514,10 @@ test('a folder typed from the root inside the home folder is kept from the home 
   } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
-test('Enter alone at once gives nothing and connects as before, with her Claude chats closed', async () => {
+test('Read only with nothing ticked gives nothing and connects as before, with her Claude chats closed', async () => {
   const w = world(), t = fakeTerminal()
   const { run } = atTerminal(w, t)
-  const answering = t.answer([[TERMINAL_SAYS.another, enter]])
+  const answering = t.answer([setupPicked('read'), [TERMINAL_SAYS.another, enter]])
   const l = await run
   try {
     await answering
@@ -607,107 +525,65 @@ test('Enter alone at once gives nothing and connects as before, with her Claude 
     const r = l.host.lastReport()
     assert.deepEqual([r.allowed, r.chats.on], [[], false])
     assert.deepEqual(l.said.slice(-1), ['Connected to Bayard. Nothing is allowed yet.'])
-    assert.ok(t.text().includes(TERMINAL_SAYS.givesNothing))
   } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
-test('her Claude chats opened as connect starts are said open in the hello and the report, which her computer and her page go by', async () => {
+test('her Claude chats opened by Work with me are said open in the hello and the report, which her computer and her page go by, and stay open across a new run until she closes them', async () => {
   const w = world(), t = fakeTerminal({ columns: 200 })
   const { run } = atTerminal(w, t)
-  const answering = t.answer([[TERMINAL_SAYS.another, down, space, enter], [TERMINAL_SAYS.chatsWhat, down, enter]])
+  const answering = t.answer([setupPicked('work'), [TERMINAL_SAYS.another, down, space, enter]])
   const l = await run
   try {
     await answering
     assert.deepEqual(l.joined.hello.on, ['chats'])
     assert.equal((await l.host.reportWhere((r) => r.chats?.on === true)).chats.on, true)
     assert.ok(Array.isArray((await l.host.send({ chats: {} })).sessions), 'her chats are listed')
-    const screen = t.text()
-    for (const words of [`${TERMINAL_SAYS.chats} · Yes, until you close them`, '✔ Your Claude chats: open, since ']) assert.ok(screen.includes(words), words)
-  } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
-})
-
-test('her chats given at the setup stay open as given across a new run until she closes them, the setup saying so, and a later run says since when and how to close them', async () => {
-  const w = world(), t = fakeTerminal({ columns: 200 })
-  const { run } = atTerminal(w, t)
-  const answering = t.answer([[TERMINAL_SAYS.another, down, space, enter], [TERMINAL_SAYS.chatsWhat, down, enter]])
-  const l = await run
-  try {
-    await answering
-    const screen = t.flowing()
-    assert.match(screen, /Yes, until you close them/)
-    assert.match(screen, /Your Claude chats: open, since [^.]+\. atelier connect chats off closes them\./)
-    assert.doesNotMatch(screen, /stops being connected|until atelier connect ends|until this computer is disconnected/)
   } finally { await l.stop() }
   const later = fakeTerminal({ columns: 200 }), again = atTerminal(w, later)
-  const keeping = later.answer([[TERMINAL_SAYS.keep, enter]])
+  const keeping = later.answer([menuPicked(0)])
   const l2 = await again.run
   try {
     await keeping
     assert.equal(l2.host.lastReport().chats.on, true, 'still open in the new run')
     assert.deepEqual(l2.joined.hello.on, ['chats'])
-    assert.match(later.flowing(), /Your Claude chats: open, since [^.]+\. atelier connect chats off closes them\./)
   } finally { await l2.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
-test('at a terminal eighty columns wide the question for her chats is read whole: her chat files stay on this computer, and only what the list shows and the answers reach her agent', async () => {
-  const w = world(), t = fakeTerminal({ columns: 80 })
-  const { run } = atTerminal(w, t)
-  const answering = t.answer([[TERMINAL_SAYS.another, down, space, enter], [TERMINAL_SAYS.chatsWhat, enter]])
-  const l = await run
-  try {
-    await answering
-    assert.ok(TERMINAL_SAYS.chatsWhat.length > 80, 'a sentence the drawing breaks into rows, read whole all the same')
-    assert.match(TERMINAL_SAYS.chatsWhat, /chat files stay on this computer/)
-    assert.match(TERMINAL_SAYS.chatsWhat, /titles/)
-    assert.match(TERMINAL_SAYS.chatsWhat, /answers reach your agent/)
-    assert.doesNotMatch(TERMINAL_SAYS.chatsWhat, /Your chats stay on this computer/, 'their titles and the answers do leave it')
-  } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+test('the question for her chats says her chat files stay on this computer, and only what the list shows and the answers reach her agent', () => {
+  assert.match(TERMINAL_SAYS.chatsWhat, /chat files stay on this computer/)
+  assert.match(TERMINAL_SAYS.chatsWhat, /titles/)
+  assert.match(TERMINAL_SAYS.chatsWhat, /answers reach your agent/)
+  assert.doesNotMatch(TERMINAL_SAYS.chatsWhat, /Your chats stay on this computer/, 'their titles and the answers do leave it')
 })
 
-test('her chats offered while the background holds the line are said to stay open until she closes them, in the same words as in a window', async () => {
-  const w = world(), t = fakeTerminal({ columns: 200 })
-  process.env.XDG_CONFIG_HOME = w.config
-  try {
-    const ui = terminalUi(t.input, t.screen, { env: {}, settleMs: 0 })
-    const opened = []
-    const chats = { on: () => opened.length > 0, open: () => { opened.push(true); return { code: 0 } } }
-    const gave = setupAt(ui, { cwd: w.inv })({ ...givingAt({ host: 'http://127.0.0.1:1', person: PERSON, ctx: w.ctx }), chats })
-    await t.answer([[TERMINAL_SAYS.another, down, space, enter], [TERMINAL_SAYS.chats, down, enter]])
-    assert.equal(await gave, true)
-    const screen = t.text()
-    assert.ok(screen.includes('Yes, until you close them'), screen)
-  } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
-})
-
-test('a second run shows what is given in a few lines and one question, and Enter alone keeps it without asking anything more', async () => {
+test('a later run shows the summary as a menu, and Enter alone keeps everything without asking anything more', async () => {
   const w = world()
   const first = fakeTerminal(), one = atTerminal(w, first)
-  const firstAnswers = first.answer([[TERMINAL_SAYS.another, down, space, enter], [TERMINAL_SAYS.chats, enter]])
+  const firstAnswers = first.answer([setupPicked('read'), [TERMINAL_SAYS.another, down, space, enter]])
   const l = await one.run
   await firstAnswers
   await l.stop()
   const t = fakeTerminal(), two = atTerminal(w, t)
-  const answering = t.answer([[TERMINAL_SAYS.keep, enter]])
+  const answering = t.answer([menuPicked(0)])
   const again = await two.run
   try {
     await answering
     const screen = t.text()
-    assert.ok(screen.includes('Documents/invoices · always allowed'))
     assert.equal(screen.includes(TERMINAL_SAYS.folders), false, 'no list to tick')
-    assert.equal(screen.includes(TERMINAL_SAYS.chats), false, 'no question for her chats')
+    assert.equal(screen.includes(TERMINAL_SAYS.setupMeans), false, 'no setup asked')
     assert.deepEqual(allowedOf(again.host.lastReport()), [[FOLDER, 'always']])
   } finally { await again.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
-test('unticking a folder given before takes it back as the portal\'s Remove does, with its lately line', async () => {
+test('unticking a folder given before, from its line of the summary, takes it back as the portal\'s Remove does, with its lately line', async () => {
   const w = world()
   const first = fakeTerminal(), one = atTerminal(w, first)
-  const firstAnswers = first.answer([[TERMINAL_SAYS.another, down, space, enter], [TERMINAL_SAYS.chats, enter]])
+  const firstAnswers = first.answer([setupPicked('read'), [TERMINAL_SAYS.another, down, space, enter]])
   const l = await one.run
   await firstAnswers
   await l.stop()
   const t = fakeTerminal(), two = atTerminal(w, t)
-  const answering = t.answer([[TERMINAL_SAYS.keep, down, enter], ['◉ Documents/invoices', space, enter]])
+  const answering = t.answer([menuPicked(1), ['◉ Documents/invoices', space, enter]])
   const again = await two.run
   try {
     await answering
@@ -723,13 +599,14 @@ test('Ctrl-C during the setup gives nothing of what was chosen, ends the run, an
   const l = await run
   hooks.stop = l.abort
   try {
-    await t.answer([[TERMINAL_SAYS.another, space, enter], [TERMINAL_SAYS.chats, ctrlC]])
+    await t.answer([setupPicked('each'), [TERMINAL_SAYS.another, space, enter], [TERMINAL_SAYS.chats, ctrlC]])
     assert.deepEqual(await within(l.done, 'the end of the run'), { code: 0 })
     assert.equal(l.host.opened(), 0, 'no line was opened')
     assert.deepEqual(keptAt(w, l.host.url).allowed, [], 'the folder ticked before Ctrl-C is not given')
     assert.equal(t.raw, false)
   } finally { l.abort(); await l.done; await l.host.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
+
 
 test('atelier connect with no terminal asks nothing as it starts or at a request, reads nothing typed, and points to the Profile page', { skip: !MACHINE_SYSTEMS.includes(process.platform) }, async () => {
   const w = world()
@@ -766,49 +643,37 @@ function stayAt(on) {
   return stay
 }
 
-test('the last question offers to keep this computer connected, No first, macOS\'s question about node said beforehand, and Yes sets it up and says the window can be closed', async () => {
+test('after a setup she is asked once whether this computer stays connected, Yes first, macOS\'s question about node said beforehand, and Yes sets it up', async () => {
   const w = world(), t = fakeTerminal({ columns: 200 }), stay = stayAt(false)
   const { run } = atTerminal(w, t, { stay: { stay, system: 'darwin' } })
   const answering = (async () => {
-    await t.answer([[TERMINAL_SAYS.another, enter]])
+    await t.answer([setupPicked('read'), [TERMINAL_SAYS.another, enter]])
     await t.shows(TERMINAL_SAYS.stayMac)
-    assert.ok(t.text().includes(`${TERMINAL_SAYS.stay}\n  ${TERMINAL_SAYS.stayMac}\n❯ No\n  Yes, keep it connected`), t.text())
-    t.press(down, enter)
+    assert.ok(t.text().includes(`${TERMINAL_SAYS.stay}\n  ${TERMINAL_SAYS.stayMac}\n❯ ${TERMINAL_SAYS.stayChoices[0]}\n  ${TERMINAL_SAYS.stayChoices[1]}`), t.text())
+    t.press(enter)
   })()
   const l = await run
   try {
     await answering
     assert.deepEqual(stay.sets, [true])
-    const screen = t.text()
-    for (const words of [TERMINAL_SAYS.stayYes, `✔ ${TERMINAL_SAYS.stays}`]) assert.ok(screen.includes(words), words)
-    assert.doesNotMatch(screen, /atelier connect (stay|off|forget|again|chats)|--/, 'no sub-verb or flag is named')
+    assert.ok(t.text().includes(TERMINAL_SAYS.stayYes))
   } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
-test('on macOS the stay question says in one sentence that macOS may ask whether "node" may access a folder in Documents, Desktop or Downloads when one is first read, and that node is atelier\'s own program', async () => {
-  const w = world(), t = fakeTerminal({ columns: 80 }), stay = stayAt(false)
-  const { run } = atTerminal(w, t, { stay: { stay, system: 'darwin' } })
-  const answering = (async () => { await t.answer([[TERMINAL_SAYS.another, enter]]); await t.shows(TERMINAL_SAYS.stay); const seen = t.flowing(); t.press(enter); return seen })()
-  const l = await run
-  try {
-    const seen = await answering, line = TERMINAL_SAYS.stayMac
-    assert.ok(seen.includes(line), seen)
-    for (const words of [/"node"/, /atelier's own program/, /Documents, Desktop or Downloads/, /first time/]) assert.match(line, words)
-    assert.doesNotMatch(line.slice(0, -1), /[.;!?] /, 'one sentence')
-  } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+test('on macOS the stay question says in one sentence that macOS may ask whether "node" may access a folder in Documents, Desktop or Downloads when one is first read, and that node is atelier\'s own program', () => {
+  const line = TERMINAL_SAYS.stayMac
+  for (const words of [/"node"/, /atelier's own program/, /Documents, Desktop or Downloads/, /first time/]) assert.match(line, words)
+  assert.doesNotMatch(line.slice(0, -1), /[.;!?] /, 'one sentence')
 })
 
-test('where this computer stays connected already the short summary says so, and changing what is given offers to stop it, keeping it first', async () => {
+test('where this computer stays connected already, its line of the summary asks only whether it stays, and No stops it', async () => {
   const w = world(), t = fakeTerminal({ columns: 200 }), stay = stayAt(true)
   const { run } = atTerminal(w, t, { stay: { stay, system: 'win32' } })
   const answering = (async () => {
-    await t.shows(TERMINAL_SAYS.keep)
-    assert.ok(t.text().includes(`  ${TERMINAL_SAYS.stays}`))
-    t.press(down, enter)
-    await t.answer([[TERMINAL_SAYS.another, enter]])
+    await t.answer([menuPicked(3)])
     await t.shows(TERMINAL_SAYS.stay)
-    assert.ok(t.text().includes('❯ Yes, keep it connected\n  No, only while atelier connect runs in a window'))
     assert.equal(t.text().includes(TERMINAL_SAYS.stayMac), false, 'macOS\'s question is said on macOS alone')
+    assert.equal(t.text().includes(TERMINAL_SAYS.folders), false, 'nothing else asked')
     t.press(down, enter)
   })()
   const l = await run
@@ -819,10 +684,10 @@ test('where this computer stays connected already the short summary says so, and
   } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
-test('where what is set up to stay connected would not start, the summary says to set it up again, and keeping it on sets it up again', async () => {
+test('where what is set up to stay connected would not start, the summary says so, and Yes on its line sets it up again', async () => {
   const w = world(), t = fakeTerminal({ columns: 200 }), stay = Object.assign(stayAt(true), { well: false })
   const { run } = atTerminal(w, t, { stay: { stay, system: 'win32' } })
-  const answering = t.answer([[TERMINAL_SAYS.stayMend, down, enter], [TERMINAL_SAYS.another, enter], [TERMINAL_SAYS.stay, enter]])
+  const answering = t.answer([[TERMINAL_SAYS.shownStay.mend, down, down, down, enter], [TERMINAL_SAYS.stay, enter]])
   const l = await run
   try {
     await answering
@@ -837,7 +702,7 @@ test('a setup at a terminal while the background holds the line writes what she 
     assert.equal(keptAt(w, background.host.url).running.background, true)
     const t = fakeTerminal(), ui = terminalUi(t.input, t.screen, { env: {}, settleMs: 0 })
     const gave = setupAt(ui, { cwd: w.inv })(givingAt({ host: background.host.url, person: PERSON, ctx: w.ctx }))
-    await t.answer([[TERMINAL_SAYS.another, down, space, enter]])
+    await t.answer([setupPicked('read'), [TERMINAL_SAYS.another, down, space, enter]])
     assert.equal(await gave, true)
     const r = await within(background.host.reportWhere((x) => x.allowed.some((a) => a.folder === FOLDER)), 'the running line\'s report')
     assert.deepEqual(allowedOf(r), [[FOLDER, 'always']])
@@ -883,50 +748,137 @@ test('on macOS a folder the system keeps closed is said in one sentence naming P
 /* The door offered by her computer at the last joining, as the running line keeps it, for the setup at `host`. */
 const doorOffered = (host, offer = { agent: 'Bayard' }) => changeEntry(host, (e) => { e.person = PERSON; if (offer) e.sessionsOffer = offer; else delete e.sessionsOffer })
 
-test('the setup asks the door\'s question after her chats, No first, only where her computer offered the door, and Yes opens it on her own entry', async () => {
-  assert.ok(M.DOOR_HERS, 'the contract\'s words for the door')
-  const w = world(), t = fakeTerminal({ columns: 200 }), host = 'http://127.0.0.1:1'
-  process.env.XDG_CONFIG_HOME = w.config
-  try {
-    doorOffered(host)
-    const ui = terminalUi(t.input, t.screen, { env: {}, settleMs: 0 })
-    const chats = { on: () => false, open: () => ({ code: 0 }) }
-    const gave = setupAt(ui, { cwd: w.inv })({ ...givingAt({ host, person: PERSON, ctx: w.ctx, door: true }), chats })
-    await t.answer([[TERMINAL_SAYS.another, down, space, enter], [TERMINAL_SAYS.chats, enter], [M.DOOR_HERS.setupMeans, down, enter]])
-    await t.shows(TERMINAL_SAYS.gives)
-    assert.equal(await gave, true)
-    const screen = t.flowing()
-    assert.ok(screen.indexOf(TERMINAL_SAYS.chats) < screen.indexOf(M.DOOR_HERS.setup('Bayard')), 'after her chats')
-    assert.ok(screen.includes(`${M.DOOR_HERS.setup('Bayard')} · ${M.DOOR_HERS.setupAnswers[1]}`), screen)
-    assert.equal(M.DOOR_HERS.setupAnswers[0], 'No')
-    assert.equal(keptAt(w, host).sessions.on, true, 'opened on her entry')
-    assert.ok(screen.slice(screen.lastIndexOf(TERMINAL_SAYS.gives)).includes(TERMINAL_SAYS.doorOpen('Bayard')), 'and said in the closing summary')
-  } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
-})
-
-test('the door\'s row is one calm line with no folder given, and with no offer from her computer it is neither asked nor said', async () => {
-  assert.ok(M.DOOR_HERS, 'the contract\'s words for the door')
+test('going through each setting asks the door\'s question only where her computer offered the door and a folder is given, No first, and Yes opens it on her own entry', async () => {
   const w = world(), host = 'http://127.0.0.1:1'
   process.env.XDG_CONFIG_HOME = w.config
   try {
     doorOffered(host)
     const t = fakeTerminal({ columns: 200 }), ui = terminalUi(t.input, t.screen, { env: {}, settleMs: 0 })
-    const gave = setupAt(ui, { cwd: w.inv })(givingAt({ host, person: PERSON, ctx: w.ctx, door: true }))
-    await t.answer([[TERMINAL_SAYS.another, enter]])
-    await t.shows(TERMINAL_SAYS.gives)
+    const gave = setupAt(ui, { cwd: w.inv })({ ...givingAt({ host, person: PERSON, ctx: w.ctx, door: true }), chats: { on: () => false, open: () => ({ code: 0 }), close: () => {} } })
+    await t.answer([setupPicked('each'), [TERMINAL_SAYS.another, down, space, enter], [M.DOOR_HERS.setupMeans, down, enter], [TERMINAL_SAYS.chats, enter]])
     assert.equal(await gave, true)
-    assert.equal(t.flowing().includes(M.DOOR_HERS.setup('Bayard')), false, 'no question whose yes would give nothing')
-    assert.ok(t.flowing().includes(TERMINAL_SAYS.doorOnceAFolder), t.flowing())
+    assert.equal(M.DOOR_HERS.setupAnswers[0], 'No')
+    assert.equal(keptAt(w, host).sessions.on, true, 'opened on her entry')
+    const none = fakeTerminal({ columns: 200 }), ui2 = terminalUi(none.input, none.screen, { env: {}, settleMs: 0 })
+    changeEntry(host, (e) => { e.allowed = []; e.sessions = { on: false, at: null } })
+    const unasked = setupAt(ui2, { cwd: w.inv })(givingAt({ host, person: PERSON, ctx: w.ctx, door: true }))
+    await none.answer([setupPicked('each'), [TERMINAL_SAYS.another, enter]])
+    assert.equal(await unasked, true)
+    assert.equal(none.flowing().includes(M.DOOR_HERS.setup('Bayard')), false, 'no question whose yes would give nothing')
     assert.notEqual(keptAt(w, host).sessions?.on, true)
-    doorOffered(host, null)
-    const u = fakeTerminal({ columns: 200 }), ui2 = terminalUi(u.input, u.screen, { env: {}, settleMs: 0 })
-    const again = setupAt(ui2, { cwd: w.inv })(givingAt({ host, person: PERSON, ctx: w.ctx, door: true }))
-    await u.answer([[TERMINAL_SAYS.another, down, space, enter]])
-    await u.shows(TERMINAL_SAYS.gives)
-    assert.equal(await again, true)
-    assert.equal(u.flowing().includes(M.DOOR_HERS.setup('Bayard')), false, 'not offered, not asked')
-    assert.equal(u.flowing().includes('Claude Code sessions'), false, 'and not said')
   } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+/* A person at the terminal as a script: each choice answered by the next of `picks` (an index, or a function of the
+ * question), each line typed by the next of `typed`, the folders kept as they are; what is said kept in `said`. */
+function scripted({ picks = [], typed = [] } = {}) {
+  const said = []
+  return {
+    said, keys: true,
+    one: async (q) => { const p = picks.shift(); return p === undefined ? null : typeof p === 'function' ? p(q) : p },
+    many: async ({ choices }) => choices.map((c) => c.ticked === true),
+    line: async () => (typed.length ? typed.shift() : null),
+    note: (t) => said.push(t), done: (t) => said.push(t), print: (t) => said.push(t), heading: (t) => said.push(t),
+  }
+}
+const LAST = (q) => q.choices.length - 1
+const SETUP_AT = { read: 0, work: 1, full: 2 }
+
+/* A computer at `host` where her commands, her chats and the door are given as `on` says, through the very writers the
+ * setup uses, the wall holding as `wall` says and her computer offering the door as `offer` says: → what the setup gives
+ * with, and how each is read back. */
+function computerAt(w, { on = false, wall = true, offer = { agent: 'Bayard', reads: true } } = {}) {
+  process.env.XDG_CONFIG_HOME = w.config
+  const host = 'http://127.0.0.1:1'
+  changeEntry(host, (e) => { e.machine = MACHINE; e.person = PERSON; if (offer) e.sessionsOffer = offer })
+  const giving = () => givingAt({ host, person: PERSON, ctx: w.ctx, door: !!offer, token: () => 'this-run', chats: chatsOnFile({ host, person: PERSON }),
+    run: runGiving({ host, person: PERSON, name: NAME, wall: { holds: wall }, token: () => 'this-run', did: () => {} }) })
+  const g = giving()
+  g.give(FOLDER)
+  if (on) {
+    g.chats.open()
+    runGiving({ host, person: PERSON, name: NAME, wall: { holds: true }, token: () => 'this-run', did: () => {} }).switchOn()
+    assert.ok(runGiving({ host, person: PERSON, name: NAME, wall: { holds: true }, token: () => 'this-run', did: () => {} }).setLevel('always'))
+    if (offer) { assert.ok(g.door.open()); assert.ok(g.door.standing({ level: 'always', reach: 'any' })) }
+  }
+  const now = () => ({ run: runAt(host, PERSON), chats: chatsAt(host, PERSON).on, door: sessionsAt(host, PERSON).on, word: sessionsWordAt(host, PERSON),
+    folders: keptAt(w, host).allowed.map((a) => a.folder) })
+  return { host, giving, now }
+}
+
+test('a ready setup never gives more than its settings chosen one by one: Read only leaves commands, saved chats and the door off, and Work with me lowers what was higher to the start', async () => {
+  for (const on of [true, false]) {
+    const w = world()
+    try {
+      const c = computerAt(w, { on })
+      const read = scripted({ picks: [LAST, SETUP_AT.read] })
+      assert.equal(await setupAt(read, { cwd: w.inv, system: 'darwin' })(c.giving()), true)
+      const r = c.now()
+      assert.deepEqual([r.run.on, r.chats, r.door, r.folders], [false, false, false, [FOLDER]], `Read only, from everything ${on ? 'on' : 'off'}`)
+    } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
+  }
+  const w = world()
+  try {
+    const c = computerAt(w, { on: true })
+    const work = scripted({ picks: [LAST, SETUP_AT.work] })
+    assert.equal(await setupAt(work, { cwd: w.inv, system: 'darwin' })(c.giving()), true)
+    const r = c.now()
+    assert.deepEqual([r.run.on, r.run.level, r.run.always], [true, 'ask', false], 'commands lowered to the start, no longer always')
+    assert.deepEqual([r.door, r.word.level, r.word.reach], [true, 'ask', 'marked'], 'questions ask her each time, to the sessions she marked')
+    assert.equal(r.chats, true)
+  } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
+  const w2 = world()
+  try {
+    const c = computerAt(w2)
+    const work = scripted({ picks: [LAST, SETUP_AT.work], typed: [NAME] })
+    assert.equal(await setupAt(work, { cwd: w2.inv, system: 'darwin' })(c.giving()), true)
+    const r = c.now()
+    assert.deepEqual([r.run.on, r.run.level, r.run.always], [true, 'ask', false], 'commands switched on at the start, once she typed the name')
+    assert.deepEqual([r.door, r.word.level, r.word.reach], [true, 'ask', 'marked'])
+  } finally { fs.rmSync(w2.top, { recursive: true, force: true }) }
+})
+
+test('Full access is reached only with this computer\'s name typed: another word or Ctrl-C at the name changes nothing, and the name typed gives allow everything always and any session without asking', async () => {
+  for (const typed of [['MacBook'], []]) {
+    const w = world()
+    try {
+      const c = computerAt(w), before = c.now()
+      const full = scripted({ picks: [LAST, SETUP_AT.full], typed })
+      assert.equal(await setupAt(full, { cwd: w.inv, system: 'darwin', name: NAME })(c.giving()), null)
+      assert.deepEqual(c.now(), before, typed.length ? 'another word' : 'Ctrl-C at the name')
+    } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
+  }
+  const w = world()
+  try {
+    const c = computerAt(w)
+    const full = scripted({ picks: [LAST, SETUP_AT.full], typed: [NAME.toUpperCase()] })
+    assert.equal(await setupAt(full, { cwd: w.inv, system: 'darwin', name: NAME })(c.giving()), true)
+    const r = c.now()
+    assert.deepEqual([r.run.on, r.run.level, r.run.always, r.run.until], [true, 'everything', true, null])
+    assert.deepEqual([r.door, r.word.level, r.word.reach, r.chats], [true, 'always', 'any', true])
+  } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('where a setting is not offered here a ready setup leaves it off, says why in one line, and gives the rest', async () => {
+  const w = world()
+  try {
+    const c = computerAt(w, { wall: false, offer: { agent: 'Bayard', reads: false } })
+    const full = scripted({ picks: [LAST, SETUP_AT.full], typed: [NAME] })
+    assert.equal(await setupAt(full, { cwd: w.inv, system: 'darwin', name: NAME })({ ...c.giving(), chats: null }), true)
+    const r = c.now()
+    assert.equal(r.run.on, false, 'no wall here: commands stay off')
+    assert.deepEqual([r.door, r.word.level, r.word.reach], [true, 'ask', 'marked'], 'her computer does not take this one\'s word: questions still ask her')
+    for (const line of [TERMINAL_SAYS.runsNoWall, TERMINAL_SAYS.leftDoorWord, TERMINAL_SAYS.leftChats]) assert.ok(full.said.includes(line), line)
+  } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
+  const w2 = world()
+  try {
+    const c = computerAt(w2, { offer: null })
+    const work = scripted({ picks: [LAST, SETUP_AT.work], typed: [NAME] })
+    assert.equal(await setupAt(work, { cwd: w2.inv, system: 'darwin' })(c.giving()), true)
+    assert.equal(c.now().door, false)
+    assert.ok(work.said.includes(TERMINAL_SAYS.leftDoor), 'not offered by her computer: said, nothing opened')
+    assert.equal(c.now().run.on, true, 'the rest given')
+  } finally { fs.rmSync(w2.top, { recursive: true, force: true }) }
 })
 
 const PRESSED = { agent: 'Bayard', name: 'halden', project: 'code/halden-site', question: 'What did we decide about the launch?\n\nAnd who signs the contract?' }

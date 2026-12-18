@@ -37,7 +37,9 @@
  * line is held at the portal on atelier login's sign-in, as before; nothing answers, and it is asked again.
  *
  * Connecting allows nothing by itself. At a terminal it first says what this computer gives your agent and lets you
- * change it: folders to read, your Claude chats for this run, and whether it stays connected (connect-terminal.js).
+ * change it: a ready setup the first time, then the summary, one line of it at a time (connect-terminal.js). It is the
+ * one command for that whatever holds the line: the background, or atelier connect in another window, whose line obeys
+ * what is changed here at once; again compares the system's key first and, where it is the one kept, goes on the same.
  * Your agent may also ask to read one folder: at a terminal you answer there, in the background in the system's own
  * dialog (connect-dialog.js), and on your Profile page, under Connected computers, whichever comes first; with neither,
  * only there, and nothing typed is read. Only a folder you allowed is read, only to read; nothing on this machine is
@@ -51,7 +53,7 @@ import { MACHINES_DOOR_PATH, doorPathOf, kernelKeyFingerprint } from './machine-
 import { openBrowser } from './login-screen.js';
 import { NO_LOGIN_IN_SANDBOX, localTime, credentialsDir, readCredentials, sessionFor, notSignedIn } from './session.js';
 import { readArgs, helpOf, HOST } from './args.js';
-import { holdLine, givingAt, keyConfirmedAt, computerTypedAt, roadAt, hostName, keptCompared, LINE_SAYS } from './connect-line.js';
+import { holdLine, givingAt, chatsOnFile, keyConfirmedAt, keyAgainIs, computerTypedAt, roadAt, hostName, keptCompared, LINE_SAYS } from './connect-line.js';
 import { keptKey, keyAgain, keyAgainAt, machineKey, KEY_SAYS } from './connect-key.js';
 import { setupAt, terminalAsker } from './connect-terminal.js';
 import { stayOn, stayOff, stayState, stayStart, stayRestart, movedTo, moveStarts, stableNode, backgroundSay, backgroundLog, backgroundEnd, backgroundFault, STAY_SYSTEMS, STAY_SAYS } from './connect-stay.js';
@@ -61,7 +63,7 @@ import { claudeRoot, CHATS_SYSTEMS } from './connect-chats.js';
 import { ownForm } from './connect-folders.js';
 import { homeOf, wallSpawnOf } from './connect-home.js';
 import { atTerminal } from './value-in.js';
-import { readState, changeEntry, changeAs, isOwn, allowedNow, allowedOut, chatsAt, chatsClosed, chatsOpened, sessionsClosed, lately, logLine, liveAt, machineAt, runAt, runSwitchedOff, tasksAt, tasksSwitchedOff, OTHER_PERSON } from './connect-state.js';
+import { readState, changeEntry, changeAs, isOwn, allowedNow, allowedOut, chatsAt, chatsClosed, sessionsClosed, lately, logLine, liveAt, machineAt, runAt, runSwitchedOff, tasksAt, tasksSwitchedOff } from './connect-state.js';
 import { tasksGiving } from './connect-task.js';
 import { runGiving, ownPlaces, RUN_SYSTEMS, RUN_OFF_SAYS } from './connect-run.js';
 import { wallStarts } from './connect-runner.js';
@@ -341,7 +343,23 @@ if (way === 'door' && held?.background && !held.sealed && isOwn(readState()[host
   if (!(await ended(held))) fail(LINE_SAYS.stayNotEnded, 1);
   held = null;
 }
-if (held && !(held.background && sub === null)) fail(LINE_SAYS.runsAlready(host), 1);
+
+/* atelier connect again: the system's key compared first, which changes nothing. Where it is the key kept, or where the
+ * host does not answer while a run holds the line, it goes on as atelier connect does; where it is another, this window
+ * takes the line to ask her, a background holding it ended first and started again should she not take the key. */
+let again = sub === 'again', endedForKey = false;
+if (again) {
+  const k = await keyAgainIs(host, entry.session);
+  if (k === 'same' || (k === null && held)) {
+    console.log(`\n  ${k === 'same' ? LINE_SAYS.keySame(hostName(host)) : LINE_SAYS.keyNotCompared}\n`);
+    again = false;
+  } else if (held && !held.background) fail(LINE_SAYS.keyOtherWindow, 1);
+  else if (held && isOwn(readState()[host], person)) {
+    if (!(await ended(held))) fail(LINE_SAYS.stayNotEnded, 1);
+    held = null;
+    endedForKey = true;
+  }
+}
 
 /* Staying connected as the setup asks it and the window's run reads it, where this computer can: whether it is on,
  * whether what is set up would start as it is, how it is switched, and its background started now. */
@@ -358,41 +376,46 @@ async function stayHere() {
   return stay;
 }
 
+if (held && !held.background && (!ui || !isOwn(readState()[host], person))) fail(LINE_SAYS.runsAlready(host), 1);
 if (held) {
   if (!isOwn(readState()[host], person)) { console.log(`\n  ${LINE_SAYS.otherPerson}\n`); process.exit(0); }
   if (!ui) { console.log(`\n  ${LINE_SAYS.backgroundRuns}\n`); process.exit(0); }
 }
 
-/* Her chats opened at this terminal while the background holds the line: on the sealed line, kept here as her own word,
- * which that line, watching the file, says up to her computer; on the older road, her press, which that line obeys. */
-function chatsOpenedHere() {
-  if (way !== 'door') return opDone(host, entry.session, { verb: 'machine-chats', machine: machineAt(host), on: true }, { machine: line.name, signal: ac.signal });
-  const at = new Date().toISOString();
-  if (changeAs(host, person, { gives: true }, (e) => chatsOpened(e, at)) === OTHER_PERSON) return { code: 1, said: LINE_SAYS.heldByOther };
-  logLine(host, 'chats-on', null, at);
-  return { code: 0 };
+/* Her chats as this terminal switches them while another run holds the line: on the sealed line, kept here as her own
+ * word, which that line, watching the file, says up to her computer; on the older road opened by her press, which that
+ * line obeys; closed on the file either way, as atelier connect chats off closes them. */
+function chatsHere() {
+  const onFile = chatsOnFile({ host, person });
+  return way === 'door' ? onFile
+    : { ...onFile, open: () => opDone(host, entry.session, { verb: 'machine-chats', machine: machineAt(host), on: true }, { machine: line.name, signal: ac.signal }) };
 }
 
-/* The setup at a terminal while the background holds the line. */
+/* The setup at a terminal while another run holds the line: the background, or atelier connect in another window. */
 async function heldSetup() {
-  const chats = CHATS_SYSTEMS.includes(process.platform)
-    ? { on: () => chatsAt(host, person).on, since: () => chatsAt(host, person).at, open: chatsOpenedHere } : null;
+  const chats = CHATS_SYSTEMS.includes(process.platform) ? chatsHere() : null;
   const run = way === 'door' && RUN_SYSTEMS.includes(process.platform) ? runGiving({ host, person, name: line.name, wall: await wallHere(),
     token: () => readState()[host]?.running?.token ?? null, did: (what) => logLine(host, what, null, new Date().toISOString()) }) : null;
   const token = () => readState()[host]?.running?.token ?? null;
   const tasks = way === 'door' && CHATS_SYSTEMS.includes(process.platform)
     ? tasksGiving({ host, person, name: line.name, token, did: (what) => logLine(host, what, null, new Date().toISOString()) }) : null;
-  return setupAt(ui, { cwd: process.cwd(), stay, system: process.platform })(givingAt({ host, person, ctx: here, chats, run, door: way === 'door' && CHATS_SYSTEMS.includes(process.platform),
+  return setupAt(ui, { cwd: process.cwd(), stay, system: process.platform, name: line.name })(givingAt({ host, person, ctx: here, chats, run, door: way === 'door' && CHATS_SYSTEMS.includes(process.platform),
     tasks, token }), ac.signal);
 }
 
 const stay = ui ? await stayHere() : null;
-const result = forgetEnded(await windowRun({ host, held, stay, heldSetup, say, signal: ac.signal, hold: ({ setup, handsOver, yieldsWhen }) => holdLine({
+if (held && !held.background) {
+  console.log(`\n  ${LINE_SAYS.connectedElsewhere}`);
+  await heldSetup();
+  process.exit(0);
+}
+const result = forgetEnded(await windowRun({ host, held, stay, heldSetup, say, signal: ac.signal, holdFirst: again, hold: ({ setup, handsOver, yieldsWhen }) => holdLine({
   ...line, ...signedAs(way, entry), handsOver, yieldsWhen,
-  confirmKey: sub === 'again' ? keyConfirmedAt(process.stdin, process.stdout) : undefined,
-  ...(ui ? { ...(setup ? { give: setupAt(ui, { cwd: process.cwd(), stay, system: process.platform }) } : {}),
+  confirmKey: again ? keyConfirmedAt(process.stdin, process.stdout) : undefined,
+  ...(ui ? { ...(setup ? { give: setupAt(ui, { cwd: process.cwd(), stay, system: process.platform, name: line.name }) } : {}),
     asker: { ...terminalAsker(ui, { dialog: dialogAsker({ system: process.platform, env: process.env }), sealed: way === 'door' }), computer: computerTypedAt(ui) } } : {}),
 }) }));
+if (result.why && endedForKey && stay?.on) await stay.start();
 if (result.why) fail(result.why, result.code);
 if (result.said) say(result.said);
 process.exit(0);

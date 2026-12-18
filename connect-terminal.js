@@ -1,51 +1,84 @@
 /* atelier connect · the person at the terminal where it runs, and what each of her choices does there (the drawing is
  * terminal-select.js).
  *
- * As the run starts, before its line opens: what this computer gives her agent, said and changed (setupAt). Each kind of
- * thing given is one row of GIVEN_ROWS: what it says it gives now, the question that changes it, and what her answer does,
- * applied only once every question was answered, so Ctrl-C leaves nothing half-given. A first run, or one where nothing
- * is given, asks each row's question; a run where something is given says it in a few lines and asks once whether to
- * change it, Enter alone keeping it.
+ * As the run starts, before its line opens: what this computer gives her agent, said and changed (setupAt). Where nothing
+ * is given yet she picks one of the ready setups (SETUPS: Read only, Work with me, Full access), each only a name for
+ * settings she could choose one by one, or goes through every setting herself (Choose each one). Where something is
+ * given, the summary (summaryOf) is a menu: she picks the one line to change and answers only that, or a different setup,
+ * or nothing. Every answer is applied only once every question was answered, so Ctrl-C leaves nothing half-given, and
+ * every setting is written by the same writer whichever road chose it.
  *
- * The last row is whether this computer stays connected after the window closes and after a restart (connect-stay.js):
- * Yes sets it up as `atelier connect stay on` does, and the system starts the background at once; it finds this run
- * holding the line and takes it over once this window is closed, so nothing changes under her eyes.
+ * Each kind of thing given is one row of GIVEN_ROWS: its name and its words in the summary, its question, what a setup
+ * makes of it (`setup`: never more than its own question could give, nothing where it is not offered here and one line
+ * why), and what her answer does. A row with no `setup` (the folders, staying connected) is asked in every setup.
  *
- * Commands are a row of their own (RUN): switched on only here, by her typing this computer's name, never by a flag, a
- * variable or a file; once on, her level is chosen here, above the start only where the wall holds, allow everything
- * for an hour or always, and Turn off is here too.
+ * Commands are switched on only here, by her typing this computer's name, never by a flag, a variable or a file: a setup
+ * that switches them on, and Full access whatever it finds, asks that name once for the whole setup. Once on, her level
+ * is chosen here, above the start only where the wall holds.
  *
- * The door to her running Claude Code sessions is a row of its own after her chats, only where her computer offered it
- * at its last joining, opened only here, on her own entry, and closed here by her No. Once she opens it, where that
- * computer read the door's later words and took this computer's own word, she chooses here how questions reach her
- * sessions (Ask me each time first) and which of them (the ones she marked first), what each higher choice means said
- * before she picks: her standing word, set here alone.
+ * The door to her running Claude Code sessions is a row only where her computer offered it at its last joining, opened
+ * only here, on her own entry. Once she opens it, where that computer read the door's later words and took this
+ * computer's own word, how questions reach her sessions and which of them are set here: her standing word, set here alone.
  *
- * Tasks are a row of their own after commands, only where her computer offered them at its last joining: what a task
- * means said whole first, then switched on only here, by her typing this computer's name, as commands are; where that
- * computer took this computer's own word, she then chooses how tasks start (Ask me each time first); once on, her level
- * or Turn off.
+ * Staying connected after the window closes and after a restart (connect-stay.js) is asked once after every setup, Yes
+ * first; the system starts the background at once, which takes the line over once this window is done.
  *
  * While the line is held: her agent's request for a folder asked here (terminalAsker), the asker connect-line.js asks
  * one at a time, Don't allow first; what she picks goes up as her press, the very op the portal's buttons send. A
  * request to run a command is asked the same way, the command whole or not asked here, Don't run first. And her press on a question of
- * her agent to one of her running sessions, shown whole or not asked here, Don't send first; and on a task, shown whole
- * or not asked here, Don't start first.
+ * her agent to one of her running sessions, shown whole or not asked here, Don't send first.
  */
 import { outsideLine, wholeLine, linesWhole } from './terminal-select.js';
-import { DOOR_HERS, DOOR_LEVELS, DOOR_REACHES, TASK_HERS, TASK_LEVELS } from './machine.js';
+import { DOOR_HERS, DOOR_LEVELS, DOOR_REACHES } from './machine.js';
 import { SAID_NAME_CHARS, SAID_WHY_CHARS, SAID_PATH_CHARS } from './limits.js';
 import { localTime } from './session.js';
 
 /* The usual places of a person's computer, offered to tick where each is there and may be given. */
 export const USUAL_PLACES = Object.freeze(['Documents', 'Desktop', 'Downloads']);
 
+/* The cells of a ready setup's name before what it means, so each meaning starts under the one above it. */
+const SETUP_NAME_CELLS = 19;
+
 /* What the terminal says while she gives and answers. */
 export const TERMINAL_SAYS = Object.freeze({
-  heading: 'What this computer gives your agent',
-  nothingYet: 'Nothing yet. Your agent reads only what you give it here or on your Profile page, and only to read: nothing on this computer is changed.',
-  keep: 'Keep it as it is?',
-  keepChoices: Object.freeze(['Keep it as it is', 'Change what this computer gives']),
+  yourAgent: 'your agent',
+  setupTitle: (agent) => `How should this computer work with ${agent}?`,
+  setupMeans: 'You can change any part of it later.',
+  setups: Object.freeze({
+    read: Object.freeze({ name: 'Read only', means: (agent) => `${agent} reads the folders you pick. Nothing else.` }),
+    work: Object.freeze({ name: 'Work with me', means: (agent) => `${agent} reads, runs commands that only read, and asks your Claude sessions. Anything that changes or downloads asks you first.` }),
+    full: Object.freeze({ name: 'Full access', means: (agent) => `${agent} runs commands and asks any of your sessions without asking you. For a computer you trust ${agent} with.`,
+      warn: 'Commands still run inside the wall, with no network, and a command that deletes, sends, installs or runs a script still asks you.' }),
+    each: Object.freeze({ name: 'Choose each one', means: () => 'Go through every setting yourself.' }),
+  }),
+  whatMeans: 'What does this mean?',
+  setupsMean: (agent) => [
+    `Read only: ${agent} may read the folders you pick, and nothing else. Your saved Claude chats, commands and questions to your Claude Code sessions stay off.`,
+    `Work with me: ${agent} may also ask your saved Claude chats in those folders, run a command that only reads, like ls or grep, without asking, and send a question to a session you marked once you say yes to it. Any other command asks you first.`,
+    `Full access: ${agent} runs commands and sends questions to any of your sessions in those folders without asking you, also after a restart. Commands still run inside the wall, with no network, and a command that deletes, sends, installs or runs a script still asks you.`,
+    'Commands are refused your passwords, keys and logged-in sessions, where your computer lets us enforce that, and you can see and stop everything they did.',
+    'What we cannot promise. A message, web page or file your agent reads can try to talk it into something. If you say yes to a command you did not read, or let everything run without asking, that command runs as you. Whatever a command shows your agent can leave your computer.',
+  ],
+  confirmType: (name) => `To confirm, type this computer's name: ${name}`,
+  confirmOther: (name) => `That is not ${name}: nothing was changed.`,
+  noName: 'This setup needs this computer\'s name typed, and atelier could not read it here: nothing was changed.',
+  summaryTitle: (agent) => `This computer gives ${agent}`,
+  changeMeans: 'Pick a line to change it.',
+  leave: 'Nothing, leave it',
+  different: 'A different setup',
+  changeHint: 'Change any of this:  atelier connect',
+  rows: Object.freeze({ folders: 'Folders', commands: 'Commands', sessions: 'Sessions', chats: 'Saved chats', connection: 'Connection' }),
+  shownRuns: Object.freeze({ off: 'off', ask: 'reading runs without asking · the rest asks', kind: 'kinds you allowed run without asking · the rest asks',
+    always: 'everything runs without asking, always', noWall: 'they do not run on this computer' }),
+  shownRunsHour: (until) => `everything runs without asking until ${localTime(new Date(until).toISOString())}`,
+  shownSessions: Object.freeze({ off: 'off', marked: 'the ones you marked', any: 'any of yours in the folders', ask: 'asks you each time',
+    connect: 'sent without asking while atelier connect runs', always: 'sent without asking, always' }),
+  shownChats: Object.freeze({ on: 'on', off: 'off' }),
+  shownStay: Object.freeze({ on: 'stays connected, also after a restart', mend: 'set to stay connected, but it would not start as it is', off: 'only while atelier connect runs in a window' }),
+  leftRuns: 'Commands were left out: this computer does not run them for your agent.',
+  leftDoor: 'Questions to your Claude Code sessions were left out: your computer has not offered them to this one.',
+  leftDoorWord: 'Questions to your Claude Code sessions ask you each time: your computer does not take this computer\'s word for them yet.',
+  leftChats: 'Your saved Claude chats were left out: this computer does not share them.',
   folders: 'Folders your agent may read',
   another: 'Another folder…',
   anotherKeys: 'Enter on Another folder… to type one',
@@ -57,15 +90,11 @@ export const TERMINAL_SAYS = Object.freeze({
   chatsWhat: 'It could see the list of your Claude chats whose project is in a folder you give here, and ask a copy of one a question. Your chat files stay on this computer: only their titles, folders, dates and sizes and the copies\' answers reach your agent. The copies use your own Claude.',
   chatsChoices: Object.freeze(['No', 'Yes, until you close them']),
   chatsOpen: (since) => `Your Claude chats: open${since ? `, since ${localTime(since)}` : ''}. atelier connect chats off closes them.`,
-  chatsClosed: 'Your Claude chats: closed until you open them.',
   chatsOnceAFolder: 'Your Claude chats can be given once a folder is.',
   doorOpen: (agent, level = 'ask', reach = 'marked') => `Questions from ${outsideLine(agent, SAID_NAME_CHARS)} to your Claude Code sessions running here, in the folders you give: ${DOOR_HERS.levels[level]} · ${DOOR_HERS.reaches[reach]}${level === 'always' ? '' : ' · open until atelier connect ends'}`,
-  doorClosed: 'Questions to your Claude Code sessions: closed until you open them here.',
   doorOnceAFolder: 'Questions to your Claude Code sessions can be let through once a folder is given.',
   doorNotOpened: 'Questions to your Claude Code sessions were not let through: this computer\'s line is signed in as another person.',
   pressed: (agent, name, button) => `${agent}'s question to your session ${name} · ${button}`,
-  gives: 'This computer gives your agent:',
-  givesNothing: 'No folder is given. Your agent may still ask you for one, here or on your Profile page.',
   request: (agent, folder) => `${agent} asks to read the folder ${folder}`,
   answers: Object.freeze(["Don't allow", 'Allow once', 'Always allow this folder']),
   sent: (request, answer) => `${request} · ${answer}: sent, and it counts once your computer hands it back here`,
@@ -75,10 +104,7 @@ export const TERMINAL_SAYS = Object.freeze({
   alsoThere: 'You can also answer on your Profile page.',
   stay: 'Keep this computer connected after this window closes and after a restart?',
   stayMac: 'macOS may then ask whether "node" may access a folder in Documents, Desktop or Downloads, the first time one is read: node is atelier\'s own program, so allow it.',
-  stayOffChoices: Object.freeze(['No', 'Yes, keep it connected']),
-  stayOnChoices: Object.freeze(['Yes, keep it connected', 'No, only while atelier connect runs in a window']),
-  stays: 'This computer stays connected after this window closes and after a restart',
-  stayMend: 'This computer is set to stay connected, but it would not start as it is: change what this computer gives and pick Yes to set it up again',
+  stayChoices: Object.freeze(['Yes, keep it connected', 'No, only while atelier connect runs in a window']),
   stayYes: 'This computer now stays connected, also without this window.',
   chatsNotOpened: (said) => `Your Claude chats were not opened: ${said}. You can open them on your Profile page.`,
   notGiven: (folder) => `${folder} was not given: this computer's line is signed in as another person.`,
@@ -86,53 +112,41 @@ export const TERMINAL_SAYS = Object.freeze({
   runsWhat: Object.freeze([
     'Once you let your agent run commands on your computer, it can do on that computer most of what you can do in a terminal. We hold it back three ways. It asks you first for anything that deletes, sends, installs or runs a script; a command that only reads, like ls or grep, in a folder you gave, runs without asking. It is refused your passwords, keys and logged-in sessions, where your computer lets us enforce that. You can see and stop everything it did.',
     'What we cannot promise. A message, web page or file your agent reads can try to talk it into something. If you say yes to a command you did not read, or set it to run everything without asking, that command runs as you. Whatever a command shows your agent can leave your computer. Your approval is only as safe as your phone, your Signal account and our servers.',
-    'Read each request before you answer it. "Allow everything" runs commands without showing them to you first, for an hour or always: choose it only for a computer and folders you trust your agent with.',
+    'Read each request before you answer it. Keep "Allow everything" for moments you are watching.',
   ]),
   runsChoices: Object.freeze(['No', 'Yes']),
   runsType: (name) => `To switch it on, type this computer's name: ${name}`,
   runsOtherWord: (name) => `That is not ${name}: commands stay off.`,
-  runsOn: 'Your agent can run commands here as you. A command that only reads runs at once; any other is asked unless you allowed it.',
-  runsOff: 'Commands: off.',
-  runsLevel: (level, until) => `Commands: on · ${level === 'everything' ? (until === null ? 'Allow everything, always' : `Allow everything until ${localTime(new Date(until).toISOString())}`) : level === 'kind' ? 'Always allow kinds you chose' : 'Ask unless it only reads'}`,
   runsNoWall: 'Commands do not run on this computer: it cannot keep a command away from your passwords, your keys and atelier\'s own files.',
   runsChange: 'Commands on this computer',
   runsKeep: 'Keep it as it is',
   runsLevels: Object.freeze({ ask: 'Ask unless it only reads', kind: 'Always allow kinds you chose', everything: 'Allow everything for an hour, while this connection runs', always: 'Allow everything, always' }),
   runsTurnOff: 'Turn off',
-  runsKinds: (kinds, inForce) => `${inForce ? 'Always allowed' : 'Kinds kept, not in use now'}: ${kinds.map((k) => outsideLine(k, SAID_PATH_CHARS)).join(', ')}`,
-  runsTakeBack: 'Remove a kind allowed always',
-  runsKindsTicks: 'Kinds allowed always: untick one to remove it',
   runsNotOn: 'Commands were not switched on: this computer\'s line is signed in as another person.',
+  runsNotSet: 'How much runs without asking was not changed: this computer\'s line is signed in as another person.',
   run: (agent) => `${agent} asks to run a command on this computer`,
   runIn: (folder) => (folder === null ? 'in an empty folder of its own' : `in ${folder}`),
   runAnswers: Object.freeze(["Don't run", 'Run once']),
   runKind: (kind) => `Always allow ${kind}`,
   runWaits: 'Your answer waits on your Profile page, under Connected computers.',
   runSent: (title, answer) => `${title} · ${answer}: done on this computer, and said to your computer`,
-  tasksOn: (agent, level) => `Tasks from ${outsideLine(agent, SAID_NAME_CHARS)} for a new Claude Code session here, as you: on · ${TASK_HERS.levels[level]}. atelier connect tasks off switches them off.`,
-  tasksOff: 'Tasks for a new Claude Code session: off.',
-  tasksOnceAFolder: 'Tasks for a new Claude Code session can be switched on once a folder is given.',
-  tasksOtherWord: (name) => `That is not ${name}: tasks stay off.`,
-  tasksChange: 'Tasks for a new Claude Code session on this computer',
-  tasksNotOn: 'Tasks were not switched on: this computer\'s line is signed in as another person.',
-  taskPressed: (agent, button) => `${agent}'s task · ${button}`,
-  tasksRow: 'Tasks',
-  tasksShown: (level) => `on · ${TASK_HERS.levels[level]}`,
-  tasksShownOff: 'off',
 });
+
+/* The ready setups, in the order the first question offers them, then going through every setting. */
+export const SETUPS = Object.freeze(['read', 'work', 'full']);
+const EACH = 'each';
 
 /* Her three answers to a request, in the order they are offered, as an asker answers them: the portal's three buttons. */
 export const ASKER_ANSWERS = Object.freeze(['no', 'once', 'always']);
 /* Her two answers to a question to a running session, in the order DOOR_HERS.pressButtons offers them. */
 export const PRESS_ANSWERS = Object.freeze(['no', 'send']);
-/* Her two answers to a task, in the order TASK_HERS.pressButtons offers them. */
-export const TASK_ANSWERS_HERE = Object.freeze(['no', 'start']);
 /* Her two answers to an answer she held to read first, in the order DOOR_HERS.releaseButtons offers them. */
 export const RELEASE_ANSWERS = Object.freeze(['keep', 'go']);
 
 const FOLDERS = {
+  label: TERMINAL_SAYS.rows.folders,
+  shown: (g) => g.folders().map((a) => outsideLine(a.folder, SAID_PATH_CHARS)).join(', ') || TERMINAL_SAYS.none,
   gives: (g) => g.folders().length > 0,
-  lines: (g) => g.folders().map(TERMINAL_SAYS.folderGiven),
   async ask(ui, g, signal, { cwd }) {
     const given = g.folders(), allowed = given.map((a) => a.folder), offered = [];
     for (const place of [...USUAL_PLACES, cwd]) {
@@ -166,36 +180,28 @@ const FOLDERS = {
     return { take, add, given: [...allowed.filter((f) => !take.includes(f)), ...add] };
   },
   after: (choice) => ({ folders: choice.given }),
-  none: TERMINAL_SAYS.givesNothing,
-  apply(g, { take, add }) { for (const f of take) g.take(f); return add.filter((f) => g.give(f) === false).map(TERMINAL_SAYS.notGiven); },
-};
-
-const CHATS = {
-  gives: (g) => !!g.chats?.on(),
-  lines: (g) => (!g.chats ? [] : [g.chats.on() ? TERMINAL_SAYS.chatsOpen(g.chats.since?.()) : TERMINAL_SAYS.chatsClosed]),
-  async ask(ui, g, signal, { folders }) {
-    if (!g.chats) return false;
-    if (!folders.length) { ui.note(g.chats.on() ? TERMINAL_SAYS.chatsOpen(g.chats.since?.()) : TERMINAL_SAYS.chatsOnceAFolder); return false; }
-    const yes = await ui.one({ title: TERMINAL_SAYS.chats, lines: [TERMINAL_SAYS.chatsWhat], choices: TERMINAL_SAYS.chatsChoices }, signal);
-    return yes === null ? null : yes === 1;
-  },
-  async apply(g, open) {
-    if (!open || g.chats.on()) return [];
-    const r = await g.chats.open();
-    return r && r.code !== 0 ? [TERMINAL_SAYS.chatsNotOpened(r.said)] : [];
+  apply(g, choice) {
+    if (!choice) return [];
+    for (const f of choice.take) g.take(f);
+    return choice.add.filter((f) => g.give(f) === false).map(TERMINAL_SAYS.notGiven);
   },
 };
 
-/* Commands: off until she types this computer's name here; once on, her level (allow everything for an hour or always),
- * the kinds she allowed always, each one she unticks taken back, or Turn off. Where the wall does not hold
- * they never run: nothing switches them on, and where they were on, Turn off alone is offered. */
+/* Commands: off until she types this computer's name here; once on, her level (allow everything for an hour or always)
+ * or Turn off. Where the wall does not hold they never run: nothing switches them on, and where they were on, Turn off
+ * alone is offered. A choice is false (nothing changes), { on: true, level? }, { off: true } or { level }. */
 const RUN = {
+  label: TERMINAL_SAYS.rows.commands,
+  shown(g) {
+    if (!g.run) return null;
+    if (!g.run.here()) return TERMINAL_SAYS.shownRuns.noWall;
+    if (!g.run.on()) return TERMINAL_SAYS.shownRuns.off;
+    const level = g.run.level(), until = g.run.until();
+    return level !== 'everything' ? TERMINAL_SAYS.shownRuns[level] : until === null ? TERMINAL_SAYS.shownRuns.always : TERMINAL_SAYS.shownRunsHour(until);
+  },
   gives: (g) => !!g.run?.here() && g.run.on(),
-  lines: (g) => (!g.run ? [] : !g.run.here() ? [TERMINAL_SAYS.runsNoWall] : g.run.on()
-    ? [TERMINAL_SAYS.runsLevel(g.run.level(), g.run.until()), ...(g.run.kinds?.().length ? [TERMINAL_SAYS.runsKinds(g.run.kinds(), g.run.level() === 'kind')] : []), TERMINAL_SAYS.runsOn]
-    : [TERMINAL_SAYS.runsOff]),
   async ask(ui, g, signal) {
-    if (!g.run || (!g.run.here() && !g.run.on())) return false;
+    if (!g.run || (!g.run.here() && !g.run.on())) { if (g.run) ui.note(TERMINAL_SAYS.runsNoWall); return false; }
     if (!g.run.on()) {
       const yes = await ui.one({ title: TERMINAL_SAYS.runs, lines: TERMINAL_SAYS.runsWhat, choices: TERMINAL_SAYS.runsChoices }, signal);
       if (yes === null) return null;
@@ -205,34 +211,44 @@ const RUN = {
       if (typed.toLowerCase() !== g.run.name.toLowerCase()) { ui.note(TERMINAL_SAYS.runsOtherWord(g.run.name)); return false; }
       return { on: true };
     }
-    const levels = g.run.here() ? Object.keys(TERMINAL_SAYS.runsLevels) : [], kinds = g.run.kinds?.() ?? [];
-    const choices = [TERMINAL_SAYS.runsKeep, ...levels.map((l) => TERMINAL_SAYS.runsLevels[l]), ...(kinds.length ? [TERMINAL_SAYS.runsTakeBack] : []), TERMINAL_SAYS.runsTurnOff];
+    const levels = g.run.here() ? Object.keys(TERMINAL_SAYS.runsLevels) : [];
+    const choices = [TERMINAL_SAYS.runsKeep, ...levels.map((l) => TERMINAL_SAYS.runsLevels[l]), TERMINAL_SAYS.runsTurnOff];
     const pick = await ui.one({ title: TERMINAL_SAYS.runsChange, lines: g.run.here() ? [] : [TERMINAL_SAYS.runsNoWall], choices }, signal);
     if (pick === null) return null;
-    if (choices[pick] === TERMINAL_SAYS.runsTakeBack) {
-      const ticks = await ui.many({ title: TERMINAL_SAYS.runsKindsTicks, choices: kinds.map((k) => ({ label: outsideLine(k, SAID_PATH_CHARS), ticked: true })) }, signal);
-      return ticks === null ? null : { takeBack: kinds.filter((_, i) => !ticks[i]) };
-    }
     return pick === 0 ? false : pick === choices.length - 1 ? { off: true } : { level: levels[pick - 1] };
+  },
+  setup(g, setup) {
+    if (!g.run) return { choice: false, left: setup === 'read' ? [] : [TERMINAL_SAYS.leftRuns] };
+    const on = g.run.on();
+    if (setup === 'read') return { choice: on ? { off: true } : false };
+    if (setup === 'work' && on) return { choice: { level: 'ask' } };
+    if (!g.run.here()) return { choice: false, left: [TERMINAL_SAYS.runsNoWall] };
+    if (setup === 'work') return { choice: { on: true }, confirms: true };
+    return { choice: on ? { level: 'always' } : { on: true, level: 'always' }, confirms: !on };
   },
   apply(g, choice) {
     if (!choice) return [];
-    if (choice.on) return g.run.switchOn() ? [] : [TERMINAL_SAYS.runsNotOn];
     if (choice.off) { g.run.off(); return []; }
-    if (choice.takeBack) { for (const kind of choice.takeBack) g.run.takeBack(kind); return []; }
-    g.run.setLevel(choice.level);
+    if (choice.on && !g.run.switchOn()) return [TERMINAL_SAYS.runsNotOn];
+    if (choice.level && !g.run.setLevel(choice.level)) return [TERMINAL_SAYS.runsNotSet];
     return [];
   },
 };
 
 /* The door: opened or closed by her answer here; once open, where her computer reads it, her level and her reach chosen
- * here, lowest first, each higher one's meaning said before she picks. → { open, level?, reach? }, or null when she stopped. */
+ * here, lowest first, each higher one's meaning said before she picks. A choice is false (nothing changes) or
+ * { open, level?, reach? }. */
 const DOOR = {
+  label: TERMINAL_SAYS.rows.sessions,
+  shown(g) {
+    if (!g.door) return null;
+    if (!g.door.on()) return TERMINAL_SAYS.shownSessions.off;
+    return `${TERMINAL_SAYS.shownSessions[g.door.reach?.() ?? 'marked']} · ${TERMINAL_SAYS.shownSessions[g.door.level?.() ?? 'ask']}`;
+  },
   gives: (g) => !!g.door?.on(),
-  lines: (g) => (!g.door ? [] : [g.door.on() ? TERMINAL_SAYS.doorOpen(g.door.agent, g.door.level?.(), g.door.reach?.()) : TERMINAL_SAYS.doorClosed]),
   async ask(ui, g, signal, { folders }) {
     if (!g.door) return false;
-    if (!folders.length) { ui.note(g.door.on() ? TERMINAL_SAYS.doorOpen(g.door.agent, g.door.level?.(), g.door.reach?.()) : TERMINAL_SAYS.doorOnceAFolder); return { open: g.door.on() }; }
+    if (!folders.length) { ui.note(g.door.on() ? TERMINAL_SAYS.doorOpen(g.door.agent, g.door.level?.(), g.door.reach?.()) : TERMINAL_SAYS.doorOnceAFolder); return false; }
     const yes = await ui.one({ title: DOOR_HERS.setup(g.door.agent), lines: [DOOR_HERS.setupMeans], choices: DOOR_HERS.setupAnswers }, signal);
     if (yes === null) return null;
     if (yes !== 1 || !g.door.reads) return { open: yes === 1 };
@@ -242,6 +258,15 @@ const DOOR = {
     if (reach === null) return null;
     return { open: true, level: DOOR_LEVELS[level], reach: DOOR_REACHES[reach] };
   },
+  setup(g, setup, { folders }) {
+    if (!g.door) return { choice: false, left: setup === 'read' ? [] : [TERMINAL_SAYS.leftDoor] };
+    const on = g.door.on();
+    if (setup === 'read') return { choice: on ? { open: false } : false };
+    if (!folders.length && !on) return { choice: false, left: [TERMINAL_SAYS.doorOnceAFolder] };
+    if (setup === 'work') return { choice: { open: true, level: 'ask', reach: 'marked' } };
+    if (!folders.length) return { choice: false, left: [TERMINAL_SAYS.doorOnceAFolder] };
+    return g.door.reads ? { choice: { open: true, level: 'always', reach: 'any' } } : { choice: { open: true }, left: [TERMINAL_SAYS.leftDoorWord] };
+  },
   apply(g, choice) {
     if (!g.door || !choice) return [];
     if (choice.open !== g.door.on() && !(choice.open ? g.door.open() : g.door.close())) return [TERMINAL_SAYS.doorNotOpened];
@@ -249,103 +274,170 @@ const DOOR = {
   },
 };
 
-/* Tasks: off until she reads what they mean and types this computer's name here; where her computer took this computer's
- * own word, her level chosen next, lowest first; once on, her level or Turn off. → { on, level? }, { level }, { off }, false
- * or null when she stopped. */
-const TASKS = {
-  label: TERMINAL_SAYS.tasksRow,
-  shown: (g) => (!g.tasks ? null : g.tasks.on() ? TERMINAL_SAYS.tasksShown(g.tasks.level()) : TERMINAL_SAYS.tasksShownOff),
-  /* A setup chosen whole never switches tasks on, since only her typing this computer's name does: a reading one switches them off, the others leave them. */
-  setup: (g, kind) => ({ choice: g.tasks?.on() && kind === 'read' ? { off: true } : false }),
-  gives: (g) => !!g.tasks?.on(),
-  lines: (g) => (!g.tasks ? [] : [g.tasks.on() ? TERMINAL_SAYS.tasksOn(g.tasks.agent, g.tasks.level()) : TERMINAL_SAYS.tasksOff]),
+/* Her saved Claude chats: a choice is false (nothing changes) or { on }. */
+const CHATS = {
+  label: TERMINAL_SAYS.rows.chats,
+  shown: (g) => (!g.chats ? null : g.chats.on() ? TERMINAL_SAYS.shownChats.on : TERMINAL_SAYS.shownChats.off),
+  gives: (g) => !!g.chats?.on(),
   async ask(ui, g, signal, { folders }) {
-    if (!g.tasks) return false;
-    const levels = g.tasks.here() ? [...TASK_LEVELS] : [];
-    if (!g.tasks.on()) {
-      if (!folders.length) { ui.note(TERMINAL_SAYS.tasksOnceAFolder); return false; }
-      const yes = await ui.one({ title: TASK_HERS.switch(g.tasks.agent), lines: TASK_HERS.switchMeans, choices: TASK_HERS.switchAnswers }, signal);
-      if (yes === null) return null;
-      if (yes !== 1) return false;
-      const typed = await ui.line({ title: TERMINAL_SAYS.runsType(g.tasks.name) }, signal);
-      if (typed === null) return null;
-      if (typed.toLowerCase() !== g.tasks.name.toLowerCase()) { ui.note(TERMINAL_SAYS.tasksOtherWord(g.tasks.name)); return false; }
-      if (!levels.length) return { on: true };
-      const level = await ui.one({ title: TASK_HERS.level(g.tasks.agent), lines: [TASK_HERS.levelMeans], choices: levels.map((l) => TASK_HERS.levels[l]) }, signal);
-      return level === null ? null : { on: true, level: levels[level] };
-    }
-    const choices = [TERMINAL_SAYS.runsKeep, ...levels.map((l) => TASK_HERS.levels[l]), TERMINAL_SAYS.runsTurnOff];
-    const pick = await ui.one({ title: TERMINAL_SAYS.tasksChange, lines: levels.length ? [TASK_HERS.levelMeans] : [], choices }, signal);
-    if (pick === null) return null;
-    return pick === 0 ? false : pick === choices.length - 1 ? { off: true } : { level: levels[pick - 1] };
+    if (!g.chats) return false;
+    const on = g.chats.on();
+    if (!folders.length) { ui.note(on ? TERMINAL_SAYS.chatsOpen(g.chats.since?.()) : TERMINAL_SAYS.chatsOnceAFolder); return false; }
+    const [no, yes] = TERMINAL_SAYS.chatsChoices, choices = on ? [yes, no] : [no, yes];
+    const pick = await ui.one({ title: TERMINAL_SAYS.chats, lines: [TERMINAL_SAYS.chatsWhat], choices }, signal);
+    return pick === null ? null : { on: choices[pick] === yes };
   },
-  apply(g, choice) {
-    if (!g.tasks || !choice) return [];
-    if (choice.off) { g.tasks.off(); return []; }
-    if (choice.on && !g.tasks.switchOn()) return [TERMINAL_SAYS.tasksNotOn];
-    return choice.level && !g.tasks.setLevel(choice.level) ? [TERMINAL_SAYS.tasksNotOn] : [];
+  setup(g, setup, { folders }) {
+    if (!g.chats) return { choice: false, left: setup === 'read' ? [] : [TERMINAL_SAYS.leftChats] };
+    if (setup === 'read') return { choice: { on: false } };
+    if (!folders.length) return { choice: false, left: g.chats.on() ? [] : [TERMINAL_SAYS.chatsOnceAFolder] };
+    return { choice: { on: true } };
+  },
+  async apply(g, choice) {
+    if (!g.chats || !choice || choice.on === g.chats.on()) return [];
+    if (!choice.on) { g.chats.close(); return []; }
+    const r = await g.chats.open();
+    return r && r.code !== 0 ? [TERMINAL_SAYS.chatsNotOpened(r.said)] : [];
   },
 };
 
+/* Staying connected: a choice is false (nothing changes) or { on }. */
 const STAY = {
+  label: TERMINAL_SAYS.rows.connection,
+  shown: (g) => (!g.stay ? null : !g.stay.on ? TERMINAL_SAYS.shownStay.off : g.stay.well ? TERMINAL_SAYS.shownStay.on : TERMINAL_SAYS.shownStay.mend),
   gives: (g) => g.stay?.on === true,
-  lines: (g) => (!g.stay?.on ? [] : [g.stay.well ? TERMINAL_SAYS.stays : TERMINAL_SAYS.stayMend]),
   async ask(ui, g, signal, { system }) {
     if (!g.stay) return false;
-    const on = g.stay.on;
-    const pick = await ui.one({ title: TERMINAL_SAYS.stay, lines: system === 'darwin' ? [TERMINAL_SAYS.stayMac] : [],
-      choices: on ? TERMINAL_SAYS.stayOnChoices : TERMINAL_SAYS.stayOffChoices }, signal);
-    return pick === null ? null : on === (pick === 0);
+    const pick = await ui.one({ title: TERMINAL_SAYS.stay, lines: system === 'darwin' ? [TERMINAL_SAYS.stayMac] : [], choices: TERMINAL_SAYS.stayChoices }, signal);
+    return pick === null ? null : { on: pick === 0 };
   },
-  async apply(g, want) {
-    if (!g.stay || (want === g.stay.on && (!want || g.stay.well))) return [];
-    const r = await g.stay.set(want);
-    return [r.why ?? (want ? TERMINAL_SAYS.stayYes : r.said)];
+  async apply(g, choice) {
+    if (!g.stay || !choice || (choice.on === g.stay.on && (!choice.on || g.stay.well))) return [];
+    const r = await g.stay.set(choice.on);
+    return [r.why ?? (choice.on ? TERMINAL_SAYS.stayYes : r.said)];
   },
 };
 
-/* The kinds of thing this computer gives her agent, each a row: `gives(g)` whether it gives something now, `lines(g)`
- * what it gives, a line each, `ask(ui, g, signal, at)` her choice for it, null when she stopped, and `apply(g, choice)`,
- * which answers the lines it has to say; `after(choice)`, where a row has it, what its choice means for the rows asked
- * after it, read in their `at`; `none`, where a row has it, the line the closing summary says when it gives nothing. One
- * more kind is one more row; the setup that reads them does not change. */
-export const GIVEN_ROWS = Object.freeze([FOLDERS, CHATS, DOOR, RUN, TASKS, STAY]);
+/* The kinds of thing this computer gives her agent, each a row, in the order the summary says them and every setting is
+ * asked: `label` and `shown(g)` its line of the summary (null where it is not offered here), `gives(g)` whether it gives
+ * something now, `ask(ui, g, signal, at)` her choice for it (false: nothing changes; null: she stopped), `setup(g, setup,
+ * at)`, where a row has it, what a ready setup makes of it, { choice, left?, confirms? }, `left` the lines of what is not
+ * offered here and why, `confirms` where that choice needs this computer's name typed, and `apply(g, choice)`, which
+ * answers the lines it has to say; `after(choice)`, where a row has it, what its choice means for the rows after it, read
+ * in their `at`. One more kind is one more row; the setup that reads them does not change. */
+export const GIVEN_ROWS = Object.freeze([FOLDERS, RUN, DOOR, CHATS, STAY]);
+
+/* What this computer gives, as the summary says it, from the state `g` reads alone: { title, rows: [[label, words]] }. */
+export function summaryOf(g, rows = GIVEN_ROWS, agent = TERMINAL_SAYS.yourAgent) {
+  return { title: TERMINAL_SAYS.summaryTitle(agent), rows: rows.flatMap((r) => { const words = r.shown(g); return words === null ? [] : [[r.label, words]]; }) };
+}
+const lined = (summary) => {
+  const cells = Math.max(0, ...summary.rows.map(([label]) => label.length)) + 2;
+  return summary.rows.map(([label, words]) => `${label.padEnd(cells)}${words}`);
+};
+
+/* The first question: a ready setup, or going through every setting; what each means said on her ask, then asked again.
+ * → one of SETUPS, EACH, or null when she stopped. */
+async function setupPicked(ui, agent, signal) {
+  const picks = [...SETUPS, EACH];
+  const choices = [...picks.map((k) => {
+    const s = TERMINAL_SAYS.setups[k];
+    return { text: `${s.name.padEnd(SETUP_NAME_CELLS)}${s.means(agent)}`, hang: SETUP_NAME_CELLS, ...(s.warn ? { note: s.warn } : {}) };
+  }), TERMINAL_SAYS.whatMeans];
+  for (;;) {
+    const pick = await ui.one({ title: TERMINAL_SAYS.setupTitle(agent), lines: [TERMINAL_SAYS.setupMeans], choices,
+      said: (i) => `${TERMINAL_SAYS.setupTitle(agent)} · ${i < picks.length ? TERMINAL_SAYS.setups[picks[i]].name : TERMINAL_SAYS.whatMeans}` }, signal);
+    if (pick === null) return null;
+    if (pick < picks.length) return picks[pick];
+    for (const l of TERMINAL_SAYS.setupsMean(agent)) { ui.print(''); ui.note(l); }
+    ui.print('');
+  }
+}
+
+/* This computer's name typed once for the whole setup. → whether it was typed, null when she stopped. */
+async function confirmed(ui, name, signal) {
+  if (!name) { ui.note(TERMINAL_SAYS.noName); return false; }
+  const typed = await ui.line({ title: TERMINAL_SAYS.confirmType(name) }, signal);
+  if (typed === null) return null;
+  if (typed.toLowerCase() === name.toLowerCase()) return true;
+  ui.note(TERMINAL_SAYS.confirmOther(name));
+  return false;
+}
+
+/* Every row's choice for `kind`: each row asked in turn when she goes through every setting (EACH); else the rows with
+ * no `setup` asked and the others made by the setup, this computer's name typed once before anything is asked after
+ * them where a choice or Full access needs it. → { choices, left } or null when she stopped or did not confirm. */
+async function chosenFor(ui, g, signal, { kind, rows, at, name }) {
+  const choices = [], left = [];
+  let here = at, confirms = kind === 'full', made = false;
+  for (const r of rows) {
+    if (kind !== EACH && r.setup) {
+      const s = r.setup(g, kind, here);
+      choices.push(s.choice);
+      left.push(...(s.left ?? []));
+      confirms ||= s.confirms === true;
+      made = true;
+      continue;
+    }
+    if (made && confirms) {
+      if ((await confirmed(ui, name, signal)) !== true) return null;
+      confirms = false;
+    }
+    const c = await r.ask(ui, g, signal, here);
+    if (c === null || signal?.aborted) return null;
+    choices.push(c);
+    if (r.after && c) here = { ...here, ...r.after(c) };
+  }
+  if (confirms && (await confirmed(ui, name, signal)) !== true) return null;
+  return { choices, left };
+}
 
 /**
  * The setup at the terminal, as holdLine's `give(g, signal)`: `g` is what the run gives with, { folders() the folders
  * allowed now, check(path) → { folder } or { refused }, offered(path) the same but for opening it, give(folder),
- * take(folder), chats: { on(), open(), since?() } or null, door: { agent, on(), open(), close() } or null } (connect-line.js
- * givingAt), `since()` when they were last opened or closed. `cwd` is the folder atelier connect was started in, offered
- * beside the usual places; `stay` = { on, well, set(want) → { said } or { why } } where this computer
- * can stay connected, else none, `well` whether what is set up would start as it is; `system` the machine's. → true once applied, null when she stopped and nothing changed.
+ * take(folder), agent?() her agent's name, chats: { on(), open(), close(), since?() } or null, door, run } (connect-line.js
+ * givingAt). `cwd` is the folder atelier connect was started in, offered beside the usual places; `stay` = { on, well,
+ * set(want) → { said } or { why } } where this computer can stay connected, else none, `well` whether what is set up would
+ * start as it is; `system` the machine's; `name` this computer's name, typed to confirm (the commands' own name unless
+ * given). → true once applied, null when she stopped and nothing changed.
  */
-export const setupAt = (ui, { cwd, stay = null, system = process.platform, rows = GIVEN_ROWS }) => async (giving, signal) => {
-  const g = { ...giving, stay };
-  const summary = () => rows.flatMap((r) => r.lines(g));
+export const setupAt = (ui, { cwd, stay = null, system = process.platform, rows = GIVEN_ROWS, name = null }) => async (giving, signal) => {
+  const g = { ...giving, stay }, agent = outsideLine(g.agent?.() ?? '', SAID_NAME_CHARS) || TERMINAL_SAYS.yourAgent;
+  const at = { cwd, system, folders: g.folders().map((a) => a.folder) };
+  let chosen = null;
   ui.print('');
-  ui.heading(TERMINAL_SAYS.heading);
   if (rows.some((r) => r.gives(g))) {
-    for (const l of summary()) ui.note(l);
-    const keep = await ui.one({ title: TERMINAL_SAYS.keep, choices: TERMINAL_SAYS.keepChoices, said: (i) => TERMINAL_SAYS.keepChoices[i] }, signal);
-    if (keep === null) return null;
-    if (keep === 0) { ui.print(''); return true; }
-  } else ui.note(TERMINAL_SAYS.nothingYet);
-  const choices = [];
-  let at = { cwd, system, folders: g.folders().map((a) => a.folder) };
-  for (const r of rows) {
-    const c = await r.ask(ui, g, signal, at);
-    if (c === null || signal?.aborted) return null;
-    choices.push(c);
-    if (r.after) at = { ...at, ...r.after(c) };
+    const offered = rows.filter((r) => r.shown(g) !== null), summary = summaryOf(g, offered, agent);
+    const choices = [TERMINAL_SAYS.leave, ...lined(summary), TERMINAL_SAYS.different];
+    const pick = await ui.one({ title: summary.title, lines: [TERMINAL_SAYS.changeMeans], choices,
+      said: (i) => `${summary.title} · ${i === 0 || i === choices.length - 1 ? choices[i] : offered[i - 1].label}` }, signal);
+    if (pick === null) return null;
+    if (pick === 0) { ui.print(''); return true; }
+    if (pick < choices.length - 1) {
+      ui.print('');
+      const c = await offered[pick - 1].ask(ui, g, signal, at);
+      if (c === null || signal?.aborted) return null;
+      chosen = { choices: rows.map((r) => (r === offered[pick - 1] ? c : false)), left: [] };
+    } else ui.print('');
   }
-  const said = [];
-  for (const [i, r] of rows.entries()) said.push(...await r.apply(g, choices[i]));
+  if (!chosen) {
+    const kind = await setupPicked(ui, agent, signal);
+    if (kind === null) return null;
+    ui.print('');
+    chosen = await chosenFor(ui, g, signal, { kind, rows, at, name: name ?? g.run?.name ?? null });
+    if (chosen === null || signal?.aborted) return null;
+  }
+  const said = [...chosen.left];
+  for (const [i, r] of rows.entries()) said.push(...await r.apply(g, chosen.choices[i]));
+  if (said.length) ui.print('');
   for (const l of said) ui.note(l);
-  const given = rows.filter((r) => r.gives(g)).flatMap((r) => r.lines(g)), none = rows.filter((r) => r.none && !r.gives(g)).map((r) => r.none);
+  const summary = summaryOf(g, rows, agent);
   ui.print('');
-  ui.heading(TERMINAL_SAYS.gives);
-  for (const l of given) ui.done(l);
-  for (const l of none) ui.note(l);
+  ui.heading(summary.title);
+  ui.print('');
+  for (const l of lined(summary)) ui.print(`    ${l}`);
+  ui.print('');
+  ui.print(`  ${TERMINAL_SAYS.changeHint}`);
   ui.print('');
   return true;
 };
@@ -393,18 +485,6 @@ const terminalQuestion = (ui, sealed) => ({
     const pick = await ui.one({ title: DOOR_HERS.press(agent, name, project), outside: true, whole: true, wholeQuoted: true, quoted: lines, after: [DOOR_HERS.mode],
       choices: buttons, said: (i) => TERMINAL_SAYS.pressed(agent, name, buttons[i]) }, signal);
     return pick === null ? null : PRESS_ANSWERS[pick];
-  },
-
-  /* Her press on a task: the agent and the folder, the task whole, each of its lines drawn apart as words from outside, the
-   * one warning line, then Don't start first. A folder that cannot be shown whole on one line, or a task that cannot be
-   * drawn whole on the screen, is not asked here. → 'no', 'start', or null when nothing was picked here. */
-  async task(ask, signal) {
-    const agent = outsideLine(ask.agent, SAID_NAME_CHARS) || '?', folder = wholeLine(ask.folder, SAID_PATH_CHARS), lines = linesWhole(ask.task);
-    if (!folder || !lines) return null;
-    const buttons = TASK_HERS.pressButtons;
-    const pick = await ui.one({ title: TASK_HERS.press(agent, folder), outside: true, whole: true, wholeQuoted: true, quoted: lines, after: [TASK_HERS.warning],
-      choices: buttons, said: (i) => TERMINAL_SAYS.taskPressed(agent, buttons[i]) }, signal);
-    return pick === null ? null : TASK_ANSWERS_HERE[pick];
   },
 
   /* Her answer to an answer she held to read first: the session's name, the answer whole, each of its lines drawn apart as
@@ -457,6 +537,5 @@ export const terminalAsker = (ui, { dialog = null, sealed = false } = {}) => {
     run: here.run,
     session: here.session,
     release: here.release,
-    task: here.task,
   };
 };

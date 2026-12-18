@@ -9,11 +9,12 @@ import path from 'node:path'
 import { PassThrough } from 'node:stream'
 import { checkWord, folderDigest, neverAllowed, WORD_SAYS, NEVER_SAID, MACHINE_SYSTEMS, CHATS_SAYS } from '../machine.js'
 import { askedFolder, givenFolder, reach, look, copyList, pieceOf, insideOf, FOLDER_SAYS } from '../connect-folders.js'
-import { holdLine, keyConfirmedAt, LINE_SAYS } from '../connect-line.js'
+import { holdLine, keyConfirmedAt, keyAgainIs, givingAt, LINE_SAYS } from '../connect-line.js'
+import { runGiving } from '../connect-run.js'
 import { machineHost, orderOf, SESSION, within } from './connect-host.js'
 import { atelierSpawn, atelierSync, atelierRun, homeEnv, FIXTURE, PERSON, MACHINE, ASK, FOLDER, AT, CHAT, OURS, OURS_PUBLIC, OURS_PEM, world, line, asked, keptAt, touchedBy, OPENS } from './connect-world.js'
 import { fakeClaude } from './fake-claude.js'
-import { changeEntry, allowIn, allowedNow } from '../connect-state.js'
+import { changeEntry, allowIn, allowedNow, readState, statePath, runAt, sessionsWordAt } from '../connect-state.js'
 
 const FIXTURE_KEY = crypto.createPublicKey(FIXTURE.publicKey)
 const MARGIN = 120_000
@@ -592,6 +593,33 @@ test('atelier connect again with the key this computer kept asks nothing and lea
     assert.deepEqual(again.said.slice(0, 3), [LINE_SAYS.keySame(nameOf(again.host.url)), LINE_SAYS.waiting, `Connected to Bayard. Allowed: ${FOLDER}.`])
     assert.equal((await again.host.send({ look: FOLDER })).refused, undefined, 'the folder allowed is read as before')
   } finally { await again.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('atelier connect again compares the system\'s key before anything else and writes nothing: with the key kept every folder allowed and every sealed setting stay as they were, and another key or an entry changed by hand is one to ask her', async () => {
+  const w = world()
+  const first = await line(w, { key: OURS_PEM })
+  await first.stop()
+  const host = await machineHost({ key: OURS_PEM }), other = await machineHost({ key: crypto.generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'pem' }).toString() })
+  try {
+    for (const url of [host.url, other.url]) {
+      changeEntry(url, (e) => Object.assign(e, readState()[first.host.url], { sessionsOffer: { agent: 'Bayard', reads: true } }))
+      const g = givingAt({ host: url, person: PERSON, ctx: { system: 'darwin', home: w.home }, door: true, token: () => 'a-run' })
+      g.give(FOLDER)
+      const run = runGiving({ host: url, person: PERSON, name: 'Ana\'s MacBook', wall: { holds: true }, token: () => 'a-run', did: () => {} })
+      assert.ok(run.switchOn() && run.setLevel('always'))
+      assert.ok(g.door.open() && g.door.standing({ level: 'always', reach: 'any' }))
+    }
+    const kept = fs.readFileSync(statePath(), 'utf8')
+    assert.equal(await keyAgainIs(host.url, SESSION), 'same')
+    assert.equal(await keyAgainIs(other.url, SESSION), 'other', 'another key')
+    assert.equal(fs.readFileSync(statePath(), 'utf8'), kept, 'nothing was written')
+    assert.deepEqual(readState()[host.url].allowed.map((a) => a.folder), [FOLDER])
+    assert.deepEqual([runAt(host.url, PERSON).level, runAt(host.url, PERSON).always, sessionsWordAt(host.url, PERSON).level], ['everything', true, 'always'], 'every sealed setting as it was')
+    const edited = JSON.parse(kept)
+    edited[host.url].keyFor = 'changed by hand'
+    fs.writeFileSync(statePath(), JSON.stringify(edited))
+    assert.equal(await keyAgainIs(host.url, SESSION), 'other', 'an entry whose seal does not check')
+  } finally { await host.close(); await other.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
 test('the sentence that stops a changed key says nothing was read and leaves taking the new key to her at a terminal, never as a step to run', () => {

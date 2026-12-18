@@ -103,6 +103,9 @@ export const LINE_SAYS = Object.freeze({
   replaced: 'another atelier connect signed in as you opened its line in place of this one: this one ends',
   replacedAgain: 'Another atelier connect signed in as you opened its line in place of this one: this one opens its line again after a wait. If that was not you, type atelier connect logout here, which signs that one out too.',
   runsAlready: (host) => `atelier connect runs already here for ${host}`,
+  connectedElsewhere: 'This computer is connected already, by atelier connect in another window: what you change here applies there at once.',
+  keyOtherWindow: 'The system\'s key changed, and atelier connect in another window holds this computer\'s line: close that window, then type atelier connect again here.',
+  keyNotCompared: 'The host does not answer now, so its key was not compared and nothing was taken: type atelier connect again once it answers.',
   connected: (agent, allowed) => `Connected to ${agent}. ${allowed.length ? `Allowed: ${allowed.map((a) => a.folder).join(', ')}.` : 'Nothing is allowed yet.'}`,
   asked: (agent, folder) => `${agent} asks to read the folder ${folder}. Your answer waits on your Profile page, under Connected computers.`,
   allowedOnce: (agent, folder) => `${agent} may read ${folder} once, until it has answered you.`,
@@ -275,6 +278,47 @@ export async function roadAt(host, door) {
   return isDoorRefusal(said) ? 'door' : 'portal';
 }
 
+/* Whether the kernel's key `k` is the one the host's entry `kept` holds: any first key where none is kept and the entry
+ * is not broken, else only the one kept. */
+const isKeptKey = (kept, k) => {
+  let same = !kept.key && kept.broken !== true;
+  try { same ||= crypto.createPublicKey(kept.key).equals(k); } catch {}
+  return same;
+};
+
+/**
+ * What atelier connect again finds at `host` on `session` before it changes anything: 'same' where the host's key is the
+ * one this computer keeps (or the first, where none is kept), 'other' where it is another or the entry is broken, null
+ * where the host could not be asked. Reads the file and asks the host; writes nothing.
+ */
+export async function keyAgainIs(host, session) {
+  const r = await askHost(host, 'GET', `${MACHINES_PATH}/key`, { session });
+  if (r.status !== 200 || typeof r.body?.key !== 'string') return null;
+  let k;
+  try { k = crypto.createPublicKey(r.body.key); } catch { return null; }
+  return isKeptKey(readState()[host] ?? {}, k) ? 'same' : 'other';
+}
+
+/* Her Claude chats as a setup at a terminal switches them on the file every run reads: opened only on her own entry,
+ * closed whoever asks, each a line of the log. → { on(), since(), open() → { code, said? }, close() }. */
+export function chatsOnFile({ host, person, now = Date.now }) {
+  const at = () => iso(now());
+  return {
+    on: () => chatsAt(host, person).on,
+    since: () => chatsAt(host, person).at,
+    open() {
+      const when = at();
+      if (changeAs(host, person, { gives: true }, (e) => chatsOpened(e, when)) === OTHER_PERSON) return { code: 1, said: LINE_SAYS.heldByOther };
+      logLine(host, 'chats-on', null, when);
+      return { code: 0 };
+    },
+    close() {
+      const when = at();
+      if (changeAs(host, person, { gives: false }, (e) => chatsClosed(e, when))) logLine(host, 'chats-off', null, when);
+    },
+  };
+}
+
 /* Her answers where she is, as the presses they are: Don't allow closes the request, the two others allow it so. */
 const PRESS_OF = Object.freeze({ no: 'decline', once: 'once', always: 'always' });
 /* Whether a word's op is the press `op` she made here: the same verb, machine, request, kind and folder. */
@@ -282,7 +326,7 @@ const samePress = (op, args) => ['verb', 'machine', 'ask', 'kind', 'folderDigest
 
 /**
  * What a setup at a terminal gives with, on the file every run reads (connect-state.js), so a running line obeys it at
- * once: the folders allowed now for `person`, a folder checked as she typed it or as offered (not opened), a folder given
+ * once: her agent's name as the line or her computer last said it, or null; the folders allowed now for `person`, a folder checked as she typed it or as offered (not opened), a folder given
  * always (only on her own entry, changeAs: → whether it was given) or taken back, each a line of the log as her press
  * makes it, `chats` as the caller opens them, or null, and the door to her running sessions where this machine serves it
  * (`door`) and her computer offered it at its last joining: { agent, on(), open(), close(), reads, level(), reach(),
@@ -295,6 +339,7 @@ export function givingAt({ host, person, ctx, now = Date.now, chats = null, run 
   const did = (what, folder) => logLine(host, what, folder, new Date(now()).toISOString());
   const offer = door ? sessionsOffered(host, person) : null;
   return {
+    agent: () => { const e = readState()[host]; return e?.person === person ? e.running?.agent ?? e.sessionsOffer?.agent ?? null : null; },
     folders: () => allowedNow(host, person, now(), ctx),
     check: (path) => givenFolder(path, ctx),
     offered: (path) => givenFolder(path, ctx, { open: false }),
@@ -473,8 +518,7 @@ export async function holdLine(o) {
     } else doorPath = doorPathOf({ door: kept.door }, sealedAt);
     let k;
     try { k = crypto.createPublicKey(pem); } catch { return end({ code: 1, why: LINE_SAYS.noKey(host) }); }
-    let same = !kept.key && kept.broken !== true;
-    try { same ||= crypto.createPublicKey(kept.key).equals(k); } catch {}
+    const same = isKeptKey(kept, k);
     if (!same) {
       if (!again) return end({ code: 1, why: LINE_SAYS.keyChanged });
       const act = await o.confirmKey(host, stop.signal);
@@ -710,7 +754,7 @@ export async function holdLine(o) {
 
   const giving = givingAt({ host, person, ctx, now, door: !!toSessions, token: () => runDoor.token,
     tasks: toTasks ? tasksGiving({ host, person, name: o.name, token: () => runDoor.token, now, did: (what) => did(what, null) }) : null,
-    chats: door ? { on: () => chatsOpen(), since: () => chatsAt(host, person).at, open: () => { if (gives((e) => chatsOpened(e, iso(now()))) !== OTHER_PERSON) did('chats-on', null); } } : null,
+    chats: door ? chatsOnFile({ host, person, now }) : null,
     run: runs ? runGiving({ host, person, name: o.name, wall, token: () => runDoor.token, now, did: (what) => did(what, null) }) : null });
 
   function onAsk(a) {

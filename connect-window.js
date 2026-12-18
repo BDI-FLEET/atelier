@@ -55,7 +55,8 @@ export async function backgroundRun(o) {
  * ({ on, well, start() } where this computer can stay connected, else null: `on` and `well` read as they are now, the
  * setup changing them), heldSetup() → true once she gave through the background's line, null when she stopped,
  * hold({ setup, handsOver, yieldsWhen }) → holdLine's answer for this window's own line, with the setup at a terminal
- * when `setup`, say, signal, settings? }.
+ * when `setup`, say, signal, settings?, holdFirst? }: `holdFirst`, as atelier connect again asks her for a new key on
+ * this window's own line, holds the line before any background is started, and hands it over once her setup is done.
  *
  * Where this computer stays connected a window never holds the line once its setup is done: as it starts with nothing
  * holding the line it starts the background and gives through it; a setup that switched staying connected on hands
@@ -88,7 +89,7 @@ export async function windowRun(o) {
   const waits = async () => stays() && !!(await liveAt(o.host, 'waiting'));
 
   let held = o.held, given = false, tried = false;
-  if (!held && stays()) {
+  if (!held && stays() && !o.holdFirst) {
     tried = true;
     const found = await background(true);
     if (found && found !== 'refused') held = await liveAt(o.host, 'running');

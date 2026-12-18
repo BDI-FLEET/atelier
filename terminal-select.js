@@ -103,6 +103,8 @@ function clipped(rows, most, room) {
 }
 
 const plainKey = (k) => !k.startsWith(ESC) && k >= ' ' && !BACKSPACE.has(k);
+/* A choice's words: the choice itself, or its `text` where it is { text, hang?, note? }. */
+const labelOf = (c) => (typeof c === 'string' ? c : c.text);
 
 /**
  * The questions of one run at a terminal, `input` and `screen` its two sides: `one` a choice of `choices` (→ its index),
@@ -114,7 +116,9 @@ const plainKey = (k) => !k.startsWith(ESC) && k >= ' ' && !BACKSPACE.has(k);
  * same mark; `whole` asks nothing (null) when its title and its choices cannot all be drawn on the screen, and with
  * `wholeQuoted` nothing when any row of the question cannot. A question's `said(answer)` is the line left in its place once answered, its title and what was chosen
  * unless given, marked chosen, or marked only as typed when the answer is `pending` (it counts only once its caller says so). `print` a line, `done` a line marked chosen, `note` a line of what happened. One question is open at a
- * time. A key typed within `settleMs` of a question shown, on the clock `now`, answers nothing.
+ * time. A key typed within `settleMs` of a question shown, on the clock `now`, answers nothing. A choice of `one` is its
+ * words, or { text, hang, note }: its rows past the first start `hang` cells further in, and `note`, one line of warning,
+ * is drawn dim under it at the same place.
  */
 export function terminalUi(input, screen, { env = process.env, settleMs = TERMINAL_SETTLE_MS, now = Date.now, interrupted = () => {} } = {}) {
   const keys = keysAt(input, screen, env), tone = tonesOf(screen, env);
@@ -130,11 +134,13 @@ export function terminalUi(input, screen, { env = process.env, settleMs = TERMIN
     return clipped(rowsOf(text, room), most, room).map((row, i) => t(`${i ? next : lead}${row}`));
   };
   const count = (drawn) => drawn.reduce((n, rows) => n + rows.length, 0);
+  /* A choice's rows: one part, or several drawn one under the other. */
+  const choiceRows = (part) => (Array.isArray(part) ? part.flatMap(rowsOfPart) : rowsOfPart(part));
 
   /* A question's rows within the screen: its title and its keys, then the words under the title in the rows the choices
    * leave, then as many choices around the one at `at` as still fit. */
   function fitted({ head, lines, choices, at, foot }) {
-    const h = head.map(rowsOfPart), f = foot.map(rowsOfPart), c = choices.map(rowsOfPart);
+    const h = head.map(rowsOfPart), f = foot.map(rowsOfPart), c = choices.map(choiceRows);
     let room = height() - count(h) - count(f), left = Math.max(0, room - count(c));
     const l = lines.map((p) => { const rows = rowsOfPart({ ...p, most: Math.min(p.most ?? Infinity, left) }); left -= rows.length; return rows; });
     room -= count(l);
@@ -219,24 +225,28 @@ export function terminalUi(input, screen, { env = process.env, settleMs = TERMIN
   const numberOf = (typed, most) => { const n = Number(typed); return Number.isInteger(n) && n >= 1 && n <= most ? n - 1 : null; };
 
   async function one({ title, lines = [], quoted = [], after = [], outside = false, whole = false, wholeQuoted = false, pending = false, choices, help: more, said: saidOf }, signal) {
-    const said = (i) => (pending ? typed : chosen)(saidOf ? saidOf(i) : `${title} · ${choices[i]}`);
+    const said = (i) => (pending ? typed : chosen)(saidOf ? saidOf(i) : `${title} · ${labelOf(choices[i])}`);
     if (!keys) {
       if (ended || signal?.aborted) return null;
-      listed(title, lines, quoted, choices.map((c, i) => `  ${i + 1}. ${c}`), more, after);
+      listed(title, lines, quoted, choices.flatMap((c, i) => [`  ${i + 1}. ${labelOf(c)}`, ...(c.note ? [`     ${c.note}`] : [])]), more, after);
       for (;;) {
-        const typed = await typedLine(SELECT_SAYS.onePrompt(choices[0]), signal);
+        const typed = await typedLine(SELECT_SAYS.onePrompt(labelOf(choices[0])), signal);
         if (typed === null) return null;
         const at = typed === '' ? 0 : numberOf(typed, choices.length);
         if (at !== null) { screen.write(`${said(at)}\n`); return at; }
         screen.write(`${SELECT_SAYS.notANumber}\n`);
       }
     }
-    const rowOf = (text, i, at) => (i === at ? { lead: `${MARKS.pointer} `, text, tone: tone.accent } : { lead: '  ', text });
-    const fixed = [titled(title, outside), help(SELECT_SAYS.oneKeys, more), ...choices.map((text, i) => rowOf(text, i, 0)), ...(wholeQuoted ? under(lines, quoted, after, true) : [])];
-    if (whole && count(fixed.map(rowsOfPart)) > height()) return null;
+    const rowOf = (c, i, at) => {
+      const text = labelOf(c), hanging = ' '.repeat(2 + (c.hang ?? 0));
+      const row = i === at ? { lead: `${MARKS.pointer} `, more: hanging, text, tone: tone.accent } : { lead: '  ', more: hanging, text };
+      return c.note ? [row, { lead: hanging, text: c.note, tone: tone.dim }] : row;
+    };
+    const fixed = [titled(title, outside), help(SELECT_SAYS.oneKeys, more), ...choices.map((c, i) => rowOf(c, i, 0)), ...(wholeQuoted ? under(lines, quoted, after, true) : [])];
+    if (whole && count(fixed.map(choiceRows)) > height()) return null;
     let at = 0;
     return asked({
-      draw: () => ({ head: [titled(title, outside)], lines: under(lines, quoted, after, wholeQuoted), choices: choices.map((text, i) => rowOf(text, i, at)), at, foot: [help(SELECT_SAYS.oneKeys, more)] }),
+      draw: () => ({ head: [titled(title, outside)], lines: under(lines, quoted, after, wholeQuoted), choices: choices.map((c, i) => rowOf(c, i, at)), at, foot: [help(SELECT_SAYS.oneKeys, more)] }),
       key: (k) => {
         if (UP.has(k)) at = Math.max(0, at - 1);
         else if (DOWN.has(k)) at = Math.min(choices.length - 1, at + 1);

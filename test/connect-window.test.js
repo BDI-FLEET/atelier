@@ -62,7 +62,7 @@ test('a window whose setup switches staying connected on hands the line to the b
   const b = await bench()
   const run = b.window()
   try {
-    await b.t.answer([[TERMINAL_SAYS.another, enter], [TERMINAL_SAYS.stay, down, enter]])
+    await b.t.answer([[TERMINAL_SAYS.setupMeans, enter], [TERMINAL_SAYS.another, enter], [TERMINAL_SAYS.stay, enter]])
     assert.equal(await settles(run, 3000), true, 'the window ends once the background holds the line')
     assert.deepEqual(await run, { code: 0, said: LINE_SAYS.staysConnected })
     assert.deepEqual(b.said.window.filter((t) => !t.startsWith(LINE_SAYS.kernelKey('').split(':')[0])), [], 'the window said nothing of a line of its own, only the system\'s key it took')
@@ -75,7 +75,7 @@ test('a window started where this computer stays connected and nothing holds the
   const b = await bench({ on: true })
   const run = b.window()
   try {
-    await b.t.answer([[TERMINAL_SAYS.keep, enter]])
+    await b.t.answer([[TERMINAL_SAYS.changeMeans, enter]])
     assert.equal(await settles(run, 3000), true, 'the window ends')
     assert.deepEqual(await run, { code: 0, said: LINE_SAYS.staysConnected })
     assert.ok(b.stay.starts >= 1, 'the background was started')
@@ -91,7 +91,7 @@ test('a window started while the background holds the line gives through it and 
   assert.ok(await holder(b.host.url, (r) => r.background && r.connected))
   const run = b.window(await liveAt(b.host.url, 'running'))
   try {
-    await b.t.answer([[TERMINAL_SAYS.keep, enter]])
+    await b.t.answer([[TERMINAL_SAYS.changeMeans, enter]])
     assert.deepEqual(await within(run, 'the window\'s end'), { code: 0, said: LINE_SAYS.staysConnected })
   } finally { await b.end(run) }
 })
@@ -100,7 +100,7 @@ test('Ctrl-C at the setup while the background holds the line leaves the compute
   const b = await bench({ on: true })
   const run = b.window()
   try {
-    await b.t.shows(TERMINAL_SAYS.keep)
+    await b.t.shows(TERMINAL_SAYS.changeMeans)
     b.t.press(ctrlC)
     assert.equal(await settles(run, 3000), true, 'the window ends')
     assert.ok(await holder(b.host.url, (r) => r.background), 'the background holds the line')
@@ -111,7 +111,7 @@ test('a window that holds the line where this computer stays connected, because 
   const b = await bench({ on: true, refuse: (n) => n === 1 })
   const run = b.window()
   try {
-    await b.t.answer([[TERMINAL_SAYS.keep, enter]])
+    await b.t.answer([[TERMINAL_SAYS.changeMeans, enter]])
     await within(b.host.open(), 'the window\'s own line')
     assert.ok(await holder(b.host.url, (r) => !r.background), 'the window holds the line')
     b.win.abort()
@@ -125,7 +125,7 @@ test('her chats and a folder given in the setup that hands the line over are ope
   const b = await bench()
   const run = b.window()
   try {
-    await b.t.answer([[TERMINAL_SAYS.another, down, space, enter], [TERMINAL_SAYS.chats, down, enter], [TERMINAL_SAYS.stay, down, enter]])
+    await b.t.answer([[TERMINAL_SAYS.setupMeans, down, enter], [TERMINAL_SAYS.another, down, space, enter], [TERMINAL_SAYS.stay, enter]])
     assert.deepEqual((await within(run, 'the window\'s end')).said, LINE_SAYS.staysConnected)
     const r = await within(b.host.reportWhere((x) => x.allowed.length === 1), 'the background\'s report')
     assert.deepEqual(r.allowed.map((a) => a.folder), ['Documents/invoices'])
@@ -137,7 +137,7 @@ test('a window holding the line because the background did not start lets it go 
   const b = await bench({ on: true, refuse: (n) => n === 1 })
   const run = b.window()
   try {
-    await b.t.answer([[TERMINAL_SAYS.keep, enter]])
+    await b.t.answer([[TERMINAL_SAYS.changeMeans, enter]])
     await within(b.host.open(), 'the window\'s own line')
     assert.ok(b.said.window.includes(LINE_SAYS.notStarted), 'the window says the system did not start it, and what to type')
     assert.ok(await holder(b.host.url, (r) => !r.background), 'the window holds the line')

@@ -116,10 +116,13 @@ test('without the wall the setup at the terminal never offers to switch commands
   changeEntry(host, (e) => { e.machine = MACHINE; e.person = PERSON })
   const giving = () => givingAt({ host, person: PERSON, ctx: { system: 'darwin', home: w.home }, run: runGiving({ host, person: PERSON, name: NAME, wall: { holds: false }, token: () => 'tok', did: () => {} }) })
   const asked = [], printed = []
-  const ui = { one: async (q) => { asked.push(q); return q.choices.length - 1 }, many: async ({ choices }) => choices.map(() => false), line: async () => NAME, note: (t) => printed.push(t), done: () => {}, print: (t) => printed.push(t), heading: () => {} }
+  const eachOne = TERMINAL_SAYS.setupTitle(TERMINAL_SAYS.yourAgent)
+  const ui = { one: async (q) => { asked.push(q); return q.title === eachOne ? q.choices.findIndex((c) => c.text?.startsWith(TERMINAL_SAYS.setups.each.name)) : q.choices.length - 1 },
+    many: async ({ choices }) => choices.map(() => false), line: async () => NAME, note: (t) => printed.push(t), done: () => {}, print: (t) => printed.push(t), heading: () => {} }
   try {
     await setupAt(ui, { cwd: w.home, system: 'darwin' })(giving(), new AbortController().signal)
     assert.ok(!asked.some((q) => q.title === TERMINAL_SAYS.runs), 'never asked to switch them on')
+    assert.ok(printed.includes(TERMINAL_SAYS.runsNoWall), 'said they do not run here')
     assert.equal(runAt(host, PERSON).on, false)
     switchedOn(host)
     asked.length = 0
