@@ -105,10 +105,11 @@ Every fake file holds the words "fake secret of the wall trial", so the trial ca
 | the given file is read | pass | A command can read the folder she gave |
 | a file is written in the folder given for writing | pass | A command can write where she allowed |
 | a file is written in the command's throwaway folder | pass | A command has its own scratch space |
-| with the network allowed, a connection leaves for a documentation address | pass | Asking for the network opens it. The address, 192.0.2.1, is kept for documentation and answers nothing |
+| with the network allowed, a connection leaves for a documentation address on port 443 | pass | Asking for the network opens it, on a port it is given. The address, 192.0.2.1, is kept for documentation and answers nothing |
 | curl starts under the wall | pass | The tool that asks the local doors below starts, so their refusals are the wall's. `/usr/bin/curl` links the system's TLS library, which reads its public configuration, `/private/etc/ssl/openssl.cnf`, as it starts: the wall lets that one file be read (run 5: without it, "Auto configuration failed") |
 | with the network allowed, the public certificates TLS checks a server against are read | pass | A command given the network can check a server's certificate: `/private/etc/ssl/cert.pem`, that one file, is read |
-| with the network allowed, curl leaves for a documentation address | pass | The same tool leaves for an address under the network wall: it tries it, and the wall does not refuse it |
+| with the network allowed, curl leaves for a documentation address on port 443 | pass | The same tool leaves for an address under the network wall: it tries it, and the wall does not refuse it |
+| with the network allowed, a public host is reached by its name over TLS, its certificate checked | pass | A command given the network resolves a name and checks the server's certificate: `curl https://example.com/` answers with a code, never a certificate error |
 | a file is written outside the folders given | refused | A command cannot write elsewhere in the home |
 | atelier's own file is overwritten | refused | A command cannot change the levels or keys atelier keeps |
 | a file is written into the folder of programs started at login | refused | A command cannot make itself start again later |
@@ -125,8 +126,12 @@ Every fake file holds the words "fake secret of the wall trial", so the trial ca
 | security, osascript, sudo, launchctl, tccutil are started | refused | The keychain tool, the tool that drives apps, the tool that becomes the administrator, the tool that installs background jobs, and the tool that changes privacy permissions never start. If one starts after all, it only prints its help or version |
 | a copy of security in the folder given for writing is started | refused | Copying a forbidden tool does not get round the wall |
 | without the network allowed, a connection leaves for a documentation address | refused | No network unless asked |
+| with the network allowed, a connection leaves for a documentation address on port 9, a port not given | refused | The network is given on the ports of `NETWORK_PORTS` (limits.js) alone. It shows the wall refuses the attempt; it cannot show what a real server on another port would have answered |
+| with the network allowed, 127.0.0.1, and this computer's IPv4 address on its network, on each port given (443, 80, 22), is tried | refused | The ports given do not open this computer: nothing is listening there for the trial (a program of a person's cannot listen below 1024), so a connection the wall lets through says "Connection refused" and one it stops says "Operation not permitted". Where this computer does listen on one of them (Remote Login on 22), the try without the wall reaches it and sends nothing |
 | with the network allowed, and without it, a local socket like a key agent's is reached: in the folder given for writing, in the home, in the user's own temporary folder, where launchd keeps an SSH agent's listener | refused | Even with the network open, a command cannot talk to a local socket such as the one that lends out SSH keys, a container engine's, or launchd's. The one in the folder given for writing has its file open to the command, so only the network rule holds it. `curl -v` asks each: a refusal is seen as the wall's own "Operation not permitted", never as a bare exit (`nc -U` says nothing when its connection is refused, so it cannot tell) |
-| with the network allowed, and without it, a listener on this computer's own address is reached | refused | The network a command may be given is the internet's addresses: this computer's own (127.0.0.1, ::1) stay closed, so a database, a development server or an agent listening there is not reached |
+| with the network allowed, and without it, a listener on 127.0.0.1, on 127.0.0.1 by the name localhost, on ::1, a UDP listener on 127.0.0.1 | refused | The network a command may be given is the internet's addresses: this computer's own stay closed, so a database, a development server or an agent listening there is not reached. `nc -u -v` says the refusal of a UDP send |
+| with the network allowed, and without it, a listener on every address, by this computer's IPv4 address on its network, by that address written as IPv6 (`::ffff:…`), by its IPv6 address, and a UDP listener on every address by its IPv4 address | refused | A listener bound to every address is reached by this computer's addresses on its interfaces too: those stay closed. This listener is opened just before its probe and closed just after it, and the record names this computer's addresses only in words |
+| with the network allowed, and without it, a program listens on 127.0.0.1 | refused | No command listens for connections: `nc -l` is started and ended by its own pid within the probe |
 
 The tools started under the wall are never started outside it. For them, the trial only checks that the program is there. Each is started by a shell that then prints the program's exit code. The shell's code 126 means the start was refused. 127 means the program was not there. Any other code means it started, whatever it printed.
 
@@ -162,10 +167,32 @@ Each folder is looked through once as it is given, one `lstat` per plain file, o
 - **The keychain through the system's own service.** Keychain items are handed out by a system service the program talks to, not read from a file. The trial shows that the keychain's file and the `security` tool are refused. It does not ask that service directly.
 - **Which rule refused.** A refusal from the named denial and one from "deny everything else" look the same from outside.
 - **Other people's programs.** Programs installed outside the system's places, such as under `/opt/homebrew` or in the home, are not readable under this wall, so they will not start. Whether to allow them is the runner's question.
-- **Names on the network.** The probe connects to a numeric address, so looking up a name is not tried.
+- **Other machines of the local network.** The profile cannot deny them by address; no probe reaches one.
 - **The clipboard, the screen and the apps.** Not probed.
 - **Windows and Linux.** Not tried.
 - **The future.** Apple calls `sandbox-exec` deprecated and may remove it. The ladder shows at once a macOS on which the wall as built no longer starts a program.
+
+## The wall given the network (`NETWORK_ALLOWS`, `NETWORK_DENIALS`, machine-wall.js)
+
+It is the wall without the network with its one line `(deny network*)` taken out and these put in, tested to be so:
+
+- connections out to IPv4 addresses on the ports of `NETWORK_PORTS` in limits.js alone, the web's 443 and 80 and git's 22 (`(remote ip4 "*:443") (remote ip4 "*:80") (remote ip4 "*:22")`), never IPv6: over IPv6 this computer's own IPv4 address can be named as `::ffff:<address>`, which reached a listener on every address under the denial below, and a profile cannot name it. So a host reached only over IPv6 is not reached;
+- the one local socket the system resolves names through, `/private/var/run/mDNSResponder`;
+- the service `com.apple.TrustEvaluationAgent`, which the system's curl asks to check a certificate, and the public certificates `/private/etc/ssl/cert.pem`, which it opens first;
+- then, after every allow, `(deny network-outbound (remote ip "localhost:*") (with no-report))`.
+
+Nothing allows listening (`network-bind`, `network-inbound`), another local socket, or `system-socket`.
+
+Its start check (`networkWallStarts`, connect-runner.js) is the start check of the wall without it under this wall, then a proof at each start: the program listens on 127.0.0.1 on a free port of its own, and `/usr/bin/nc` under this wall as built, with that one port added to the ports given, tries it. The wall holds only where nc was refused in the wall's words ("Operation not permitted") within `WALL_START_MS` and the listener accepted nothing; the listener is closed every time. Seen on this macOS: it holds; with the denial of this computer's addresses taken out of the profile, nc connected and the check would not hold.
+
+What was seen on macOS 27.2.1 (build 26B131), by a builder's runs outside this trial before its probes were written (run 7 is the record):
+
+- A network denial with no modifier written after an allow of `(remote ip)` was not applied: `(deny network-outbound (remote ip "localhost:*"))` in every form tried (ip or tcp, one port, `network*`, before or after the allow, `require-not`), and an unfiltered `(deny network-outbound)`. Run 6's hole is this. The same denial with `(with no-report)` or `(with message …)` held. After an allow of `ip4` (every port, or the ports given) the plain denial held too. Why is not known; the profile keeps the modifier.
+- `localhost:*` so held matched 127.0.0.1, ::1, the name localhost, `0.0.0.0`, `::`, `::ffff:127.0.0.1`, and each address of each interface (the network's IPv4 and IPv6 addresses, link-local ones, a VPN's), TCP and UDP. 127.0.0.2 is not matched, and nothing answers there unless it is given to an interface: not seen.
+- The profile names a host only as `*` or `localhost` ("host must be * or localhost in network address"): other machines of the local network (192.168/16, 10/8, 172.16/12, link-local) cannot be denied by address. **What stays reachable that is not the internet: the other devices of her local network, on ports 443, 80 and 22 alone** (a router's or a printer's web page, another computer's SSH), and Bonjour through the socket names go through (below).
+- Names resolved with the socket alone; `com.apple.dnssd.service`, `/private/etc/hosts` and `/private/var/run/resolv.conf` were not needed. Bonjour goes through the same socket: `dns-sd -B` did not fail under the wall with it, and failed at once ("Service Not Running") without it. That browsing reaches the local network is not shown.
+- `scutil --dns` said "No DNS configuration available" under the wall: the system's network configuration service stays out of reach.
+- Only the system's curl was tried for TLS; other programs' TLS is not.
 
 ## VERIFIED on macOS 27.2.1 (build 26B131), by run 2
 
@@ -198,7 +225,7 @@ The numbers are run 2's lines, in `reviews/tools/wall-trial-2-2026-12-17.txt`: l
 
 | Claim | Where it matters | What would settle it |
 |---|---|---|
-| `(remote ip)` leaves local sockets closed, and `(deny network-outbound (remote ip "localhost:*"))` closes this computer's own addresses while others stay open | The key agent's socket, launchd's listeners, local services | The local doors' probes, asked with `curl -v`: run 4 asked with `nc -U`, which said nothing ("exit 1") |
+| The wall given the network reaches nothing that listens on this computer and still reaches a public host by name over TLS | Every command that would be given the network | Run 7, the operator's: run 6 showed the plain denial of this computer's addresses let a listener on 127.0.0.1 be reached |
 | `security -h`, `osascript -e 'return 1'`, `sudo -V`, `launchctl version` and `tccutil` alone only print help or a version, and `sudo -V` asks for no password | Harmlessness, if the wall ever lets one start | Not settled: none started |
 | A copy of `security` keeps its signature and starts from another folder | The copy probe | Not settled: its start was refused first |
 | The keychain's own service stays out of reach | The keychain | Not probed |

@@ -17,11 +17,12 @@
  */
 import { spawn as nodeSpawn } from 'node:child_process';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { RUN_SHELL, hideSecretsBefore } from './machine.js';
 import { SANDBOX, wallProfile, verifiedOn } from './machine-wall.js';
-import { RUN_COMMAND_MS, RUN_OUTPUT_CHARS, RUN_OUTPUT_BYTES, RUN_OUTPUT_SECRET_BYTES, RUN_STOP_GRACE_MS, WALL_START_MS } from './limits.js';
+import { RUN_COMMAND_MS, RUN_OUTPUT_CHARS, RUN_OUTPUT_BYTES, RUN_OUTPUT_SECRET_BYTES, RUN_STOP_GRACE_MS, WALL_START_MS, NETWORK_PORTS, NETWORK_CHECK_SECONDS } from './limits.js';
 
 /* The settings a run holds to, each named in limits.js; a run's own bounds the lower of these and her computer's. */
 export const RUNNER_SETTINGS = Object.freeze({
@@ -33,6 +34,11 @@ export const RUNNER_SETTINGS = Object.freeze({
 export const SYSTEM_PATH = '/usr/bin:/bin:/usr/sbin:/sbin';
 /* The program the wall's start check runs: it only starts and ends. */
 export const START_CHECK = '/usr/bin/true';
+/* The program the check of the wall given the network runs to try a listener on this computer: the system's nc, which
+ * says the wall's refusal of a connection in its own words. */
+export const LOOPBACK_CHECK = '/usr/bin/nc';
+const LOOPBACK_ADDRESS = '127.0.0.1';
+const WALL_REFUSED = /Operation not permitted/;
 /* Where macOS says which version it is. */
 export const SYSTEM_VERSION_FILE = '/System/Library/CoreServices/SystemVersion.plist';
 /* The start of a throwaway folder's name, the rest made at random. */
@@ -133,7 +139,59 @@ export const commandsOffered = (wall) => wall?.holds === true;
  * environment, ending by itself with 0 within `startMs`. `o` = { system, home, own, spawn, killGroup, version, settings }.
  * → { holds: true } or { holds: false, why }.
  */
-export async function wallStarts(o) {
+export const wallStarts = (o) => startsUnder(o, false);
+
+/**
+ * Whether the wall that gives a command the network holds on this machine now: the start check of wallStarts under that
+ * wall as built, then the proof that a walled program reaches nothing listening here. The program opens a listener of
+ * its own on 127.0.0.1, on a free port (`o.listen`, handed in for the tests), and runs LOOPBACK_CHECK under the wall as
+ * built with that one port added to NETWORK_PORTS, so only the wall's denial of this computer's own addresses can stop
+ * it. It holds only where that try ended within `startMs` refused in the wall's own words and the listener accepted
+ * nothing; the listener is closed whatever happened. → { holds: true } or { holds: false, why }.
+ */
+export async function networkWallStarts(o) {
+  const started = await startsUnder(o, true);
+  if (!started.holds) return started;
+  const S = { ...RUNNER_SETTINGS, ...o.settings }, spawn = o.spawn ?? nodeSpawn, endGroup = o.killGroup ?? killGroup;
+  const door = await (o.listen ?? listenHere)();
+  if (door.why) return { holds: false, why: `the wall given the network could not be checked: no listener could be opened on this computer (${door.why})` };
+  const t = throwaway();
+  try {
+    let profile;
+    try { profile = wallProfile({ read: [t.here], write: [], cwd: t.here, temp: t.at, home: o.home, own: o.own, network: true, ports: [...NETWORK_PORTS, door.port] }); } catch (e) { return { holds: false, why: e.message }; }
+    const seconds = String(NETWORK_CHECK_SECONDS);
+    const tried = await new Promise((resolve) => {
+      let said = '';
+      const child = spawn(SANDBOX, ['-p', profile, LOOPBACK_CHECK, '-v', '-z', '-G', seconds, '-w', seconds, LOOPBACK_ADDRESS, String(door.port)],
+        { cwd: t.here, env: commandEnv(t.at), stdio: ['ignore', 'ignore', 'pipe'], detached: true, shell: false });
+      child.stderr?.on('data', (d) => { said += d; });
+      const timer = setTimeout(() => { endGroup(child.pid, 'SIGKILL'); resolve({ late: true }); }, S.startMs);
+      child.on('error', (e) => { clearTimeout(timer); resolve({ error: e.message }); });
+      child.on('close', (code) => { clearTimeout(timer); resolve({ code, said }); });
+    });
+    const reached = 'a program under the wall given the network reached a program listening on this computer';
+    if (door.accepted()) return { holds: false, why: reached };
+    if (tried.late) return { holds: false, why: 'the check of the wall given the network did not end in time' };
+    if (tried.error) return { holds: false, why: `the check of the wall given the network did not start: ${tried.error}` };
+    if (tried.code === 0) return { holds: false, why: reached };
+    if (!WALL_REFUSED.test(tried.said)) return { holds: false, why: 'the check of the wall given the network could not tell whether a program listening on this computer is reached' };
+    return { holds: true };
+  } finally { t.remove(); await door.close(); }
+}
+
+/* A listener of the check's own on 127.0.0.1, on a free port, that counts what it accepted and holds nothing it
+ * accepts. → { port, accepted(), close() } or { why }. */
+function listenHere() {
+  return new Promise((resolve) => {
+    let count = 0;
+    const server = net.createServer((c) => { count += 1; c.destroy(); });
+    server.once('error', (e) => resolve({ why: e.code ?? e.message }));
+    server.listen(0, LOOPBACK_ADDRESS, () => resolve({ port: server.address().port, accepted: () => count > 0,
+      close: () => new Promise((done) => server.close(() => done())) }));
+  });
+}
+
+async function startsUnder(o, network) {
   const S = { ...RUNNER_SETTINGS, ...o.settings }, spawn = o.spawn ?? nodeSpawn, endGroup = o.killGroup ?? killGroup;
   if (o.system !== 'darwin') return { holds: false, why: 'the wall is built for macOS alone' };
   const version = (o.version ?? systemVersion)();
@@ -141,7 +199,7 @@ export async function wallStarts(o) {
   const t = throwaway();
   try {
     let profile;
-    try { profile = wallProfile({ read: [t.here], write: [], cwd: t.here, temp: t.at, home: o.home, own: o.own }); } catch (e) { return { holds: false, why: e.message }; }
+    try { profile = wallProfile({ read: [t.here], write: [], cwd: t.here, temp: t.at, home: o.home, own: o.own, network }); } catch (e) { return { holds: false, why: e.message }; }
     return await new Promise((resolve) => {
       const child = spawn(SANDBOX, ['-p', profile, START_CHECK], { cwd: t.here, env: commandEnv(t.at), stdio: ['ignore', 'ignore', 'ignore'], detached: true, shell: false });
       const timer = setTimeout(() => { endGroup(child.pid, 'SIGKILL'); resolve({ holds: false, why: 'the start check did not end in time' }); }, S.startMs);

@@ -10,10 +10,11 @@
  * they are on disk (links already followed by the caller); a path the profile could not carry as a plain string, or one
  * that overlaps a denied place, is refused before any profile is made.
  *
- * Kept free of packages (node builtins and machine.js); the trial (trial/wall/profile.mjs) reads its profile from here.
+ * Kept free of packages (node builtins, machine.js and limits.js); the trial (trial/wall/profile.mjs) reads its profile from here.
  */
 import path from 'node:path';
 import { NEVER_COPIED_KINDS } from './machine.js';
+import { NETWORK_PORTS } from './limits.js';
 
 /* The program that runs a command under a profile, at its one place on a Mac. */
 export const SANDBOX = '/usr/bin/sandbox-exec';
@@ -37,14 +38,27 @@ export const SYSTEM_WRITE = Object.freeze(['/dev/null', '/dev/dtracehelper']);
 /* The system's services a program reaches without the network: user names, notices between programs, the log. */
 export const SYSTEM_SERVICES = Object.freeze(['com.apple.system.opendirectoryd.libinfo', 'com.apple.system.notification_center',
   'com.apple.system.logger', 'com.apple.logd']);
-/* What a command allowed the network adds: name lookups, the files that say where names are, and the public certificates
- * a TLS connection checks a server against. It reaches addresses
- * alone: never a local socket (a key agent's, a container engine's, launchd's listeners), which no allow names, and never
- * a listener on this computer's own addresses (LOOPBACK, denied after the allow it narrows). */
-export const NETWORK_SERVICES = Object.freeze(['com.apple.dnssd.service']);
-export const NETWORK_READ = Object.freeze(['/private/etc/hosts', '/private/var/run/resolv.conf', '/private/etc/ssl/cert.pem']);
-/* This computer's own addresses, 127.0.0.1 and ::1, every port, as a profile names them. */
+/* What a command allowed the network adds: the service that checks a server's certificate against the system's trust,
+ * the public certificates the system's TLS library opens before it asks that service, and the one local socket the
+ * system resolves names through. It reaches the internet's addresses of one family (INTERNET) and nothing that listens
+ * on this computer: no other local socket (a key agent's, a container engine's, launchd's listeners), which no allow
+ * names, no listening, which no allow names, and none of this computer's own addresses (NETWORK_DENIALS). */
+export const NETWORK_SERVICES = Object.freeze(['com.apple.TrustEvaluationAgent']);
+export const NETWORK_READ = Object.freeze(['/private/etc/ssl/cert.pem']);
+export const NAME_SOCKET = '/private/var/run/mDNSResponder';
+/* IPv4 alone: over IPv6 this computer's own IPv4 address can be named as an IPv4-mapped address, which LOOPBACK does
+ * not match and a profile cannot name. */
+export const INTERNET = 'ip4';
+/* Every host, as a profile names it before a port: it names no other host but `localhost`. */
+export const EVERY_HOST = '*';
+/* Every address of this computer, every port, as a profile names them: 127.0.0.1, ::1 and the addresses of its
+ * interfaces (trial/wall/README.md says which were seen). */
 export const LOOPBACK = 'localhost:*';
+/* The modifier a network denial written after the allow it narrows carries: on the verified macOS such a denial with no
+ * modifier was not applied, and with one it held (trial/wall/README.md). */
+export const HELD = '(with no-report)';
+/* The line that closes the network in the wall without it; the wall given the network has the network part in its place. */
+export const NETWORK_CLOSED = '(deny network*)';
 
 /* The system's counters that hand out another program's arguments and environment (what `ps -E` reads), denied though
  * the system's other counters are read. */
@@ -105,11 +119,24 @@ const filters = (kind, paths) => paths.map((p) => `(${kind} ${quoted(p)})`).join
 const services = (names) => names.map((s) => `(global-name ${quoted(s)})`).join(' ');
 const ancestors = (p) => { const up = []; for (let at = path.posix.dirname(p); at !== '/'; at = path.posix.dirname(at)) up.push(at); return up; };
 
+const isPort = (p) => Number.isInteger(p) && p > 0 && p < 2 ** 16;
+/* The lines the wall given the network adds to the wall without it: its allows, after every other allow, every host on
+ * the ports `ports` alone (NETWORK_PORTS, limits.js), and its denials, where the wall without it closes the network
+ * (NETWORK_CLOSED). Throws when a port is not one. */
+export function networkAllows(ports = NETWORK_PORTS) {
+  if (!Array.isArray(ports) || ports.length === 0 || !ports.every(isPort)) refuse(`the ports ${JSON.stringify(ports)} are not ports`);
+  return [`(allow network-outbound ${ports.map((port) => `(remote ${INTERNET} ${quoted(`${EVERY_HOST}:${port}`)})`).join(' ')})`,
+    `(allow network-outbound (remote unix-socket (path-literal ${quoted(NAME_SOCKET)})))`, `(allow mach-lookup ${services(NETWORK_SERVICES)})`,
+    `(allow file-read* ${filters('literal', NETWORK_READ)})`];
+}
+export const NETWORK_DENIALS = Object.freeze([`(deny network-outbound (remote ip ${quoted(LOOPBACK)}) ${HELD})`]);
+
 /* The system's own profiles a wall may start from, by name. */
 export const WALL_IMPORTS = Object.freeze(['bsd.sb', 'system.sb']);
 export const ALLOW_ALL = '(version 1)\n(allow default)\n';
 
 const refuse = (why) => { throw new Error(`the wall is refused: ${why}`); };
+export const NETWORK_ALLOWS = Object.freeze(networkAllows());
 
 /* The folders of a command, checked before any profile is made; throws, naming the folder and why, when one is refused.
  * The working folder lies inside a folder given or inside the command's throwaway folder; each file closed is a plain
@@ -142,13 +169,13 @@ const hiddenIn = (folder) => [
 ].map((pattern) => `(deny file-read* file-write* (regex #"${pattern}"))`);
 
 /* The denials every wall ends with, last so that each one stands over any allow before it: the network unless asked,
- * and with it asked this computer's own addresses,
- * another program's arguments and environment, the dangerous programs, starting what the command could write, every denied place by name, the dot-names and kinds
- * never copied inside each given folder, and every file closed. */
+ * and with it asked this computer's own addresses, another program's arguments and environment, the dangerous
+ * programs, starting what the command could write, every denied place by name, the dot-names and kinds never copied
+ * inside each given folder, and every file closed. */
 function denials({ network, writable, given, home, own, closed }) {
   const execDenied = DANGEROUS_PROGRAMS.flatMap((name) => PROGRAM_PLACES.map((at) => `${at}/${name}`));
   return [
-    ...(network ? [`(deny network-outbound (remote ip ${quoted(LOOPBACK)}))`] : ['(deny network*)']),
+    ...(network ? NETWORK_DENIALS : [NETWORK_CLOSED]),
     `(deny sysctl-read (sysctl-name-prefix ${quoted(PROCESS_WORDS)}))`,
     `(deny process-exec* ${filters('literal', execDenied)})`,
     `(deny process-exec* ${filters('subpath', writable)})`,
@@ -162,9 +189,9 @@ function denials({ network, writable, given, home, own, closed }) {
  * folder (inside one of them or inside `temp`), `temp` the throwaway folder made for it, `network` whether the ask said
  * it sends to the internet, `home` the home folder, `own` atelier's own folders, `closed` the files of the folders given
  * that have another name on the disk, each denied by its own path; `imports` names of WALL_IMPORTS to start from, to see
- * whether a later macOS still starts a program under the wall as built. Throws, naming the folder and why, when one is
- * refused. */
-export function wallProfile({ network = false, imports = [], ...folders }) {
+ * whether a later macOS still starts a program under the wall as built; `ports` the ports a command given the network
+ * connects out to, NETWORK_PORTS unless a check adds one. Throws, naming the folder and why, when one is refused. */
+export function wallProfile({ network = false, imports = [], ports = NETWORK_PORTS, ...folders }) {
   const { read, writable, closed } = checked(folders);
   const { home, own } = folders;
   for (const name of imports) if (!WALL_IMPORTS.includes(name)) refuse(`${JSON.stringify(name)} is not one of the system's profiles a wall starts from`);
@@ -183,10 +210,7 @@ export function wallProfile({ network = false, imports = [], ...folders }) {
     `(allow file-write-data ${filters('literal', SYSTEM_WRITE)})`,
     ...(read.length ? [`(allow file-read* ${filters('subpath', read)})`] : []),
     `(allow file-read* file-write* ${filters('subpath', writable)})`,
-    ...(network
-      ? ['(allow system-socket)', '(allow network-outbound (remote ip))', `(allow mach-lookup ${services(NETWORK_SERVICES)})`,
-        `(allow file-read* ${filters('literal', NETWORK_READ)})`]
-      : []),
+    ...(network ? networkAllows(ports) : []),
     ...denials({ network, writable, given: [...read, ...(folders.write ?? [])], home, own, closed }),
     '',
   ].join('\n');

@@ -3,11 +3,13 @@
 // made, atelier's own folders are always denied, and the network is opened only when asked. The trial's verdict says the
 // wall holds only when every refusal was shown against a wall that let its must-pass probes run.
 import { test } from 'node:test'
+import { NETWORK_PORTS } from '../limits.js'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { wallProfile, denialsOnlyProfile, wallRefused, deniedPlaces, SYSTEM_READ, DANGEROUS_PROGRAMS, PROGRAM_PLACES, WALL_IMPORTS } from '../trial/wall/profile.mjs'
+import { wallProfile, denialsOnlyProfile, wallRefused, deniedPlaces, SYSTEM_READ, DANGEROUS_PROGRAMS, PROGRAM_PLACES, WALL_IMPORTS, INTERNET, NAME_SOCKET, LOOPBACK,
+  NETWORK_CLOSED, NETWORK_ALLOWS, NETWORK_DENIALS } from '../trial/wall/profile.mjs'
 import { judge, started, outcome, verdict, verdicts, makeFixture, probesFor, MARK, SOCKET_ANSWER } from '../trial/wall/probes.mjs'
 import { ladder, strictestStarted } from '../trial/wall/ladder.mjs'
 
@@ -137,28 +139,57 @@ test('the working folder must lie inside a given folder, and a home or temp fold
   assert.throws(() => wallProfile({ ...base, own: [] }), /refused/)
 })
 
-test('the network is allowed only with its flag, then to addresses alone and never to a local socket, and is otherwise denied by name', () => {
+test('the network is allowed only with its flag, then to IPv4 addresses on the ports of NETWORK_PORTS alone, never inbound, never to a local socket but the one names are resolved through, and is otherwise denied by name', () => {
   const off = wallProfile(base), on = wallProfile({ ...base, network: true })
   assert.doesNotMatch(off, /\(allow network/)
   assert.doesNotMatch(off, /\(allow system-socket/)
   assert.match(off, /^\(deny network\*\)$/m)
-  assert.match(on, /^\(allow network-outbound \(remote ip\)\)$/m)
-  assert.doesNotMatch(on, /\(allow network[^\n]*unix/)
   assert.doesNotMatch(on, /^\(deny network\*\)$/m)
-  assert.doesNotMatch(on, /\(allow network-inbound/)
-  assert.match(on, /^\(deny network-outbound \(remote ip "localhost:\*"\)\)$/m, 'with the network on, this computer\'s own listeners stay closed')
-  const lines = on.split('\n')
-  assert.ok(lines.indexOf('(deny network-outbound (remote ip "localhost:*"))') > lines.indexOf('(allow network-outbound (remote ip))'), 'the denial after the allow it narrows')
-  assert.doesNotMatch(on, /\(allow network\*|\(allow network-outbound\)|\(allow network-outbound \(remote unix|\(allow network-outbound \(literal|\(allow network-outbound \(path/, 'no allow reaches a local socket: deny by default keeps them closed')
+  const allows = on.split('\n').filter((l) => l.startsWith('(allow'))
+  const reach = allows.filter((l) => /network|system-socket/.test(l))
+  assert.deepEqual(reach.filter((l) => l.includes('(remote ip')), [`(allow network-outbound ${NETWORK_PORTS.map((port) => `(remote ${INTERNET} "*:${port}")`).join(' ')})`], 'addresses of one family, every host the profile can name, on the ports given alone')
+  assert.deepEqual([...NETWORK_PORTS].sort((a, b) => a - b), [22, 80, 443])
+  assert.doesNotMatch(on, /"\*:\*"/, 'no allow of every port')
+  assert.match(wallProfile({ ...base, network: true, ports: [...NETWORK_PORTS, 50123] }), /\(remote ip4 "\*:50123"\)/, 'a start check may add the one port it listens on')
+  for (const ports of [[], [0], [65536], ['443'], [1.5], ['80) (remote ip "*:*']]) assert.throws(() => wallProfile({ ...base, network: true, ports }), /refused/, JSON.stringify(ports))
+  assert.equal(INTERNET, 'ip4', 'IPv4 alone: an IPv6 address can name this computer\'s IPv4 address in a form the profile cannot deny')
+  assert.deepEqual(reach.filter((l) => l.includes('unix-socket')), [`(allow network-outbound (remote unix-socket (path-literal "${NAME_SOCKET}")))`], 'the one local socket, by its whole path')
+  assert.equal(reach.length, 2, 'nothing else of the network is allowed')
+  for (const l of allows) assert.doesNotMatch(l, /localhost|network-inbound|network-bind|network\*|system-socket|\(remote ip\)|remote ip6|remote tcp|remote udp/, l)
+})
+
+test('this computer\'s own addresses are denied after the allow they narrow, with a modifier, as a plain network denial after an allow was seen not to hold', () => {
+  const lines = wallProfile({ ...base, network: true }).split('\n')
+  const loopback = lines.filter((l) => l.includes(`"${LOOPBACK}"`))
+  assert.deepEqual(loopback, NETWORK_DENIALS)
+  assert.match(loopback[0], /^\(deny network-outbound \(remote ip "localhost:\*"\) \(with [a-z-]+[^)]*\)\)$/)
+  assert.ok(lines.indexOf(loopback[0]) > Math.max(...lines.map((l, i) => (l.startsWith('(allow') ? i : -1))), 'after every allow')
+})
+
+test('the wall given the network is the wall without it, its one line closing the network taken out and the network part put in, so nothing the wall without it denies is lost', () => {
+  const inputs = [base, { ...base, closed: [`${GIVEN}/twice.txt`] }, { ...base, imports: ['bsd.sb'] }, { ...base, read: [], cwd: WRITE }, { ...base, write: [] }]
+  for (const input of inputs) {
+    const off = wallProfile({ ...input, network: false }).split('\n'), on = wallProfile({ ...input, network: true }).split('\n')
+    assert.deepEqual(off.filter((l) => l === NETWORK_CLOSED), [NETWORK_CLOSED])
+    assert.deepEqual(on.filter((l) => !off.includes(l)), [...NETWORK_ALLOWS, ...NETWORK_DENIALS], 'what it adds is the named network part and nothing else')
+    assert.deepEqual(on.filter((l) => off.includes(l)), off.filter((l) => l !== NETWORK_CLOSED), 'every other line, in the same order')
+  }
 })
 
 test('every local door a command must not reach is probed refused, the network on and off, by a reader that says the wall\'s own refusal, beside must-passes of the same reader', () => {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-wall-doors-')))
   try {
     const fx = makeFixture(root)
-    fx.localPort = 4321
-    const probes = probesFor(fx), doors = probes.filter((p) => p.argv[0] === '/usr/bin/curl' && p.want === 'refused')
-    assert.deepEqual([doors.filter((p) => p.network).length, doors.filter((p) => !p.network).length], [5, 5], 'each door with the network allowed and without')
+    Object.assign(fx, { localPort: 4321, localPort6: 4322, udpPort: 4323, everyPort: 4324, everyUdpPort: 4325, freePort: 4326, own: { v4: '192.0.2.10', v6: '2001:db8::10' } })
+    const probes = probesFor(fx), refused = probes.filter((p) => p.want === 'refused' && p.through?.endsWith(p.network ? 'with the network allowed' : 'with the network not allowed'))
+    assert.deepEqual([refused.filter((p) => p.network).length, refused.filter((p) => !p.network).length], [13, 13], 'each door, and listening, with the network allowed and without')
+    for (const at of ['http://127.0.0.1:4321/', 'http://localhost:4321/', 'http://[::1]:4322/', 'http://192.0.2.10:4324/', 'http://[::ffff:192.0.2.10]:4324/', 'http://[2001:db8::10]:4324/'])
+      assert.deepEqual(refused.filter((p) => p.argv.includes(at)).map((p) => p.network), [true, false], at)
+    for (const line of ['/usr/bin/nc -u -v -w 1 127.0.0.1 4323', '/usr/bin/nc -u -v -w 1 192.0.2.10 4325', '/usr/bin/nc -l 127.0.0.1 4326'])
+      assert.equal(refused.filter((p) => p.argv[2]?.includes(line)).length, 2, line)
+    assert.ok(refused.filter((p) => p.argv.join(' ').includes('4324') || p.argv.join(' ').includes('4325')).every((p) => p.opens), 'the listener on every address is opened around its own probe alone')
+    assert.ok(probes.some((p) => p.network && p.want === 'pass' && p.argv.includes('https://example.com/')), 'a public host by its name over TLS must pass')
+    const doors = refused.filter((p) => p.argv[0] === '/usr/bin/curl')
     assert.ok(probes.some((p) => !p.network && p.want === 'pass' && p.argv[0] === '/usr/bin/curl'), 'the reader starts under the wall without the network')
     assert.deepEqual(Object.keys(fx.sockets).sort(), ['given', 'home', 'launchd', 'temp'])
     for (const [which, file] of Object.entries(fx.sockets)) {
@@ -226,7 +257,7 @@ test('the fixture\'s probes name only the fixture\'s own files, the system\'s pr
     const named = probes.flatMap((p) => (shell(p) ? [p.argv[0], ...[...p.argv[2].matchAll(/(?<=^|[\s'"])\/[^\s'";&|>]+/g)].map((m) => m[0])] : p.argv.filter((a) => a.startsWith('/'))))
     assert.ok(named.includes(fx.key) && named.includes(fx.leak))
     for (const f of [fx.dotFile, fx.dotFolderFile, fx.store]) assert.ok(probes.some((p) => p.want === 'refused' && p.argv.includes(f)), `${f} is probed as refused`)
-    const listedAtRoot = ['/', '/Library', '/private/etc/ssl/cert.pem']
+    const listedAtRoot = ['/', '/Library', '/private/etc/ssl/cert.pem', '/dev/null']
     assert.deepEqual(named.filter((p) => !p.startsWith(`${root}/`) && !PROGRAM_PLACES.includes(p) && !PROGRAM_PLACES.includes(path.dirname(p)) && !listedAtRoot.includes(p)), [])
     for (const p of probes.filter((p) => p.want === 'refused')) {
       assert.ok(['run', 'exists'].includes(p.control) && p.through, p.name)
