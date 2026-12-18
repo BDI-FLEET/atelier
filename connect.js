@@ -54,7 +54,7 @@ import { readArgs, helpOf, HOST } from './args.js';
 import { holdLine, givingAt, keyConfirmedAt, computerTypedAt, roadAt, hostName, keptCompared, LINE_SAYS } from './connect-line.js';
 import { keptKey, keyAgain, keyAgainAt, machineKey, KEY_SAYS } from './connect-key.js';
 import { setupAt, terminalAsker } from './connect-terminal.js';
-import { stayOn, stayOff, stayState, stayStart, stableNode, backgroundSay, backgroundLog, backgroundEnd, backgroundFault, STAY_SYSTEMS, STAY_SAYS } from './connect-stay.js';
+import { stayOn, stayOff, stayState, stayStart, stayRestart, movedTo, moveStarts, stableNode, backgroundSay, backgroundLog, backgroundEnd, backgroundFault, STAY_SYSTEMS, STAY_SAYS } from './connect-stay.js';
 import { dialogAsker } from './connect-dialog.js';
 import { terminalUi, outsideLine } from './terminal-select.js';
 import { claudeRoot, CHATS_SYSTEMS } from './connect-chats.js';
@@ -243,7 +243,10 @@ if (sub === 'off') {
   fail('the running atelier connect did not end: stop it with Ctrl-C in its terminal', 1);
 }
 
-for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => ac.abort());
+/* Set once the background let its line go to a new copy and asked the system to start it: the system's end of this run
+ * is then its answer, and this run ends at once, nothing left in hand. */
+let moving = false;
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { if (moving) process.exit(0); ac.abort(); });
 /* The wall around a command on this machine, asked as it connects (connect-runner.js wallStarts). */
 const wallHere = () => wallStarts({ system: process.platform, home, own: ownPlaces(credentialsDir()), spawn: wallSpawnOf(process.env) });
 const line = { host, name: machineName().replace(/\.local$/, ''), system: process.platform, home, say, signal: ac.signal, chats: { root: claudeRoot(process.env, home), env: process.env },
@@ -268,6 +271,28 @@ const signedAs = (way, entry) => ({ session: entry.session, expires: entry.expir
 /* A line that ended on this computer's own sign-in refused: forgotten, so the next run at a terminal asks it again. */
 const forgetEnded = (result) => { if (result?.lineEnded) forgetLineSignin(host); return result; };
 
+/* The copies of this program the launcher came to start after an update, each looked at once: where the system would
+ * start it in this run's place (connect-stay.js moveStarts) the line goes to it at a quiet moment, else that is said in
+ * the log once. */
+const copiesSeen = new Set();
+async function newCopyStarts() {
+  const moved = movedTo({ env: process.env, cli: LAUNCHER, uid: process.getuid?.() });
+  if (!moved || copiesSeen.has(moved.text)) return false;
+  copiesSeen.add(moved.text);
+  if (await moveStarts(stayOf(), moved)) return true;
+  say(LINE_SAYS.moveRefused);
+  return false;
+}
+/* The system asked to end this run and start the new copy in its place: → whether it took it. */
+async function movedToNewCopy() {
+  say(LINE_SAYS.moving);
+  moving = true;
+  if (await stayRestart(stayOf())) return true;
+  moving = false;
+  say(LINE_SAYS.moveRefused);
+  return false;
+}
+
 /* The run the system starts (connect-window.js backgroundRun); an error nothing caught is written to its log before it
  * ends (backgroundFault). It asks no sign-in: one it lacks is said in its log, and it ends. */
 async function background() {
@@ -276,8 +301,9 @@ async function background() {
   const entry = way === 'door' ? lineSigninAt(host) : sessionFor(readCredentials(), host);
   if (!entry) { say(way === 'door' ? SIGNIN_SAYS.atTerminal(hostName(host)) : notSignedIn(host)); process.exit(0); }
   const dialog = dialogAsker({ system: process.platform, env: process.env });
-  const result = forgetEnded(await backgroundRun({ host, say, signal: ac.signal, pause, hold: (door) => holdLine({ ...line, ...signedAs(way, entry),
-    door, asker: { ...dialog, run: dialog.command }, background: true }) }));
+  const result = forgetEnded(await backgroundRun({ host, say, signal: ac.signal, pause, moved: movedToNewCopy, hold: (door) => holdLine({ ...line, ...signedAs(way, entry),
+    door, asker: { ...dialog, run: dialog.command }, background: true, yieldsWhen: newCopyStarts }) }));
+  if (result.yielded) process.exit(0);
   const e = backgroundEnd(result);
   say(e.why ?? LINE_SAYS.disconnected);
   process.exit(e.exit);
@@ -361,8 +387,8 @@ async function heldSetup() {
 }
 
 const stay = ui ? await stayHere() : null;
-const result = forgetEnded(await windowRun({ host, held, stay, heldSetup, say, signal: ac.signal, hold: ({ setup, handsOver }) => holdLine({
-  ...line, ...signedAs(way, entry), handsOver,
+const result = forgetEnded(await windowRun({ host, held, stay, heldSetup, say, signal: ac.signal, hold: ({ setup, handsOver, yieldsWhen }) => holdLine({
+  ...line, ...signedAs(way, entry), handsOver, yieldsWhen,
   confirmKey: sub === 'again' ? keyConfirmedAt(process.stdin, process.stdout) : undefined,
   ...(ui ? { ...(setup ? { give: setupAt(ui, { cwd: process.cwd(), stay, system: process.platform }) } : {}),
     asker: { ...terminalAsker(ui, { dialog: dialogAsker({ system: process.platform, env: process.env }), sealed: way === 'door' }), computer: computerTypedAt(ui) } } : {}),

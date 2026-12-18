@@ -252,6 +252,9 @@ export const MACHINE_PRESS_MS = 60_000;
 /* How long a window hands the line to the background where this computer stays connected: the background started, then looked for until it holds the line, connected; past it the window holds the line itself. */
 export const MACHINE_HANDOVER_MS = 30_000;
 
+/* How often a run holding the line looks whether it should let the line go to another: a background waiting where this computer stays connected, or a new copy of the program after an update. */
+export const MACHINE_YIELD_LOOK_MS = 5000;
+
 /* How long atelier connect off waits for the running one to end before it says it did not. */
 export const MACHINE_OFF_WAIT_MS = 10_000;
 

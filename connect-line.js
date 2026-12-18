@@ -76,7 +76,7 @@ import { opDone } from './ops.js';
 import { outsideLine } from './terminal-select.js';
 import {
   PIECE, MACHINE_PRESS_MS, MACHINE_ONCE_MS, MACHINE_ASKS_PER_HOUR, MACHINE_ASKS_WINDOW_MS, MACHINE_ASK_WAIT_MS, MACHINE_CLOCK_MARGIN_MS, MACHINE_PAGE_ENTRIES,
-  MACHINE_FOLDER_ENTRIES, MACHINE_COPY_FILES, MACHINE_RETRY_FIRST_MS, MACHINE_RETRY_MAX_MS, MACHINE_REPLACED_TRIES, MACHINE_NOTICE_EVERY_MS, MACHINE_LATELY, MACHINE_WATCH_MS,
+  MACHINE_FOLDER_ENTRIES, MACHINE_COPY_FILES, MACHINE_RETRY_FIRST_MS, MACHINE_RETRY_MAX_MS, MACHINE_REPLACED_TRIES, MACHINE_NOTICE_EVERY_MS, MACHINE_LATELY, MACHINE_WATCH_MS, MACHINE_YIELD_LOOK_MS,
   CHATS_PAGE_ENTRIES, CHATS_QUESTION_CHARS, CHATS_ANSWER_CHARS, CHATS_TITLE_CHARS, CHATS_RUN_MS, CHATS_CHAT_BYTES, SAID_NAME_CHARS, SAID_WHY_CHARS,
   SAID_HOST_CHARS, SAID_PATH_CHARS,
 } from './limits.js';
@@ -86,7 +86,7 @@ export const LINE_SETTINGS = Object.freeze({
   onceMs: MACHINE_ONCE_MS, asksPerHour: MACHINE_ASKS_PER_HOUR, asksWindowMs: MACHINE_ASKS_WINDOW_MS, askWaitMs: MACHINE_ASK_WAIT_MS,
   clockMarginMs: MACHINE_CLOCK_MARGIN_MS, pageEntries: MACHINE_PAGE_ENTRIES, folderEntries: MACHINE_FOLDER_ENTRIES, copyFiles: MACHINE_COPY_FILES,
   retryFirstMs: MACHINE_RETRY_FIRST_MS, retryMaxMs: MACHINE_RETRY_MAX_MS, replacedTries: MACHINE_REPLACED_TRIES, noticeEveryMs: MACHINE_NOTICE_EVERY_MS, lately: MACHINE_LATELY,
-  watchMs: MACHINE_WATCH_MS, pressMs: MACHINE_PRESS_MS, piece: PIECE, chats: Object.freeze({
+  watchMs: MACHINE_WATCH_MS, yieldLookMs: MACHINE_YIELD_LOOK_MS, pressMs: MACHINE_PRESS_MS, piece: PIECE, chats: Object.freeze({
     pageEntries: CHATS_PAGE_ENTRIES, questionChars: CHATS_QUESTION_CHARS, answerChars: CHATS_ANSWER_CHARS, titleChars: CHATS_TITLE_CHARS, runMs: CHATS_RUN_MS,
     chatBytes: CHATS_CHAT_BYTES,
   }),
@@ -114,10 +114,14 @@ export const LINE_SAYS = Object.freeze({
   notObeyed: (folder, why) => `Your answer for ${folder} was not obeyed on this computer: ${why}. You can answer on your Profile page.`,
   backgroundWaits: 'atelier connect runs in a window here: this one takes the line once that one ends.',
   backgroundRuns: 'This computer stays connected without a window, and that line goes on: there is nothing more to start here.',
-  handedOver: 'This window\'s line ended: this computer stays connected without a window, and that run takes the line now.',
+  handedOver: 'This window\'s connection ended, and the connection without a window takes over now: you can close this window.',
   staysConnected: 'This computer is connected and stays connected. You can close this window.',
   staysOpening: 'This computer stays connected: its line opens by itself once the host answers. You can close this window.',
-  notHandedOver: 'The connection without a window did not start, so this window holds the line: keep it open until it does.',
+  notHandedOver: 'The connection without a window has not started yet, so this window keeps this computer connected for now. Leave it open: it hands over by itself once that connection starts.',
+  notStarted: 'Your computer did not start the connection without a window, so this window keeps this computer connected while it is open. To set that connection up again, type atelier connect stay on.',
+  notStartedEnd: 'This window\'s connection ended, and your computer did not start the connection without a window, so this computer is not connected now. To start it again, type atelier connect stay on.',
+  moving: 'atelier was updated on this computer: this connection starts again with the new version.',
+  moveRefused: 'atelier was updated on this computer, but the new version did not start here, so this connection goes on with the version before. To move to the new one, type atelier connect stay on.',
   stayNotEnded: 'the background atelier connect did not end, so staying connected was left as it is',
   otherPerson: 'This computer stays connected without a window as another person, the one signed in here before you, so nothing you give here would be yours and nothing was asked. To use it as you, end that line with atelier connect off, then type atelier connect again.',
   removed: (folder) => `${folder} is no longer allowed.`,
@@ -337,7 +341,9 @@ export function givingAt({ host, person, ctx, now = Date.now, chats = null, run 
  * on a key other than the one kept (keyConfirmedAt): { taken: true } takes it, { why } ends the run with nothing changed. `home` is the real home folder, `person` the id the host signed this machine in as,
  * `expires` its session's. `give(g, signal)`, given at a terminal (connect-terminal.js setupAt), is her setup, run once
  * the key is settled and before the line opens; `handsOver()`, asked once that setup is done, says the line goes to the
- * background instead (connect-window.js): the run then ends { code: 0, handedOver: true } with no line opened. `asker` = { folder({ agent, folder, why }, signal) →
+ * background instead (connect-window.js): the run then ends { code: 0, handedOver: true } with no line opened.
+ * `yieldsWhen()`, where given, says the line goes to another run (a background waiting, a new copy of the program): looked
+ * at while nothing is in hand, it ends the run { code: 0, yielded: true }. `asker` = { folder({ agent, folder, why }, signal) →
  * 'once' | 'always' | 'no' | null, session?({ agent, name, project, question, waitMs }, signal) → 'send' | 'no' | null,
  * run?(the ask as connect-run.js askOf gives it, signal) → 'once' | 'kind' | 'no' | null }
  * asks her each ask where she is, in place of the notice: an answer goes up as her press, null leaves her page the
@@ -1106,7 +1112,7 @@ export async function holdLine(o) {
   }
 
   /* One line, open until it drops: → 'dropped', or the end it met. Her setup at a terminal comes first, once. */
-  let gaveAt = false, wallAsked = false;
+  let gaveAt = false, wallAsked = false, setupDone = !o.give;
   async function oneLine() {
     if (!key) {
       const k = await kernelKey();
@@ -1117,6 +1123,7 @@ export async function holdLine(o) {
     if (o.give && !gaveAt) {
       gaveAt = true;
       await o.give(giving, stop.signal);
+      setupDone = true;
       if (stop.signal.aborted) return 'dropped';
       if (o.handsOver?.()) return end({ code: 0, handedOver: true });
     }
@@ -1173,6 +1180,22 @@ export async function holdLine(o) {
     }
   };
   fs.watchFile(statePath(), { interval: S.watchMs }, watched);
+
+  /* Whether nothing is in hand: her setup over, no ask waiting for her or asked where she is, no question, command or
+   * copy running. */
+  const quiet = () => setupDone && asks.size === 0 && queued.length === 0 && !asking && !questionOn && !runs?.busy() && copies.size === 0;
+  /* `yieldsWhen()`, looked at every yieldLookMs while the line is quiet, ends the run { code: 0, yielded: true } once it
+   * says yes and the line is still quiet. */
+  if (o.yieldsWhen) {
+    const look = async () => {
+      if (stop.signal.aborted) return;
+      let yes = false;
+      try { yes = quiet() && (await o.yieldsWhen()) === true && quiet(); } catch {}
+      if (yes) end({ code: 0, yielded: true });
+      else later(S.yieldLookMs, look);
+    };
+    later(S.yieldLookMs, look);
+  }
 
   while (!stop.signal.aborted) {
     await oneLine();

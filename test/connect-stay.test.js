@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { stayOn, stayOff, stayState, stayStart, stayPlan, stayName, backgroundEnd, backgroundSay, backgroundLog, stableNode, STAY_SAYS } from '../connect-stay.js'
+import { stayOn, stayOff, stayState, stayStart, stayPlan, stayName, stayRestart, movedTo, moveStarts, backgroundEnd, backgroundSay, backgroundLog, stableNode, STAY_SAYS } from '../connect-stay.js'
 import { STAY_THROTTLE_S } from '../limits.js'
 import * as limits from '../limits.js'
 
@@ -404,5 +404,41 @@ test('the launcher in the program\'s variable is taken only as a whole path to a
     assert.deepEqual(programOf(throughLauncher(w, launcher)), [launcher, 'connect', 'background', '--host', HOST], 'the launcher as the installer leaves it')
     fs.symlinkSync(path.join(w.top, "a launcher's place"), path.join(w.top, 'via'))
     assert.deepEqual(programOf(throughLauncher(w, path.join(w.top, 'via', 'bin', 'atelier'))), [launcher, 'connect', 'background', '--host', HOST], 'named through a link to its folder, the path the checks read is the one started')
+  } finally { w.done() }
+})
+
+test('after an update puts the launcher over another copy, the run before hands over only where the system starts that launcher and it starts, and the restart ends the running one before it starts the next', async () => {
+  const w = world()
+  try {
+    const launcher = launcherIn(w), o = throughLauncher(w, launcher), uid = process.getuid()
+    await stayOn(o, runner(unloads))
+    assert.equal(movedTo({ env: o.env, cli: w.cli, uid }), null, 'the launcher still starts this copy')
+    const next = path.join(w.top, 'release.next', 'app', 'cli.js')
+    fs.mkdirSync(path.dirname(next), { recursive: true })
+    fs.writeFileSync(next, '')
+    launcherIn(w, { cli: next })
+    const moved = movedTo({ env: o.env, cli: w.cli, uid })
+    assert.deepEqual([moved?.launcher, moved?.cli], [launcher, next], 'the launcher now starts the new copy')
+    fs.rmSync(w.cli)
+    assert.equal(movedTo({ env: o.env, cli: w.cli, uid })?.cli, next, 'also once the copy before is gone, as the installer removes it')
+    assert.equal(movedTo({ env: o.env, cli: w.cli, uid: uid + 1 }), null, 'a launcher another user owns is never followed')
+
+    const refused = runner((cmd, args) => (cmd === launcher && args[0] === 'help' ? 1 : 0))
+    assert.equal(await moveStarts(o, moved, refused), false, 'a new copy that does not start is not handed the line')
+    assert.equal(refused.said().some((c) => c.includes('kickstart')), false, 'and nothing asks the system to end the run before')
+    const starts = runner()
+    assert.equal(await moveStarts(o, moved, starts), true)
+    assert.deepEqual(starts.said(), [[launcher, 'help']], 'only the new copy is started, to see that it starts')
+
+    fs.writeFileSync(w.cli, '')
+    await stayOn(mac(w, { uid }), runner(unloads))
+    const other = runner()
+    assert.equal(await moveStarts(o, moved, other), false, 'where the system starts another program than that launcher, the line is never let go for it')
+    assert.deepEqual(other.said(), [])
+
+    const restart = runner()
+    assert.equal(await stayRestart(o, restart), true)
+    assert.deepEqual(restart.said(), [['/bin/launchctl', 'kickstart', '-k', `gui/${uid}/${LABEL}`]])
+    assert.equal(await stayRestart(o, runner(() => 1)), false, 'a restart the system refused is said as refused, so the run before holds the line again')
   } finally { w.done() }
 })

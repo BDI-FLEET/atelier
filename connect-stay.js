@@ -14,6 +14,10 @@
  * folder (XDG_CONFIG_HOME) and her Claude Code folder (CLAUDE_CONFIG_DIR) when they name whole paths, and the machine's
  * name when she set one, go with it; nothing else of her environment does. On Windows the task starts node and cli.js.
  *
+ * A run started so keeps running the copy it started from after an update puts the launcher over another: movedTo reads
+ * that the launcher now starts another copy, moveStarts that the system would start that copy in its place and that it
+ * starts, and stayRestart asks the system to end the run and start the job again (connect-window.js backgroundRun).
+ *
  * A program that cannot start, gone or moved, is said by stayState (STAY_SAYS.gone), which atelier connect status and
  * the setup at a terminal read.
  *
@@ -194,6 +198,19 @@ const onlyTheirs = (st, uid) => !!st && (st.uid === uid || st.uid === 0) && (st.
  * path, its folder where it really is, so the path started is the one checked; or null.
  */
 export function launcherOf({ env, cli, uid }) {
+  const l = launcherAt({ env, uid }), own = statOrNull(cli);
+  return l && own && filesIn(l.text).some((x) => sameFile(x, own)) ? l.at : null;
+}
+
+const sameFile = (a, b) => a.dev === b.dev && a.ino === b.ino;
+/* The plain files a launcher's text names as whole words of sh, each { path, dev, ino }. */
+const filesIn = (text) => quotedWords(text).flatMap((word) => {
+  const x = path.isAbsolute(word) ? statOrNull(word) : null;
+  return x?.isFile() ? [{ path: word, dev: x.dev, ino: x.ino }] : [];
+});
+
+/* The launcher `env`'s LAUNCHER_VARIABLE names, with the checks of launcherOf but the copy it names: → { at, text }, or null. */
+function launcherAt({ env, uid }) {
   const named = env?.[LAUNCHER_VARIABLE];
   if (typeof named !== 'string' || !path.isAbsolute(named) || !Number.isInteger(uid)) return null;
   const folder = statOrNull(path.dirname(named), fs.realpathSync);
@@ -205,17 +222,55 @@ export function launcherOf({ env, cli, uid }) {
     if (!onlyTheirs(statOrNull(dir), uid)) return null;
     if (path.dirname(dir) === dir) break;
   }
-  const own = statOrNull(cli), text = statOrNull(at, (p) => fs.readFileSync(p, 'utf8'));
-  if (!own || text === null) return null;
-  return quotedWords(text).some((word) => { const x = path.isAbsolute(word) ? statOrNull(word) : null; return x?.isFile() && x.dev === own.dev && x.ino === own.ino; }) ? at : null;
+  const text = statOrNull(at, (p) => fs.readFileSync(p, 'utf8'));
+  return text === null ? null : { at, text };
+}
+
+/**
+ * Whether the launcher this program was started through now starts another copy of it, as after an update in place: the
+ * launcher still passes launcherOf's checks, names no file that is this copy's `cli`, and names a file of `cli`'s name
+ * that is there and is not this copy's (this copy's own folder may be gone already). → { launcher, cli, text } of that
+ * other copy, or null.
+ */
+export function movedTo({ env, cli, uid }) {
+  const l = launcherAt({ env, uid });
+  if (!l) return null;
+  const own = statOrNull(cli), files = filesIn(l.text);
+  if (own && files.some((x) => sameFile(x, own))) return null;
+  const other = files.find((x) => path.basename(x.path) === path.basename(cli) && x.path !== cli);
+  return other ? { launcher: l.at, cli: other.path, text: l.text } : null;
+}
+
+/**
+ * Whether the system would start `moved`'s launcher (movedTo) in place of this run for `o` (stayPlan's), checked before
+ * this run lets its line go: this computer stays connected through that very launcher, and the launcher starts, as the
+ * installer checks a new copy, `help` ending with 0 within STAY_SYSTEM_MS. → whether it would.
+ */
+export async function moveStarts(o, moved, r = {}) {
+  const run = r.run ?? systemRun;
+  if (o.system !== 'darwin' || !moved) return false;
+  const plan = stayPlan({ ...o, cli: moved.cli });
+  if (plan.why || plan.program[0] !== moved.launcher) return false;
+  const text = readOrNull(plan.file);
+  if (text === null || programIn(text)[0] !== moved.launcher) return false;
+  return (await run(moved.launcher, ['help'])).code === 0;
+}
+
+/* The system asked to end this run and start what it starts for `o` again, the new copy once the launcher names it: on
+ * macOS launchctl kickstart -k, which ends the running one before it starts the next, so two never run at once. → whether
+ * the system took it; when it did not, this run is still running and nothing ended it. */
+export async function stayRestart(o, r = {}) {
+  const run = r.run ?? systemRun, plan = stayPlan(o);
+  if (plan.why || !plan.restart) return false;
+  return (await run(...plan.restart)).code === 0;
 }
 
 /**
  * What staying connected is on `o.system`, or { why } when it cannot be set up: `o` = { system, host, home, node, cli,
  * env, stateDir, uid? }, `node` and `cli` whole paths, `uid` the user's on macOS. → { name, file, text, program, on, off,
- * state, start, out? } where `program` is what the system starts (on macOS the launcher launcherOf takes, else node and
- * cli.js), `on` and `off` lists of the system's calls and `state`, `start` and, on macOS, `out` (the unload of what runs)
- * one each, every call [cmd, args].
+ * state, start, out?, restart? } where `program` is what the system starts (on macOS the launcher launcherOf takes, else
+ * node and cli.js), `on` and `off` lists of the system's calls and `state`, `start` and, on macOS, `out` (the unload of
+ * what runs) and `restart` (what runs ended, then started again) one each, every call [cmd, args].
  */
 export function stayPlan(o) {
   if (!STAY_SYSTEMS.includes(o.system)) return { why: STAY_SAYS.system };
@@ -237,6 +292,7 @@ export function stayPlan(o) {
       off: [[LAUNCHCTL, ['bootout', service]]],
       state: [LAUNCHCTL, ['print', service]],
       start: [LAUNCHCTL, ['kickstart', service]],
+      restart: [LAUNCHCTL, ['kickstart', '-k', service]],
     };
   }
   if (!env.USERDOMAIN || !env.USERNAME) return { why: STAY_SAYS.noUser };
