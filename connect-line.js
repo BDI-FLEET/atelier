@@ -23,10 +23,11 @@
  * checkChats, closed as it comes, by `atelier connect chats off` and when the run ends. The door to her running Claude
  * Code sessions (connect-door.js) only on a sealed joining, only where her
  * computer handed its bounds (as her computer's settings offer it) and only while she opened it at a terminal here: opened only there, never by a frame or an
- * op, closed by her word `machine-door` with `on` false, by her at a terminal and at every start and end of a run but
- * where her standing word is `always` (connect-state.js sessionsWord), which itself ends where the door is closed, at
- * `atelier connect off` and logout, at a sign-in crossed out (Disconnect on her Profile page), and where another person,
- * another key of the system's or another computer of hers takes this one; her word lowers her level and her reach as it
+ * op, open as she left it across runs and restarts, closed by her word `machine-door` with `on` false, by her at a
+ * terminal, by a run that did not do as told, where her computer no longer offers it, at logout, at a sign-in crossed out
+ * (Disconnect on her Profile page), and where another person, another key of the system's or another computer of hers
+ * takes this one; her standing word (connect-state.js sessionsWord) ends with the door, and what she set to last until
+ * atelier connect ends ends with the run that held the line then; her word lowers her level and her reach as it
  * comes. Her standing word counts only where this machine's own word counts and her computer said it reads the door's
  * later words (`doorReads`), and only for a question resting on a message of hers in her own 1:1, checked against the
  * chat the joining's vouch names (machine.js checkDoorWarrant); a question to a session is asked of her where she is by
@@ -69,7 +70,7 @@ import { sessionsDoor, SESSIONS_SETTINGS, UNANSWERED } from './connect-door.js';
 import { tasksDoor, tasksGiving, TASKS_SETTINGS } from './connect-task.js';
 import {
   changeEntry, changeAs, OTHER_PERSON, openDoor, claim, machineAt, allowedNow, allowIn, allowedOut, chatsAt, chatsOpened, chatsClosed, sessionsAt, sessionsOpened,
-  sessionsClosed, sessionsOffered, sessionsWordAt, sessionsWordSet, sessionsWordLowered, sessionsKept, logLine, lately, readState, statePath,
+  sessionsClosed, sessionsOffered, sessionsWordAt, sessionsWordSet, sessionsWordLowered, sessionsWordLapsed, logLine, lately, readState, statePath,
   tasksAt, tasksSwitchedOn, tasksSwitchedOff, tasksForgotten, tasksWordAt, tasksWordSet, tasksWordLowered,
 } from './connect-state.js';
 import { opDone } from './ops.js';
@@ -185,7 +186,7 @@ export const LINE_SAYS = Object.freeze({
   keyNotConfirmed: 'Not confirmed: the new key was not taken and nothing changed on this computer.',
   keyOtherWord: (name) => `That is not ${name}: the new key was not taken and nothing changed on this computer.`,
   keySame: (name) => `The system's key at ${name} is the one this computer kept: there is nothing to take, and the folders allowed here stay allowed.`,
-  keyTaken: 'This computer is connected again with the system\'s new key. Nothing is allowed yet.',
+  keyTaken: 'This computer is connected again with the system\'s new key. Nothing is allowed yet, and questions to your Claude Code sessions are closed: you open them again with atelier connect, under Sessions.',
   kernelKey: (fingerprint) => `The system's key: ${fingerprint}. Your approve page shows it under the same name: if the two differ, type atelier connect logout here at once.`,
   noKey: (host) => `the host at ${host} gave no key to check her answers with`,
   noRoute: (host) => `the host at ${host} does not take a connected machine: it runs an older version`,
@@ -202,7 +203,7 @@ export const LINE_SAYS = Object.freeze({
   ].map((line) => `  ${line}`).join('\n'),
   computerNotConfirmed: 'Not confirmed: your other computer was not joined, and nothing changed on this computer.',
   computerOtherWord: (name) => `That is not ${name}: your other computer was not joined, and nothing changed on this computer.`,
-  computerTaken: 'This computer is joined to your other computer now. Nothing is allowed yet.',
+  computerTaken: 'This computer is joined to your other computer now. Nothing is allowed yet, and questions to your Claude Code sessions are closed: you open them again with atelier connect, under Sessions.',
   computerKeyChanged: 'Your computer\'s key changed and the system vouched for the new one, as when your computer is rebuilt: this computer took it.',
   noHere: 'your computer does not take an answer given on this computer yet',
   noAnswerWhy: 'an ask says why in one line',
@@ -451,7 +452,7 @@ export async function holdLine(o) {
     ...(o.background ? { background: true } : {}), ...(sealedAt ? { sealed: true } : {}), ...(o.program ? { program: o.program } : {}) }, (e) => {
     if (e.person !== person) { e.person = person; e.allowed = []; e.seen = {}; servedForgotten(e, iso(now())); }
     e.allowed = (e.allowed ?? []).filter((a) => a.kind === 'always');
-    if (!sessionsKept(e, person)) sessionsClosed(e, iso(now()));
+    sessionsWordLapsed(e, runDoor.token);
   });
   if (!claimed) { if (ownDoor) runDoor.close(); return { code: 1, why: LINE_SAYS.runsAlready(host), held: true }; }
   const stop = new AbortController();
@@ -466,8 +467,6 @@ export async function holdLine(o) {
   /* Whether the computer of the joining now reads the door's later words, and what that joining's vouch named: her own
    * chat and her computer. */
   let doorReads = false, vouched = null;
-  /* An end that closes the door whatever her standing word: `atelier connect off`, or her sign-in crossed out. */
-  let closesAll = false;
   const asks = new Map(), askTimes = [], copies = new Map(), noticed = new Map(), timers = new Set();
   /* Her presses made here, by the ask's id: { op, folder, said }, `said` once one sentence told her it did not count. */
   const pressedHere = new Map();
@@ -1219,7 +1218,7 @@ export async function holdLine(o) {
   /* Another terminal's word, read from the file: an off for this run ends it; a folder forgotten is reported. */
   watched = () => {
     const e = readState()[host];
-    if (e?.running?.off === runDoor.token) { closesAll = true; end({ code: 0 }); }
+    if (e?.running?.off === runDoor.token) end({ code: 0 });
     else {
       if (!sessionsOpen()) toSessions?.off();
       if (!tasksOn()) toTasks?.off();
@@ -1268,7 +1267,8 @@ export async function holdLine(o) {
     changeEntry(host, (e) => {
       if (e.running && e.running.token !== runDoor.token) return;
       e.allowed = (e.allowed ?? []).filter((a) => a.kind === 'always');
-      if (e.person === person && (closesAll || ended?.code === 3 || !sessionsKept(e, person))) sessionsClosed(e, iso(now()));
+      if (e.person === person && ended?.code === 3) sessionsClosed(e, iso(now()));
+      else sessionsWordLapsed(e, null);
       delete e.running;
     });
     if (ownDoor) runDoor.close();

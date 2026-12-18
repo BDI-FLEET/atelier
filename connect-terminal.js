@@ -72,7 +72,7 @@ export const TERMINAL_SAYS = Object.freeze({
     always: 'everything runs without asking, always', noWall: 'they do not run on this computer' }),
   shownRunsHour: (until) => `everything runs without asking until ${localTime(new Date(until).toISOString())}`,
   shownSessions: Object.freeze({ off: 'off', marked: 'the ones you marked', any: 'any of yours in the folders', ask: 'asks you each time',
-    connect: 'sent without asking', always: 'sent without asking, always', lasts: 'until atelier connect ends' }),
+    connect: 'sent without asking until atelier connect ends', always: 'sent without asking, always' }),
   shownChats: Object.freeze({ on: 'on', off: 'off' }),
   shownStay: Object.freeze({ on: 'stays connected, also after a restart', mend: 'set to stay connected, but it would not start as it is', off: 'only while atelier connect runs in a window' }),
   leftRuns: 'Commands were left out: this computer does not run them for your agent.',
@@ -100,7 +100,7 @@ export const TERMINAL_SAYS = Object.freeze({
   chatsChoices: Object.freeze(['No', 'Yes, until you close them']),
   chatsOpen: (since) => `Your Claude chats: open${since ? `, since ${localTime(since)}` : ''}. atelier connect chats off closes them.`,
   chatsOnceAFolder: 'Your Claude chats can be given once a folder is.',
-  doorOpen: (agent, level = 'ask', reach = 'marked') => `Questions from ${outsideLine(agent, SAID_NAME_CHARS)} to your Claude Code sessions running here, in the folders you give: ${DOOR_HERS.levels[level]} · ${DOOR_HERS.reaches[reach]}${level === 'always' ? '' : ' · open until atelier connect ends'}`,
+  doorOpen: (agent, level = 'ask', reach = 'marked') => `Questions from ${outsideLine(agent, SAID_NAME_CHARS)} to your Claude Code sessions running here, in the folders you give: ${DOOR_HERS.levels[level]} · ${DOOR_HERS.reaches[reach]}`,
   doorOnceAFolder: 'Questions to your Claude Code sessions can be let through once a folder is given.',
   doorNotOpened: 'Questions to your Claude Code sessions were not let through: this computer\'s line is signed in as another person.',
   pressed: (agent, name, button) => `${agent}'s question to your session ${name} · ${button}`,
@@ -278,8 +278,7 @@ const DOOR = {
   shown(g) {
     if (!g.door) return null;
     if (!g.door.on()) return TERMINAL_SAYS.shownSessions.off;
-    const level = g.door.level?.() ?? 'ask';
-    return [TERMINAL_SAYS.shownSessions[g.door.reach?.() ?? 'marked'], TERMINAL_SAYS.shownSessions[level], ...(level === 'always' ? [] : [TERMINAL_SAYS.shownSessions.lasts])].join(' · ');
+    return `${TERMINAL_SAYS.shownSessions[g.door.reach?.() ?? 'marked']} · ${TERMINAL_SAYS.shownSessions[g.door.level?.() ?? 'ask']}`;
   },
   gives: (g) => !!g.door?.on(),
   async ask(ui, g, signal, { folders }) {

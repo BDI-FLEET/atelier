@@ -378,7 +378,7 @@ test('her tick to hold the answer counts only where this machine\'s own word cou
   } finally { await l.stop(); clean(w) }
 })
 
-test('her machine-door word closes the door at once, an order of that verb that opens it is refused whatever signs it, and the door is closed at every start of connect', async () => {
+test('her machine-door word closes the door at once, and an order of that verb that opens it is refused whatever signs it', async () => {
   need()
   const w = world()
   fakeClaude(w, { agents: [row('door-halden', at(w, 'code', 'halden-site'))] })
@@ -394,12 +394,7 @@ test('her machine-door word closes the door at once, an order of that verb that 
     assert.equal((await l.host.send({ given: {} })).gives.door, false)
     assert.equal((await l.host.reportWhere((r) => r.door?.on === false)).door.on, false)
     assert.equal((await l.host.send({ running: {} })).refused, M.DOOR_SAYS.off)
-  } finally { await l.stop() }
-  const next = await doorLine(w, { open: false, before: (url) => changeEntry(url, (e) => { e.sessions = { on: true, at: new Date(AT).toISOString() } }) })
-  try {
-    assert.deepEqual(next.joined.hello.on, [], 'closed as connect starts again')
-    assert.equal(keptAt(w, next.host.url).sessions.on, false)
-  } finally { await next.stop(); clean(w) }
+  } finally { await l.stop(); clean(w) }
 })
 
 test('on the older road the door is never built: a list, a question or a wait is refused with the contract\'s sentence for a machine connected the older way, and nothing runs', async () => {

@@ -9,8 +9,8 @@
  *                                                   terminal it takes nothing
  *   atelier connect status [--host <url>]           connected or not, what is allowed, whether it stays connected, the
  *                                                   last things done
- *   atelier connect off [--host <url>]              end the line a running atelier connect holds, and close questions to
- *                                                   your Claude Code sessions, even those you let through always
+ *   atelier connect off [--host <url>]              end the line a running atelier connect holds; what this computer
+ *                                                   gives is left as you set it
  *   atelier connect forget <folder> [--host <url>]  a folder allowed is allowed no more
  *   atelier connect chats off [--host <url>]        your Claude chats here closed to your agent at once
  *   atelier connect run off [--host <url>]          commands here switched off at once: a command running ended, a
@@ -239,7 +239,6 @@ if (sub === 'logout') {
 
 if (sub === 'off') {
   const r = await runningHere();
-  changeEntry(host, (e) => { sessionsClosed(e, new Date().toISOString()); });
   if (!r) { console.log('\n  atelier connect is not running here.\n'); process.exit(0); }
   if (await ended(r)) { console.log(`\n  ${LINE_SAYS.disconnected}\n`); process.exit(0); }
   fail('the running atelier connect did not end: stop it with Ctrl-C in its terminal', 1);
