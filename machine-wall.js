@@ -1,8 +1,8 @@
 /* atelier · the wall around one command on a Mac: the text of a sandbox profile for `sandbox-exec -p`, made from the
  * folders a person gave and nothing else, and the rule for the systems it was verified on (trial/wall, its README).
  *
- * Everything is denied but what a program needs to start, the folders given for reading, and the folders given for
- * writing with the command's own throwaway folder. The places where keys, password stores, browsers, mail and atelier's
+ * Everything is denied but what a program needs to start, Apple's developer tools for reading (DEVELOPER_TOOLS), the
+ * folders given for reading, and the folders given for writing with the command's own throwaway folder. The places where keys, password stores, browsers, mail and atelier's
  * own sign-ins are kept are denied by name as well, and so is each file of a given folder that has another name on the
  * disk (`closed`), which a wall that matches paths would otherwise read by the name inside the folder. Inside each
  * given folder every name beginning with a dot, and everything below it, and every file of a kind never copied
@@ -31,6 +31,17 @@ export const SYSTEM_READ = Object.freeze({
   literals: Object.freeze(['/', '/private/etc/localtime', '/private/var/select/sh', '/private/etc/ssl/openssl.cnf', '/dev/null', '/dev/zero', '/dev/random', '/dev/urandom',
     '/dev/dtracehelper']),
 });
+/* Apple's developer tools, read and never written: the Command Line Tools folder, the link that names the active tools,
+ * and the details (never the names inside) of the two folders above them. With them the system's launchers in /usr/bin
+ * for those tools start under the wall: python3 and pip3, git, make, and the compilers (clang, cc, c++, swift) among
+ * them. Like every program here they write only where a command may write, never start from there, and have the
+ * network only where it is given. */
+export const DEVELOPER_TOOLS = Object.freeze({
+  subpaths: Object.freeze(['/Library/Developer/CommandLineTools']),
+  literals: Object.freeze(['/private/var/select/developer_dir']),
+  lookedAt: Object.freeze(['/Library', '/Library/Developer']),
+});
+
 /* The places only looked at, never read, so a path through them resolves. */
 export const SYSTEM_LOOKED_AT = Object.freeze(['/', '/private', '/etc', '/var', '/tmp']);
 export const SYSTEM_WRITE = Object.freeze(['/dev/null', '/dev/dtracehelper']);
@@ -109,7 +120,8 @@ export function wallRefused(folder, { home, own }) {
   if (within(lower(home), lower(folder))) return `${folder} is refused: it is or holds the home folder`;
   const denied = deniedPlaces({ home, own }).find((d) => overlaps(folder, d));
   if (denied) return `${folder} is refused: it is, holds or lies inside ${denied}, which the wall denies`;
-  const system = [...SYSTEM_READ.subpaths.filter((s) => overlaps(folder, s)), ...SYSTEM_READ.literals.filter((s) => within(lower(s), lower(folder)))][0];
+  const system = [...SYSTEM_READ.subpaths, ...DEVELOPER_TOOLS.subpaths].filter((s) => overlaps(folder, s))
+    .concat([...SYSTEM_READ.literals, ...DEVELOPER_TOOLS.literals].filter((s) => within(lower(s), lower(folder))))[0];
   if (system) return `${folder} is refused: it is, holds or lies inside ${system}, which the system keeps for itself`;
   return null;
 }
@@ -195,7 +207,7 @@ export function wallProfile({ network = false, imports = [], ports = NETWORK_POR
   const { read, writable, closed } = checked(folders);
   const { home, own } = folders;
   for (const name of imports) if (!WALL_IMPORTS.includes(name)) refuse(`${JSON.stringify(name)} is not one of the system's profiles a wall starts from`);
-  const looked = [...new Set([...SYSTEM_LOOKED_AT, ...[...read, ...writable].flatMap(ancestors)])];
+  const looked = [...new Set([...SYSTEM_LOOKED_AT, ...DEVELOPER_TOOLS.lookedAt, ...[...read, ...writable].flatMap(ancestors)])];
   return [
     '(version 1)',
     '(deny default)',
@@ -206,6 +218,7 @@ export function wallProfile({ network = false, imports = [], ports = NETWORK_POR
     '(allow sysctl-read)',
     `(allow mach-lookup ${services(SYSTEM_SERVICES)})`,
     `(allow file-read* ${filters('subpath', SYSTEM_READ.subpaths)} ${filters('literal', SYSTEM_READ.literals)})`,
+    `(allow file-read* ${filters('subpath', DEVELOPER_TOOLS.subpaths)} ${filters('literal', DEVELOPER_TOOLS.literals)})`,
     `(allow file-read-metadata ${filters('literal', looked)})`,
     `(allow file-write-data ${filters('literal', SYSTEM_WRITE)})`,
     ...(read.length ? [`(allow file-read* ${filters('subpath', read)})`] : []),
