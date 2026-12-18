@@ -18,16 +18,18 @@
  * After her Start, or her standing word: tasks still on and the folder still reached, else nothing starts (`gone`). Then
  * one session of Claude Code, started by `spawn` in the folder where it really is, with the environment the program was
  * started with (hers), the text on its standard input alone, its arguments exactly the adapter's: it does what her
- * settings let it and is saved in her history. It is ended by its pid, SIGINT then SIGTERM after a grace: at `runMs`
+ * settings let it and is saved in her history. It is started through her login shell, so her PATH and her tools are
+ * hers (connect-task-claude.js startOf); where her shell is not one known, directly, said in the log. It is ended by its pid, SIGINT then SIGTERM after a grace: at `runMs`
  * (`timedOut`), at her Stop from her page or tasks switched off (`stopped`), or as the line's run ends. Its answer leaves
  * with its secrets hidden, cut to `answerChars` and said cut; nothing it printed but that is kept, and nothing of the task
  * nor the answer is written in the log.
  */
 import { spawn as nodeSpawn } from 'node:child_process';
+import os from 'node:os';
 import { TASK_ASK_ID, TASK_FRAME, TASK_SAYS, checkTask, taskRefused, hideSecrets, cutToLine } from './machine.js';
 import { claudeFinder, claudeFailure, readable } from './connect-chats.js';
 import { plainQuestion, UNANSWERED } from './connect-door.js';
-import { taskArgs, taskWalled, resultOf } from './connect-task-claude.js';
+import { taskArgs, taskWalled, resultOf, startOf } from './connect-task-claude.js';
 import { tasksAt, tasksOffered, tasksSwitchedOn, tasksSwitchedOff, tasksWordAt, tasksWordSet, changeAs, OTHER_PERSON } from './connect-state.js';
 import { outsideLine } from './terminal-select.js';
 import {
@@ -60,7 +62,8 @@ const iso = (ms) => new Date(ms).toISOString();
  * take(), free() } the one act at a time with her chats, her commands and the door, line() the joining now, told(what, t)
  * said to her and her log, report() her report asked again, log(why) a line of its log naming no folder, word { key(),
  * person, machine, seen(id), keep(id, until) }, standing() her level in force now, warrant(stamp) null where the message a
- * task rests on checks (machine.js checkDoorWarrant) or why not, settings?, now? }. `spawn` starts every run of `claude`,
+ * task rests on checks (machine.js checkDoorWarrant) or why not, shell?() her login shell as the system records it
+ * (os.userInfo's unless given), settings?, now? }. `spawn` starts every run of `claude`,
  * its version asked too, node's own unless given. `sizes()` its bounds or null; `ask(a)` { ok: true }, { ok: true, by:
  * 'level' } or { refused }; `word(order)` { ok: true } or { refused }; `stop(id)` the task waiting or running ended;
  * `reportOf()` the report's task that waits and the task running; `wait(id, line)` TaskOver, { refused } or UNANSWERED;
@@ -70,6 +73,7 @@ const iso = (ms) => new Date(ms).toISOString();
 export function tasksDoor(o) {
   const S = { ...TASKS_SETTINGS, ...o.settings }, now = o.now ?? Date.now, spawn = o.spawn ?? nodeSpawn;
   const claudeHere = claudeFinder(o.env, S, o.spawn);
+  const shellOf = o.shell ?? (() => { try { return os.userInfo().shell; } catch { return null; } });
   const tasks = new Map(), timers = new Set();
   let current = null;
 
@@ -101,7 +105,9 @@ export function tasksDoor(o) {
       const args = taskArgs(S.maxTurns);
       if (!taskWalled(args, S.maxTurns) || args.includes(t.text)) { resolve({ outcome: 'gone' }); return; }
       let child, out = '', bytes = 0, ended = null, grace = null;
-      try { child = spawn(t.claude, [...args], { cwd: real, env: o.env, stdio: ['pipe', 'pipe', 'pipe'], shell: false }); } catch { resolve({ outcome: 'gone' }); return; }
+      const start = startOf({ shell: shellOf(), claude: t.claude, args });
+      if (start.through === 'direct') o.log('started directly: her login shell is not one this program knows, so her own PATH may not be read');
+      try { child = spawn(start.file, [...start.args], { cwd: real, env: o.env, stdio: ['pipe', 'pipe', 'pipe'], shell: false }); } catch { resolve({ outcome: 'gone' }); return; }
       t.child = child;
       t.started = now();
       void o.report();

@@ -49,9 +49,9 @@ async function until(ok, what) {
 
 /* The spawn of a test: only the fake claude of `w` is started; any other program is refused before it starts. */
 function claudeSpawnOf(w) {
-  const fake = path.join(w.bin, 'claude'), started = [], refused = []
+  const fake = path.join(w.bin, 'claude'), shell = path.join(w.top, 'shell', 'zsh'), started = [], refused = []
   const spawn = (file, args, options) => {
-    if (file !== fake) { refused.push(file); throw new Error(`${file} is not the fake claude`) }
+    if (file !== fake && file !== shell) { refused.push(file); throw new Error(`${file} is not the fake claude`) }
     started.push({ args, cwd: options.cwd, env: options.env })
     return nodeSpawn(file, args, options)
   }
@@ -81,7 +81,7 @@ const walled = () => { const f = fakeSpawn(); return { spawn: f.spawn, killGroup
 /* One run of the sealed line whose computer joins it with a task's `bounds` (none: her computer does not offer tasks),
  * tasks switched on as her setup at a terminal switches them on unless `on` is false, and `given` folders always allowed;
  * `here`, this machine's own word counting (the wall holds, her computer takes it). */
-async function taskLine(w, { bounds = TBOUNDS, on = true, given = ['code'], settings = {}, before = () => {}, here = false, asker = null } = {}) {
+async function taskLine(w, { bounds = TBOUNDS, on = true, given = ['code'], settings = {}, before = () => {}, here = false, asker = null, shell = null } = {}) {
   process.env.XDG_CONFIG_HOME = w.config
   const machines = await machinesDoor({ key: OURS_PEM })
   fs.mkdirSync(path.join(w.config, 'atelier'), { recursive: true })
@@ -99,7 +99,7 @@ async function taskLine(w, { bounds = TBOUNDS, on = true, given = ['code'], sett
   const claude = claudeSpawnOf(w), said = [], ac = new AbortController(), clock = { at: AT + 30_000 }
   const done = holdLine({ host: machines.url, sealedAt: MACHINES_DOOR_PATH, session: LINE_SESSION, expires: EXPIRES, person: PERSON, name: NAME, system: 'darwin', home: w.home,
     say: (t) => said.push(t), signal: ac.signal, now: () => clock.at, env: fixtureEnv({ HOME: w.home, XDG_CONFIG_HOME: w.config, [FIXTURE_HOME]: w.home, PATH: bin }),
-    settings: { retryFirstMs: 10, retryMaxMs: 40, watchMs: 20, ...settings }, chats: { root: w.root, env: claudeEnv(w), spawn: claude.spawn },
+    settings: { retryFirstMs: 10, retryMaxMs: 40, watchMs: 20, ...settings }, chats: { root: w.root, env: claudeEnv(w), spawn: claude.spawn, shell: () => shell },
     ...(asker ? { asker } : {}), ...(here ? { run: walled() } : {}) })
   await machines.open()
   let line = null
@@ -147,6 +147,23 @@ test('the session is started with exactly -p, its output as json and its turns b
   for (const more of [['--permission-mode', 'bypassPermissions'], ['--permission-mode', 'acceptEdits'], ['--permission-mode', 'dontAsk'], ['--dangerously-skip-permissions'], ['--allowedTools', 'Bash'],
     ['--no-session-persistence'], ['--settings', '{}'], ['--mcp-config', 'x.json']])
     assert.equal(adapter.taskWalled([...adapter.taskArgs(7), ...more], 7), false, more.join(' '))
+})
+
+/* A stand-in for her login shell, named zsh, in a folder of the test's own: it records how it was asked, then does what a
+ * login shell does with -c, through /bin/sh. */
+function fakeZsh(w) {
+  const dir = path.join(w.top, 'shell'), file = path.join(dir, 'zsh')
+  fs.mkdirSync(dir, { recursive: true })
+  fs.writeFileSync(file, `#!/bin/sh\nprintf '%s\\n' "$*" >> '${path.join(w.top, 'shell.txt')}'\n[ "$1" = -l ] && [ "$2" = -c ] || exit 9\nshift 2\nexec /bin/sh -c "$@"\n`, { mode: 0o755 })
+  return file
+}
+
+test('her login shell starts the session, non-interactive, as `<shell> -l -c exec "$0" "$@" <claude> <its arguments>`, and a shell this program does not know, or none, starts claude directly with the same arguments', () => {
+  const args = adapter.taskArgs(7), claude = '/opt/bin/claude'
+  assert.deepEqual(adapter.startOf({ shell: '/bin/zsh', claude, args }), { file: '/bin/zsh', args: ['-l', '-c', 'exec "$0" "$@"', claude, ...args], through: 'shell' })
+  assert.deepEqual(adapter.startOf({ shell: '/usr/local/bin/bash', claude, args }).args.slice(3), [claude, ...args])
+  for (const shell of ['/usr/bin/fish', 'zsh', '', null, undefined, '/bin/sh'])
+    assert.deepEqual(adapter.startOf({ shell, claude, args }), { file: claude, args: [...args], through: 'direct' }, String(shell))
 })
 
 test('where her computer hands no task bounds nothing of tasks is said, given or reported, and a task or a press is refused with nothing run', async () => {
@@ -266,6 +283,22 @@ test('her press starts one session in the folder she gave where it really is, wi
     assert.ok((await l.host.send({ taskWord: press })).refused, 'a press used twice')
     await l.host.reportWhere((x) => x.lately?.some((y) => y.did === 'task-answered' && y.folder === 'code/calendar'))
     assert.ok(!JSON.stringify(fs.readFileSync(state.logPath(), 'utf8')).includes('Thursday'), 'the log holds neither the task nor the answer')
+  } finally { await l.stop(); clean(w) }
+})
+
+test('a session started through her login shell gets exactly the adapter\'s arguments and the task on its standard input, never among the shell\'s arguments', async () => {
+  const w = world()
+  calendar(w)
+  fakeClaude(w)
+  const l = await taskLine(w, { shell: fakeZsh(w) })
+  try {
+    await givenOf(l)
+    assert.equal((await l.host.send({ taskWord: pressOn(l) })).ok, true)
+    assert.equal((await overOf(l)).outcome, 'answered')
+    const [run] = sessions(w)
+    assert.deepEqual([run.args, run.stdin], [['-p', '--output-format', 'json', '--max-turns', String(L.TASK_MAX_TURNS)], M.TASK_FRAME('Bayard', TASK)])
+    const asked = fs.readFileSync(path.join(w.top, 'shell.txt'), 'utf8')
+    assert.ok(asked.startsWith('-l -c exec "$0" "$@" ') && !asked.includes('Thursday'), asked)
   } finally { await l.stop(); clean(w) }
 })
 

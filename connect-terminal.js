@@ -113,6 +113,9 @@ export const TERMINAL_SAYS = Object.freeze({
   tasksChange: 'Tasks for a new Claude Code session on this computer',
   tasksNotOn: 'Tasks were not switched on: this computer\'s line is signed in as another person.',
   taskPressed: (agent, button) => `${agent}'s task · ${button}`,
+  tasksRow: 'Tasks',
+  tasksShown: (level) => `on · ${TASK_HERS.levels[level]}`,
+  tasksShownOff: 'off',
 });
 
 /* Her three answers to a request, in the order they are offered, as an asker answers them: the portal's three buttons. */
@@ -240,6 +243,10 @@ const DOOR = {
  * own word, her level chosen next, lowest first; once on, her level or Turn off. → { on, level? }, { level }, { off }, false
  * or null when she stopped. */
 const TASKS = {
+  label: TERMINAL_SAYS.tasksRow,
+  shown: (g) => (!g.tasks ? null : g.tasks.on() ? TERMINAL_SAYS.tasksShown(g.tasks.level()) : TERMINAL_SAYS.tasksShownOff),
+  /* A setup chosen whole never switches tasks on, since only her typing this computer's name does: a reading one switches them off, the others leave them. */
+  setup: (g, kind) => ({ choice: g.tasks?.on() && kind === 'read' ? { off: true } : false }),
   gives: (g) => !!g.tasks?.on(),
   lines: (g) => (!g.tasks ? [] : [g.tasks.on() ? TERMINAL_SAYS.tasksOn(g.tasks.agent, g.tasks.level()) : TERMINAL_SAYS.tasksOff]),
   async ask(ui, g, signal, { folders }) {

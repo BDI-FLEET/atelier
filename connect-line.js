@@ -153,6 +153,7 @@ export const LINE_SAYS = Object.freeze({
   taskFailed: (agent, folder) => `Claude Code could not do ${agent}'s task in ${folder}.`,
   taskStopped: (agent, folder) => `${agent}'s task in ${folder} was stopped: what its session did before stays done.`,
   taskTimedOut: (agent, folder) => `${agent}'s task in ${folder} ran out of its time and was ended: what its session did before stays done.`,
+  taskSaved: (session) => `That session is saved in your Claude Code history as ${session}.`,
   tasksOff: 'Tasks for a new Claude Code session on this computer are switched off.',
   tasksLowered: 'Your Profile page lowered how tasks start on this computer: each one asks you again.',
   tooManyAsks: (agent, most) => `${agent} asked for more than ${most} folders within an hour: this machine refuses its asks for now.`,
@@ -330,6 +331,8 @@ export function givingAt({ host, person, ctx, now = Date.now, chats = null, run 
  * are kept, the environment a copy is asked in (connect-chats.js chatsDoor) and what starts `claude` for the door to her
  * running sessions (node's own unless given): without it, or on a system the door does not know, the machine says it
  * cannot do chats.
+ * `chats.shell()`, where given, names her login shell a task's session is started through (connect-task.js), the
+ * system's record of it otherwise.
  * `confirmKey(host, signal)`, given by atelier connect again, asks the host for its key whatever is kept and is her act
  * on a key other than the one kept (keyConfirmedAt): { taken: true } takes it, { why } ends the run with nothing changed. `home` is the real home folder, `person` the id the host signed this machine in as,
  * `expires` its session's. `give(g, signal)`, given at a terminal (connect-terminal.js setupAt), is her setup, run once
@@ -382,7 +385,7 @@ export async function holdLine(o) {
     gate: oneAct, line: () => joining, told: (what, q) => doorTold(what, q), report: () => report(), shut: () => doorShut(), log: (why) => logLine(host, 'door-run', null, iso(now()), why),
     word: { key: () => key, person, machine, seen: (id) => (readState()[host]?.seen?.[id] ?? 0) > now(), keep: (id, until) => keptSeen(id, until) },
     settings: S.door, now }) : null;
-  const toTasks = door && sealedAt ? tasksDoor({ env: o.chats.env, spawn: o.chats.spawn, ctx,
+  const toTasks = door && sealedAt ? tasksDoor({ env: o.chats.env, spawn: o.chats.spawn, shell: o.chats.shell, ctx,
     reach: (folder) => taskFolder(folder), on: () => tasksOn(), agent: () => agent ?? '?', offered: () => tasksHanded, here: () => ownWord(),
     press: (...a) => askedHere('task', ...a), standing: () => tasksLevelNow(),
     warrant: (stamp) => checkDoorWarrant(stamp, { key, person, chat: vouched?.chat ?? null, computer: vouched?.computer ?? null, now: now(), marginMs: S.clockMarginMs,
@@ -648,6 +651,7 @@ export async function holdLine(o) {
     if (didIt) did(didIt, t.folder);
     if (what === 'starting' && t.by === 'level') did('task-run', null, 'started without asking, by her standing word');
     notice(null, (what === 'starting' && t.by === 'level' ? LINE_SAYS.taskStartingUnasked : words)(agent ?? '?', named(t.folder)));
+    if (t.over?.session) notice(null, LINE_SAYS.taskSaved(t.over.session));
   }
 
   /* Her answer to an ask typed at the terminal, as her press of that kind: the op her Profile page's button sends; on the
