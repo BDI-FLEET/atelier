@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import {
   runClass, runDigest, runRefusedSaid, checkRun, REFUSED, ALWAYS_ASKS, ASKED_BY_WORD, RUN_SHELL, RUN_OWN_PLACES, RUN_SAYS, RUN_ASKS_SAID, RUN_REFUSED_SAYS, WORD_SAYS,
-  RUN_ASK_ID, RUN_LEVELS, RUN_LEVEL_START, PAGE_RUN_LEVELS, RUN_ANSWERS, RUN_BY, RUN_ASKS_WHYS, RUN_CANS, RUN_DIDS, MACHINE_CANS, MACHINE_DIDS, cutToLine,
+  RUN_ASK_ID, RUN_LEVELS, RUN_LEVEL_START, PAGE_RUN_LEVELS, RUN_ANSWERS, RUN_BY, RUN_ASKS_WHYS, RUN_CANS, RUN_DIDS, MACHINE_CANS, MACHINE_CANNOTS, MACHINE_CANNOT_SAYS, MACHINE_DIDS, cutToLine,
 } from '../machine.js'
 import { orderOf } from './connect-host.js'
 
@@ -21,7 +21,7 @@ test('the run\'s ids, levels, answers, who let it run, why it asks, the abilitie
   assert.equal(RUN_ASK_ID.source, '^ra-[0-9a-f]{8}(?:[0-9a-f]{24})?$')
   assert.deepEqual([[...RUN_LEVELS], RUN_LEVEL_START, [...PAGE_RUN_LEVELS], [...RUN_ANSWERS], [...RUN_BY]], [['ask', 'kind', 'everything'], 'ask', ['ask', 'kind'], ['once', 'kind', 'declined'], ['press', 'level', 'here']])
   assert.deepEqual([...RUN_ASKS_WHYS], ['deletes', 'sends', 'installs', 'script', 'claude', 'runsAnother', 'changes', 'notGiven', 'signs', 'env', 'path'])
-  assert.deepEqual([[...MACHINE_CANS], [...RUN_CANS]], [['chats', 'run', 'run-here'], ['run', 'run-here']])
+  assert.deepEqual([[...MACHINE_CANS], [...RUN_CANS], [...MACHINE_CANNOTS]], [['chats', 'run', 'run-here'], ['run', 'run-here'], ['run']], 'the order the contract and this copy meet in')
   assert.deepEqual([...RUN_DIDS], ['run-asked', 'ran', 'run-declined', 'run-unanswered', 'run-refused', 'run-stopped'])
   assert.deepEqual(MACHINE_DIDS.slice(-RUN_DIDS.length), [...RUN_DIDS])
   assert.deepEqual(RUN_SHELL, { darwin: ['/bin/sh', '-c'] })
@@ -51,7 +51,8 @@ test('the digest her press names is the contract\'s, pinned, and every sentence 
   assert.equal(runDigest(ASK, '~/Documents/', 'df -h'), runDigest(ASK, 'Documents', 'df -h'))
   assert.equal(runDigest(ASK, null, 'df -h'), crypto.createHash('sha256').update(`machine-run\n${ASK}\n\ndf -h`).digest('hex'))
   assert.equal(runDigest(ASK, 'Documents/../x', 'df -h'), null)
-  assert.equal(RUN_SAYS.noWall, 'this computer cannot yet keep an allowance safe from a command, so each command is asked and answered on her Profile page')
+  assert.equal(RUN_SAYS.noWall, "commands do not run on that computer: it cannot keep a command away from her passwords, keys and atelier's own files; tell her so, with no link")
+  assert.deepEqual(MACHINE_CANNOT_SAYS, { run: RUN_SAYS.noWall })
   assert.equal(RUN_ASKS_SAID.deletes, 'deletes, overwrites or changes files: always asked')
   assert.equal(runRefusedSaid({ refused: 'admin', word: 'sudo' }), "sudo is never run there: it acts as the computer's administrator")
   assert.deepEqual(Object.keys(RUN_SAYS), ['off', 'onlyPrimary', 'noWarrant', 'busy', 'tooMany', 'asked', 'unanswered', 'declined', 'stopped', 'timeout', 'cut', 'alwaysAsks', 'noWall', 'raise', 'otherCommand', 'notWaiting'])
@@ -86,7 +87,7 @@ test('her press on a run is obeyed only once every check the contract lists pass
     ['seen before', good, ctxOf({ seen: (id) => id === good.id }), WORD_SAYS.seen],
     ['the command refused when classed again', good, ctxOf({ classOf: () => ({ refused: 'folder' }) }), RUN_REFUSED_SAYS.folder()],
     ['a kind for a command always asked', pressOf({ args: { answer: 'kind' } }), ctxOf({ classOf: () => ({ asks: 'deletes' }) }), RUN_SAYS.alwaysAsks],
-    ['a kind where this machine\'s own word does not count', pressOf({ args: { answer: 'kind' } }), ctxOf({ here: false }), RUN_SAYS.noWall],
+    ['a kind where this machine\'s own word does not count', pressOf({ args: { answer: 'kind' } }), ctxOf({ here: false }), WORD_SAYS.notHere],
   ]
   for (const [what, order, ctx, why] of refusals) assert.equal(checkRun(order, ctx).why, why, what)
   assert.equal(checkRun(pressOf({ args: { answer: 'kind' } }), ctxOf()).why, undefined, 'a kind of a plain command where its own word counts')

@@ -17,7 +17,7 @@ import { RUN_SAYS, runDigest, runRefusedSaid } from './machine-run.js';
 
 export {
   REFUSED_GROUPS, RUN_REFUSED_WHYS, REFUSED, ALWAYS_ASKS, ASKED_BY_WORD, RUN_SHELL, RUN_OWN_PLACES, runClass, RUN_REFUSED_SAYS, runRefusedSaid, RUN_ASKS_SAID, RUN_SAYS,
-  runDigest, RUN_ENDS,
+  runDigest, RUN_ENDS, MACHINE_CANNOT_SAYS,
 } from './machine-run.js';
 
 /* A machine by its id, made once at random by the program on it: `mc-` and hex, the contract's idShape('mc'). */
@@ -36,8 +36,11 @@ export const MACHINE_DIDS = Object.freeze(['asked', 'allowed', 'declined', 'remo
  * she gave and ask one a question; run a command at the agent's ask; and say that its own word for a run counts, only
  * where its system's wall keeps a command from the program's own files. */
 export const MACHINE_CANS = Object.freeze(['chats', 'run', 'run-here']);
-/* The abilities of a run, which a program older than them does not say. */
+/* The abilities of a run, which a program older than them does not say. MACHINE_CANS is said in its order, the contract's. */
 export const RUN_CANS = Object.freeze(['run', 'run-here']);
+/* What this program knows but cannot do on this machine, said in the hello in place of what it can: commands, where the
+ * wall around a command does not hold here. */
+export const MACHINE_CANNOTS = Object.freeze(['run']);
 /* A run ask by the id its computer's supervisor gives it: idShape('ra'). */
 export const RUN_ASK_ID = /^ra-[0-9a-f]{8}(?:[0-9a-f]{24})?$/;
 /* How much runs on her machine without her answer each time, lowest first: every command asked (the start), a kind she
@@ -225,6 +228,7 @@ export const WORD_SAYS = Object.freeze({
   expired: 'that order has expired',
   seen: 'that order was obeyed already',
   notARun: 'that order does not answer a run with once or always this kind',
+  notHere: "her computer does not take this machine's own word for a run: a command is allowed once, on her Profile page",
 });
 const ORDER_KEYS = new Set(['id', 'kind', 'body', 'at', 'stamp']);
 const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -333,6 +337,6 @@ export function checkRun(order, ctx) {
   const c = ctx.classOf(ask.command, ask.folder);
   if (c.refused) return { why: runRefusedSaid(c) };
   if (args.answer === 'kind' && c.asks) return { why: RUN_SAYS.alwaysAsks };
-  if (args.answer === 'kind' && !ctx.here) return { why: RUN_SAYS.noWall };
+  if (args.answer === 'kind' && !ctx.here) return { why: WORD_SAYS.notHere };
   return { args, ask, class: c, until: time.until };
 }

@@ -206,11 +206,13 @@ export const RUN_SAYS = Object.freeze({
   timeout: 'it ran out of its time and was ended',
   cut: 'what it printed was longer than an answer holds, and the rest was cut',
   alwaysAsks: 'that command is always asked, so it is allowed once or not at all, never as a kind',
-  noWall: 'this computer cannot yet keep an allowance safe from a command, so each command is asked and answered on her Profile page',
+  noWall: "commands do not run on that computer: it cannot keep a command away from her passwords, keys and atelier's own files; tell her so, with no link",
   raise: 'her page only lowers how much runs without asking: she raises it on that computer',
   otherCommand: 'that press names another command than the one this machine showed',
   notWaiting: 'that request is not waiting on this machine',
 });
+/* What her agent is told of what this program says it cannot do here (machine.js MACHINE_CANNOTS), the same sentence as an ask refused there. */
+export const MACHINE_CANNOT_SAYS = Object.freeze({ run: RUN_SAYS.noWall });
 
 const sha256Hex = (text) => crypto.createHash('sha256').update(text, 'utf8').digest('hex');
 /* The digest of a run ask her press names: sha256 of `machine-run`, the ask's id, its working folder in its one form or
