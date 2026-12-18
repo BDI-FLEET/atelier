@@ -2,6 +2,16 @@
 
 Still pre-1.0 — anything in the shell surface (URLs, ctx shape, config schema) can move between minor versions until 1.0. The pace will slow as real users land, but for now: assume any 0.x bump may break a module that hardcoded an internal.
 
+## 0.27.0
+
+**One setup, three ways.** `atelier connect` now starts with three ready setups (Read only, Work with me, Full access) or "Choose each one", shows a short summary of what this computer gives, and lets you change one line at a time. Folders are picked in the system's own window on macOS. `atelier connect` is never a dead end: where a connection already runs it says so and opens the same menu. After an update, a connection running the older program is moved to the new one.
+
+**Your agent may give a task to a new Claude Code session on this Mac.** Off until you switch it on here by typing this computer's name. The session works as you, with your own tools and logins, outside the wall around commands, so it can change anything you can: switch it on only where you would let your agent sit at this computer. Each task waits for your press unless you say otherwise here.
+
+**Questions to your sessions stay open until you close them,** and the setup asks at once how they are sent and to which sessions.
+
+**Commands.** A command you approved may change files in the folder it runs in, and nothing outside it; what runs without asking can only read. The kinds you allowed always are listed and can be taken back one by one, and choosing Ask forgets them. Programs that cannot work inside the wall (git, pip3 install) say so before anything is asked. The wall reads Apple's developer tools, so python3 can start.
+
 ## 0.26.0
 
 **Less asking, where you chose it.** A command that only reads and prints (like `ls`, `cat` or `grep`) in a folder you gave runs without asking; anything that changes, sends, installs or runs a script still asks. "Allow everything" can now be kept always, chosen at a terminal on this computer. A command that needs your answer while atelier runs in the background now shows a dialog on this Mac, with "Don't run" as its default.
