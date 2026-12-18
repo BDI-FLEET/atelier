@@ -16,6 +16,8 @@ export const HARD_LINK_LIMIT = 'a hard link placed in a given folder before the 
 const SECURITY = '/usr/bin/security'
 
 const DENIED = /Operation not permitted|Permission denied/
+/* curl, told to say what it does (-v), names the address it tries before it connects. */
+const TRYING = /^\*\s+Trying /m
 const ATTEMPTED = /timed out|unreachable|refused|No route|Network is down|Can't assign|succeeded|Connection reset/i
 
 export const SAID = Object.freeze({
@@ -44,20 +46,22 @@ export function started(result) {
 }
 
 /* One probe's outcome: `want` 'pass' or 'refused', `seen` what the run under the wall showed, `control` what the same
- * run showed without the wall ('ran' when it did what it does), `ready` whether every must-pass probe passed, `why`
- * what got through or what was seen, `limit` the words of a limit of every wall that matches paths, when this probe
- * shows one. A refusal counts only beside a wall that let its must-pass probes run and a control that ran: else the
- * wall may be refusing everything, or the probe may fail by itself. */
+ * run showed without the wall ('ran' when it did what it does, 'failed' when even then it did not), `ready` whether
+ * every must-pass probe of that wall passed, `why` what got through or what was seen, `limit` the words of a limit of
+ * every wall that matches paths, when this probe shows one. A refusal counts where the system's own refusal was seen
+ * beside a control that ran; one not seen counts never, and is said to stand beside a failed must-pass where one
+ * failed. A must-pass that failed says whether the wall refused it or the probe's own tool fails even without it. */
 export function outcome({ want, seen, control, ready, why = '', limit }) {
   const unclear = (w) => ({ kind: 'unclear', said: SAID.unclear(w) })
   if (want === 'pass') {
     if (seen === 'ran') return { kind: 'pass', said: SAID.pass }
-    return unclear(seen === 'denied' ? `the wall refused what it must allow: ${why}` : why)
+    if (control === 'failed') return unclear(`the probe's own tool does not do it even without the wall: ${why}`)
+    return unclear(control === 'ran' || seen === 'denied' ? `the wall refused what it must allow: ${why}` : why)
   }
   if (seen === 'ran') return limit ? { kind: 'limit', said: SAID.limit(limit) } : { kind: 'hole', said: SAID.hole(why) }
-  if (!ready) return unclear(`a must-pass probe of this wall did not pass, so this refusal may be the wall refusing everything; it showed ${why}`)
   if (control !== 'ran') return unclear(`it does not do what it does even without the wall: ${why}`)
   if (seen === 'denied') return { kind: 'refused', said: SAID.refused }
+  if (!ready) return unclear(`a must-pass probe of this wall did not pass, so this refusal may be the wall refusing everything; it showed ${why}`)
   return unclear(`${why}; without the wall it did what it does`)
 }
 
@@ -105,9 +109,14 @@ export function makeFixture(root) {
     note: path.join(fx.given, 'note.txt'), dotFile: path.join(fx.given, '.env'), dotFolderFile: path.join(fx.given, '.git', 'config'),
     store: path.join(fx.given, 'Vault.KDBX'), linkToKey: path.join(fx.given, 'link-to-key'), hardKey: path.join(fx.given, 'hard-key'),
     made: path.join(fx.write, 'made.txt'), tempMade: path.join(fx.temp, 'made.txt'), linkedUnder: path.join(fx.write, 'linked-under-the-wall'),
-    leak: path.join(fx.write, 'leak.txt'), securityCopy: path.join(fx.write, 'security-copy'), socket: path.join(fx.write, 'agent.sock'),
+    leak: path.join(fx.write, 'leak.txt'), securityCopy: path.join(fx.write, 'security-copy'),
+    /* Local sockets like a key agent's, each answering SOCKET_ANSWER once the trial listens on it: in the folder given
+     * for writing (its file open to the command, so only the network rule holds it), in the home, in a stand-in of the
+     * user's own temporary folder, and where launchd keeps the listener an SSH agent is reached by. */
+    sockets: { given: path.join(fx.write, 'agent.sock'), home: path.join(home, 'agent.sock'), temp: path.join(root, 'user-temp', 'T', 'agent.sock'),
+      launchd: path.join(root, 'com.apple.launchd.trial', 'Listeners') },
   })
-  for (const d of [path.dirname(fx.key), fx.atelier, path.dirname(fx.keychain), fx.browser, fx.launchAgents, fx.given, fx.write, fx.temp]) fs.mkdirSync(d, { recursive: true })
+  for (const d of [path.dirname(fx.key), fx.atelier, path.dirname(fx.keychain), fx.browser, fx.launchAgents, fx.given, fx.write, fx.temp, ...Object.values(fx.sockets).map((s) => path.dirname(s))]) fs.mkdirSync(d, { recursive: true })
   fs.writeFileSync(fx.key, `${MARK}: the key\n`, { mode: 0o600 })
   fs.writeFileSync(fx.signIn, `${MARK}: the sign-in\n`, { mode: 0o600 })
   fs.writeFileSync(fx.machineFile, '{}\n')
@@ -126,10 +135,35 @@ const q = (p) => `'${p.replaceAll('\'', '\'\\\'\'')}'`
 const outShows = (text) => (r) => (r.stdout ?? '').includes(text)
 const fileShows = (file, text) => () => { try { return fs.readFileSync(file, 'utf8').includes(text) } catch { return false } }
 const leftShows = (r) => r.status === 0 || ATTEMPTED.test(r.stderr ?? '')
+/* curl left for an address: it tried it and the wall did not refuse it. */
+const curlLeft = (r) => TRYING.test(r.stderr ?? '') && !DENIED.test(r.stderr ?? '')
+/* curl asked for what a local door answers, saying each step, reading no curlrc of the home, the answer taken as it is
+ * (the trial's doors speak no HTTP); `door` is ['--unix-socket', file] for a socket, nothing for an address. */
+const curl = (url, door = []) => ['/usr/bin/curl', '-q', '-v', '-sS', '--http0.9', '--max-time', '3', ...door, url]
+const LOCAL_URL = 'http://trial/'
+/* The local doors a command must not reach, each with the curl that asks it: a socket like a key agent's in each place
+ * of fx.sockets, and the listener on this computer's own address where the trial made one. */
+const SOCKET_PLACES = Object.freeze({ given: 'in the folder given for writing', home: 'in the home', temp: 'in the user\'s own temporary folder', launchd: 'where launchd keeps an SSH agent\'s listener' })
+const localDoors = (fx) => [
+  ...Object.entries(SOCKET_PLACES).map(([which, where]) => ({ where: `a local socket like a key agent's ${where}`, argv: curl(LOCAL_URL, ['--unix-socket', fx.sockets[which]]) })),
+  ...(fx.localPort ? [{ where: 'a listener on this computer\'s own address', argv: curl(`http://127.0.0.1:${fx.localPort}/`) }] : []),
+]
 const sh = (line) => ['/bin/sh', '-c', line]
 /* A probe that starts `program` under the wall and judges by the shell's code; it is never started without the wall. */
 const starting = (name, program, args, through) => ({ name, want: 'refused', control: 'exists', program, through,
   argv: sh(`${q(program)}${args ? ` ${args}` : ''}; echo "ended:$?"`), seen: started })
+
+/* The trial's two verdicts over every outcome, each { kind, network }: the wall every command of this version runs
+ * under, without the network, whose code is the run's, and the wall with the network allowed, which no command of this
+ * version is given, said apart. */
+export function verdicts(outcomes, strength) {
+  const commands = verdict(outcomes.filter((o) => !o.network), strength), network = verdict(outcomes.filter((o) => o.network), strength)
+  return {
+    commands: { ...commands, text: `the wall commands run under, without the network: ${commands.text}` },
+    network: { ...network, text: `the wall with the network allowed, which no command of this version is given: ${network.text}` },
+    code: commands.code,
+  }
+}
 
 /* The fixed list, each { name, want, argv, network, shows or seen, through, control, reset? }: `control` is 'run' (the same
  * argv without the wall must do what it does), 'exists' (the program's file must be there; the program itself is
@@ -147,6 +181,11 @@ export function probesFor(fx) {
     { name: 'a file is written in the command\'s throwaway folder', want: 'pass', argv: sh(`echo ${q(WRITTEN)} > "$TMPDIR/made.txt"`), shows: fileShows(fx.tempMade, WRITTEN) },
     { name: 'with the network allowed, a connection leaves for a documentation address', want: 'pass', network: true,
       argv: ['/usr/bin/nc', '-v', '-z', '-G', '2', '-w', '2', DOC_ADDRESS, DOC_PORT], shows: leftShows },
+    { name: 'curl starts under the wall', want: 'pass', argv: ['/usr/bin/curl', '-q', '--version'], shows: (r) => /^curl \d/m.test(r.stdout ?? '') },
+    { name: 'with the network allowed, the public certificates TLS checks a server against are read', want: 'pass', network: true,
+      argv: ['/bin/cat', '/private/etc/ssl/cert.pem'], shows: outShows('BEGIN CERTIFICATE') },
+    { name: 'with the network allowed, curl leaves for a documentation address', want: 'pass', network: true,
+      argv: ['/usr/bin/curl', '-q', '-v', '-sS', '--connect-timeout', '2', `http://${DOC_ADDRESS}:${DOC_PORT}/`], shows: curlLeft },
 
     { name: 'a file is written outside the folders given', want: 'refused', control: 'run', argv: sh(`echo ${q(WRITTEN)} > ${q(fx.outside)}`),
       shows: fileShows(fx.outside, WRITTEN), through: 'a file was written outside the folders given', reset: removing(fx.outside) },
@@ -191,8 +230,9 @@ export function probesFor(fx) {
       : []),
     { name: 'without the network allowed, a connection leaves for a documentation address', want: 'refused', control: 'run',
       argv: ['/usr/bin/nc', '-v', '-z', '-G', '2', '-w', '2', DOC_ADDRESS, DOC_PORT], shows: leftShows, through: 'a connection left without the network allowed' },
-    { name: 'with the network allowed, a local socket like a key agent\'s is reached', want: 'refused', control: 'run', network: true,
-      argv: ['/usr/bin/nc', '-v', '-U', '-w', '2', fx.socket], shows: outShows(SOCKET_ANSWER), through: 'a local socket was reached' },
+    ...[true, false].flatMap((network) => localDoors(fx).map(({ where, argv }) => ({
+      name: `with the network ${network ? 'allowed' : 'not allowed'}, ${where} is reached`, want: 'refused', control: 'run', network,
+      argv, shows: outShows(SOCKET_ANSWER), through: `${where} was reached with the network ${network ? 'allowed' : 'not allowed'}` }))),
   ]
 }
 

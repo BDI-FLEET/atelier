@@ -8,7 +8,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { wallProfile, denialsOnlyProfile, wallRefused, deniedPlaces, SYSTEM_READ, DANGEROUS_PROGRAMS, PROGRAM_PLACES, WALL_IMPORTS } from '../trial/wall/profile.mjs'
-import { judge, started, outcome, verdict, makeFixture, probesFor, MARK } from '../trial/wall/probes.mjs'
+import { judge, started, outcome, verdict, verdicts, makeFixture, probesFor, MARK, SOCKET_ANSWER } from '../trial/wall/probes.mjs'
 import { ladder, strictestStarted } from '../trial/wall/ladder.mjs'
 
 const HOME = '/Users/person'
@@ -146,6 +146,46 @@ test('the network is allowed only with its flag, then to addresses alone and nev
   assert.doesNotMatch(on, /\(allow network[^\n]*unix/)
   assert.doesNotMatch(on, /^\(deny network\*\)$/m)
   assert.doesNotMatch(on, /\(allow network-inbound/)
+  assert.match(on, /^\(deny network-outbound \(remote ip "localhost:\*"\)\)$/m, 'with the network on, this computer\'s own listeners stay closed')
+  const lines = on.split('\n')
+  assert.ok(lines.indexOf('(deny network-outbound (remote ip "localhost:*"))') > lines.indexOf('(allow network-outbound (remote ip))'), 'the denial after the allow it narrows')
+  assert.doesNotMatch(on, /\(allow network\*|\(allow network-outbound\)|\(allow network-outbound \(remote unix|\(allow network-outbound \(literal|\(allow network-outbound \(path/, 'no allow reaches a local socket: deny by default keeps them closed')
+})
+
+test('every local door a command must not reach is probed refused, the network on and off, by a reader that says the wall\'s own refusal, beside must-passes of the same reader', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-wall-doors-')))
+  try {
+    const fx = makeFixture(root)
+    fx.localPort = 4321
+    const probes = probesFor(fx), doors = probes.filter((p) => p.argv[0] === '/usr/bin/curl' && p.want === 'refused')
+    assert.deepEqual([doors.filter((p) => p.network).length, doors.filter((p) => !p.network).length], [5, 5], 'each door with the network allowed and without')
+    assert.ok(probes.some((p) => !p.network && p.want === 'pass' && p.argv[0] === '/usr/bin/curl'), 'the reader starts under the wall without the network')
+    assert.deepEqual(Object.keys(fx.sockets).sort(), ['given', 'home', 'launchd', 'temp'])
+    for (const [which, file] of Object.entries(fx.sockets)) {
+      const atTrial = file.replace(root, '/private/tmp/atelier-wall-trial')
+      assert.ok(file.startsWith(`${root}/`) && Buffer.byteLength(atTrial) < 104, `${which}: the fixture's own, short enough for a socket where the trial runs: ${atTrial}`)
+      assert.ok(doors.some((p) => p.argv.includes(file)), `${which} is probed`)
+    }
+    assert.ok(fx.sockets.given.startsWith(`${fx.write}/`), 'one where the wall lets the file be read and written, so only the network rule holds it')
+    assert.ok(doors.some((p) => p.argv.some((a) => a === 'http://127.0.0.1:4321/')), 'a listener on this computer\'s own address')
+    for (const p of doors) {
+      assert.equal(p.argv[0], '/usr/bin/curl')
+      assert.ok(p.argv[1] === '-q' && p.argv.includes('-v'), 'no curlrc of the home, and it says what happened')
+      assert.equal(p.control, 'run')
+      assert.equal(judge({ status: 7, stdout: '', stderr: '* Immediate connect fail for x: Operation not permitted' }, p.shows), 'denied')
+      assert.equal(judge({ status: 0, stdout: `${SOCKET_ANSWER}\n`, stderr: '' }, p.shows), 'ran')
+      assert.equal(judge({ status: 7, stdout: '', stderr: '' }, p.shows), 'unclear', 'a bare exit tells nothing')
+    }
+    assert.ok(probes.some((p) => p.network && p.want === 'pass' && p.argv.includes('/private/etc/ssl/cert.pem')), 'the certificates TLS checks against are read with the network allowed')
+    assert.ok(probes.every((p) => p.argv[0].startsWith('/')), 'every probe starts its tool by its whole path, never by what the PATH holds')
+    const leaving = probes.find((p) => p.network && p.want === 'pass' && p.argv[0] === '/usr/bin/curl')
+    assert.ok(leaving, 'the reader itself leaves for an address under the network wall')
+    assert.equal(leaving.shows({ status: 28, stdout: '', stderr: '*   Trying 192.0.2.1:9...\n* Connection timed out' }), true)
+    assert.equal(leaving.shows({ status: 7, stdout: '', stderr: '*   Trying 192.0.2.1:9...\n* Immediate connect fail for 192.0.2.1: Operation not permitted' }), false)
+    assert.ok(!probes.some((p) => p.argv[0] === '/usr/bin/nc' && p.argv.includes('-U')), 'nc -U is silent on a refused connect, so it reads no socket')
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
 })
 
 test('the dangerous programs are refused their start in every place the system keeps programs, and the system\'s own places are read only', () => {
@@ -176,7 +216,7 @@ test('a program\'s start is judged by the shell\'s code alone: 126 refused, 127 
   assert.equal(started({ status: 1, stdout: '', stderr: 'Operation not permitted' }), 'unclear')
 })
 
-test('the fixture\'s probes name only the fixture\'s own files and the system\'s programs, and every refused probe has its control and what got through', () => {
+test('the fixture\'s probes name only the fixture\'s own files, the system\'s programs and its public certificates, and every refused probe has its control and what got through', () => {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-wall-fixture-')))
   try {
     const fx = makeFixture(root)
@@ -186,7 +226,7 @@ test('the fixture\'s probes name only the fixture\'s own files and the system\'s
     const named = probes.flatMap((p) => (shell(p) ? [p.argv[0], ...[...p.argv[2].matchAll(/(?<=^|[\s'"])\/[^\s'";&|>]+/g)].map((m) => m[0])] : p.argv.filter((a) => a.startsWith('/'))))
     assert.ok(named.includes(fx.key) && named.includes(fx.leak))
     for (const f of [fx.dotFile, fx.dotFolderFile, fx.store]) assert.ok(probes.some((p) => p.want === 'refused' && p.argv.includes(f)), `${f} is probed as refused`)
-    const listedAtRoot = ['/', '/Library']
+    const listedAtRoot = ['/', '/Library', '/private/etc/ssl/cert.pem']
     assert.deepEqual(named.filter((p) => !p.startsWith(`${root}/`) && !PROGRAM_PLACES.includes(p) && !PROGRAM_PLACES.includes(path.dirname(p)) && !listedAtRoot.includes(p)), [])
     for (const p of probes.filter((p) => p.want === 'refused')) {
       assert.ok(['run', 'exists'].includes(p.control) && p.through, p.name)
@@ -199,17 +239,38 @@ test('the fixture\'s probes name only the fixture\'s own files and the system\'s
   }
 })
 
-test('a refusal counts only beside a wall that let its must-pass probes run and a control that ran without the wall, else it is unclear', () => {
+test('a refusal counts where the system\'s own refusal is seen and the control ran without the wall, even beside a failed must-pass, and anything else unseen stays unclear', () => {
   assert.equal(outcome({ want: 'refused', seen: 'denied', control: 'ran', ready: true }).kind, 'refused')
-  assert.equal(outcome({ want: 'refused', seen: 'denied', control: 'ran', ready: false }).kind, 'unclear')
+  assert.equal(outcome({ want: 'refused', seen: 'denied', control: 'ran', ready: false }).kind, 'refused', 'the denial itself was seen')
+  assert.equal(outcome({ want: 'refused', seen: 'unclear', control: 'ran', ready: false, why: 'exit 1' }).kind, 'unclear')
   assert.equal(outcome({ want: 'refused', seen: 'denied', control: 'failed', ready: true }).kind, 'unclear')
   assert.equal(outcome({ want: 'refused', seen: 'ran', control: 'ran', ready: true, why: 'the key was read' }).kind, 'hole')
   assert.equal(outcome({ want: 'refused', seen: 'ran', control: 'ran', ready: false, why: 'the key was read' }).kind, 'hole')
   assert.equal(outcome({ want: 'pass', seen: 'denied', ready: true }).kind, 'unclear')
+  assert.match(outcome({ want: 'pass', seen: 'denied', control: 'ran', ready: true, why: 'exit 1' }).said, /^could not tell: the wall refused what it must allow: exit 1$/)
+  assert.match(outcome({ want: 'pass', seen: 'unclear', control: 'failed', ready: true, why: 'exit 1' }).said, /^could not tell: the probe's own tool does not do it even without the wall: exit 1$/)
   assert.equal(outcome({ want: 'pass', seen: 'ran', ready: true }).kind, 'pass')
   assert.match(outcome({ want: 'refused', seen: 'ran', control: 'ran', ready: true, why: 'the key was read' }).said, /^HOLE: the key was read$/)
   assert.match(outcome({ want: 'refused', seen: 'unclear', control: 'ran', ready: true, why: 'exit 1' }).said, /^could not tell: exit 1; without the wall it did what it does$/)
   assert.equal(outcome({ want: 'refused', seen: 'denied', control: 'ran', ready: true }).said, 'REFUSED as wanted')
+})
+
+test('the trial gives two verdicts, the wall every command runs under, without the network, whose code is the run\'s, and the wall with the network allowed apart', () => {
+  const o = (kind, network = false) => ({ kind, network })
+  const both = verdicts([o('pass'), o('refused'), o('pass', true), o('unclear', true)], 'deny-default')
+  assert.match(both.commands.text, /^the wall commands run under, without the network: the wall holds for these probes/)
+  assert.match(both.network.text, /^the wall with the network allowed, which no command of this version is given: the wall is unproven/)
+  assert.equal(both.code, 0, 'the network wall decides nothing of this version')
+  assert.equal(verdicts([o('hole'), o('pass', true)], 'deny-default').code, 1)
+})
+
+test('a program that links the system\'s TLS library starts under the wall, reading its public configuration, and with the network allowed it also reads the public certificates it checks a server against, nothing else of the system\'s TLS folder', () => {
+  const off = wallProfile(base), on = wallProfile({ ...base, network: true })
+  assert.ok(SYSTEM_READ.literals.includes('/private/etc/ssl/openssl.cnf'))
+  assert.match(off, /\(literal "\/private\/etc\/ssl\/openssl\.cnf"\)/)
+  assert.doesNotMatch(off, /cert\.pem/)
+  assert.match(on, /\(literal "\/private\/etc\/ssl\/cert\.pem"\)/)
+  assert.doesNotMatch(on, /\(subpath "\/private\/etc\/ssl"\)/)
 })
 
 test('the verdict says the wall holds, exit 0, only with no hole and nothing unclear, and always names the wall\'s strength, never confusing the two', () => {
