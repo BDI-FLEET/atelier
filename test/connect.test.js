@@ -9,11 +9,12 @@ import path from 'node:path'
 import { PassThrough } from 'node:stream'
 import { checkWord, folderDigest, neverAllowed, WORD_SAYS, NEVER_SAID, MACHINE_SYSTEMS, CHATS_SAYS } from '../machine.js'
 import { askedFolder, givenFolder, reach, look, copyList, pieceOf, insideOf, FOLDER_SAYS } from '../connect-folders.js'
-import { holdLine, keyConfirmedAt, LINE_SAYS } from '../connect-line.js'
+import { holdLine, keyConfirmedAt, keyAgainIs, givingAt, keptCompared, LINE_SAYS } from '../connect-line.js'
+import { runGiving } from '../connect-run.js'
 import { machineHost, orderOf, SESSION, within } from './connect-host.js'
 import { atelierSpawn, atelierSync, atelierRun, homeEnv, FIXTURE, PERSON, MACHINE, ASK, FOLDER, AT, CHAT, OURS, OURS_PUBLIC, OURS_PEM, world, line, asked, keptAt, touchedBy, OPENS } from './connect-world.js'
 import { fakeClaude } from './fake-claude.js'
-import { changeEntry, allowIn, allowedNow } from '../connect-state.js'
+import { changeEntry, allowIn, allowedNow, readState, statePath, runAt, sessionsAt, sessionsWordAt } from '../connect-state.js'
 
 const FIXTURE_KEY = crypto.createPublicKey(FIXTURE.publicKey)
 const MARGIN = 120_000
@@ -592,6 +593,83 @@ test('atelier connect again with the key this computer kept asks nothing and lea
     assert.deepEqual(again.said.slice(0, 3), [LINE_SAYS.keySame(nameOf(again.host.url)), LINE_SAYS.waiting, `Connected to Bayard. Allowed: ${FOLDER}.`])
     assert.equal((await again.host.send({ look: FOLDER })).refused, undefined, 'the folder allowed is read as before')
   } finally { await again.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('atelier connect again compares the system\'s key before anything else and writes nothing: with the key kept every folder allowed and every sealed setting stay as they were, and another key or an entry changed by hand is one to ask her', async () => {
+  const w = world()
+  const first = await line(w, { key: OURS_PEM })
+  await first.stop()
+  const host = await machineHost({ key: OURS_PEM }), other = await machineHost({ key: crypto.generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'pem' }).toString() })
+  try {
+    for (const url of [host.url, other.url]) {
+      changeEntry(url, (e) => Object.assign(e, readState()[first.host.url], { sessionsOffer: { agent: 'Bayard', reads: true } }))
+      const g = givingAt({ host: url, person: PERSON, ctx: { system: 'darwin', home: w.home }, door: true, token: () => 'a-run' })
+      g.give(FOLDER)
+      const run = runGiving({ host: url, person: PERSON, name: 'Ana\'s MacBook', wall: { holds: true }, token: () => 'a-run', did: () => {} })
+      assert.ok(run.switchOn() && run.setLevel('always'))
+      assert.ok(g.door.open() && g.door.standing({ level: 'always', reach: 'any' }))
+    }
+    const kept = fs.readFileSync(statePath(), 'utf8')
+    assert.equal(await keyAgainIs(host.url, SESSION), 'same')
+    assert.equal(await keyAgainIs(other.url, SESSION), 'other', 'another key')
+    assert.equal(fs.readFileSync(statePath(), 'utf8'), kept, 'nothing was written')
+    assert.deepEqual(readState()[host.url].allowed.map((a) => a.folder), [FOLDER])
+    assert.deepEqual([runAt(host.url, PERSON).level, runAt(host.url, PERSON).always, sessionsWordAt(host.url, PERSON).level], ['everything', true, 'always'], 'every sealed setting as it was')
+    const edited = JSON.parse(kept)
+    edited[host.url].keyFor = 'changed by hand'
+    fs.writeFileSync(statePath(), JSON.stringify(edited))
+    assert.equal(await keyAgainIs(host.url, SESSION), 'other', 'an entry whose seal does not check')
+  } finally { await host.close(); await other.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('a door she opened stays open after the run ends, after off and as the next one starts, what she set until atelier connect ends ending with its run, and closes at her close, a sign-in crossed out, another person and another key, never opened by a hand edit', async () => {
+  const w = world(), ctx = { system: 'darwin', home: w.home }
+  const doorOf = (url) => givingAt({ host: url, person: PERSON, ctx, door: true, token: () => readState()[url]?.running?.token ?? null }).door
+  const opened = (url, word) => { changeEntry(url, (e) => { e.sessionsOffer = { agent: 'Bayard', reads: true } }); const d = doorOf(url); assert.ok(d.open()); if (word) assert.ok(d.standing(word)) }
+  /* A run that holds the line and never joins, so no joining speaks of the door: → once it holds the line. */
+  const holding = async (o = {}) => {
+    const l = await line(w, { key: OURS_PEM, early: true, ...o })
+    await within((async () => { while (!readState()[l.host.url]?.running) await new Promise((r) => setTimeout(r, 5)) })(), 'the line claimed')
+    return { ...l, stop: async () => { l.abort(); const r = await l.done; await l.host.close(); return r } }
+  }
+  try {
+    const first = await holding()
+    opened(first.host.url, { level: 'connect', reach: 'any' })
+    assert.deepEqual([sessionsWordAt(first.host.url, PERSON).level, sessionsWordAt(first.host.url, PERSON).reach], ['connect', 'any'])
+    await first.stop()
+    assert.equal(sessionsAt(first.host.url, PERSON).on, true, 'open after the run ended')
+    assert.deepEqual([sessionsWordAt(first.host.url, PERSON).level, sessionsWordAt(first.host.url, PERSON).reach], ['ask', 'marked'], 'what lasted until atelier connect ended ended with it')
+    const second = await holding()
+    assert.equal(sessionsAt(second.host.url, PERSON).on, true, 'open as the next run starts')
+    changeEntry(second.host.url, (e) => { e.running.off = e.running.token; e.offAt = new Date().toISOString() })
+    assert.deepEqual(await within(second.done, 'the end of the run off ended'), { code: 0 })
+    await second.host.close()
+    assert.equal(sessionsAt(second.host.url, PERSON).on, true, 'off ends the line and leaves the door as she set it')
+    const third = await line(w, { key: OURS_PEM, signedOut: true })
+    assert.equal((await within(third.done, 'the end of the line')).code, 3)
+    await third.host.close()
+    assert.equal(sessionsAt(third.host.url, PERSON).on, false, 'a sign-in crossed out closes it')
+    const fourth = await holding()
+    opened(fourth.host.url)
+    await fourth.stop()
+    const other = await holding({ person: 'person:0000000000000000' })
+    assert.equal(sessionsAt(other.host.url, PERSON).on, false, 'another person signed in closes it')
+    await other.stop()
+    const sixth = await holding()
+    opened(sixth.host.url)
+    assert.ok(doorOf(sixth.host.url).close())
+    assert.equal(sessionsAt(sixth.host.url, PERSON).on, false, 'her close at a terminal')
+    await sixth.stop()
+    const fifth = await holding()
+    opened(fifth.host.url)
+    await fifth.stop()
+    keptCompared(fifth.host.url, crypto.generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'pem' }).toString(), new Date().toISOString())
+    assert.equal(sessionsAt(fifth.host.url, PERSON).on, false, 'another key of the system\'s closes it')
+    const edited = JSON.parse(fs.readFileSync(statePath(), 'utf8'))
+    edited[sixth.host.url].sessions = { on: true, at: new Date().toISOString() }
+    fs.writeFileSync(statePath(), JSON.stringify(edited))
+    assert.equal(sessionsAt(sixth.host.url, PERSON).on, false, 'a hand edit never opens it')
+  } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
 test('the sentence that stops a changed key says nothing was read and leaves taking the new key to her at a terminal, never as a step to run', () => {

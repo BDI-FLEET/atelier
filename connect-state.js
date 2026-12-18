@@ -28,7 +28,9 @@
  * her level, turns commands off, or another person or another key of the system's takes this computer. `always` is
  * sealed by its name and only where held, so the seal of a record written before it still checks.
  * `sessions` is her switch for the door to her running Claude Code sessions, opened only by her at a terminal here, on
- * her own entry, and closed at every start and end of a run but where her standing word is `always`; `sessionsOffer` says
+ * her own entry, and open as given across runs and restarts until she closes it (at a terminal here, on her page), a run
+ * that did not do as told, her computer no longer offering it, another person, another key of the system's or another
+ * computer of hers, atelier connect logout or a sign-in crossed out; `sessionsOffer` says
  * her computer offered that door at its last joining, the agent's name then, which the setup at a terminal asks by before
  * the line opens, and `reads` where that computer read the door's later words and took this machine's own word.
  * `sessionsWord` is her standing word for that door: her level (the contract's DOOR_LEVELS) and her reach (DOOR_REACHES),
@@ -321,8 +323,14 @@ export function sessionsWordLowered(entry, person, change, lasts, at) {
   if (level === now.level && reach === now.reach) return false;
   return sessionsWordSet(entry, { level, reach }, now.lasts ?? lasts, at);
 }
-/* Whether the door in `entry` outlives the run that ends or starts: only where she set her standing word to always. */
-export const sessionsKept = (entry, person) => sessionsWordOf(entry, person).level === 'always';
+/* Her standing word in `entry` ended where it lasts only while the run that held the line when she set it holds it and
+ * that run is not `token`'s, the door left as it is: → whether it ended. */
+export function sessionsWordLapsed(entry, token) {
+  const w = entry.sessionsWord;
+  if (!w || typeof w !== 'object' || w.lasts === null || w.lasts === token) return false;
+  delete entry.sessionsWord;
+  return true;
+}
 
 /* Her tasks at a host for `person` as kept in `entry`: { on, at }, read as off for anyone else, where nothing is kept, and
  * wherever the record does not check against seal.key. */

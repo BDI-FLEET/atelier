@@ -23,10 +23,11 @@
  * checkChats, closed as it comes, by `atelier connect chats off` and when the run ends. The door to her running Claude
  * Code sessions (connect-door.js) only on a sealed joining, only where her
  * computer handed its bounds (as her computer's settings offer it) and only while she opened it at a terminal here: opened only there, never by a frame or an
- * op, closed by her word `machine-door` with `on` false, by her at a terminal and at every start and end of a run but
- * where her standing word is `always` (connect-state.js sessionsWord), which itself ends where the door is closed, at
- * `atelier connect off` and logout, at a sign-in crossed out (Disconnect on her Profile page), and where another person,
- * another key of the system's or another computer of hers takes this one; her word lowers her level and her reach as it
+ * op, open as she left it across runs and restarts, closed by her word `machine-door` with `on` false, by her at a
+ * terminal, by a run that did not do as told, where her computer no longer offers it, at logout, at a sign-in crossed out
+ * (Disconnect on her Profile page), and where another person, another key of the system's or another computer of hers
+ * takes this one; her standing word (connect-state.js sessionsWord) ends with the door, and what she set to last until
+ * atelier connect ends ends with the run that held the line then; her word lowers her level and her reach as it
  * comes. Her standing word counts only where this machine's own word counts and her computer said it reads the door's
  * later words (`doorReads`), and only for a question resting on a message of hers in her own 1:1, checked against the
  * chat the joining's vouch names (machine.js checkDoorWarrant); a question to a session is asked of her where she is by
@@ -69,14 +70,14 @@ import { sessionsDoor, SESSIONS_SETTINGS, UNANSWERED } from './connect-door.js';
 import { tasksDoor, tasksGiving, TASKS_SETTINGS } from './connect-task.js';
 import {
   changeEntry, changeAs, OTHER_PERSON, openDoor, claim, machineAt, allowedNow, allowIn, allowedOut, chatsAt, chatsOpened, chatsClosed, sessionsAt, sessionsOpened,
-  sessionsClosed, sessionsOffered, sessionsWordAt, sessionsWordSet, sessionsWordLowered, sessionsKept, logLine, lately, readState, statePath,
+  sessionsClosed, sessionsOffered, sessionsWordAt, sessionsWordSet, sessionsWordLowered, sessionsWordLapsed, logLine, lately, readState, statePath,
   tasksAt, tasksSwitchedOn, tasksSwitchedOff, tasksForgotten, tasksWordAt, tasksWordSet, tasksWordLowered,
 } from './connect-state.js';
 import { opDone } from './ops.js';
 import { outsideLine } from './terminal-select.js';
 import {
   PIECE, MACHINE_PRESS_MS, MACHINE_ONCE_MS, MACHINE_ASKS_PER_HOUR, MACHINE_ASKS_WINDOW_MS, MACHINE_ASK_WAIT_MS, MACHINE_CLOCK_MARGIN_MS, MACHINE_PAGE_ENTRIES,
-  MACHINE_FOLDER_ENTRIES, MACHINE_COPY_FILES, MACHINE_RETRY_FIRST_MS, MACHINE_RETRY_MAX_MS, MACHINE_REPLACED_TRIES, MACHINE_NOTICE_EVERY_MS, MACHINE_LATELY, MACHINE_WATCH_MS,
+  MACHINE_FOLDER_ENTRIES, MACHINE_COPY_FILES, MACHINE_RETRY_FIRST_MS, MACHINE_RETRY_MAX_MS, MACHINE_REPLACED_TRIES, MACHINE_NOTICE_EVERY_MS, MACHINE_LATELY, MACHINE_WATCH_MS, MACHINE_YIELD_LOOK_MS,
   CHATS_PAGE_ENTRIES, CHATS_QUESTION_CHARS, CHATS_ANSWER_CHARS, CHATS_TITLE_CHARS, CHATS_RUN_MS, CHATS_CHAT_BYTES, SAID_NAME_CHARS, SAID_WHY_CHARS,
   SAID_HOST_CHARS, SAID_PATH_CHARS,
 } from './limits.js';
@@ -86,7 +87,7 @@ export const LINE_SETTINGS = Object.freeze({
   onceMs: MACHINE_ONCE_MS, asksPerHour: MACHINE_ASKS_PER_HOUR, asksWindowMs: MACHINE_ASKS_WINDOW_MS, askWaitMs: MACHINE_ASK_WAIT_MS,
   clockMarginMs: MACHINE_CLOCK_MARGIN_MS, pageEntries: MACHINE_PAGE_ENTRIES, folderEntries: MACHINE_FOLDER_ENTRIES, copyFiles: MACHINE_COPY_FILES,
   retryFirstMs: MACHINE_RETRY_FIRST_MS, retryMaxMs: MACHINE_RETRY_MAX_MS, replacedTries: MACHINE_REPLACED_TRIES, noticeEveryMs: MACHINE_NOTICE_EVERY_MS, lately: MACHINE_LATELY,
-  watchMs: MACHINE_WATCH_MS, pressMs: MACHINE_PRESS_MS, piece: PIECE, chats: Object.freeze({
+  watchMs: MACHINE_WATCH_MS, yieldLookMs: MACHINE_YIELD_LOOK_MS, pressMs: MACHINE_PRESS_MS, piece: PIECE, chats: Object.freeze({
     pageEntries: CHATS_PAGE_ENTRIES, questionChars: CHATS_QUESTION_CHARS, answerChars: CHATS_ANSWER_CHARS, titleChars: CHATS_TITLE_CHARS, runMs: CHATS_RUN_MS,
     chatBytes: CHATS_CHAT_BYTES,
   }),
@@ -103,6 +104,9 @@ export const LINE_SAYS = Object.freeze({
   replaced: 'another atelier connect signed in as you opened its line in place of this one: this one ends',
   replacedAgain: 'Another atelier connect signed in as you opened its line in place of this one: this one opens its line again after a wait. If that was not you, type atelier connect logout here, which signs that one out too.',
   runsAlready: (host) => `atelier connect runs already here for ${host}`,
+  connectedElsewhere: 'This computer is connected already, by atelier connect in another window: what you change here applies there at once.',
+  keyOtherWindow: 'The system\'s key changed, and atelier connect in another window holds this computer\'s line: close that window, then type atelier connect again here.',
+  keyNotCompared: 'The host does not answer now, so its key was not compared and nothing was taken: type atelier connect again once it answers.',
   connected: (agent, allowed) => `Connected to ${agent}. ${allowed.length ? `Allowed: ${allowed.map((a) => a.folder).join(', ')}.` : 'Nothing is allowed yet.'}`,
   asked: (agent, folder) => `${agent} asks to read the folder ${folder}. Your answer waits on your Profile page, under Connected computers.`,
   allowedOnce: (agent, folder) => `${agent} may read ${folder} once, until it has answered you.`,
@@ -114,10 +118,17 @@ export const LINE_SAYS = Object.freeze({
   notObeyed: (folder, why) => `Your answer for ${folder} was not obeyed on this computer: ${why}. You can answer on your Profile page.`,
   backgroundWaits: 'atelier connect runs in a window here: this one takes the line once that one ends.',
   backgroundRuns: 'This computer stays connected without a window, and that line goes on: there is nothing more to start here.',
-  handedOver: 'This window\'s line ended: this computer stays connected without a window, and that run takes the line now.',
+  handedOver: 'This window\'s connection ended, and the connection without a window takes over now: you can close this window.',
   staysConnected: 'This computer is connected and stays connected. You can close this window.',
   staysOpening: 'This computer stays connected: its line opens by itself once the host answers. You can close this window.',
-  notHandedOver: 'The connection without a window did not start, so this window holds the line: keep it open until it does.',
+  notHandedOver: 'The connection without a window has not started yet, so this window keeps this computer connected for now. Leave it open: it hands over by itself once that connection starts.',
+  notStarted: 'Your computer did not start the connection without a window, so this window keeps this computer connected while it is open. To set that connection up again, type atelier connect stay on.',
+  notStartedEnd: 'This window\'s connection ended, and your computer did not start the connection without a window, so this computer is not connected now. To start it again, type atelier connect stay on.',
+  moving: 'atelier was updated on this computer: this connection starts again with the new version.',
+  movingHere: 'atelier was updated on this computer: the connection without a window starts again with the new version.',
+  moveByHand: 'The connection without a window still runs the version before this update. To move it to the new one, type atelier connect off, then atelier connect.',
+  moveStayOn: 'The connection without a window still runs the version before this update. To move it to the new one, type atelier connect stay on.',
+  moveRefused: 'atelier was updated on this computer, but the new version did not start here, so this connection goes on with the version before. To move to the new one, type atelier connect off, then atelier connect.',
   stayNotEnded: 'the background atelier connect did not end, so staying connected was left as it is',
   otherPerson: 'This computer stays connected without a window as another person, the one signed in here before you, so nothing you give here would be yours and nothing was asked. To use it as you, end that line with atelier connect off, then type atelier connect again.',
   removed: (folder) => `${folder} is no longer allowed.`,
@@ -175,7 +186,7 @@ export const LINE_SAYS = Object.freeze({
   keyNotConfirmed: 'Not confirmed: the new key was not taken and nothing changed on this computer.',
   keyOtherWord: (name) => `That is not ${name}: the new key was not taken and nothing changed on this computer.`,
   keySame: (name) => `The system's key at ${name} is the one this computer kept: there is nothing to take, and the folders allowed here stay allowed.`,
-  keyTaken: 'This computer is connected again with the system\'s new key. Nothing is allowed yet.',
+  keyTaken: 'This computer is connected again with the system\'s new key. Nothing is allowed yet, and questions to your Claude Code sessions are closed: you open them again with atelier connect, under Sessions.',
   kernelKey: (fingerprint) => `The system's key: ${fingerprint}. Your approve page shows it under the same name: if the two differ, type atelier connect logout here at once.`,
   noKey: (host) => `the host at ${host} gave no key to check her answers with`,
   noRoute: (host) => `the host at ${host} does not take a connected machine: it runs an older version`,
@@ -192,7 +203,7 @@ export const LINE_SAYS = Object.freeze({
   ].map((line) => `  ${line}`).join('\n'),
   computerNotConfirmed: 'Not confirmed: your other computer was not joined, and nothing changed on this computer.',
   computerOtherWord: (name) => `That is not ${name}: your other computer was not joined, and nothing changed on this computer.`,
-  computerTaken: 'This computer is joined to your other computer now. Nothing is allowed yet.',
+  computerTaken: 'This computer is joined to your other computer now. Nothing is allowed yet, and questions to your Claude Code sessions are closed: you open them again with atelier connect, under Sessions.',
   computerKeyChanged: 'Your computer\'s key changed and the system vouched for the new one, as when your computer is rebuilt: this computer took it.',
   noHere: 'your computer does not take an answer given on this computer yet',
   noAnswerWhy: 'an ask says why in one line',
@@ -271,6 +282,47 @@ export async function roadAt(host, door) {
   return isDoorRefusal(said) ? 'door' : 'portal';
 }
 
+/* Whether the kernel's key `k` is the one the host's entry `kept` holds: any first key where none is kept and the entry
+ * is not broken, else only the one kept. */
+const isKeptKey = (kept, k) => {
+  let same = !kept.key && kept.broken !== true;
+  try { same ||= crypto.createPublicKey(kept.key).equals(k); } catch {}
+  return same;
+};
+
+/**
+ * What atelier connect again finds at `host` on `session` before it changes anything: 'same' where the host's key is the
+ * one this computer keeps (or the first, where none is kept), 'other' where it is another or the entry is broken, null
+ * where the host could not be asked. Reads the file and asks the host; writes nothing.
+ */
+export async function keyAgainIs(host, session) {
+  const r = await askHost(host, 'GET', `${MACHINES_PATH}/key`, { session });
+  if (r.status !== 200 || typeof r.body?.key !== 'string') return null;
+  let k;
+  try { k = crypto.createPublicKey(r.body.key); } catch { return null; }
+  return isKeptKey(readState()[host] ?? {}, k) ? 'same' : 'other';
+}
+
+/* Her Claude chats as a setup at a terminal switches them on the file every run reads: opened only on her own entry,
+ * closed whoever asks, each a line of the log. → { on(), since(), open() → { code, said? }, close() }. */
+export function chatsOnFile({ host, person, now = Date.now }) {
+  const at = () => iso(now());
+  return {
+    on: () => chatsAt(host, person).on,
+    since: () => chatsAt(host, person).at,
+    open() {
+      const when = at();
+      if (changeAs(host, person, { gives: true }, (e) => chatsOpened(e, when)) === OTHER_PERSON) return { code: 1, said: LINE_SAYS.heldByOther };
+      logLine(host, 'chats-on', null, when);
+      return { code: 0 };
+    },
+    close() {
+      const when = at();
+      if (changeAs(host, person, { gives: false }, (e) => chatsClosed(e, when))) logLine(host, 'chats-off', null, when);
+    },
+  };
+}
+
 /* Her answers where she is, as the presses they are: Don't allow closes the request, the two others allow it so. */
 const PRESS_OF = Object.freeze({ no: 'decline', once: 'once', always: 'always' });
 /* Whether a word's op is the press `op` she made here: the same verb, machine, request, kind and folder. */
@@ -278,7 +330,7 @@ const samePress = (op, args) => ['verb', 'machine', 'ask', 'kind', 'folderDigest
 
 /**
  * What a setup at a terminal gives with, on the file every run reads (connect-state.js), so a running line obeys it at
- * once: the folders allowed now for `person`, a folder checked as she typed it or as offered (not opened), a folder given
+ * once: her agent's name as the line or her computer last said it, or null; the folders allowed now for `person`, a folder checked as she typed it or as offered (not opened), a folder given
  * always (only on her own entry, changeAs: → whether it was given) or taken back, each a line of the log as her press
  * makes it, `chats` as the caller opens them, or null, and the door to her running sessions where this machine serves it
  * (`door`) and her computer offered it at its last joining: { agent, on(), open(), close(), reads, level(), reach(),
@@ -291,6 +343,7 @@ export function givingAt({ host, person, ctx, now = Date.now, chats = null, run 
   const did = (what, folder) => logLine(host, what, folder, new Date(now()).toISOString());
   const offer = door ? sessionsOffered(host, person) : null;
   return {
+    agent: () => { const e = readState()[host]; return e?.person === person ? e.running?.agent ?? e.sessionsOffer?.agent ?? null : null; },
     folders: () => allowedNow(host, person, now(), ctx),
     check: (path) => givenFolder(path, ctx),
     offered: (path) => givenFolder(path, ctx, { open: false }),
@@ -337,11 +390,13 @@ export function givingAt({ host, person, ctx, now = Date.now, chats = null, run 
  * on a key other than the one kept (keyConfirmedAt): { taken: true } takes it, { why } ends the run with nothing changed. `home` is the real home folder, `person` the id the host signed this machine in as,
  * `expires` its session's. `give(g, signal)`, given at a terminal (connect-terminal.js setupAt), is her setup, run once
  * the key is settled and before the line opens; `handsOver()`, asked once that setup is done, says the line goes to the
- * background instead (connect-window.js): the run then ends { code: 0, handedOver: true } with no line opened. `asker` = { folder({ agent, folder, why }, signal) →
+ * background instead (connect-window.js): the run then ends { code: 0, handedOver: true } with no line opened.
+ * `yieldsWhen()`, where given, says the line goes to another run (a background waiting, a new copy of the program): looked
+ * at while nothing is in hand, it ends the run { code: 0, yielded: true }. `asker` = { folder({ agent, folder, why }, signal) →
  * 'once' | 'always' | 'no' | null, session?({ agent, name, project, question, waitMs }, signal) → 'send' | 'no' | null,
  * run?(the ask as connect-run.js askOf gives it, signal) → 'once' | 'kind' | 'no' | null }
  * asks her each ask where she is, in place of the notice: an answer goes up as her press, null leaves her page the
- * place; a question to a running session she is not asked is not sent. `background` marks the run as one the system started. `door` is this run's door
+ * place; a question to a running session she is not asked is not sent. `background` marks the run as one the system started, `program` the copy of the program it runs (its cli.js), kept with it. `door` is this run's door
  * (connect-state.js openDoor), opened here when not given. The line is claimed first, in one step (claim): when another
  * run holds it, nothing else is done; as it ends, what it opened is closed only while no other run holds the line, so a
  * run that lost it never touches the state of the one that took it. Answers { code, why?, held?, lineEnded? } once the
@@ -394,10 +449,10 @@ export async function holdLine(o) {
     word: { key: () => key, person, machine, seen: (id) => (readState()[host]?.seen?.[id] ?? 0) > now(), keep: (id, until) => keptSeen(id, until) },
     settings: S.task, now }) : null;
   const claimed = await claim(host, 'running', { token: runDoor.token, door: runDoor.door, pid: process.pid, since: iso(now()), connected: false, agent: null,
-    ...(o.background ? { background: true } : {}), ...(sealedAt ? { sealed: true } : {}) }, (e) => {
+    ...(o.background ? { background: true } : {}), ...(sealedAt ? { sealed: true } : {}), ...(o.program ? { program: o.program } : {}) }, (e) => {
     if (e.person !== person) { e.person = person; e.allowed = []; e.seen = {}; servedForgotten(e, iso(now())); }
     e.allowed = (e.allowed ?? []).filter((a) => a.kind === 'always');
-    if (!sessionsKept(e, person)) sessionsClosed(e, iso(now()));
+    sessionsWordLapsed(e, runDoor.token);
   });
   if (!claimed) { if (ownDoor) runDoor.close(); return { code: 1, why: LINE_SAYS.runsAlready(host), held: true }; }
   const stop = new AbortController();
@@ -412,8 +467,6 @@ export async function holdLine(o) {
   /* Whether the computer of the joining now reads the door's later words, and what that joining's vouch named: her own
    * chat and her computer. */
   let doorReads = false, vouched = null;
-  /* An end that closes the door whatever her standing word: `atelier connect off`, or her sign-in crossed out. */
-  let closesAll = false;
   const asks = new Map(), askTimes = [], copies = new Map(), noticed = new Map(), timers = new Set();
   /* Her presses made here, by the ask's id: { op, folder, said }, `said` once one sentence told her it did not count. */
   const pressedHere = new Map();
@@ -467,8 +520,7 @@ export async function holdLine(o) {
     } else doorPath = doorPathOf({ door: kept.door }, sealedAt);
     let k;
     try { k = crypto.createPublicKey(pem); } catch { return end({ code: 1, why: LINE_SAYS.noKey(host) }); }
-    let same = !kept.key && kept.broken !== true;
-    try { same ||= crypto.createPublicKey(kept.key).equals(k); } catch {}
+    const same = isKeptKey(kept, k);
     if (!same) {
       if (!again) return end({ code: 1, why: LINE_SAYS.keyChanged });
       const act = await o.confirmKey(host, stop.signal);
@@ -704,7 +756,7 @@ export async function holdLine(o) {
 
   const giving = givingAt({ host, person, ctx, now, door: !!toSessions, token: () => runDoor.token,
     tasks: toTasks ? tasksGiving({ host, person, name: o.name, token: () => runDoor.token, now, did: (what) => did(what, null) }) : null,
-    chats: door ? { on: () => chatsOpen(), since: () => chatsAt(host, person).at, open: () => { if (gives((e) => chatsOpened(e, iso(now()))) !== OTHER_PERSON) did('chats-on', null); } } : null,
+    chats: door ? chatsOnFile({ host, person, now }) : null,
     run: runs ? runGiving({ host, person, name: o.name, wall, token: () => runDoor.token, now, did: (what) => did(what, null) }) : null });
 
   function onAsk(a) {
@@ -1106,7 +1158,7 @@ export async function holdLine(o) {
   }
 
   /* One line, open until it drops: → 'dropped', or the end it met. Her setup at a terminal comes first, once. */
-  let gaveAt = false, wallAsked = false;
+  let gaveAt = false, wallAsked = false, setupDone = !o.give;
   async function oneLine() {
     if (!key) {
       const k = await kernelKey();
@@ -1117,6 +1169,7 @@ export async function holdLine(o) {
     if (o.give && !gaveAt) {
       gaveAt = true;
       await o.give(giving, stop.signal);
+      setupDone = true;
       if (stop.signal.aborted) return 'dropped';
       if (o.handsOver?.()) return end({ code: 0, handedOver: true });
     }
@@ -1165,7 +1218,7 @@ export async function holdLine(o) {
   /* Another terminal's word, read from the file: an off for this run ends it; a folder forgotten is reported. */
   watched = () => {
     const e = readState()[host];
-    if (e?.running?.off === runDoor.token) { closesAll = true; end({ code: 0 }); }
+    if (e?.running?.off === runDoor.token) end({ code: 0 });
     else {
       if (!sessionsOpen()) toSessions?.off();
       if (!tasksOn()) toTasks?.off();
@@ -1173,6 +1226,22 @@ export async function holdLine(o) {
     }
   };
   fs.watchFile(statePath(), { interval: S.watchMs }, watched);
+
+  /* Whether nothing is in hand: her setup over, no ask waiting for her or asked where she is, no question, command or
+   * copy running. */
+  const quiet = () => setupDone && asks.size === 0 && queued.length === 0 && !asking && !questionOn && !runs?.busy() && copies.size === 0;
+  /* `yieldsWhen()`, looked at every yieldLookMs while the line is quiet, ends the run { code: 0, yielded: true } once it
+   * says yes and the line is still quiet. */
+  if (o.yieldsWhen) {
+    const look = async () => {
+      if (stop.signal.aborted) return;
+      let yes = false;
+      try { yes = quiet() && (await o.yieldsWhen()) === true && quiet(); } catch {}
+      if (yes) end({ code: 0, yielded: true });
+      else later(S.yieldLookMs, look);
+    };
+    later(S.yieldLookMs, look);
+  }
 
   while (!stop.signal.aborted) {
     await oneLine();
@@ -1198,7 +1267,8 @@ export async function holdLine(o) {
     changeEntry(host, (e) => {
       if (e.running && e.running.token !== runDoor.token) return;
       e.allowed = (e.allowed ?? []).filter((a) => a.kind === 'always');
-      if (e.person === person && (closesAll || ended?.code === 3 || !sessionsKept(e, person))) sessionsClosed(e, iso(now()));
+      if (e.person === person && ended?.code === 3) sessionsClosed(e, iso(now()));
+      else sessionsWordLapsed(e, null);
       delete e.running;
     });
     if (ownDoor) runDoor.close();

@@ -103,6 +103,8 @@ function clipped(rows, most, room) {
 }
 
 const plainKey = (k) => !k.startsWith(ESC) && k >= ' ' && !BACKSPACE.has(k);
+/* A choice's words: the choice itself, or its `text` where it is { text, hang?, note? }. */
+const labelOf = (c) => (typeof c === 'string' ? c : c.text);
 
 /**
  * The questions of one run at a terminal, `input` and `screen` its two sides: `one` a choice of `choices` (→ its index),
@@ -113,12 +115,16 @@ const plainKey = (k) => !k.startsWith(ESC) && k >= ' ' && !BACKSPACE.has(k);
  * own words under those; `outside` says its title holds words from outside too, whose rows past the first are led by the
  * same mark; `whole` asks nothing (null) when its title and its choices cannot all be drawn on the screen, and with
  * `wholeQuoted` nothing when any row of the question cannot. A question's `said(answer)` is the line left in its place once answered, its title and what was chosen
- * unless given, marked chosen, or marked only as typed when the answer is `pending` (it counts only once its caller says so). `print` a line, `done` a line marked chosen, `note` a line of what happened. One question is open at a
- * time. A key typed within `settleMs` of a question shown, on the clock `now`, answers nothing.
+ * unless given, marked chosen, or marked only as typed when the answer is `pending` (it counts only once its caller says so); `air`
+ * leaves a blank line between its words and its choices. `print` a line, `done` a line marked chosen, `note` a line of
+ * what happened, `dated` one of a run of lines said as they happen, a blank line before the first. One question is open at a
+ * time. A key typed within `settleMs` of a question shown, on the clock `now`, answers nothing. A choice of `one` is its
+ * words, or { text, hang, note }: its first `hang` cells stand before its rows, which all start that far in, and `note`, one line of warning,
+ * is drawn dim under it at the same place.
  */
 export function terminalUi(input, screen, { env = process.env, settleMs = TERMINAL_SETTLE_MS, now = Date.now, interrupted = () => {} } = {}) {
   const keys = keysAt(input, screen, env), tone = tonesOf(screen, env);
-  let open = null, ended = false;
+  let open = null, ended = false, afterDated = false;
   const width = () => Math.max(1, (screen.columns || TERMINAL.cols) - 1);
   const height = () => Math.max(1, (screen.rows || TERMINAL.rows) - 1);
 
@@ -130,11 +136,13 @@ export function terminalUi(input, screen, { env = process.env, settleMs = TERMIN
     return clipped(rowsOf(text, room), most, room).map((row, i) => t(`${i ? next : lead}${row}`));
   };
   const count = (drawn) => drawn.reduce((n, rows) => n + rows.length, 0);
+  /* A choice's rows: one part, or several drawn one under the other. */
+  const choiceRows = (part) => (Array.isArray(part) ? part.flatMap(rowsOfPart) : rowsOfPart(part));
 
   /* A question's rows within the screen: its title and its keys, then the words under the title in the rows the choices
    * leave, then as many choices around the one at `at` as still fit. */
   function fitted({ head, lines, choices, at, foot }) {
-    const h = head.map(rowsOfPart), f = foot.map(rowsOfPart), c = choices.map(rowsOfPart);
+    const h = head.map(rowsOfPart), f = foot.map(rowsOfPart), c = choices.map(choiceRows);
     let room = height() - count(h) - count(f), left = Math.max(0, room - count(c));
     const l = lines.map((p) => { const rows = rowsOfPart({ ...p, most: Math.min(p.most ?? Infinity, left) }); left -= rows.length; return rows; });
     room -= count(l);
@@ -153,6 +161,7 @@ export function terminalUi(input, screen, { env = process.env, settleMs = TERMIN
   const giveBack = () => { if (keys) { input.setRawMode(false); screen.write(SHOW); } };
 
   function print(text) {
+    afterDated = false;
     if (!open) screen.write(`${text}\n`);
     else if (!keys) screen.write(`\n${text}\n${open.prompt}`);
     else { screen.write(`${wipe(open.drawn)}${text}\n`); open.drawn = 0; paint(); }
@@ -173,6 +182,7 @@ export function terminalUi(input, screen, { env = process.env, settleMs = TERMIN
         if (keys) screen.write(wipe(open.drawn));
         else if (value === null) screen.write('\n');
         open = null;
+        afterDated = false;
         giveBack();
         input.pause();
         if (said) screen.write(`${said}\n`);
@@ -218,25 +228,31 @@ export function terminalUi(input, screen, { env = process.env, settleMs = TERMIN
     screen.write(`${[`${MARKS.ask} ${title}`, ...lines.map((l) => `  ${l}`), ...quoted.map((q) => `${QUOTED}${q}`), ...after.map((l) => `  ${l}`), ...items, ...(more ? [`  ${more}`] : [])].join('\n')}\n`);
   const numberOf = (typed, most) => { const n = Number(typed); return Number.isInteger(n) && n >= 1 && n <= most ? n - 1 : null; };
 
-  async function one({ title, lines = [], quoted = [], after = [], outside = false, whole = false, wholeQuoted = false, pending = false, choices, help: more, said: saidOf }, signal) {
-    const said = (i) => (pending ? typed : chosen)(saidOf ? saidOf(i) : `${title} · ${choices[i]}`);
+  async function one({ title, lines = [], quoted = [], after: below = [], outside = false, whole = false, wholeQuoted = false, pending = false, air = false, choices, help: more, said: saidOf }, signal) {
+    const after = air && (lines.length || quoted.length || below.length) ? [...below, ''] : below;
+    const said = (i) => (pending ? typed : chosen)(saidOf ? saidOf(i) : `${title} · ${labelOf(choices[i])}`);
     if (!keys) {
       if (ended || signal?.aborted) return null;
-      listed(title, lines, quoted, choices.map((c, i) => `  ${i + 1}. ${c}`), more, after);
+      listed(title, lines, quoted, choices.flatMap((c, i) => [`  ${i + 1}. ${labelOf(c)}`, ...(c.note ? [`     ${c.note}`] : [])]), more, after);
       for (;;) {
-        const typed = await typedLine(SELECT_SAYS.onePrompt(choices[0]), signal);
+        const typed = await typedLine(SELECT_SAYS.onePrompt(labelOf(choices[0])), signal);
         if (typed === null) return null;
         const at = typed === '' ? 0 : numberOf(typed, choices.length);
         if (at !== null) { screen.write(`${said(at)}\n`); return at; }
         screen.write(`${SELECT_SAYS.notANumber}\n`);
       }
     }
-    const rowOf = (text, i, at) => (i === at ? { lead: `${MARKS.pointer} `, text, tone: tone.accent } : { lead: '  ', text });
-    const fixed = [titled(title, outside), help(SELECT_SAYS.oneKeys, more), ...choices.map((text, i) => rowOf(text, i, 0)), ...(wholeQuoted ? under(lines, quoted, after, true) : [])];
-    if (whole && count(fixed.map(rowsOfPart)) > height()) return null;
+    const rowOf = (c, i, at) => {
+      const chars = [...labelOf(c)], hang = c.hang ?? 0, hanging = ' '.repeat(2 + hang);
+      const head = chars.slice(0, hang).join(''), text = chars.slice(hang).join('');
+      const row = i === at ? { lead: `${MARKS.pointer} ${head}`, more: hanging, text, tone: tone.accent } : { lead: `  ${head}`, more: hanging, text };
+      return c.note ? [row, { lead: hanging, text: c.note, tone: tone.dim }] : row;
+    };
+    const fixed = [titled(title, outside), help(SELECT_SAYS.oneKeys, more), ...choices.map((c, i) => rowOf(c, i, 0)), ...(wholeQuoted ? under(lines, quoted, after, true) : [])];
+    if (whole && count(fixed.map(choiceRows)) > height()) return null;
     let at = 0;
     return asked({
-      draw: () => ({ head: [titled(title, outside)], lines: under(lines, quoted, after, wholeQuoted), choices: choices.map((text, i) => rowOf(text, i, at)), at, foot: [help(SELECT_SAYS.oneKeys, more)] }),
+      draw: () => ({ head: [titled(title, outside)], lines: under(lines, quoted, after, wholeQuoted), choices: choices.map((c, i) => rowOf(c, i, at)), at, foot: [help(SELECT_SAYS.oneKeys, more)] }),
       key: (k) => {
         if (UP.has(k)) at = Math.max(0, at - 1);
         else if (DOWN.has(k)) at = Math.min(choices.length - 1, at + 1);
@@ -300,6 +316,8 @@ export function terminalUi(input, screen, { env = process.env, settleMs = TERMIN
     keys, one, many, line, print,
     done: (text) => print(chosen(text)),
     note: (text) => print(`  ${text}`),
+    /* A line of what happened, with a blank line before the first of a run of them. */
+    dated: (text) => { if (!afterDated) print(''); print(text); afterDated = true; },
     heading: (text) => print(tone.bold(text)),
     /* The run ended: a question open is withdrawn and none is asked again. */
     end: () => { ended = true; open?.close(null); },
