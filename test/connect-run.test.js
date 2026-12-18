@@ -375,6 +375,45 @@ test('with the wall a kind she pressed is kept and runs the next time by her lev
   } finally { await cleanup(s, w) }
 })
 
+test('lowering to the start forgets every kind she allowed always, from her page, at the terminal and when an hour of allow everything ran out, so a kind asks again, also after another kind is allowed', async () => {
+  const keeps = (url) => { switchedOn(url); changeAs(url, PERSON, { gives: true }, (e) => runChanged(e, PERSON, { level: 'kind', kinds: ['sort notes.txt', 'date'] }, new Date(AT).toISOString())) }
+  const lvl = (s, level) => orderOf({ args: { verb: 'machine-run-level', machine: MACHINE, level }, person: PERSON, privateKey: OURS, at: new Date(s.clock.at).toISOString() })
+  const kindPress = (s, id, command) => orderOf({ args: { verb: 'machine-run', machine: MACHINE, ask: id, answer: 'kind', commandDigest: runDigest(id, 'Documents/invoices', command) }, person: PERSON, privateKey: OURS, at: new Date(s.clock.at).toISOString() })
+  const w = world(), s = await sealed(w, { before: keeps })
+  try {
+    await joined(s)
+    assert.deepEqual(await word(s, 2, lvl(s, 'ask')), { n: 2, ok: true })
+    assert.deepEqual([runAt(s.url, PERSON).level, runAt(s.url, PERSON).kinds], ['ask', []], 'every kind forgotten, sealed')
+    assert.deepEqual(await runAsk(s, 3, { command: 'sort notes.txt' }), { n: 3, asked: { id: ASK, kind: 'sort notes.txt', asks: null } }, 'a kind allowed before asks again')
+    assert.deepEqual(await word(s, 4, orderOf({ args: { verb: 'machine-run', machine: MACHINE, ask: ASK, answer: 'declined', commandDigest: runDigest(ASK, 'Documents/invoices', 'sort notes.txt') }, person: PERSON, privateKey: OURS, at: new Date(s.clock.at).toISOString() })), { n: 4, ok: true })
+    await runAsk(s, 5, { id: ASK2, command: 'date' })
+    assert.equal((await word(s, 6, kindPress(s, ASK2, 'date'))).ran?.by, 'press')
+    assert.deepEqual([runAt(s.url, PERSON).level, runAt(s.url, PERSON).kinds], ['kind', ['date']], 'Always allow of another kind keeps that one alone')
+    const third = `ra-${'aa'.repeat(16)}`
+    assert.deepEqual(await runAsk(s, 7, { id: third, command: 'sort notes.txt' }), { n: 7, asked: { id: third, kind: 'sort notes.txt', asks: null } }, 'and the kind forgotten never comes back by itself')
+    await waitFor('reported', () => s.door.reports.at(-1)?.runAsk?.id === third)
+    assert.deepEqual(s.door.reports.at(-1).run.kinds, ['date'])
+  } finally { await cleanup(s, w) }
+  const w2 = world()
+  process.env.XDG_CONFIG_HOME = w2.config
+  const host = 'http://127.0.0.1:9'
+  try {
+    changeEntry(host, (e) => { e.machine = MACHINE; e.person = PERSON })
+    keeps(host)
+    const giving = runGiving({ host, person: PERSON, name: NAME, wall: { holds: true }, token: () => 'tok', now: () => AT, did: () => {} })
+    assert.ok(giving.setLevel('everything'))
+    assert.deepEqual([runAt(host, PERSON).level, giving.kinds()], ['everything', ['sort notes.txt', 'date']], 'allow everything keeps them, not in use')
+    assert.ok(giving.setLevel('kind'))
+    assert.deepEqual(giving.kinds(), ['sort notes.txt', 'date'], 'and lowering from it to the kinds she chose uses them again')
+    assert.ok(giving.setLevel('ask'))
+    assert.deepEqual([runAt(host, PERSON).kinds, giving.kinds()], [[], []], 'at the terminal too')
+    keeps(host)
+    const later = runGiving({ host, person: PERSON, name: NAME, wall: { holds: true }, token: () => 'another-run', now: () => AT, did: () => {} })
+    assert.ok(giving.setLevel('everything'))
+    assert.deepEqual([later.level(), later.kinds()], ['ask', []], 'an hour of allow everything that ran out reads as the start, with no kind')
+  } finally { fs.rmSync(w2.top, { recursive: true, force: true }) }
+})
+
 test('her page takes back one kind by its digest as it comes, her level as it was, the same command then asks, and an order naming no kind kept, the kind itself, a raise, both or neither adds nothing', async () => {
   const keeps = (url) => { switchedOn(url); changeAs(url, PERSON, { gives: true }, (e) => runChanged(e, PERSON, { level: 'kind', kinds: ['sort notes.txt', 'date'] }, new Date(AT).toISOString())) }
   const lvl = (s, args) => orderOf({ args: { verb: 'machine-run-level', machine: MACHINE, ...args }, person: PERSON, privateKey: OURS, at: new Date(s.clock.at).toISOString() })

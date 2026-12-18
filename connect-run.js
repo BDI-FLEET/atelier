@@ -23,7 +23,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  RUN_ASK_ID, RUN_SAYS, MACHINE_CANNOTS, MACHINE_CANNOT_SAYS, RUN_ASKS_SAID, PAGE_RUN_LEVELS, RUN_LEVELS, RUN_KINDS_MOST, RUN_KIND_CHARS, WORD_SAYS, runClass, readsOnly, runDigest, runKindDigest,
+  RUN_ASK_ID, RUN_SAYS, MACHINE_CANNOTS, MACHINE_CANNOT_SAYS, RUN_ASKS_SAID, PAGE_RUN_LEVELS, RUN_LEVELS, RUN_LEVEL_START, RUN_KINDS_MOST, RUN_KIND_CHARS, WORD_SAYS, runClass, readsOnly, runDigest, runKindDigest,
   runRefusedSaid, checkRun, argsOf, folderPath, isRunKind,
 } from './machine.js';
 import { wallRefused } from './machine-wall.js';
@@ -87,8 +87,11 @@ const rank = (level) => RUN_LEVELS.indexOf(level);
 /* The kinds she allowed always, of her commands as kept (`r`), that this machine honours and reports: each one her report
  * can say, at most RUN_KINDS_MOST. */
 export const keptKinds = (r) => r.kinds.filter(isRunKind).slice(0, RUN_KINDS_MOST);
-/* Whether `kind` may be kept beside her commands as kept (`r`): one her report can say, kept already or with room for it. */
-const keepable = (r, kind) => isRunKind(kind) && (keptKinds(r).includes(kind) || keptKinds(r).length < RUN_KINDS_MOST);
+/* Whether `kind` may be kept beside the kinds in force (`kinds`): one her report can say, kept already or with room for it. */
+const keepable = (kinds, kind) => isRunKind(kind) && (kinds.includes(kind) || kinds.length < RUN_KINDS_MOST);
+/* Her level set to `level` with no end: at the start every kind she allowed always is forgotten, so none comes back by
+ * itself; above it they stay (at allow everything kept, not in use, and in use again at the kinds she chose). */
+const levelSet = (level) => ({ level, until: null, lasts: null, ...(level === RUN_LEVEL_START ? { kinds: [] } : {}) });
 /* The kind of digest `digest` taken back from her commands at `host` for `person` at `at`, sealed again, her level as it
  * was: it only closes, and adds nothing. → the kind taken back, or null where none kept has that digest. */
 export const kindTakenBack = (host, person, digest, at) => changeAs(host, person, { gives: false }, (e) => {
@@ -126,6 +129,8 @@ export function commandsDoor(o) {
     if (r.level === 'everything') return (r.always ? reads() : r.until > now() && r.lasts === o.token) ? 'everything' : 'ask';
     return r.level;
   };
+  /* The kinds she allowed always in force or kept now: none where her level in force is the start. */
+  const kindsNow = () => (levelNow() === RUN_LEVEL_START ? [] : keptKinds(state()));
   const atOf = (folder) => ({ system: ctx.system, home, given: o.allowed(), folder, own, most: S.commandChars });
   const classOf = (command, folder) => runClass(command, atOf(folder));
   const record = (line) => runLine(host, line, iso(now()));
@@ -242,7 +247,7 @@ export function commandsDoor(o) {
       return { refused: said };
     }
     if (p.refused) { act = null; record({ did: 'run-refused', folder, command: r.command, why: p.refused }); return { refused: p.refused }; }
-    const level = levelNow(), kept = keptKinds(state());
+    const level = levelNow(), kept = kindsNow();
     if (c.kind !== undefined && here() && (level === 'everything' || (level === 'kind' && kept.includes(c.kind)) || (reads() && readsOnly(c, atOf(r.folder)))))
       return go({ id: r.id, command: r.command, folder }, 'level');
     act = null;
@@ -284,7 +289,8 @@ export function commandsDoor(o) {
       }
       if (args.kindDigest !== undefined || !PAGE_RUN_LEVELS.includes(args.level)) return { refused: WORD_SAYS.notARun };
       if (rank(args.level) > rank(levelNow())) return { refused: RUN_SAYS.raise };
-      if (rank(args.level) < rank(state().level) && changeAs(host, person, { gives: false }, (e) => runChanged(e, person, { level: args.level, until: null, lasts: null }, iso(now()))))
+      const forgets = args.level === RUN_LEVEL_START && state().kinds.length > 0;
+      if ((rank(args.level) < rank(state().level) || forgets) && changeAs(host, person, { gives: false }, (e) => runChanged(e, person, levelSet(args.level), iso(now()))))
         o.notice(COMMAND_SAYS.lowered(args.level, reads()));
       void o.report();
       return { ok: true };
@@ -300,7 +306,7 @@ export function commandsDoor(o) {
     const checked = checkRun(order, { key: o.key(), person, machine, asks, now: now(), marginMs: S.clockMarginMs, here: here(), classOf,
       seen: (id) => (readState()[host]?.seen?.[id] ?? 0) > now() });
     if (checked.why) { record({ did: 'run-refused', folder: act?.ask?.folder ?? null, command: act?.ask?.command, why: checked.why }); return { refused: checked.why }; }
-    if (checked.args.answer === 'kind' && !keepable(state(), checked.class.kind)) {
+    if (checked.args.answer === 'kind' && !keepable(kindsNow(), checked.class.kind)) {
       record({ did: 'run-refused', folder: act.ask.folder, command: act.ask.command, why: COMMAND_SAYS.kindNotKept });
       return { refused: COMMAND_SAYS.kindNotKept };
     }
@@ -323,11 +329,12 @@ export function commandsDoor(o) {
     return go(ask, 'press');
   }
 
-  /* A kind she allowed always, kept sealed beside her level, which becomes Always allow kinds you chose where it was Ask
-   * every time. */
+  /* A kind she allowed always, kept sealed beside her level. Where her level in force is the start (Ask, or an hour of
+   * allow everything that ran out) it becomes Always allow kinds you chose with that kind alone, so no kind forgotten
+   * comes back with it; above it the kind is added to those kept. */
   const keepKind = (kind) => changeAs(host, person, { gives: true }, (e) => {
-    const r = runAt(host, person);
-    runChanged(e, person, { kinds: [...new Set([...r.kinds, kind])], ...(r.level === 'ask' ? { level: 'kind' } : {}) }, iso(now()));
+    const fresh = levelNow() === RUN_LEVEL_START;
+    runChanged(e, person, fresh ? { ...levelSet('kind'), kinds: [kind] } : { kinds: [...new Set([...kindsNow(), kind])] }, iso(now()));
   });
 
   /* Her answer at the terminal here, only where this machine's own word counts: done here, then said up the line. */
@@ -346,7 +353,7 @@ export function commandsDoor(o) {
     const c = classOf(ask.command, ask.folder);
     if (c.refused) { drop(null); record({ did: 'run-refused', folder: ask.folder, command: ask.command, why: runRefusedSaid(c) }); return { said: runRefusedSaid(c) }; }
     if (answer === 'kind' && c.asks) return { said: RUN_SAYS.alwaysAsks };
-    if (answer === 'kind' && !keepable(state(), c.kind)) return { said: COMMAND_SAYS.kindNotKept };
+    if (answer === 'kind' && !keepable(kindsNow(), c.kind)) return { said: COMMAND_SAYS.kindNotKept };
     drop(null);
     if (answer === 'kind') keepKind(c.kind);
     act = waiting(id);
@@ -366,7 +373,7 @@ export function commandsDoor(o) {
       if (!walled()) { const r = state(); return { run: { on: r.on, here: false, level: 'ask', until: null, at: r.at ?? null, reads: false } }; }
       const r = state(), level = levelNow(), ask = act?.ask;
       return {
-        run: { on: r.on, here: here(), level, until: level === 'everything' && !r.always ? iso(r.until) : null, at: r.at, reads: reads(), ...(r.on && here() ? { kinds: keptKinds(r) } : {}) },
+        run: { on: r.on, here: here(), level, until: level === 'everything' && !r.always ? iso(r.until) : null, at: r.at, reads: reads(), ...(r.on && here() ? { kinds: kindsNow() } : {}) },
         ...(ask ? { runAsk: { id: ask.id, command: ask.command, folder: ask.folder, why: ask.why, agent: ask.agent, at: ask.at, kind: ask.kind, asks: ask.asks } } : {}),
       };
     },
@@ -404,8 +411,9 @@ export function commandsDoor(o) {
  * `host`: `name` this computer's name, which she types to switch them on; `wall` whether the wall holds here, without
  * which her level stays at the start; `token` the run that holds the line now, whose end ends allow everything for an
  * hour. Switched on only through `switchOn`, which only that row calls once she typed the name; `setLevel` takes a level,
- * or `always` for allow everything kept always, never bound to a run; `kinds()` the kinds she allowed always, as her page
- * is told them (keptKinds), and `takeBack(kind)` one of them taken back, which only closes; `did(what)` a line of the log.
+ * or `always` for allow everything kept always, never bound to a run, and the start forgets every kind she allowed always;
+ * `kinds()` those kinds as her page is told them (keptKinds), none at the start, and `takeBack(kind)` one of them taken
+ * back, which only closes; `did(what)` a line of the log.
  */
 export function runGiving({ host, person, name, wall, token, now = Date.now, everythingMs = RUN_EVERYTHING_MS, did }) {
   const at = () => iso(now());
@@ -419,7 +427,7 @@ export function runGiving({ host, person, name, wall, token, now = Date.now, eve
       return r.level === 'everything' && !r.always && !(r.until > now() && r.lasts === token()) ? 'ask' : r.level;
     },
     until: () => runAt(host, person).until,
-    kinds() { const r = runAt(host, person); return r.on && commandsOffered(wall) ? keptKinds(r) : []; },
+    kinds() { return this.level() === RUN_LEVEL_START ? [] : keptKinds(runAt(host, person)); },
     takeBack: (kind) => kindTakenBack(host, person, runKindDigest(kind), at()) !== null,
     switchOn() {
       if (changeAs(host, person, { gives: true }, (e) => runSwitchedOn(e, at())) === OTHER_PERSON) return false;
@@ -428,7 +436,7 @@ export function runGiving({ host, person, name, wall, token, now = Date.now, eve
     },
     setLevel: (level) => changeAs(host, person, { gives: true }, (e) => runChanged(e, person,
       level === 'always' ? { level: 'everything', until: null, lasts: null, always: true }
-        : level === 'everything' ? { level, until: now() + everythingMs, lasts: token() } : { level, until: null, lasts: null }, at())) === true,
+        : level === 'everything' ? { level, until: now() + everythingMs, lasts: token() } : levelSet(level), at())) === true,
     off() { if (changeAs(host, person, { gives: false }, (e) => runSwitchedOff(e, person, at()))) did('run-off'); },
   };
 }
