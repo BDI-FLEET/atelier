@@ -2,6 +2,10 @@
 
 Still pre-1.0 — anything in the shell surface (URLs, ctx shape, config schema) can move between minor versions until 1.0. The pace will slow as real users land, but for now: assume any 0.x bump may break a module that hardcoded an internal.
 
+## 0.25.1
+
+- An update keeps what this computer kept: the seal of a connection made by 0.24.0 still checks, so `atelier connect` no longer says the system's key changed after an update. A connection made or updated with 0.25.0 is confirmed once more with `atelier connect again`.
+
 ## 0.25.0
 
 **Your agent may ask a question of a Claude Code session you have open on this Mac, where your computer offers it, and only once you press Send.** Where your computer offers the door to your running sessions (for now its copy of the system alone), you open it as `atelier connect` starts, and you mark each session you are willing to have asked by typing `/rename door-<a name>` in it; no other session is ever listed to your agent or sent to. Your agent's question waits on your Profile page as a card with the whole text the session would receive, the session's name and folder, whether it is idle, and the plain sentence that atelier cannot see the session's permission mode; `Don't send` comes first, and there is no Send always. Your press is signed by your computer's kernel and checked on this Mac against the exact text and the exact session (its id, process and start), so a session closed and opened again under the same name is not the one you pressed. A session working when you press Send gets nothing. The question goes into that session's own window, where you see it arrive, carried by one short run of Claude Code whose every message is read as it goes: a second message or another recipient ends it, nothing of it is passed on, and the door closes until you open it here again. The answer is the session's own message, its secrets hidden, and goes to your agent as a line in your chat; nothing is typed anywhere without your press. Each question spends one short run of your Claude usage and one turn of that session.

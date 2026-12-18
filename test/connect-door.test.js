@@ -20,7 +20,7 @@ import { FIXTURE_HOME } from '../connect-home.js'
 import { keepLineSignin } from '../connect-signin.js'
 import { machineKey } from '../connect-key.js'
 import { lineKeyOf, MACHINES_DOOR_PATH, NOT_SEALED } from '../machine-line.js'
-import { changeEntry, changeAs, allowIn, allowedOut, readState, sessionsAt, statePath, runSwitchedOn, logPath } from '../connect-state.js'
+import { changeEntry, changeAs, allowIn, allowedOut, readState, sessionsAt, statePath, sealKeyPath, runSwitchedOn, logPath } from '../connect-state.js'
 import { orderOf, within } from './connect-host.js'
 import { PERSON, MACHINE, OURS, OURS_PEM, CHAT, CHAT_BOUNDS, AT, world, keptAt, fixtureEnv, line } from './connect-world.js'
 import { fakeKeygen, publicLine } from './fake-ssh-keygen.js'
@@ -449,6 +449,24 @@ test('the door\'s switch and her computer\'s offer of it are sealed with the ent
     assert.equal(sessionsAt(host, PERSON).on, false, 'a hand edit never opens it')
     assert.equal(readState()[host].broken, true)
     assert.equal(readState()[host].sessionsOffer, undefined)
+  } finally { clean(w) }
+})
+
+test('an entry sealed by a version that knew no door reads whole after an update, its key kept, and the door added to it by hand reads as broken', () => {
+  const w = world()
+  process.env.XDG_CONFIG_HOME = w.config
+  const host = 'http://127.0.0.1:9', at = new Date(AT).toISOString()
+  const older = { machine: MACHINE, person: PERSON, key: OURS_PEM, keyFor: `${PERSON} x`, door: '/machines', computer: { id: 'computer:1a2b3c4d5e6f7a8b', key: 'k' }, seen: { 'op-1': AT } }
+  try {
+    changeEntry(host, (e) => { Object.assign(e, older) })
+    const sealOfOlder = crypto.createHmac('sha256', fs.readFileSync(sealKeyPath()))
+      .update(JSON.stringify([host, PERSON, MACHINE, null, older.key, older.keyFor, older.door, older.computer, older.seen, null])).digest('hex')
+    assert.equal(JSON.parse(fs.readFileSync(statePath(), 'utf8'))[host].seal, sealOfOlder, 'with no door kept, the seal is the one the older version made')
+    fs.writeFileSync(statePath(), JSON.stringify({ [host]: { ...older, seal: sealOfOlder } }))
+    const read = readState()[host]
+    assert.deepEqual([read.key, read.computer, read.broken], [OURS_PEM, older.computer, undefined], 'the older entry reads whole')
+    fs.writeFileSync(statePath(), JSON.stringify({ [host]: { ...older, seal: sealOfOlder, sessions: { on: true, at } } }))
+    assert.deepEqual([readState()[host].broken, sessionsAt(host, PERSON).on], [true, false], 'the door added by hand')
   } finally { clean(w) }
 })
 

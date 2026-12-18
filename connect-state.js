@@ -64,11 +64,16 @@ export const logPath = () => path.join(credentialsDir(), 'connect.log');
 export const sealKeyPath = () => path.join(credentialsDir(), 'seal.key');
 const lockPath = () => `${statePath()}.lock`;
 
-/* The fields of an entry sealed together (connect-state.js header). */
-export const SEALED = Object.freeze(['key', 'keyFor', 'door', 'computer', 'seen', 'run', 'sessions', 'sessionsOffer']);
+/* The fields of an entry sealed together (connect-state.js header). The first are sealed by their place, held or not;
+ * the later ones by their name and only where the entry holds one, so the seal of an entry written by a version that
+ * did not know a later field still checks, and a later field added or changed by hand does not. */
+const SEALED_BY_PLACE = Object.freeze(['key', 'keyFor', 'door', 'computer', 'seen', 'run']);
+const SEALED_BY_NAME = Object.freeze(['sessions', 'sessionsOffer']);
+export const SEALED = Object.freeze([...SEALED_BY_PLACE, ...SEALED_BY_NAME]);
 const isEntry = (e) => !!e && typeof e === 'object' && !Array.isArray(e);
 const entrySeal = (key, host, e) => crypto.createHmac('sha256', key)
-  .update(JSON.stringify([host, e.person ?? null, e.machine ?? null, e.broken ?? null, ...SEALED.map((f) => e[f] ?? null)])).digest('hex');
+  .update(JSON.stringify([host, e.person ?? null, e.machine ?? null, e.broken ?? null, ...SEALED_BY_PLACE.map((f) => e[f] ?? null),
+    ...SEALED_BY_NAME.filter((f) => (e[f] ?? null) !== null).map((f) => [f, e[f]])])).digest('hex');
 const sealChecks = (key, host, e) => typeof e.seal === 'string' && e.seal.length === 64
   && crypto.timingSafeEqual(Buffer.from(entrySeal(key, host, e)), Buffer.from(e.seal));
 
