@@ -49,6 +49,7 @@
     "connect-door-claude.js",
     "connect-task.js",
     "connect-task-claude.js",
+    "login-shell.js",
     "connect-folders.js",
     "connect-state.js",
     "connect-terminal.js",

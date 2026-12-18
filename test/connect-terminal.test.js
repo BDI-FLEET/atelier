@@ -877,7 +877,7 @@ test('a ready setup never gives more than its settings chosen one by one: Read o
   } finally { fs.rmSync(w2.top, { recursive: true, force: true }) }
 })
 
-test('Full access is reached only with this computer\'s name typed: another word or Ctrl-C at the name changes nothing, and the name typed once gives allow everything always, any session without asking and tasks started without asking always', async () => {
+test('Full access is reached only with this computer\'s name typed, another word or Ctrl-C changing nothing, and the name once gives commands as her with no wall, any session and tasks unasked always', async () => {
   for (const typed of [['MacBook'], []]) {
     const w = world()
     try {
@@ -893,7 +893,7 @@ test('Full access is reached only with this computer\'s name typed: another word
     const full = scripted({ picks: [LAST, SETUP_AT.full], typed: [NAME.toUpperCase()] })
     assert.equal(await setupAt(full, { cwd: w.inv, system: 'darwin', name: NAME })(c.giving()), true)
     const r = c.now()
-    assert.deepEqual([r.run.on, r.run.level, r.run.always, r.run.until], [true, 'everything', true, null])
+    assert.deepEqual([r.run.on, r.run.level, r.run.always, r.run.until], [true, 'unwalled', false, null])
     assert.deepEqual([r.door, r.word.level, r.word.reach, r.chats], [true, 'always', 'any', true])
     assert.deepEqual([r.tasks, r.tasksWord], [true, 'always'])
     assert.equal(full.typedTimes, 1, 'the name asked once for the whole setup')
@@ -907,9 +907,9 @@ test('where a setting is not offered here a ready setup leaves it off, says why 
     const full = scripted({ picks: [LAST, SETUP_AT.full], typed: [NAME] })
     assert.equal(await setupAt(full, { cwd: w.inv, system: 'darwin', name: NAME })({ ...c.giving(), chats: null }), true)
     const r = c.now()
-    assert.equal(r.run.on, false, 'no wall here: commands stay off')
+    assert.deepEqual([r.run.on, r.run.level], [true, 'unwalled'], 'no wall here: commands run as her, which needs none')
     assert.deepEqual([r.door, r.word.level, r.word.reach, r.tasks, r.tasksWord], [true, 'always', 'any', true, 'always'], 'kept, for when her computer takes this one\'s word')
-    for (const line of [TERMINAL_SAYS.runsNoWall, TERMINAL_SAYS.leftChats]) assert.ok(full.said.includes(line), line)
+    for (const line of [TERMINAL_SAYS.leftChats]) assert.ok(full.said.includes(line), line)
     for (const row of ['Sessions', 'Tasks']) assert.ok(full.said.some((l) => l.includes(row) && l.endsWith(TERMINAL_SAYS.notYet)), `${row} says it starts once her computer has joined`)
   } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
   const w2 = world()

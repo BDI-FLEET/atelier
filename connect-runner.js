@@ -1,5 +1,10 @@
 /* atelier connect · one command run on this Mac, and the check that the wall around it starts (connect-run.js asks both).
  *
+ * At the level `unwalled` alone (the contract's runGiven says `unwalled`, handed here as `o.unwalled`; commandStart is the
+ * one place that reads it) a command runs outside every wall, as her: through her own login shell (login-shell.js asHer)
+ * with the environment the program holds, which that shell's startup adds to, in the working folder given or the
+ * throwaway folder's empty one, bounded, ended and read as any command. Every other command runs as follows.
+ *
  * A command runs in the shell of RUN_SHELL with its line as the shell's last word, from a throwaway folder made for it
  * alone by its exact name and removed by that name once it ended, with a bare environment (commandEnv: the system's
  * PATH, a HOME and a TMPDIR inside that folder, nothing of the program's own environment), its standard input closed, in
@@ -25,6 +30,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { RUN_SHELL, hideSecretsBefore } from './machine.js';
+import { asHer, recordedShell } from './login-shell.js';
 import { SANDBOX, wallProfile, verifiedOn, WALL_VERIFIED_ON, WALL_VERIFIED_ALSO } from './machine-wall.js';
 import { RUN_COMMAND_MS, RUN_OUTPUT_CHARS, RUN_OUTPUT_BYTES, RUN_OUTPUT_SECRET_BYTES, RUN_STOP_GRACE_MS, WALL_START_MS, NETWORK_PORTS, NETWORK_CHECK_SECONDS } from './limits.js';
 
@@ -66,13 +72,28 @@ export function throwaway(base = os.tmpdir()) {
 /* The end of a process group by its leader's pid, as the system's own kill does it: a group already gone is no error. */
 export const killGroup = (pid, signal) => { try { process.kill(-pid, signal); } catch {} };
 
+/* How one command starts in its throwaway folder `t`, from `cwd`: where `o.unwalled` is true, through her login shell
+ * with `o.env`, outside every wall; else under sandbox-exec alone, with the profile for its folders and the bare
+ * environment. → { file, args, env }; throws where the wall refuses its folders or no environment is handed for a
+ * command run as her. */
+export function commandStart(o, t, cwd) {
+  const shell = [...RUN_SHELL.darwin, o.command];
+  if (o.unwalled === true) {
+    if (!o.env || typeof o.env !== 'object') throw new Error('a command run as her is handed her environment');
+    const her = asHer({ shell: (o.shell ?? recordedShell)(), file: shell[0], args: shell.slice(1) });
+    return { file: her.file, args: [...her.args], env: { ...o.env } };
+  }
+  const profile = wallProfile({ read: o.read, write: o.write ?? [], network: o.network === true, cwd, temp: t.at, home: o.home, own: o.own, closed: o.closed });
+  return { file: SANDBOX, args: ['-p', profile, ...shell], env: commandEnv(t.at) };
+}
+
 /**
  * One command: `o` = { command, cwd (a whole path on the disk inside a folder of `read`, or null for the throwaway
  * folder's own empty one), read (the whole paths of the folders given to it for reading), write (those given to it for
  * writing as well, none unless handed), network (whether it is given the network, false unless handed), closed (its
  * files with another name),
- * home, own (atelier's own folders, whole paths), spawn, killGroup, settings,
- * now }. → { stop(), done }, `done` → { exit, ended, output, hidden, cut, ms } once it ended and its throwaway folder is
+ * home, own (atelier's own folders, whole paths), unwalled (true at the level `unwalled` alone), env and shell() (her
+ * environment and her recorded shell, read only where `unwalled`), spawn, killGroup, settings, now }. → { stop(), done }, `done` → { exit, ended, output, hidden, cut, ms } once it ended and its throwaway folder is
  * removed, or { failed } when it could not start, nothing having run.
  */
 export function runCommand(o) {
@@ -81,16 +102,14 @@ export function runCommand(o) {
   const done = (async () => {
     const t = throwaway();
     try {
-      const cwd = o.cwd ?? t.here, shell = [...RUN_SHELL.darwin, o.command];
-      let argv;
-      try {
-        argv = [SANDBOX, '-p', wallProfile({ read: o.read, write: o.write ?? [], network: o.network === true, cwd, temp: t.at, home: o.home, own: o.own, closed: o.closed }), ...shell];
-      } catch (e) { return { failed: e.message }; }
+      const cwd = o.cwd ?? t.here;
+      let start;
+      try { start = commandStart(o, t, cwd); } catch (e) { return { failed: e.message }; }
       if (stopped) return { exit: null, ended: 'stopped', output: '', hidden: 0, cut: false, ms: 0 };
       return await new Promise((resolve) => {
         const started = now(), chunks = [];
         let bytes = 0, over = false, timedOut = false, code = null, grace = null, drained = null, settled = false, child;
-        try { child = spawn(argv[0], argv.slice(1), { cwd, env: commandEnv(t.at), stdio: ['ignore', 'pipe', 'pipe'], detached: true, shell: false }); } catch (e) { resolve({ failed: e.message }); return; }
+        try { child = spawn(start.file, start.args, { cwd, env: start.env, stdio: ['ignore', 'pipe', 'pipe'], detached: true, shell: false }); } catch (e) { resolve({ failed: e.message }); return; }
         const end = () => { endGroup(child.pid, 'SIGTERM'); grace ??= setTimeout(() => endGroup(child.pid, 'SIGKILL'), S.stopGraceMs); };
         const timer = setTimeout(() => { timedOut = true; end(); }, S.runMs);
         stopNow = () => { stopped = true; end(); };

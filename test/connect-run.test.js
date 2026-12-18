@@ -14,7 +14,9 @@ import { holdLine, givingAt } from '../connect-line.js'
 import { keepLineSignin } from '../connect-signin.js'
 import { machineKey } from '../connect-key.js'
 import { lineKeyOf, MACHINES_DOOR_PATH } from '../machine-line.js'
-import { runDigest, runKindDigest, RUN_MAY_CHANGE, RUN_SAYS, RUN_REFUSED_SAYS, RUN_KINDS_MOST, RUN_KIND_CHARS, MACHINE_CANNOT_SAYS, WORD_SAYS } from '../machine.js'
+import { runDigest, runKindDigest, RUN_MAY_CHANGE, RUN_SAYS, RUN_REFUSED_SAYS, RUN_KINDS_MOST, RUN_KIND_CHARS, MACHINE_CANNOT_SAYS, WORD_SAYS, RUN_LEVELS, runGiven, runClass } from '../machine.js'
+import { SANDBOX } from '../machine-wall.js'
+import { AS_HER } from '../login-shell.js'
 import { runAt, runChanged, runSwitchedOn, runSwitchedOff, changeAs, changeEntry, readState, logPath, sealKeyPath } from '../connect-state.js'
 import { runGiving, COMMAND_SAYS, RUN_OFF_SAYS } from '../connect-run.js'
 import { commandsOffered } from '../connect-runner.js'
@@ -109,7 +111,7 @@ test('commands are switched on only by typing this computer\'s name at the termi
   } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
-test('without the wall the setup at the terminal never offers to switch commands on, says they do not run here, and offers only Turn off where they were on', async () => {
+test('without the wall the setup offers commands only as Run as me, with no wall, says why the levels inside the wall do not run here, and once on offers the start, that level or Turn off', async () => {
   const w = world()
   process.env.XDG_CONFIG_HOME = w.config
   const host = 'http://127.0.0.1:9'
@@ -117,18 +119,19 @@ test('without the wall the setup at the terminal never offers to switch commands
   const giving = () => givingAt({ host, person: PERSON, ctx: { system: 'darwin', home: w.home }, run: runGiving({ host, person: PERSON, name: NAME, wall: { holds: false }, token: () => 'tok', did: () => {} }) })
   const asked = [], printed = []
   const eachOne = TERMINAL_SAYS.setupTitle(TERMINAL_SAYS.yourAgent)
-  const ui = { one: async (q) => { asked.push(q); return q.title === eachOne ? q.choices.findIndex((c) => c.text?.startsWith(TERMINAL_SAYS.setups.each.name)) : q.choices.length - 1 },
+  const plain = (q) => q.choices.map((c) => c?.text ?? c).findLastIndex((c) => c !== TERMINAL_SAYS.whatMeans)
+  const ui = { one: async (q) => { asked.push(q); return q.title === eachOne ? q.choices.findIndex((c) => c.text?.startsWith(TERMINAL_SAYS.setups.each.name)) : q.title === TERMINAL_SAYS.runs ? 0 : plain(q) },
     many: async ({ choices }) => choices.map(() => false), line: async () => NAME, note: (t) => printed.push(t), done: () => {}, print: (t) => printed.push(t), heading: () => {} }
   try {
     await setupAt(ui, { cwd: w.home, system: 'darwin' })(giving(), new AbortController().signal)
-    assert.ok(!asked.some((q) => q.title === TERMINAL_SAYS.runs), 'never asked to switch them on')
-    assert.ok(printed.includes(TERMINAL_SAYS.runsNoWall), 'said they do not run here')
-    assert.equal(runAt(host, PERSON).on, false)
+    const offer = asked.find((q) => q.title === TERMINAL_SAYS.runs)
+    assert.deepEqual([offer?.choices.slice(0, 2), offer?.lines], [[TERMINAL_SAYS.runsChoices[0], TERMINAL_SAYS.runsAsMe], [TERMINAL_SAYS.runsNoWall]], 'only as Run as me, with no wall, and why')
+    assert.equal(runAt(host, PERSON).on, false, 'No')
     switchedOn(host)
     asked.length = 0
     await setupAt(ui, { cwd: w.home, system: 'darwin' })(giving(), new AbortController().signal)
     const row = asked.find((q) => q.title === TERMINAL_SAYS.runsChange)
-    assert.deepEqual(row?.choices, [TERMINAL_SAYS.runsKeep, TERMINAL_SAYS.runsTurnOff])
+    assert.deepEqual(row?.choices, [TERMINAL_SAYS.runsKeep, TERMINAL_SAYS.runsLevels.ask, TERMINAL_SAYS.runsLevels.unwalled, TERMINAL_SAYS.runsTurnOff])
     assert.deepEqual(row.lines, [TERMINAL_SAYS.runsNoWall])
     assert.equal(runAt(host, PERSON).on, false, 'Turn off taken')
   } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
@@ -796,4 +799,125 @@ test('on a joining that is not sealed nothing of a run is offered, and a run fra
     const r = await h.host.send({ run: { id: ASK, command: 'ls', folder: null, why: 'x' } })
     assert.ok(r.refused)
   } finally { await h.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+/* Her level set to Run as me, with no wall, as her typing this computer's name for it at a terminal does it. */
+const asMe = (url) => { switchedOn(url); assert.ok(runGiving({ host: url, person: PERSON, name: NAME, wall: { holds: true }, token: () => 'an-earlier-run', did: () => {} }).setLevel('unwalled')) }
+/* Her computer on the joining now knows the level and takes this machine's own word. */
+const KNOWS_UNWALLED = { unasked: true, ownWord: true, run: { unaskedWrites: true, unwalled: true } }
+const HER_SHELL = '/bin/zsh', HER_ENV = { PATH: '/opt/homebrew/bin:/usr/bin:/bin', HOME: '/Users/ana' }
+const asHerHeld = (w) => ({ chats: { root: w.root, env: HER_ENV, shell: () => HER_SHELL } })
+const idOf = (n) => `ra-${String(n).padStart(2, '0').repeat(16)}`
+
+test('Run as me, with no wall is set only by this computer\'s name typed at its terminal, by Full access or alone, never by another word, a hand edit, a frame or her page, and an older seal still reads', async () => {
+  const w = world()
+  process.env.XDG_CONFIG_HOME = w.config
+  const host = 'http://127.0.0.1:9', at = new Date(AT).toISOString()
+  changeEntry(host, (e) => { e.machine = MACHINE; e.person = PERSON })
+  const giving = (holds) => givingAt({ host, person: PERSON, ctx: { system: 'darwin', home: w.home }, run: runGiving({ host, person: PERSON, name: NAME, wall: { holds }, token: () => 'tok', did: () => {} }) })
+  const full = TERMINAL_SAYS.setupTitle(TERMINAL_SAYS.yourAgent)
+  const fullUi = (typed) => ({ one: async (q) => (q.title === full ? q.choices.findIndex((c) => c.text?.startsWith(TERMINAL_SAYS.setups.full.name)) : 0), many: async ({ choices }) => choices.map(() => false),
+    line: async () => typed, note: () => {}, done: () => {}, print: () => {}, heading: () => {} })
+  const label = (c) => c?.text ?? c
+  const lastPlain = (q) => q.choices.map(label).findLastIndex((c) => c !== TERMINAL_SAYS.whatMeans)
+  const eachUi = (typed) => ({ one: async (q) => (q.title === full ? q.choices.findIndex((c) => label(c)?.startsWith(TERMINAL_SAYS.setups.each.name)) : q.title === TERMINAL_SAYS.runs ? q.choices.indexOf(TERMINAL_SAYS.runsAsMe) : lastPlain(q)),
+    many: async ({ choices }) => choices.map(() => false), line: async () => typed, note: () => {}, done: () => {}, print: () => {}, heading: () => {} })
+  try {
+    for (const holds of [true, false]) {
+      changeEntry(host, (e) => { delete e.run })
+      await setupAt(fullUi('MacBook'), { cwd: w.home, system: 'darwin' })(giving(holds), new AbortController().signal)
+      assert.equal(runAt(host, PERSON).on, false, `Full access, another word typed, wall ${holds}`)
+      await setupAt(fullUi(NAME), { cwd: w.home, system: 'darwin' })(giving(holds), new AbortController().signal)
+      assert.deepEqual([runAt(host, PERSON).on, runAt(host, PERSON).level], [true, 'unwalled'], `Full access with the name, wall ${holds}`)
+    }
+    changeEntry(host, (e) => { delete e.run })
+    await setupAt(eachUi('MacBook'), { cwd: w.home, system: 'darwin' })(giving(true), new AbortController().signal)
+    assert.equal(runAt(host, PERSON).on, false, 'chosen alone, another word typed')
+    await setupAt(eachUi(NAME), { cwd: w.home, system: 'darwin' })(giving(true), new AbortController().signal)
+    assert.deepEqual([runAt(host, PERSON).on, runAt(host, PERSON).level], [true, 'unwalled'], 'chosen alone with the name')
+
+    const sealedAlways = (() => { changeEntry(host, (e) => { delete e.run }); switchedOn(host); changeAs(host, PERSON, { gives: true }, (e) => runChanged(e, PERSON, { level: 'everything', until: null, lasts: null, always: true }, at)); return readState()[host].run })()
+    assert.deepEqual([runAt(host, PERSON).level, runAt(host, PERSON).always], ['everything', true], 'a record sealed as before still reads whole')
+    changeEntry(host, (e) => { e.run = { ...sealedAlways, level: 'unwalled', always: undefined } })
+    assert.equal(runAt(host, PERSON).on, false, 'a sealed record raised by hand reads as off')
+    changeEntry(host, (e) => { e.run = { on: true, level: 'unwalled', kinds: [], until: null, lasts: null, at, seal: 'a'.repeat(64) } })
+    assert.equal(runAt(host, PERSON).on, false, 'a record with a seal of no key reads as off')
+  } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
+
+  const w2 = world(), s = await sealed(w2, { before: (url) => { switchedOn(url); changeAs(url, PERSON, { gives: true }, (e) => runChanged(e, PERSON, { level: 'everything', until: null, lasts: null, always: true }, new Date(AT).toISOString())) }, held: asHerHeld(w2) })
+  try {
+    await joined(s, KNOWS_UNWALLED)
+    const raised = orderOf({ args: { verb: 'machine-run-level', machine: MACHINE, level: 'unwalled' }, person: PERSON, privateKey: OURS, at: new Date(s.clock.at).toISOString() })
+    assert.deepEqual(await word(s, 2, raised), { n: 2, refused: WORD_SAYS.notARun }, 'a frame or her page never names it')
+    assert.equal(runAt(s.url, PERSON).level, 'everything')
+  } finally { await cleanup(s, w2) }
+})
+
+test('only at Run as me, with no wall does a command start outside the wall, through her login shell with her environment, every level below it under sandbox-exec, as runGiven says for every class', async () => {
+  const at = { system: 'darwin', home: '/Users/ana', given: ['Documents/invoices'], folder: 'Documents/invoices', most: 2000 }
+  for (const level of RUN_LEVELS)
+    for (const pressed of [false, true])
+      for (const command of ['ls', 'touch x', 'curl https://example.com/', 'rm x', 'pip3 list', 'python3 x.py', 'sort notes.txt']) {
+        const given = runGiven(runClass(command, { ...at, ...(level === 'unwalled' ? { unwalled: true } : {}) }), at, { pressed, level, kinds: ['sort notes.txt'], reads: true, writes: true, network: true })
+        assert.equal(given?.unwalled === true, level === 'unwalled' && given !== null, `${level} ${pressed} ${command}`)
+      }
+  const below = [['ask', switchedOn], ['kind', (url) => { switchedOn(url); changeAs(url, PERSON, { gives: true }, (e) => runChanged(e, PERSON, { level: 'kind', kinds: ['sort notes.txt'] }, new Date(AT).toISOString())) }], ['everything', always]]
+  for (const [level, before] of below) {
+    const w = world(), s = await sealed(w, { wall: { holds: true, network: { holds: true } }, before, held: asHerHeld(w) })
+    try {
+      assert.ok(!(await joined(s, KNOWS_UNWALLED)).hello.can.includes('run-unwalled'), `${level}: said only while that level is in force`)
+      assert.equal((await runAsk(s, 2, { id: idOf(2), command: level === 'kind' ? 'sort notes.txt' : 'ls -la' })).ran?.by, 'level', level)
+      assert.deepEqual(await runAsk(s, 3, { id: idOf(3), command: 'touch x' }).then((r) => (r.ran ? 'ran' : 'asked')), level === 'everything' ? 'ran' : 'asked')
+      if (level !== 'everything') assert.ok((await pressed(s, 4, idOf(3), 'touch x')).ran, `${level}: her press`)
+      assert.ok(s.fake.calls.length > 0 && s.fake.calls.every((c) => c.file === SANDBOX), `${level}: every command under sandbox-exec`)
+    } finally { await cleanup(s, w) }
+  }
+  const w = world(), s = await sealed(w, { wall: { holds: true, network: { holds: true } }, before: asMe, held: asHerHeld(w) })
+  try {
+    await joined(s, KNOWS_UNWALLED)
+    assert.equal((await runAsk(s, 2, { id: idOf(2), command: 'git status' })).ran?.by, 'level')
+    const call = s.fake.calls.at(-1)
+    assert.deepEqual([call.file, call.args], [HER_SHELL, ['-l', '-c', AS_HER, '/bin/sh', '-c', 'git status']], 'through her login shell, outside the wall')
+    assert.deepEqual([call.options.cwd, call.options.env], [w.inv, HER_ENV], 'in the folder she gave, with her environment')
+  } finally { await cleanup(s, w) }
+})
+
+test('at Run as me, with no wall a command that deletes, changes the system or hides what it runs is asked, a refused program is refused, and where the wall does not hold nothing runs once she lowers it', async () => {
+  for (const holds of [true, false]) {
+    const w = world(), s = await sealed(w, { wall: { holds }, before: asMe, held: asHerHeld(w) })
+    try {
+      const hello = (await joined(s, KNOWS_UNWALLED)).hello
+      assert.ok(hello.can.includes('run-unwalled') && hello.on.includes('run'), JSON.stringify(hello))
+      if (!holds) assert.deepEqual(hello.cannot, ['run'], 'beside cannot run where the wall does not hold')
+      let n = 2
+      for (const [command, asks] of [['rm notes.txt', 'deletes'], ['git clean -fd', 'deletes'], ['kill 1', 'changes'], ['defaults write x y', 'changes'], ['claude -p hi', 'claude'], ['ls; rm x', 'signs'], ['/bin/rm x', 'path']]) {
+        assert.deepEqual(await runAsk(s, n, { id: idOf(n), command }), { n, asked: { id: idOf(n), kind: null, asks } }, command)
+        assert.deepEqual(await declined(s, n + 100, idOf(n), command), { n: n + 100, ok: true })
+        n++
+      }
+      for (const [command, why] of [['sudo ls', 'admin'], ['security find-generic-password', 'passwords'], ['osascript -e x', 'scripting'], ['cat ~/.ssh/id_x', 'hidden']])
+        assert.equal((await runAsk(s, n, { id: idOf(n++), command })).why, why, command)
+      for (const command of ['curl -o page.html https://example.com/', 'pip3 install six', 'python3 tidy.py']) assert.equal((await runAsk(s, n, { id: idOf(n++), command })).ran?.by, 'level', command)
+      assert.ok(s.fake.calls.length === 3 && s.fake.calls.every((c) => c.file === HER_SHELL), 'only those three ran, each as her')
+      const lowered = orderOf({ args: { verb: 'machine-run-level', machine: MACHINE, level: 'ask' }, person: PERSON, privateKey: OURS, at: new Date(s.clock.at).toISOString() })
+      assert.deepEqual(await word(s, n++, lowered), { n: n - 1, ok: true })
+      const after = await runAsk(s, n, { id: idOf(n), command: 'ls -la' })
+      if (holds) assert.equal(s.fake.calls.at(-1).file, SANDBOX, 'lowered, under the wall again')
+      else assert.deepEqual(after, { n, refused: MACHINE_CANNOT_SAYS.run }, 'lowered where the wall does not hold, nothing runs')
+    } finally { await cleanup(s, w) }
+  }
+})
+
+test('a computer that does not say it knows Run as me, with no wall, or takes not this machine\'s own word, has it held as the start: no run-unwalled in the hello and nothing run outside the wall', async () => {
+  for (const [holds, more] of [[true, { unasked: true, ownWord: true, run: { unaskedWrites: true } }], [true, { unasked: true, run: { unaskedWrites: true, unwalled: true } }], [false, { unasked: true, ownWord: true }]]) {
+    const w = world(), s = await sealed(w, { wall: { holds }, before: asMe, held: asHerHeld(w) })
+    try {
+      const hello = (await joined(s, more)).hello
+      assert.ok(!(hello.can ?? []).includes('run-unwalled'), JSON.stringify([more, hello]))
+      const r = await runAsk(s, 2, { id: idOf(2), command: 'git status' })
+      assert.ok(r.refused, JSON.stringify(r))
+      const ls = await runAsk(s, 3, { id: idOf(3), command: 'ls -la' })
+      assert.ok(holds ? ls.ran && s.fake.calls.every((c) => c.file === SANDBOX) : ls.refused === MACHINE_CANNOT_SAYS.run, JSON.stringify(ls))
+    } finally { await cleanup(s, w) }
+  }
 })

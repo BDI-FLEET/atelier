@@ -57,11 +57,15 @@ export const ALWAYS_ASKS = Object.freeze({
  * (runGiven). A line whose program is of one of them, but that names after it a program of another group or a word
  * ASKED_BY_WORD asks by for another group, is asked by that group (runClass). What a script file does is not read. */
 export const EVERYTHING_RUNS = Object.freeze(['writes', 'script', 'runsAnother']);
+/* Why a command still asks at the level `unwalled`, where every other runs unasked outside every wall: it deletes,
+ * changes the system or starts Claude, or its line hides what it runs from the class. */
+export const UNWALLED_ASKS = Object.freeze(['deletes', 'changes', 'claude', 'signs', 'env', 'path']);
 /* A program that asks by what it is told, by system: `words`, a word anywhere after it that makes it ask, by why. */
 export const ASKED_BY_WORD = Object.freeze({
   darwin: Object.freeze({
     find: Object.freeze({ words: Object.freeze({ deletes: Object.freeze(['-delete', '-fprint', '-fprint0', '-fprintf', '-fls']), runsAnother: Object.freeze(['-exec', '-execdir', '-ok', '-okdir']) }) }),
     man: Object.freeze({ words: Object.freeze({ runsAnother: Object.freeze(['-P', '--pager', '-H', '--html']) }) }),
+    git: Object.freeze({ words: Object.freeze({ deletes: Object.freeze(['clean', 'rm', 'reset', 'restore', 'checkout', 'switch', 'stash', 'rebase', 'prune', 'gc', 'filter-branch', '--force', '-f', '-D']) }) }),
   }),
 });
 /* The programs that cannot do their work inside the wall on her computer, by system, matched as the line's program, case
@@ -124,7 +128,8 @@ const within = (names, place, fold) =>
 
 /**
  * How a command is classed on her machine, before anything runs, as the contract's runClass: refused ({ refused, word? }),
- * always asked ({ asks }) or a plain kind ({ kind }). `at` = { system, home?, given, folder, own?, most }.
+ * always asked ({ asks }) or a plain kind ({ kind }). `at` = { system, home?, given, folder, own?, most, unwalled? }:
+ * `unwalled`, that it would run at the level `unwalled`, where WALL_CANNOT is not read.
  */
 export function runClass(command, at) {
   const refused = tableOf(REFUSED, at.system), asks = tableOf(ALWAYS_ASKS, at.system), byWord = tableOf(ASKED_BY_WORD, at.system), ownPlaces = tableOf(RUN_OWN_PLACES, at.system);
@@ -160,7 +165,7 @@ export function runClass(command, at) {
   if (first.includes('=')) return { asks: 'env' };
   if (first.includes('/') || !PROGRAM.test(first)) return { asks: 'path' };
   const program = first.toLowerCase(), named = namesOfProgram(program);
-  const walled = named.find((n) => hasOwn(cannot, n) && (cannot[n] === null || cannot[n].includes(rest[0])));
+  const walled = at.unwalled === true ? undefined : named.find((n) => hasOwn(cannot, n) && (cannot[n] === null || cannot[n].includes(rest[0])));
   if (walled !== undefined) return { refused: 'walled', word: walled };
   for (const [why, list] of Object.entries(asks)) if (named.some((n) => list.includes(n))) return { asks: laterAsks(why, rest, asks, byWord) };
   const ruled = named.find((n) => hasOwn(byWord, n));
@@ -205,11 +210,14 @@ export const readsOnly = (c, at) => !!c && typeof c.kind === 'string' && at.fold
  * write, and the network only for a command that sends where the wall given the network holds and her computer knows it
  * (`writes`); without it, at `everything` a plain kind writing nowhere and a command of EVERYTHING_RUNS given write where
  * her computer knows it, at `kind` a kind she allowed always, and at every level a read where her computer knows it.
- * Nothing is given the network without her press.
+ * Nothing is given the network without her press, but at `unwalled`: there alone a command runs outside every wall
+ * ({ write, network, unwalled: true }, the one place that says so), on her press, and without it any but one of
+ * UNWALLED_ASKS.
  */
 export function runGiven(c, at, g) {
   if (!c || typeof c.refused === 'string') return null;
   const write = at.folder !== null, kind = typeof c.kind === 'string';
+  if (g.level === 'unwalled') return g.pressed || kind || !UNWALLED_ASKS.includes(c.asks) ? { write, network: true, unwalled: true } : null;
   if (g.pressed) return { write, network: c.asks === 'sends' && g.writes === true && g.network === true };
   if (g.level === 'everything' && kind) return { write: false, network: false };
   if (g.level === 'everything' && typeof c.asks === 'string' && g.writes === true && EVERYTHING_RUNS.includes(c.asks)) return { write, network: false };
@@ -275,8 +283,11 @@ export const RUN_SAYS = Object.freeze({
   notHere: "her computer does not take this machine's own word for a run: a command is allowed once, on her Profile page",
 });
 /* Her level as she reads it, wherever it is chosen or said (RUN_LEVELS), and the line said under the highest. */
-export const RUN_LEVEL_SAID = Object.freeze({ ask: 'Ask me first', kind: 'Run the commands I allowed', everything: 'Run without asking' });
+export const RUN_LEVEL_SAID = Object.freeze({ ask: 'Ask me first', kind: 'Run the commands I allowed', everything: 'Run without asking', unwalled: 'Run as me, with no wall' });
 export const RUN_TOP_STILL_ASKS = 'Commands that delete, change the system, or reach the internet still ask you each time.';
+/* The line said under the level `unwalled` wherever it is chosen or said, and what it means. */
+export const RUN_UNWALLED_STILL_ASKS = 'Commands that delete or change the system still ask you each time.';
+export const RUN_UNWALLED_MEANS = "At Run as me, with no wall, a command runs as you on this computer, with your own tools and logins, and nothing stands between it and your files, keys and logged-in sessions: git, installs and downloads work. The administrator's tools, the password tools, the system's settings and the scripting of other apps are refused by their names alone, not by a wall, so a script can still do what a refused program would.";
 /* What her agent is told of what this program says it cannot do here (machine.js MACHINE_CANNOTS), the same sentence as an ask refused there. */
 export const MACHINE_CANNOT_SAYS = Object.freeze({ run: RUN_SAYS.noWall });
 
@@ -296,6 +307,8 @@ export const runKindDigest = (kind) => sha256Hex(`machine-kind\n${kind}`);
  * files there, and nothing outside it; and of a command that sends, that her answer gives it the internet, or, where the
  * wall given the network does not hold here, that it runs without it. */
 export const RUN_MAY_CHANGE = 'If you let it run now, it may change files in that folder, and nothing outside it.';
+/* What her card, her terminal and the machine's dialog say under a command asked at the level `unwalled`, in place of the lines above. */
+export const RUN_AS_HER = 'If you let it run now, it runs as you on this computer, with no wall: it can reach your files, keys and logins.';
 export const RUN_MAY_SEND = 'This command can reach the internet, so it can send out what it reads in this folder.';
 export const RUN_NO_NETWORK = 'This computer cannot give a command the internet and still keep it away from what runs on this computer, so it runs without the internet.';
 
