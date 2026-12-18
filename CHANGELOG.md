@@ -2,6 +2,16 @@
 
 Still pre-1.0 — anything in the shell surface (URLs, ctx shape, config schema) can move between minor versions until 1.0. The pace will slow as real users land, but for now: assume any 0.x bump may break a module that hardcoded an internal.
 
+## 0.29.0
+
+**Full access now runs commands as you, with no wall.** At the new level "Run as me, with no wall" a command runs through your own login shell with your own tools and logins, so git, installs and downloads work as commands, on any Mac, whether or not the wall can be proven there. A command that deletes or changes the system still asks you each time, and so does a line with quotes, pipes or redirects, whose program cannot be read from its words. The administrator's tools, the password tools, the system's settings and the scripting of other apps stay refused by name. The level is set only at this computer's terminal, by typing its name; your Profile page can lower it and never raise it. Choose it only for a computer you would let your agent sit at. A Mac set to Full access before this version keeps "Run without asking" until you run `atelier connect` and pick Full access again.
+
+**Longer runs and longer words.** A command may run ten minutes, a question to a session fifteen, a task an hour; questions, tasks and answers may be longer; a request waits fifteen minutes for your press. A task or question too long for a dialog is read on your Profile page.
+
+**A task has a dialog of its own** on this computer, one task can be stopped from the terminal's menu, and what came of a task is kept across sleep and handed over at the next connection.
+
+**The wall without the network is also taken as verified on macOS 27.0.1,** where its trial was run.
+
 ## 0.28.0
 
 **Your own choices at this computer count wherever it is connected the sealed way,** also on a Mac where commands cannot run: questions sent without asking, any of your sessions, and tasks started without asking no longer fall back to a press on your Profile page there.
