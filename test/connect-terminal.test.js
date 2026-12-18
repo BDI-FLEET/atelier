@@ -13,6 +13,7 @@ import { folderDigest, NEVER_SAID, MACHINE_SYSTEMS, WORD_SAYS, notAFolder } from
 import { FOLDER_SAYS, givenFolder, privacyRefused, insideOf } from '../connect-folders.js'
 import { LINE_SAYS, givingAt, chatsOnFile } from '../connect-line.js'
 import { runGiving } from '../connect-run.js'
+import { tasksGiving } from '../connect-task.js'
 import { STAY_SAYS } from '../connect-stay.js'
 import { setupAt, terminalAsker, TERMINAL_SAYS, GIVEN_ROWS, USUAL_PLACES } from '../connect-terminal.js'
 import { dialogWords, dialogAsker, folderPicker, MAC_PICK_SCRIPT } from '../connect-dialog.js'
@@ -22,7 +23,7 @@ import { machineHost, orderOf, SESSION, within } from './connect-host.js'
 import { atelierSpawn, homeEnv, PERSON, MACHINE, FOLDER, OURS, OURS_PEM, world, line, asked, keptAt, touchedBy, OPENS } from './connect-world.js'
 import { fakeTerminal, KEYS } from './terminal-screen.js'
 import * as M from '../machine.js'
-import { changeEntry, runAt, chatsAt, sessionsAt, sessionsWordAt } from '../connect-state.js'
+import { changeEntry, runAt, chatsAt, sessionsAt, sessionsWordAt, tasksAt, tasksWordAt } from '../connect-state.js'
 
 const { up, down, space, enter, ctrlC } = KEYS
 const idOf = (c) => `fa-${c.repeat(32)}`
@@ -786,10 +787,11 @@ test('going through each setting asks the door\'s question only where her comput
     doorOffered(host)
     const t = fakeTerminal({ columns: 200 }), ui = terminalUi(t.input, t.screen, { env: {}, settleMs: 0 })
     const gave = setupAt(ui, { cwd: w.inv })({ ...givingAt({ host, person: PERSON, ctx: w.ctx, door: true }), chats: { on: () => false, open: () => ({ code: 0 }), close: () => {} } })
-    await t.answer([setupPicked('each'), [TERMINAL_SAYS.another, down, space, enter], [M.DOOR_HERS.setupMeans, down, enter], [TERMINAL_SAYS.chats, enter]])
+    await t.answer([setupPicked('each'), [TERMINAL_SAYS.another, down, space, enter], [M.DOOR_HERS.setupMeans, down, enter], [M.DOOR_HERS.levelMeans, enter], [M.DOOR_HERS.anyMeans, enter], [TERMINAL_SAYS.chats, enter]])
     assert.equal(await gave, true)
     assert.equal(M.DOOR_HERS.setupAnswers[0], 'No')
     assert.equal(keptAt(w, host).sessions.on, true, 'opened on her entry')
+    assert.ok(t.flowing().includes(M.DOOR_HERS.level('Bayard')), 'how questions are sent asked as she opens it, also before her computer takes this one\'s word')
     const none = fakeTerminal({ columns: 200 }), ui2 = terminalUi(none.input, none.screen, { env: {}, settleMs: 0 })
     changeEntry(host, (e) => { e.allowed = []; e.sessions = { on: false, at: null } })
     const unasked = setupAt(ui2, { cwd: w.inv })(givingAt({ host, person: PERSON, ctx: w.ctx, door: true }))
@@ -804,13 +806,15 @@ test('going through each setting asks the door\'s question only where her comput
  * question), each line typed by the next of `typed`, the folders kept as they are; what is said kept in `said`. */
 function scripted({ picks = [], typed = [] } = {}) {
   const said = []
-  return {
+  const ui = {
     said, keys: true,
+    get typedTimes() { return said.typedTimes ?? 0 },
     one: async (q) => { const p = picks.shift(); return p === undefined ? null : typeof p === 'function' ? p(q) : p },
     many: async ({ choices }) => choices.map((c) => c.ticked === true),
-    line: async () => (typed.length ? typed.shift() : null),
+    line: async () => { said.typedTimes = (said.typedTimes ?? 0) + 1; return typed.length ? typed.shift() : null },
     note: (t) => said.push(t), done: (t) => said.push(t), print: (t) => said.push(t), heading: (t) => said.push(t),
   }
+  return ui
 }
 const LAST = (q) => q.choices.length - 1
 const SETUP_AT = { read: 0, work: 1, full: 2 }
@@ -818,12 +822,13 @@ const SETUP_AT = { read: 0, work: 1, full: 2 }
 /* A computer at `host` where her commands, her chats and the door are given as `on` says, through the very writers the
  * setup uses, the wall holding as `wall` says and her computer offering the door as `offer` says: → what the setup gives
  * with, and how each is read back. */
-function computerAt(w, { on = false, wall = true, offer = { agent: 'Bayard', reads: true } } = {}) {
+function computerAt(w, { on = false, wall = true, offer = { agent: 'Bayard', reads: true }, tasks = { agent: 'Bayard', here: true } } = {}) {
   process.env.XDG_CONFIG_HOME = w.config
   const host = 'http://127.0.0.1:1'
-  changeEntry(host, (e) => { e.machine = MACHINE; e.person = PERSON; if (offer) e.sessionsOffer = offer })
+  changeEntry(host, (e) => { e.machine = MACHINE; e.person = PERSON; if (offer) e.sessionsOffer = offer; if (tasks) e.tasksOffer = tasks })
   const giving = () => givingAt({ host, person: PERSON, ctx: w.ctx, door: !!offer, token: () => 'this-run', chats: chatsOnFile({ host, person: PERSON }),
-    run: runGiving({ host, person: PERSON, name: NAME, wall: { holds: wall }, token: () => 'this-run', did: () => {} }) })
+    run: runGiving({ host, person: PERSON, name: NAME, wall: { holds: wall }, token: () => 'this-run', did: () => {} }),
+    tasks: tasksGiving({ host, person: PERSON, name: NAME, token: () => 'this-run', did: () => {} }) })
   const g = giving()
   g.give(FOLDER)
   if (on) {
@@ -831,13 +836,14 @@ function computerAt(w, { on = false, wall = true, offer = { agent: 'Bayard', rea
     runGiving({ host, person: PERSON, name: NAME, wall: { holds: true }, token: () => 'this-run', did: () => {} }).switchOn()
     assert.ok(runGiving({ host, person: PERSON, name: NAME, wall: { holds: true }, token: () => 'this-run', did: () => {} }).setLevel('always'))
     if (offer) { assert.ok(g.door.open()); assert.ok(g.door.standing({ level: 'always', reach: 'any' })) }
+    if (tasks) { assert.ok(g.tasks.switchOn()); assert.ok(g.tasks.setLevel('always')) }
   }
   const now = () => ({ run: runAt(host, PERSON), chats: chatsAt(host, PERSON).on, door: sessionsAt(host, PERSON).on, word: sessionsWordAt(host, PERSON),
-    folders: keptAt(w, host).allowed.map((a) => a.folder) })
+    tasks: tasksAt(host, PERSON).on, tasksWord: tasksWordAt(host, PERSON).level, folders: keptAt(w, host).allowed.map((a) => a.folder) })
   return { host, giving, now }
 }
 
-test('a ready setup never gives more than its settings chosen one by one: Read only leaves commands, saved chats and the door off, and Work with me lowers what was higher to the start', async () => {
+test('a ready setup never gives more than its settings chosen one by one: Read only leaves commands, saved chats, the door and tasks off, and Work with me lowers what was higher to the start and leaves tasks off', async () => {
   for (const on of [true, false]) {
     const w = world()
     try {
@@ -845,7 +851,7 @@ test('a ready setup never gives more than its settings chosen one by one: Read o
       const read = scripted({ picks: [LAST, SETUP_AT.read] })
       assert.equal(await setupAt(read, { cwd: w.inv, system: 'darwin' })(c.giving()), true)
       const r = c.now()
-      assert.deepEqual([r.run.on, r.chats, r.door, r.folders], [false, false, false, [FOLDER]], `Read only, from everything ${on ? 'on' : 'off'}`)
+      assert.deepEqual([r.run.on, r.chats, r.door, r.tasks, r.folders], [false, false, false, false, [FOLDER]], `Read only, from everything ${on ? 'on' : 'off'}`)
     } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
   }
   const w = world()
@@ -857,6 +863,7 @@ test('a ready setup never gives more than its settings chosen one by one: Read o
     assert.deepEqual([r.run.on, r.run.level, r.run.always], [true, 'ask', false], 'commands lowered to the start, no longer always')
     assert.deepEqual([r.door, r.word.level, r.word.reach], [true, 'ask', 'marked'], 'questions ask her each time, to the sessions she marked')
     assert.equal(r.chats, true)
+    assert.equal(r.tasks, false, 'tasks switched off')
   } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
   const w2 = world()
   try {
@@ -866,10 +873,11 @@ test('a ready setup never gives more than its settings chosen one by one: Read o
     const r = c.now()
     assert.deepEqual([r.run.on, r.run.level, r.run.always], [true, 'ask', false], 'commands switched on at the start, once she typed the name')
     assert.deepEqual([r.door, r.word.level, r.word.reach], [true, 'ask', 'marked'])
+    assert.equal(r.tasks, false, 'tasks never switched on')
   } finally { fs.rmSync(w2.top, { recursive: true, force: true }) }
 })
 
-test('Full access is reached only with this computer\'s name typed: another word or Ctrl-C at the name changes nothing, and the name typed gives allow everything always and any session without asking', async () => {
+test('Full access is reached only with this computer\'s name typed: another word or Ctrl-C at the name changes nothing, and the name typed once gives allow everything always, any session without asking and tasks started without asking always', async () => {
   for (const typed of [['MacBook'], []]) {
     const w = world()
     try {
@@ -887,19 +895,22 @@ test('Full access is reached only with this computer\'s name typed: another word
     const r = c.now()
     assert.deepEqual([r.run.on, r.run.level, r.run.always, r.run.until], [true, 'everything', true, null])
     assert.deepEqual([r.door, r.word.level, r.word.reach, r.chats], [true, 'always', 'any', true])
+    assert.deepEqual([r.tasks, r.tasksWord], [true, 'always'])
+    assert.equal(full.typedTimes, 1, 'the name asked once for the whole setup')
   } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
-test('where a setting is not offered here a ready setup leaves it off, says why in one line, and gives the rest', async () => {
+test('where a setting is not offered here a ready setup leaves it off, says why in one line, and gives the rest, and a word her computer does not take yet is kept and said to start once it has joined', async () => {
   const w = world()
   try {
-    const c = computerAt(w, { wall: false, offer: { agent: 'Bayard', reads: false } })
+    const c = computerAt(w, { wall: false, offer: { agent: 'Bayard', reads: false }, tasks: { agent: 'Bayard', here: false } })
     const full = scripted({ picks: [LAST, SETUP_AT.full], typed: [NAME] })
     assert.equal(await setupAt(full, { cwd: w.inv, system: 'darwin', name: NAME })({ ...c.giving(), chats: null }), true)
     const r = c.now()
     assert.equal(r.run.on, false, 'no wall here: commands stay off')
-    assert.deepEqual([r.door, r.word.level, r.word.reach], [true, 'ask', 'marked'], 'her computer does not take this one\'s word: questions still ask her')
-    for (const line of [TERMINAL_SAYS.runsNoWall, TERMINAL_SAYS.leftDoorWord, TERMINAL_SAYS.leftChats]) assert.ok(full.said.includes(line), line)
+    assert.deepEqual([r.door, r.word.level, r.word.reach, r.tasks, r.tasksWord], [true, 'always', 'any', true, 'always'], 'kept, for when her computer takes this one\'s word')
+    for (const line of [TERMINAL_SAYS.runsNoWall, TERMINAL_SAYS.leftChats]) assert.ok(full.said.includes(line), line)
+    for (const row of ['Sessions', 'Tasks']) assert.ok(full.said.some((l) => l.includes(row) && l.endsWith(TERMINAL_SAYS.notYet)), `${row} says it starts once her computer has joined`)
   } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
   const w2 = world()
   try {

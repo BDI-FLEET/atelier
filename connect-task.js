@@ -270,8 +270,8 @@ export function tasksDoor(o) {
  * Her tasks as the setup at a terminal here changes them (connect-terminal.js, the tasks' row), for `person` at `host`,
  * only where her computer offered them at its last joining: `name` this computer's name, which she types to switch them
  * on; `agent` the agent's name then; `here()` whether that joining took this machine's own word, without which her level
- * stays at Ask me each time; `token()` the run that holds the line now, whose end ends what she sets until atelier
- * connect ends. Switched on only through `switchOn`, which only that row calls once she typed the name; `did(what)` a
+ * stays at Ask me each time (`level()` the one in force, `kept()` the one she set, kept for when it counts); `token()`
+ * the run that holds the line now, whose end ends what she sets until atelier connect ends. Switched on only through `switchOn`, which only that row calls once she typed the name; `did(what)` a
  * line of the log. → null where her computer did not offer them.
  */
 export function tasksGiving({ host, person, name, token, now = Date.now, did }) {
@@ -284,6 +284,7 @@ export function tasksGiving({ host, person, name, token, now = Date.now, did }) 
     here: () => offer.here,
     on: () => tasksAt(host, person).on,
     level() { const w = tasksWordAt(host, person); return !offer.here || (w.level === 'connect' && w.lasts !== token()) ? 'ask' : w.level; },
+    kept() { const w = tasksWordAt(host, person); return w.level === 'connect' && w.lasts !== token() ? 'ask' : w.level; },
     switchOn() {
       if (changeAs(host, person, { gives: true }, (e) => tasksSwitchedOn(e, at())) === OTHER_PERSON) return false;
       did('tasks-on');
