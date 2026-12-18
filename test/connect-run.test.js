@@ -14,10 +14,10 @@ import { holdLine, givingAt } from '../connect-line.js'
 import { keepLineSignin } from '../connect-signin.js'
 import { machineKey } from '../connect-key.js'
 import { lineKeyOf, MACHINES_DOOR_PATH } from '../machine-line.js'
-import { runDigest, RUN_SAYS, RUN_REFUSED_SAYS } from '../machine.js'
-import { runAt, runSwitchedOn, runSwitchedOff, changeAs, changeEntry, readState, logPath, sealKeyPath } from '../connect-state.js'
+import { runDigest, RUN_SAYS, RUN_REFUSED_SAYS, MACHINE_CANNOT_SAYS, WORD_SAYS } from '../machine.js'
+import { runAt, runChanged, runSwitchedOn, runSwitchedOff, changeAs, changeEntry, readState, logPath, sealKeyPath } from '../connect-state.js'
 import { runGiving, COMMAND_SAYS, RUN_OFF_SAYS } from '../connect-run.js'
-import { COMMANDS_OFFERED } from '../connect-runner.js'
+import { commandsOffered } from '../connect-runner.js'
 import { setupAt, terminalAsker, TERMINAL_SAYS } from '../connect-terminal.js'
 import { SECRET_HIDDEN } from '../machine.js'
 import { atelierSync, homeEnv, world, PERSON, MACHINE, AT, OURS } from './connect-world.js'
@@ -52,7 +52,7 @@ async function sealed(w, { wall = { holds: true }, script, held = {}, before = (
   const fake = fakeSpawn(script), said = [], ac = new AbortController()
   const done = holdLine({ host: door.url, sealedAt: MACHINES_DOOR_PATH, session: LINE_SESSION, expires: EXPIRES, person: PERSON, name: NAME, system: 'darwin', home: w.home,
     say: (t) => said.push(t), signal: ac.signal, now: () => clock.at, env: { PATH: bin, [FIXTURE_HOME]: w.home }, settings: { retryFirstMs: 10, retryMaxMs: 40, watchMs: 20 },
-    chats: { root: w.root, env: { PATH: w.bin, FAKE_CLAUDE_PLAN: w.plan } }, run: { spawn: fake.spawn, killGroup: fake.killGroup, starts: async () => wall, offered: true }, ...held })
+    chats: { root: w.root, env: { PATH: w.bin, FAKE_CLAUDE_PLAN: w.plan } }, run: { spawn: fake.spawn, killGroup: fake.killGroup, starts: async () => wall }, ...held })
   await door.open()
   const j = door.joined(vouchOf({ privateKey: OURS, person: PERSON, computer: COMPUTER, hostKey, at: new Date(clock.at).toISOString() }))
   const end = await j.dialled()
@@ -66,24 +66,25 @@ const word = (s, n, order) => { s.end.send({ n, runWord: order }); return s.end.
 const logLines = () => fs.readFileSync(logPath(), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))
 const cleanup = async (s, w) => { await s.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
 
-test('commands are not offered by this version, the wall holding or not: no switch in the setup, no run in the hello nor the report, a run frame refused, and atelier connect run says so', async () => {
-  assert.equal(COMMANDS_OFFERED, false)
-  let rows = null
-  const w = world(), s = await sealed(w, { before: switchedOn, held: { run: { spawn: fakeSpawn().spawn, killGroup: () => {}, starts: async () => ({ holds: true }) },
-    give: async (g) => { rows = g } } })
-  try {
-    assert.deepEqual((await joined(s)).hello, { name: NAME, system: 'darwin', can: ['chats'], on: [] })
-    assert.equal(rows?.run, null, 'no commands row in the setup')
-    assert.deepEqual(await runAsk(s, 2), { n: 2, refused: RUN_REFUSED_SAYS.system(), why: 'system' })
-    await waitFor('a report', () => s.door.reports.length > 0)
-    assert.ok(s.door.reports.every((r) => r.run === undefined && r.runAsk === undefined))
-    assert.equal(s.fake.calls.length, 0)
-  } finally { await cleanup(s, w) }
+test('commands are offered only where the wall holds: without it the hello says run among what it cannot, also with no chats door, and with it run and run-here, and atelier connect run off needs no line', async () => {
+  assert.deepEqual([commandsOffered({ holds: true }), commandsOffered({ holds: false }), commandsOffered({}), commandsOffered(null)], [true, false, false, false])
+  for (const [wall, chats, hello] of [
+    [{ holds: false, why: 'the start check failed' }, undefined, { name: NAME, system: 'darwin', can: ['chats'], on: [], cannot: ['run'] }],
+    [{ holds: false, why: 'no sandbox-exec' }, null, { name: NAME, system: 'darwin', cannot: ['run'] }],
+    [{ holds: true }, undefined, { name: NAME, system: 'darwin', can: ['chats', 'run', 'run-here'], on: ['run'] }]]) {
+    const w = world(), s = await sealed(w, { wall, before: switchedOn, held: chats === null ? { chats: null } : {} })
+    try {
+      const said = (await joined(s)).hello
+      assert.deepEqual(said, hello, JSON.stringify(wall))
+      assert.ok(!(said.can ?? []).includes('run') || !said.cannot, 'never both ways')
+      assert.ok(!JSON.stringify(said).includes(wall.why ?? '\u0000'), 'the start check\'s own words never leave this computer')
+    } finally { await cleanup(s, w) }
+  }
   const w2 = world()
   try {
     const r = atelierSync(['connect', 'run', 'off', '--host', 'http://127.0.0.1:9'], { PATH: process.env.PATH, ...homeEnv(w2) })
-    assert.equal(r.stderr.trim(), `atelier connect: ${RUN_OFF_SAYS.notOffered}`)
-    assert.notEqual(r.status, 0)
+    assert.equal(r.status, 0, r.stderr)
+    assert.match(r.stdout, new RegExp(RUN_OFF_SAYS.notOn.replace(/[.]/g, '\\.')))
   } finally { fs.rmSync(w2.top, { recursive: true, force: true }) }
 })
 
@@ -226,13 +227,13 @@ test('a command refused is answered with the contract\'s sentence and why, nothi
   } finally { await cleanup(s, w) }
 })
 
-test('without the wall nothing of a command is offered or run: no run in the hello nor the report, a run frame and her signed press refused, Turn off still obeyed', async () => {
+test('without the wall nothing of a command is offered or run: the hello says run among what it cannot, no report says commands, a run frame and her signed press refused, Turn off still obeyed', async () => {
   const w = world(), s = await sealed(w, { wall: { holds: false }, before: switchedOn })
   try {
-    assert.deepEqual((await joined(s)).hello, { name: NAME, system: 'darwin', can: ['chats'], on: [] })
-    assert.deepEqual(await runAsk(s, 2), { n: 2, refused: RUN_REFUSED_SAYS.system(), why: 'system' })
-    assert.deepEqual(await word(s, 3, press(s)), { n: 3, refused: RUN_REFUSED_SAYS.system() })
-    assert.deepEqual(await word(s, 4, press(s, { answer: 'kind' })), { n: 4, refused: RUN_REFUSED_SAYS.system() })
+    assert.deepEqual((await joined(s)).hello, { name: NAME, system: 'darwin', can: ['chats'], on: [], cannot: ['run'] })
+    assert.deepEqual(await runAsk(s, 2), { n: 2, refused: MACHINE_CANNOT_SAYS.run })
+    assert.deepEqual(await word(s, 3, press(s)), { n: 3, refused: MACHINE_CANNOT_SAYS.run })
+    assert.deepEqual(await word(s, 4, press(s, { answer: 'kind' })), { n: 4, refused: MACHINE_CANNOT_SAYS.run })
     const off = orderOf({ args: { verb: 'machine-run-off', machine: MACHINE }, person: PERSON, privateKey: OURS, at: new Date(s.clock.at).toISOString() })
     assert.deepEqual(await word(s, 5, off), { n: 5, ok: true }, 'it only closes')
     assert.equal(runAt(s.url, PERSON).on, false)
@@ -247,7 +248,7 @@ test('where her computer does not take this machine\'s own word her signed press
   try {
     await joined(s, { here: undefined })
     await runAsk(s, 2)
-    assert.deepEqual(await word(s, 3, press(s, { answer: 'kind' })), { n: 3, refused: RUN_SAYS.noWall })
+    assert.deepEqual(await word(s, 3, press(s, { answer: 'kind' })), { n: 3, refused: WORD_SAYS.notHere })
     const ran = await word(s, 4, press(s))
     assert.deepEqual({ ...ran.ran, ms: 0 }, { exit: 0, ended: 'exit', output: `total 2 ${SECRET_HIDDEN}`, hidden: 1, cut: false, ms: 0, by: 'press' })
     const [call] = s.fake.calls
@@ -274,6 +275,29 @@ test('with the wall a kind she pressed is kept and runs the next time by her lev
     assert.equal(s.fake.calls[1].file, '/usr/bin/sandbox-exec')
     assert.deepEqual(s.fake.calls[1].args.slice(2), ['/bin/sh', '-c', 'ls'])
     assert.deepEqual(await runAsk(s, 5, { id: `ra-${'aa'.repeat(16)}`, command: 'rm notes.txt' }), { n: 5, asked: { id: `ra-${'aa'.repeat(16)}`, kind: null, asks: 'deletes' } })
+  } finally { await cleanup(s, w) }
+})
+
+test('with the wall a press the kernel did not sign is refused on this computer and runs nothing, and a command always asked is asked again under allow everything', async () => {
+  const w = world(), s = await sealed(w, { before: switchedOn })
+  try {
+    await joined(s)
+    await runAsk(s, 2)
+    const other = crypto.generateKeyPairSync('ed25519').privateKey
+    const forged = orderOf({ args: { verb: 'machine-run', machine: MACHINE, ask: ASK, answer: 'once', commandDigest: runDigest(ASK, 'Documents/invoices', 'ls') }, person: PERSON, privateKey: other, at: new Date(s.clock.at).toISOString() })
+    assert.deepEqual(await word(s, 3, forged), { n: 3, refused: WORD_SAYS.unsigned })
+    assert.deepEqual(await word(s, 4, { ...press(s), stamp: { ...press(s).stamp, sig: 'x' } }), { n: 4, refused: WORD_SAYS.unsigned })
+    assert.equal(s.fake.calls.length, 0, 'nothing started')
+    assert.deepEqual(await word(s, 5, orderOf({ args: { verb: 'machine-run', machine: MACHINE, ask: ASK, answer: 'declined', commandDigest: runDigest(ASK, 'Documents/invoices', 'ls') }, person: PERSON, privateKey: OURS, at: new Date(s.clock.at).toISOString() })), { n: 5, ok: true })
+    const token = readState()[s.url].running.token
+    assert.ok(changeAs(s.url, PERSON, { gives: true }, (e) => runChanged(e, PERSON, { level: 'everything', until: s.clock.at + 600_000, lasts: token }, new Date(s.clock.at).toISOString())))
+    assert.equal((await runAsk(s, 6, { id: ASK2 })).ran?.by, 'level', 'a plain command runs unasked under allow everything')
+    for (const [n, command] of [[7, 'rm notes.txt'], [8, 'rm notes.txt']]) {
+      const id = `ra-${String(n).repeat(32)}`
+      assert.deepEqual(await runAsk(s, n, { id, command }), { n, asked: { id, kind: null, asks: 'deletes' } }, `asked every time: ${n}`)
+      assert.deepEqual(await word(s, n + 10, orderOf({ args: { verb: 'machine-run', machine: MACHINE, ask: id, answer: 'declined', commandDigest: runDigest(id, 'Documents/invoices', command) }, person: PERSON, privateKey: OURS, at: new Date(s.clock.at).toISOString() })), { n: n + 10, ok: true })
+    }
+    assert.equal(s.fake.calls.length, 1, 'only the plain command ran')
   } finally { await cleanup(s, w) }
 })
 
@@ -315,7 +339,7 @@ test('commands switched off in the kept file are obeyed by her press and by her 
 })
 
 test('a command that could not be started frees the one act, so the next ask is asked and not refused as busy', async () => {
-  const w = world(), s = await sealed(w, { before: switchedOn, held: { run: { spawn: () => { throw new Error('not started') }, killGroup: () => {}, starts: async () => ({ holds: true }), offered: true } } })
+  const w = world(), s = await sealed(w, { before: switchedOn, held: { run: { spawn: () => { throw new Error('not started') }, killGroup: () => {}, starts: async () => ({ holds: true }) } } })
   try {
     await joined(s)
     await runAsk(s, 2)
@@ -408,7 +432,7 @@ test('at the terminal the ask shows the command whole, Don\'t run first, how man
 test('on a joining that is not sealed nothing of a run is offered, and a run frame there is not known', async () => {
   const { line } = await import('./connect-world.js')
   const w = world()
-  const h = await line(w, { held: { run: { spawn: fakeSpawn().spawn, killGroup: () => {}, starts: async () => ({ holds: true }), offered: true } } })
+  const h = await line(w, { held: { run: { spawn: fakeSpawn().spawn, killGroup: () => {}, starts: async () => ({ holds: true }) } } })
   try {
     assert.deepEqual(h.joined.hello.can, ['chats'])
     const r = await h.host.send({ run: { id: ASK, command: 'ls', folder: null, why: 'x' } })

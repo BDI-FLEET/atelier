@@ -154,10 +154,10 @@ export function systemVersion(file = SYSTEM_VERSION_FILE) {
   try { return /<key>ProductVersion<\/key>\s*<string>([^<]+)<\/string>/.exec(fs.readFileSync(file, 'utf8'))?.[1] ?? null; } catch { return null; }
 }
 
-/* Whether this version offers commands at all: off until the server's side of commands is released, so no switch, no
- * `run` in the hello or the report, and every run frame refused as not offered, the wall holding or not. A test turns
- * them on through holdLine's `run.offered`. */
-export const COMMANDS_OFFERED = false;
+/* Whether commands are offered on this machine: where the wall around a command holds (wallStarts), and nowhere else.
+ * Without it the hello says `run` among what it cannot (machine.js MACHINE_CANNOTS), the setup offers no switch, and
+ * every ask, press and answer that would run one is refused; only what closes is obeyed. */
+export const commandsOffered = (wall) => wall?.holds === true;
 
 /**
  * Whether the wall holds on this machine now, asked once as it connects: only on darwin; the system the one the wall

@@ -1,8 +1,9 @@
 /* atelier connect · a command the agent of her own 1:1 asks to run on this Mac, served by the sealed line
  * (connect-line.js) only while she switched commands on by typing this computer's name at a terminal here
  * (connect-terminal.js; connect-state.js keeps it sealed, so an edit of its file never turns it on), and only where the
- * wall around a command holds (connect-runner.js wallStarts): without it the hello and the report say nothing of
- * commands, every ask and every press that would run one is refused as commands not offered here, and only what closes
+ * wall around a command holds (connect-runner.js wallStarts, commandsOffered): without it the hello says `run` among what
+ * it cannot (MACHINE_CANNOTS) and nothing among what it can, the report says nothing of commands, every ask and every
+ * press that would run one is refused in the sentence her agent is told (MACHINE_CANNOT_SAYS), and only what closes
  * (Turn off, a lower level, Don't run, a stop) is obeyed.
  *
  * An ask (MachineRun) is classed first (runClass, with the folders she gave now): refused, with the contract's sentence;
@@ -17,10 +18,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  RUN_ASK_ID, RUN_SAYS, RUN_REFUSED_SAYS, RUN_ASKS_SAID, PAGE_RUN_LEVELS, RUN_LEVELS, WORD_SAYS, runClass, runDigest, runRefusedSaid, checkRun, argsOf, folderPath,
+  RUN_ASK_ID, RUN_SAYS, MACHINE_CANNOTS, MACHINE_CANNOT_SAYS, RUN_ASKS_SAID, PAGE_RUN_LEVELS, RUN_LEVELS, WORD_SAYS, runClass, runDigest, runRefusedSaid, checkRun, argsOf, folderPath,
 } from './machine.js';
 import { wallRefused } from './machine-wall.js';
-import { runCommand, linkedFiles, RUNNER_SETTINGS } from './connect-runner.js';
+import { runCommand, linkedFiles, commandsOffered, RUNNER_SETTINGS } from './connect-runner.js';
 import { reach, onDisk, diskPath } from './connect-folders.js';
 import { runAt, runChanged, runSwitchedOn, runSwitchedOff, runLine, logLine, changeAs, readState, OTHER_PERSON } from './connect-state.js';
 import { outsideLine } from './terminal-select.js';
@@ -30,7 +31,6 @@ import { RUN_ASK_WAIT_MS, RUN_COMMAND_CHARS, RUN_EVERYTHING_MS, MACHINE_CLOCK_MA
 export const RUN_OFF_SAYS = Object.freeze({
   off: 'Commands on this computer are off: a command running was ended and a request waiting dropped. You switch them on again at a terminal as atelier connect starts.',
   notOn: 'Commands on this computer were not on.',
-  notOffered: 'Commands on this computer are not offered by this version of atelier yet: they come with a later one.',
 });
 
 /* The settings the commands hold to, each named in limits.js; the bounds the lower of these and her computer's. */
@@ -92,7 +92,7 @@ export function commandsDoor(o) {
   const timers = new Set();
   const later = (ms, fn) => { const t = setTimeout(() => { timers.delete(t); fn(); }, ms); timers.add(t); return t; };
   const state = () => runAt(host, person);
-  const here = () => o.wall.holds === true && o.here() === true;
+  const here = () => commandsOffered(o.wall) && o.here() === true;
   /* Her level in force: ask where this machine's own word does not count; allow everything only until its time and only
    * while the run that set it holds the line; else as kept. */
   const levelNow = () => {
@@ -164,11 +164,11 @@ export function commandsDoor(o) {
   }
 
   /* Where the wall does not hold nothing of a command is offered, and anything that would run one is refused. */
-  const walled = () => o.wall.holds === true;
-  const NO_WALL = Object.freeze({ refused: RUN_REFUSED_SAYS.system() });
+  const walled = () => commandsOffered(o.wall);
+  const NO_WALL = Object.freeze({ refused: MACHINE_CANNOT_SAYS.run });
 
   async function onRun(r) {
-    if (!walled()) return { ...NO_WALL, why: 'system' };
+    if (!walled()) return NO_WALL;
     if (!isObject(r) || typeof r.id !== 'string' || !RUN_ASK_ID.test(r.id) || typeof r.command !== 'string' || !(r.folder === null || typeof r.folder === 'string'))
       return { refused: COMMAND_SAYS.notAnAsk };
     const folder = r.folder === null ? null : folderPath(r.folder) ?? r.folder;
@@ -265,7 +265,7 @@ export function commandsDoor(o) {
     if (!walled()) return { said: NO_WALL.refused };
     if (!state().on) { closeAct(); return { said: COMMAND_SAYS.off }; }
     if (!ask || ask.id !== id) return { said: RUN_SAYS.notWaiting };
-    if (!here()) return { said: RUN_SAYS.noWall };
+    if (!here()) return { said: WORD_SAYS.notHere };
     const commandDigest = runDigest(ask.id, ask.folder, ask.command), askedOn = o.joining?.() ?? null;
     if (answer === 'no') {
       drop('run-declined');
@@ -286,6 +286,7 @@ export function commandsDoor(o) {
   return {
     off,
     can: () => (walled() ? ['run', 'run-here'] : []),
+    cannot: () => (walled() ? [] : [...MACHINE_CANNOTS]),
     on: () => walled() && state().on,
     busy: () => act !== null,
     bounds(theirs) { S = { ...S, ...Object.fromEntries(BOUNDS.map((k) => [k, lower({ ...RUN_SETTINGS, ...o.settings }[k], isObject(theirs) ? theirs[k] : undefined)])) }; },
@@ -334,11 +335,11 @@ export function runGiving({ host, person, name, wall, token, now = Date.now, eve
   const at = () => iso(now());
   return {
     name,
-    here: () => wall.holds === true,
+    here: () => commandsOffered(wall),
     on: () => runAt(host, person).on,
     level() {
       const r = runAt(host, person);
-      if (!r.on || wall.holds !== true) return 'ask';
+      if (!r.on || !commandsOffered(wall)) return 'ask';
       return r.level === 'everything' && !(r.until > now() && r.lasts === token()) ? 'ask' : r.level;
     },
     until: () => runAt(host, person).until,

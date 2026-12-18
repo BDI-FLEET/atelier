@@ -41,7 +41,6 @@ import {
   RUN_REFUSED_SAYS,
 } from './machine.js';
 import { commandsDoor, runGiving, ownPlaces, RUN_SYSTEMS, COMMAND_SAYS } from './connect-run.js';
-import { COMMANDS_OFFERED } from './connect-runner.js';
 import { credentialsDir } from './session.js';
 import { machinesPathOf, doorPathOf, checkVouch, isDoorRefusal, kernelKeyFingerprint, JOINING_ID } from './machine-line.js';
 import { sealedJoining, SSH_SAYS } from './connect-ssh.js';
@@ -279,7 +278,7 @@ export async function holdLine(o) {
   /* Whether the wall around a command holds here, asked once before the line opens (connect-runner.js wallStarts). */
   const wall = { holds: false };
   let chatAsking = false;
-  const runs = o.run && (o.run.offered ?? COMMANDS_OFFERED) && sealedAt && RUN_SYSTEMS.includes(system) ? commandsDoor({ host, person, machine, ctx, token: runDoor.token, wall,
+  const runs = o.run && sealedAt && RUN_SYSTEMS.includes(system) ? commandsDoor({ host, person, machine, ctx, token: runDoor.token, wall,
     here: () => here && !!joining, allowed: () => allowed().map((a) => a.folder), own: ownPlaces(credentialsDir()), spawn: o.run.spawn, killGroup: o.run.killGroup,
     settings: o.run.settings, now, agent: () => agent ?? '?', busy: () => chatAsking, key: () => key, notice: (text) => notice(null, text), report: () => report(),
     queue: (id) => { if (o.asker) { queued.push(id); void askNext(); } else { const v = runs.askOf(id); if (v) notice(null, COMMAND_SAYS.asked(v.agent, v.command)); } },
@@ -672,7 +671,8 @@ export async function holdLine(o) {
         running({ agent });
         if (!saidConnected) { saidConnected = true; o.say(LINE_SAYS.connected(agent, allowed().map((a) => ({ ...a, folder: named(a.folder) })))); }
         const can = [...(door ? ['chats'] : []), ...(runs ? runs.can() : [])], on = [...(door && chatsOpen() ? ['chats'] : []), ...(runs?.on() ? ['run'] : [])];
-        answer = { hello: { name: o.name, system, ...(can.length ? { can, on } : {}) } };
+        const cannot = runs ? runs.cannot() : [];
+        answer = { hello: { name: o.name, system, ...(can.length ? { can, on } : {}), ...(cannot.length ? { cannot } : {}) } };
       } else if ('given' in f) answer = { gives: { allowed: allowed().map(({ folder, kind }) => ({ folder, kind })), ...(door ? { chats: chatsOpen() } : {}) } };
       else if ('run' in f || 'runWord' in f || 'runStop' in f) answer = await onRunFrame(f, via);
       else if ('ask' in f) answer = onAsk(f.ask);

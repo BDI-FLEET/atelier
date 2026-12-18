@@ -56,7 +56,7 @@ const USAGE = `usage: atelier <verb> [args]
   atelier connect status|off    connected or not, what is allowed, whether your Claude chats are open, whether it stays connected, the last things done · off: the line ends
   atelier connect forget <folder>   a folder allowed here is allowed no more
   atelier connect chats off     your Claude chats here closed to your agent at once; your Profile page's switch opens them
-  atelier connect run off       commands here switched off at once, a command running ended (commands come with a later version)
+  atelier connect run off       commands here switched off at once, a command running ended
   atelier connect stay on|off|status   this computer connected without a window each time you log in (macOS, Windows), no longer, or whether it is
   atelier connect key [again]  this computer's own key and the system's key it took, by their fingerprints · again: a new one, typed by you at a terminal, and your computer asks you to approve this computer again
   atelier connect logout        this computer's own sign-in signed out and its line closed; atelier login's is untouched

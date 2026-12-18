@@ -58,7 +58,7 @@ import { homeOf, wallSpawnOf } from './connect-home.js';
 import { atTerminal } from './value-in.js';
 import { readState, changeEntry, changeAs, isOwn, allowedNow, allowedOut, chatsAt, chatsClosed, chatsOpened, lately, logLine, liveAt, machineAt, runAt, runSwitchedOff, OTHER_PERSON } from './connect-state.js';
 import { runGiving, ownPlaces, RUN_SYSTEMS, RUN_OFF_SAYS } from './connect-run.js';
-import { wallStarts, COMMANDS_OFFERED } from './connect-runner.js';
+import { wallStarts } from './connect-runner.js';
 import { backgroundRun, windowRun } from './connect-window.js';
 import { folderPath, notAFolder } from './machine.js';
 import { MACHINE_STATUS_LINES, MACHINE_OFF_WAIT_MS, MACHINE_WATCH_MS, MACHINE_RETRY_FIRST_MS, MACHINE_RETRY_MAX_MS, SAID_LINE_CHARS, SAID_NAME_CHARS, SAID_PATH_CHARS } from './limits.js';
@@ -171,7 +171,6 @@ if (sub === 'chats') {
 }
 
 if (sub === 'run') {
-  if (!COMMANDS_OFFERED) fail(RUN_OFF_SAYS.notOffered, 1);
   if (words[0] !== 'off') fail(`run takes off: commands are switched on only at a terminal as atelier connect starts, by typing this computer's name\n\n${helpOf(SPEC)}`);
   const at = new Date().toISOString(), person = personHere();
   const was = changeAs(host, person, { gives: false }, (e) => runSwitchedOff(e, person, at));
@@ -201,7 +200,7 @@ if (sub === 'status') {
   lines.push(chats.on ? `Your Claude chats: open, since ${localTime(chats.at)}. atelier connect chats off closes them.`
     : 'Your Claude chats: closed. You open them on your Profile page, under Connected devices, or as atelier connect starts at a terminal.');
   const run = runAt(host, e.person);
-  if (COMMANDS_OFFERED) lines.push(run.on ? 'Commands: on. atelier connect run off switches them off.' : 'Commands: off. You switch them on at a terminal as atelier connect starts.');
+  if (RUN_SYSTEMS.includes(process.platform)) lines.push(run.on ? 'Commands: on. atelier connect run off switches them off.' : 'Commands: off. Where the wall around a command holds, you switch them on at a terminal as atelier connect starts.');
   const stays = await stayState(stayOf());
   lines.push(stays.said ?? stays.why);
   const done = lately(host, MACHINE_STATUS_LINES);
@@ -333,7 +332,7 @@ function chatsOpenedHere() {
 async function heldSetup() {
   const chats = CHATS_SYSTEMS.includes(process.platform)
     ? { on: () => chatsAt(host, person).on, since: () => chatsAt(host, person).at, open: chatsOpenedHere } : null;
-  const run = COMMANDS_OFFERED && way === 'door' && RUN_SYSTEMS.includes(process.platform) ? runGiving({ host, person, name: line.name, wall: await wallHere(),
+  const run = way === 'door' && RUN_SYSTEMS.includes(process.platform) ? runGiving({ host, person, name: line.name, wall: await wallHere(),
     token: () => readState()[host]?.running?.token ?? null, did: (what) => logLine(host, what, null, new Date().toISOString()) }) : null;
   return setupAt(ui, { cwd: process.cwd(), stay, system: process.platform })(givingAt({ host, person, ctx: here, chats, run }), ac.signal);
 }
