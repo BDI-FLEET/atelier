@@ -89,8 +89,11 @@ const rank = (level) => RUN_LEVELS.indexOf(level);
  * lies in, the innermost where they nest, and nothing else; one run without her press, or in the machine's own empty
  * folder, is handed none, so what runs unasked only reads. The wall still denies there every hidden name, every file of a
  * kind never copied and every file with another name, and starts nothing from there. */
-export const writableFor = (by, cwd, given) => (by !== 'press' && by !== 'here') || cwd === null ? []
-  : given.filter((f) => cwd === f || cwd.startsWith(f + path.sep)).sort((a, b) => b.length - a.length).slice(0, 1);
+export function writableFor(by, cwd, given) {
+  if ((by !== 'press' && by !== 'here') || cwd === null) return [];
+  const inner = given.filter((f) => cwd === f || cwd.startsWith(f + path.sep)).reduce((a, f) => (a === null || f.length > a.length ? f : a), null);
+  return inner === null ? [] : [inner];
+}
 
 /* The kinds she allowed always, of her commands as kept (`r`), that this machine honours and reports: each one her report
  * can say, at most RUN_KINDS_MOST. */
