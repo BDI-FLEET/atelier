@@ -217,7 +217,7 @@ export const TASK_HERS = Object.freeze({
   switchMeans: Object.freeze([
     'A session started for a task works as you, outside the wall that holds commands back: in a folder you gave, with your own Claude Code settings, your tools and your logins. What your settings let it do, it does without asking you. What they would ask you, it cannot ask: it leaves that undone and says so in its answer.',
     'We hold it back three ways. You read each task whole and press Start, unless you choose here to let tasks start without asking. One task runs at a time, for a limited time, and you can stop it. Each session is saved in your Claude Code history, so you can open it and read what it did.',
-    'What we cannot promise. A message, web page or file your agent or that session reads can try to talk it into something. What it did before it was stopped stays done. What it answers goes to your agent, so anything it reads can leave your computer.',
+    'What we cannot promise. A task\'s session works as you on this computer, outside the wall, so it can change anything you can, the settings of atelier here included: switch tasks on only where you would let your agent sit at this computer. A message, web page or file your agent or that session reads can try to talk it into something. What it did before it was stopped stays done. What it answers goes to your agent, so anything it reads can leave your computer.',
   ]),
   switchAnswers: Object.freeze(['No', 'Yes']),
   press: (agent, folder) => `${agent} asks to start a new Claude Code session in ${folder} to do this task:`,
