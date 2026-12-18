@@ -2,7 +2,8 @@
  * (connect-line.js) only while she switched commands on by typing this computer's name at a terminal here
  * (connect-terminal.js; connect-state.js keeps it sealed, so an edit of its file never turns it on), and only where the
  * wall around a command holds (connect-runner.js wallStarts, commandsOffered): without it the hello says `run` among what
- * it cannot (MACHINE_CANNOTS) and nothing among what it can, the report says nothing of commands, every ask and every
+ * it cannot (MACHINE_CANNOTS) and nothing among what it can, the report says the wall does not hold (`run.here` false,
+ * so her page says commands do not run here), every ask and every
  * press that would run one is refused in the sentence her agent is told (MACHINE_CANNOT_SAYS), and only what closes
  * (Turn off, a lower level, Don't run, a stop) is obeyed.
  *
@@ -265,7 +266,7 @@ export function commandsDoor(o) {
     if (!walled()) return { said: NO_WALL.refused };
     if (!state().on) { closeAct(); return { said: COMMAND_SAYS.off }; }
     if (!ask || ask.id !== id) return { said: RUN_SAYS.notWaiting };
-    if (!here()) return { said: WORD_SAYS.notHere };
+    if (!here()) return { said: RUN_SAYS.notHere };
     const commandDigest = runDigest(ask.id, ask.folder, ask.command), askedOn = o.joining?.() ?? null;
     if (answer === 'no') {
       drop('run-declined');
@@ -291,7 +292,7 @@ export function commandsDoor(o) {
     busy: () => act !== null,
     bounds(theirs) { S = { ...S, ...Object.fromEntries(BOUNDS.map((k) => [k, lower({ ...RUN_SETTINGS, ...o.settings }[k], isObject(theirs) ? theirs[k] : undefined)])) }; },
     reportOf() {
-      if (!walled()) return {};
+      if (!walled()) { const r = state(); return { run: { on: r.on, here: false, level: 'ask', until: null, at: r.at ?? null } }; }
       const r = state(), level = levelNow(), ask = act?.ask;
       return {
         run: { on: r.on, here: here(), level, until: level === 'everything' ? iso(r.until) : null, at: r.at },

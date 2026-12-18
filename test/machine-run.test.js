@@ -55,7 +55,7 @@ test('the digest her press names is the contract\'s, pinned, and every sentence 
   assert.deepEqual(MACHINE_CANNOT_SAYS, { run: RUN_SAYS.noWall })
   assert.equal(RUN_ASKS_SAID.deletes, 'deletes, overwrites or changes files: always asked')
   assert.equal(runRefusedSaid({ refused: 'admin', word: 'sudo' }), "sudo is never run there: it acts as the computer's administrator")
-  assert.deepEqual(Object.keys(RUN_SAYS), ['off', 'onlyPrimary', 'noWarrant', 'busy', 'tooMany', 'asked', 'unanswered', 'declined', 'stopped', 'timeout', 'cut', 'alwaysAsks', 'noWall', 'raise', 'otherCommand', 'notWaiting'])
+  assert.deepEqual(Object.keys(RUN_SAYS), ['off', 'onlyPrimary', 'noWarrant', 'busy', 'tooMany', 'asked', 'unanswered', 'declined', 'stopped', 'timeout', 'cut', 'alwaysAsks', 'noWall', 'raise', 'otherCommand', 'notWaiting', 'notHere'])
   for (const said of [...Object.values(RUN_SAYS), ...Object.values(RUN_ASKS_SAID), ...Object.values(RUN_REFUSED_SAYS).map((f) => f('osascript'))]) assert.equal(cutToLine(said), said)
 })
 
@@ -87,7 +87,7 @@ test('her press on a run is obeyed only once every check the contract lists pass
     ['seen before', good, ctxOf({ seen: (id) => id === good.id }), WORD_SAYS.seen],
     ['the command refused when classed again', good, ctxOf({ classOf: () => ({ refused: 'folder' }) }), RUN_REFUSED_SAYS.folder()],
     ['a kind for a command always asked', pressOf({ args: { answer: 'kind' } }), ctxOf({ classOf: () => ({ asks: 'deletes' }) }), RUN_SAYS.alwaysAsks],
-    ['a kind where this machine\'s own word does not count', pressOf({ args: { answer: 'kind' } }), ctxOf({ here: false }), WORD_SAYS.notHere],
+    ['a kind where this machine\'s own word does not count', pressOf({ args: { answer: 'kind' } }), ctxOf({ here: false }), RUN_SAYS.notHere],
   ]
   for (const [what, order, ctx, why] of refusals) assert.equal(checkRun(order, ctx).why, why, what)
   assert.equal(checkRun(pressOf({ args: { answer: 'kind' } }), ctxOf()).why, undefined, 'a kind of a plain command where its own word counts')

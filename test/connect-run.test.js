@@ -227,7 +227,7 @@ test('a command refused is answered with the contract\'s sentence and why, nothi
   } finally { await cleanup(s, w) }
 })
 
-test('without the wall nothing of a command is offered or run: the hello says run among what it cannot, no report says commands, a run frame and her signed press refused, Turn off still obeyed', async () => {
+test('without the wall nothing of a command is offered or run: the hello says run among what it cannot, each report says no wall, a run frame and her signed press refused, Turn off still obeyed', async () => {
   const w = world(), s = await sealed(w, { wall: { holds: false }, before: switchedOn })
   try {
     assert.deepEqual((await joined(s)).hello, { name: NAME, system: 'darwin', can: ['chats'], on: [], cannot: ['run'] })
@@ -238,7 +238,7 @@ test('without the wall nothing of a command is offered or run: the hello says ru
     assert.deepEqual(await word(s, 5, off), { n: 5, ok: true }, 'it only closes')
     assert.equal(runAt(s.url, PERSON).on, false)
     await waitFor('a report', () => s.door.reports.length > 0)
-    assert.ok(s.door.reports.every((r) => r.run === undefined && r.runAsk === undefined), 'no report says commands')
+    assert.ok(s.door.reports.every((r) => r.run?.here === false && r.run.level === 'ask' && r.run.until === null && r.runAsk === undefined), 'every report says the wall does not hold, so her page says commands do not run here')
     assert.equal(s.fake.calls.length, 0, 'nothing started')
   } finally { await cleanup(s, w) }
 })
@@ -248,7 +248,7 @@ test('where her computer does not take this machine\'s own word her signed press
   try {
     await joined(s, { here: undefined })
     await runAsk(s, 2)
-    assert.deepEqual(await word(s, 3, press(s, { answer: 'kind' })), { n: 3, refused: WORD_SAYS.notHere })
+    assert.deepEqual(await word(s, 3, press(s, { answer: 'kind' })), { n: 3, refused: RUN_SAYS.notHere })
     const ran = await word(s, 4, press(s))
     assert.deepEqual({ ...ran.ran, ms: 0 }, { exit: 0, ended: 'exit', output: `total 2 ${SECRET_HIDDEN}`, hidden: 1, cut: false, ms: 0, by: 'press' })
     const [call] = s.fake.calls

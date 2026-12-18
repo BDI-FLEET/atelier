@@ -210,6 +210,7 @@ export const RUN_SAYS = Object.freeze({
   raise: 'her page only lowers how much runs without asking: she raises it on that computer',
   otherCommand: 'that press names another command than the one this machine showed',
   notWaiting: 'that request is not waiting on this machine',
+  notHere: "her computer does not take this machine's own word for a run: a command is allowed once, on her Profile page",
 });
 /* What her agent is told of what this program says it cannot do here (machine.js MACHINE_CANNOTS), the same sentence as an ask refused there. */
 export const MACHINE_CANNOT_SAYS = Object.freeze({ run: RUN_SAYS.noWall });

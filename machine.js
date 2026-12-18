@@ -228,7 +228,6 @@ export const WORD_SAYS = Object.freeze({
   expired: 'that order has expired',
   seen: 'that order was obeyed already',
   notARun: 'that order does not answer a run with once or always this kind',
-  notHere: "her computer does not take this machine's own word for a run: a command is allowed once, on her Profile page",
 });
 const ORDER_KEYS = new Set(['id', 'kind', 'body', 'at', 'stamp']);
 const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -337,6 +336,6 @@ export function checkRun(order, ctx) {
   const c = ctx.classOf(ask.command, ask.folder);
   if (c.refused) return { why: runRefusedSaid(c) };
   if (args.answer === 'kind' && c.asks) return { why: RUN_SAYS.alwaysAsks };
-  if (args.answer === 'kind' && !ctx.here) return { why: WORD_SAYS.notHere };
+  if (args.answer === 'kind' && !ctx.here) return { why: RUN_SAYS.notHere };
   return { args, ask, class: c, until: time.until };
 }
