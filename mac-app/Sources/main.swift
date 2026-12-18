@@ -242,7 +242,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             view.isEditable = false
             view.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
             view.textContainerInset = NSSize(width: 12, height: 12)
-            view.string = lines.isEmpty ? Says.latelyNone : lines.reversed().map(Self.line).joined(separator: "\n")
+            view.string = lines.isEmpty ? Says.latelyNone : lines.map(Self.line).joined(separator: "\n")
         }
         w.contentView = scroll
         w.center()
@@ -251,12 +251,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         w.makeKeyAndOrderFront(nil)
     }
 
-    /// One thing done, as a line: its time, what it was, and the command or the folder where it has one.
+    /// What each thing done is called in the list, by the program's word for it.
+    private static let did: [String: String] = [
+        "ran": "Ran", "run-asked": "Asked to run", "run-declined": "You said no to", "run-unanswered": "Not answered, not run",
+        "run-refused": "Refused", "run-stopped": "Stopped",
+        "looked": "Looked into", "copied": "Copied", "allowed": "You gave", "removed": "You took back", "asked": "Asked for",
+        "declined": "You said no to", "refused": "Refused", "chats-listed": "Listed your saved chats", "chat-asked": "Asked a saved chat in",
+    ]
+    private static let stamp: ISO8601DateFormatter = { let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]; return f }()
+    private static let shown: DateFormatter = { let f = DateFormatter(); f.dateFormat = "d MMM  HH:mm"; return f }()
+
+    /// One thing done, as a line: its time on this Mac's clock, what it was in plain words, and the command or the folder.
     private static func line(_ l: [String: Any]) -> String {
-        let at = (l["at"] as? String ?? "").replacingOccurrences(of: "T", with: " ").prefix(19)
-        let what = l["did"] as? String ?? ""
+        let at = (l["at"] as? String).flatMap { stamp.date(from: $0) }.map { shown.string(from: $0) } ?? ""
+        let word = l["did"] as? String ?? ""
+        let what = did[word] ?? word.replacingOccurrences(of: "-", with: " ")
         let about = (l["command"] as? String) ?? (l["folder"] as? String) ?? ""
-        return about.isEmpty ? "\(at)  \(what)" : "\(at)  \(what)  \(about)"
+        return about.isEmpty ? "\(at)   \(what)" : "\(at)   \(what):  \(about)"
     }
 }
 
