@@ -72,7 +72,7 @@ export const TERMINAL_SAYS = Object.freeze({
     always: 'everything runs without asking, always', noWall: 'they do not run on this computer' }),
   shownRunsHour: (until) => `everything runs without asking until ${localTime(new Date(until).toISOString())}`,
   shownSessions: Object.freeze({ off: 'off', marked: 'the ones you marked', any: 'any of yours in the folders', ask: 'asks you each time',
-    connect: 'sent without asking while atelier connect runs', always: 'sent without asking, always' }),
+    connect: 'sent without asking', always: 'sent without asking, always', lasts: 'until atelier connect ends' }),
   shownChats: Object.freeze({ on: 'on', off: 'off' }),
   shownStay: Object.freeze({ on: 'stays connected, also after a restart', mend: 'set to stay connected, but it would not start as it is', off: 'only while atelier connect runs in a window' }),
   leftRuns: 'Commands were left out: this computer does not run them for your agent.',
@@ -243,7 +243,8 @@ const DOOR = {
   shown(g) {
     if (!g.door) return null;
     if (!g.door.on()) return TERMINAL_SAYS.shownSessions.off;
-    return `${TERMINAL_SAYS.shownSessions[g.door.reach?.() ?? 'marked']} · ${TERMINAL_SAYS.shownSessions[g.door.level?.() ?? 'ask']}`;
+    const level = g.door.level?.() ?? 'ask';
+    return [TERMINAL_SAYS.shownSessions[g.door.reach?.() ?? 'marked'], TERMINAL_SAYS.shownSessions[level], ...(level === 'always' ? [] : [TERMINAL_SAYS.shownSessions.lasts])].join(' · ');
   },
   gives: (g) => !!g.door?.on(),
   async ask(ui, g, signal, { folders }) {
@@ -319,7 +320,7 @@ const STAY = {
 };
 
 /* The kinds of thing this computer gives her agent, each a row, in the order the summary says them and every setting is
- * asked: `label` and `shown(g)` its line of the summary (null where it is not offered here), `gives(g)` whether it gives
+ * asked: `label` and `shown(g)` its line of the summary (null, or no `shown`, where it has none here), `gives(g)` whether it gives
  * something now, `ask(ui, g, signal, at)` her choice for it (false: nothing changes; null: she stopped), `setup(g, setup,
  * at)`, where a row has it, what a ready setup makes of it, { choice, left?, confirms? }, `left` the lines of what is not
  * offered here and why, `confirms` where that choice needs this computer's name typed, and `apply(g, choice)`, which
@@ -329,7 +330,7 @@ export const GIVEN_ROWS = Object.freeze([FOLDERS, RUN, DOOR, CHATS, STAY]);
 
 /* What this computer gives, as the summary says it, from the state `g` reads alone: { title, rows: [[label, words]] }. */
 export function summaryOf(g, rows = GIVEN_ROWS, agent = TERMINAL_SAYS.yourAgent) {
-  return { title: TERMINAL_SAYS.summaryTitle(agent), rows: rows.flatMap((r) => { const words = r.shown(g); return words === null ? [] : [[r.label, words]]; }) };
+  return { title: TERMINAL_SAYS.summaryTitle(agent), rows: rows.flatMap((r) => { const words = r.shown?.(g) ?? null; return words === null ? [] : [[r.label, words]]; }) };
 }
 const lined = (summary) => {
   const cells = Math.max(0, ...summary.rows.map(([label]) => label.length)) + 2;
@@ -407,7 +408,7 @@ export const setupAt = (ui, { cwd, stay = null, system = process.platform, rows 
   let chosen = null;
   ui.print('');
   if (rows.some((r) => r.gives(g))) {
-    const offered = rows.filter((r) => r.shown(g) !== null), summary = summaryOf(g, offered, agent);
+    const offered = rows.filter((r) => (r.shown?.(g) ?? null) !== null), summary = summaryOf(g, offered, agent);
     const choices = [TERMINAL_SAYS.leave, ...lined(summary), TERMINAL_SAYS.different];
     const pick = await ui.one({ title: summary.title, lines: [TERMINAL_SAYS.changeMeans], choices,
       said: (i) => `${summary.title} · ${i === 0 || i === choices.length - 1 ? choices[i] : offered[i - 1].label}` }, signal);

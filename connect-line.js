@@ -124,7 +124,7 @@ export const LINE_SAYS = Object.freeze({
   notStarted: 'Your computer did not start the connection without a window, so this window keeps this computer connected while it is open. To set that connection up again, type atelier connect stay on.',
   notStartedEnd: 'This window\'s connection ended, and your computer did not start the connection without a window, so this computer is not connected now. To start it again, type atelier connect stay on.',
   moving: 'atelier was updated on this computer: this connection starts again with the new version.',
-  moveRefused: 'atelier was updated on this computer, but the new version did not start here, so this connection goes on with the version before. To move to the new one, type atelier connect stay on.',
+  moveRefused: 'atelier was updated on this computer, but the new version did not start here, so this connection goes on with the version before. To move to the new one, type atelier connect off, then atelier connect.',
   stayNotEnded: 'the background atelier connect did not end, so staying connected was left as it is',
   otherPerson: 'This computer stays connected without a window as another person, the one signed in here before you, so nothing you give here would be yours and nothing was asked. To use it as you, end that line with atelier connect off, then type atelier connect again.',
   removed: (folder) => `${folder} is no longer allowed.`,

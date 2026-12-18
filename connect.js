@@ -416,6 +416,11 @@ const result = forgetEnded(await windowRun({ host, held, stay, heldSetup, say, s
     asker: { ...terminalAsker(ui, { dialog: dialogAsker({ system: process.platform, env: process.env }), sealed: way === 'door' }), computer: computerTypedAt(ui) } } : {}),
 }) }));
 if (result.why && endedForKey && stay?.on) await stay.start();
+if (result.held && ui) {
+  console.log(`\n  ${LINE_SAYS.connectedElsewhere}`);
+  await heldSetup();
+  process.exit(0);
+}
 if (result.why) fail(result.why, result.code);
 if (result.said) say(result.said);
 process.exit(0);
