@@ -1,0 +1,40 @@
+#!/bin/bash
+# usage: mac-app/build.sh <the host the app connects to, with its scheme> <the folder the app is built into>
+# Builds Atelier.app for this Mac's kind of processor: the app's own program compiled, the connect-only package unpacked
+# inside it, the node that runs this script carried beside it where it can be, signed for this Mac alone (ad hoc). An app for other
+# people is signed with a developer identity and notarized, which this script does not do.
+set -euo pipefail
+HOST="${1:?name the host, with its scheme}"; OUT="${2:?name the folder to build into}"
+HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(dirname "$HERE")"
+[ -d "$ROOT/node_modules/ws" ] || { echo "the tree's packages are not installed: $ROOT/node_modules/ws is missing"; exit 1; }
+APP="$OUT/Atelier.app"; RES="$APP/Contents/Resources"
+rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS" "$RES/program"
+swiftc -O -o "$APP/Contents/MacOS/Atelier" "$HERE/Sources/main.swift"
+PACK="$(mktemp -d)"
+( cd "$ROOT" && node connect-package.js "$PACK" >/dev/null )
+tar -xzf "$PACK"/*.tgz -C "$RES/program" --strip-components 1
+rm -rf "$PACK"
+# A node that is one whole file is carried inside the app. One that loads its own library from beside it, as a package
+# manager's does, cannot be carried alone: the app is then told where it is on this Mac, and runs on this Mac only.
+NODE="$(node -e 'process.stdout.write(require("fs").realpathSync(process.execPath))')"; NODE_KEY=""
+if otool -L "$NODE" | grep -q "libnode"; then NODE_KEY="  <key>AtelierNode</key><string>$NODE</string>"; else cp "$NODE" "$RES/node"; chmod 755 "$RES/node"; fi
+VERSION="$(node -e 'process.stdout.write(require(process.argv[1]).version)' "$ROOT/package.json")"
+cat > "$APP/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleName</key><string>Atelier</string>
+  <key>CFBundleDisplayName</key><string>Atelier</string>
+  <key>CFBundleIdentifier</key><string>cloud.atelier.connect</string>
+  <key>CFBundleExecutable</key><string>Atelier</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>$VERSION</string>
+  <key>CFBundleVersion</key><string>$VERSION</string>
+  <key>LSMinimumSystemVersion</key><string>13.0</string>
+  <key>LSUIElement</key><true/>
+  <key>AtelierHost</key><string>$HOST</string>
+$NODE_KEY
+</dict></plist>
+PLIST
+codesign --force --deep --sign - "$APP" >/dev/null 2>&1
+echo "built: $APP · atelier $VERSION · host $HOST · $(du -sh "$APP" | cut -f1) · node $([ -n "$NODE_KEY" ] && echo "of this Mac, not carried" || echo carried)"

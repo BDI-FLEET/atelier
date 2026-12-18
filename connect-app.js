@@ -1,0 +1,54 @@
+/* atelier connect app · the run the Atelier app for a Mac starts and reads: what it says goes out as one JSON object a
+ * line, what the app answers comes in the same way, and nothing is asked at a terminal. The app is the person's side of
+ * it: her press on Connect there is the word that this computer works with her agent as her, where a terminal asks her
+ * to type this computer's name; her press on Pause switches commands off, Resume on again, and the end of the app ends
+ * the line.
+ *
+ * Out, each with `at`: { state: 'signin', link, code, thisKey, systemKey } (her approval asked on the Activate page, the
+ * code and both keys by their fingerprints, as that page shows them), { state: 'approved', person }, { state: 'asks',
+ * name } (her word on Connect asked), { state: 'held' } (another atelier connect holds this computer's line: her word
+ * asked to take it), { state: 'holds', paused } (what this computer gives now), { state: 'line', text } (a line the run
+ * says), { state: 'did', lines } (the last things done), { state: 'ended', why }.
+ * In: { connect: true | false }, { takeOver: true | false }, { pause: true }, { resume: true }, { lately: true },
+ * { end: true }. A line that is no JSON object, or says none of these, is dropped.
+ */
+import readline from 'node:readline';
+import { APP_LINE_BYTES, APP_LATELY_MOST } from './limits.js';
+
+export const APP_IN = Object.freeze(['connect', 'takeOver', 'pause', 'resume', 'lately', 'end']);
+export const APP_SAYS = Object.freeze({
+  noDoor: (host) => `${host} has no door for a computer's own sign-in: the app connects only where it has one`,
+  declined: 'not connected: you did not press Connect',
+  notTaken: 'not connected: another atelier connect holds this computer, and you left it so',
+  notEnded: 'the other atelier connect did not end',
+  otherPerson: 'another person is signed in to atelier on this computer',
+});
+export { APP_LATELY_MOST };
+
+/* The wire to the app over `input` and `output`: → { emit(object), heard(word) → a promise of that word's next value,
+ * on(word, fn), closed (a promise, once the app's end of it closed) }. */
+export function appWire(input, output, now = Date.now) {
+  const waiting = new Map(), always = new Map();
+  let close;
+  const closed = new Promise((done) => { close = done; });
+  const rl = readline.createInterface({ input, crlfDelay: Infinity });
+  rl.on('line', (text) => {
+    if (Buffer.byteLength(text) > APP_LINE_BYTES) return;
+    let said;
+    try { said = JSON.parse(text); } catch { return; }
+    if (!said || typeof said !== 'object' || Array.isArray(said)) return;
+    for (const word of APP_IN) {
+      if (!Object.hasOwn(said, word)) continue;
+      always.get(word)?.(said[word]);
+      const w = waiting.get(word);
+      if (w) { waiting.delete(word); w(said[word]); }
+    }
+  });
+  rl.on('close', close);
+  return {
+    emit: (o) => output.write(`${JSON.stringify({ at: new Date(now()).toISOString(), ...o })}\n`),
+    heard: (word) => new Promise((done) => waiting.set(word, done)),
+    on: (word, fn) => always.set(word, fn),
+    closed,
+  };
+}

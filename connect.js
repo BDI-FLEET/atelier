@@ -60,7 +60,7 @@ import { stayOn, stayOff, stayState, stayStart, stayRestart, movedTo, moveStarts
 import { dialogAsker, folderPicker } from './connect-dialog.js';
 import { terminalUi, outsideLine } from './terminal-select.js';
 import { claudeRoot, CHATS_SYSTEMS } from './connect-chats.js';
-import { ownForm } from './connect-folders.js';
+import { ownForm, givenFolder } from './connect-folders.js';
 import { homeOf, wallSpawnOf } from './connect-home.js';
 import { atTerminal } from './value-in.js';
 import { readState, changeEntry, changeAs, isOwn, allowedNow, allowedOut, chatsAt, chatsClosed, sessionsClosed, lately, logLine, liveAt, machineAt, runAt, runSwitchedOff, tasksAt, tasksSwitchedOff } from './connect-state.js';
@@ -68,13 +68,14 @@ import { tasksGiving } from './connect-task.js';
 import { runGiving, ownPlaces, RUN_SYSTEMS, RUN_OFF_SAYS } from './connect-run.js';
 import { wallStarts, networkWallStarts } from './connect-runner.js';
 import { backgroundRun, windowRun, movedToThisCopy } from './connect-window.js';
+import { appWire, APP_SAYS, APP_LATELY_MOST } from './connect-app.js';
 import { folderPath, notAFolder } from './machine.js';
 import { MACHINE_STATUS_LINES, MACHINE_OFF_WAIT_MS, MACHINE_WATCH_MS, MACHINE_RETRY_FIRST_MS, MACHINE_RETRY_MAX_MS, SAID_LINE_CHARS, SAID_NAME_CHARS, SAID_PATH_CHARS } from './limits.js';
 
 /* The program the system starts to keep this computer connected: this package's own launcher. */
 const LAUNCHER = fileURLToPath(new URL('./cli.js', import.meta.url));
 
-const SUBS = ['again', 'status', 'off', 'forget', 'chats', 'run', 'tasks', 'stay', 'background', 'key', 'logout'];
+const SUBS = ['again', 'status', 'off', 'forget', 'chats', 'run', 'tasks', 'stay', 'background', 'app', 'key', 'logout'];
 const STAY_WORDS = ['on', 'off', 'status'];
 const KEY_WORDS = ['again'];
 const SPEC = {
@@ -120,11 +121,14 @@ if (sub === 'key') {
 const ac = new AbortController();
 /* The person at this terminal, asked there only when its input and its output are both a terminal and the run is not the
  * system's: else nothing is read. */
-const ui = sub !== 'background' && atTerminal(process.stdin, process.stdout) ? terminalUi(process.stdin, process.stdout, { interrupted: () => ac.abort() }) : null;
+const ui = sub !== 'background' && sub !== 'app' && atTerminal(process.stdin, process.stdout) ? terminalUi(process.stdin, process.stdout, { interrupted: () => ac.abort() }) : null;
 
 /* What the machine says where it runs, each time one bounded line (outsideLine): the time, then the words; in the
  * background, a line of its own log. */
+/* The wire to the Atelier app, where it started this run (connect-app.js). */
+const wire = sub === 'app' ? appWire(process.stdin, process.stdout) : null;
 const sayOut = sub === 'background' ? backgroundSay({ file: backgroundLog(credentialsDir(), host) })
+  : wire ? (text) => wire.emit({ state: 'line', text })
   : (text) => (ui ? ui.dated : console.log)(`  ${localTime(new Date().toISOString())} · ${text}`);
 const say = (text) => sayOut(outsideLine(text, SAID_LINE_CHARS));
 /* A name or a path kept from outside, as atelier connect status shows it. */
@@ -319,6 +323,62 @@ if (sub === 'background') {
   process.on('uncaughtException', fault);
   await background().catch(fault);
 }
+
+/* The run the Atelier app starts (connect-app.js): this computer's own sign-in asked through the app where none is
+ * kept, her word on Connect asked once, which gives her agent this computer as her (her home folder, commands at Run as
+ * me, with no wall), then the line held as the background holds it, its dialogs the system's own. Pause switches
+ * commands off and Resume on again, each her press in the app; the app's end, or its word, ends the line. */
+async function app() {
+  const ended_ = (why) => { wire.emit({ state: 'ended', ...(why ? { why } : {}) }); process.exit(0); };
+  wire.on('end', () => ac.abort());
+  wire.closed.then(() => ac.abort());
+  ac.signal.addEventListener('abort', () => setTimeout(() => ended_(), MACHINE_OFF_WAIT_MS).unref(), { once: true });
+  const way = await road();
+  if (!way) ended_();
+  if (way !== 'door') ended_(APP_SAYS.noDoor(hostName(host)));
+  let entry = lineSigninAt(host);
+  if (!entry) {
+    const own = await machineKey({ host, env: process.env, system: process.platform });
+    if (own.why) ended_(own.why);
+    const r = await askLineSignin({ host, name: line.name, key: own.key, signal: ac.signal, open: (link) => openBrowser(link),
+      say: () => {}, asked: (a) => wire.emit({ state: 'signin', ...a }) });
+    if (r.why) ended_(r.why);
+    keptCompared(host, r.kernelKey, new Date().toISOString());
+    entry = r.entry;
+  }
+  const person = entry.person?.id;
+  wire.emit({ state: 'approved', person: nameOf(entry.person?.name ?? '') });
+  const token = () => readState()[host]?.running?.token ?? null;
+  const run = RUN_SYSTEMS.includes(process.platform) ? runGiving({ host, person, name: line.name, wall: await wallHere(), token,
+    did: (what) => logLine(host, what, null, new Date().toISOString()) }) : null;
+  const giving = givingAt({ host, person, ctx: here, run, token });
+  const whole = givenFolder(home, here);
+  const gives = () => !!run && run.on() && run.level() === 'unwalled' && !whole.refused && giving.folders().some((a) => a.folder === whole.folder && a.kind === 'always');
+  const give = () => (whole.refused || giving.folders().some((a) => a.folder === whole.folder && a.kind === 'always') || giving.give(whole.folder))
+    && (run.on() || run.switchOn()) && run.setLevel('unwalled');
+  const holds = () => wire.emit({ state: 'holds', paused: !gives(), name: line.name });
+  if (!gives()) {
+    wire.emit({ state: 'asks', name: line.name });
+    if (await Promise.race([wire.heard('connect'), wire.closed]) !== true) ended_(APP_SAYS.declined);
+    if (!run || !give()) ended_(APP_SAYS.otherPerson);
+  }
+  const held = await runningHere();
+  if (held) {
+    if (!isOwn(readState()[host], person)) ended_(APP_SAYS.otherPerson);
+    wire.emit({ state: 'held' });
+    if (await Promise.race([wire.heard('takeOver'), wire.closed]) !== true) ended_(APP_SAYS.notTaken);
+    if (held.background) await stayDown(); else if (!(await ended(held))) ended_(APP_SAYS.notEnded);
+  }
+  wire.on('pause', () => { run.off(); holds(); });
+  wire.on('resume', () => { give(); holds(); });
+  wire.on('lately', () => wire.emit({ state: 'did', lines: lately(host, APP_LATELY_MOST) }));
+  holds();
+  const dialog = dialogAsker({ system: process.platform, env: process.env });
+  const result = forgetEnded(await backgroundRun({ host, say, signal: ac.signal, pause, moved: async () => false, hold: (door) => holdLine({ ...line, ...signedAs('door', entry),
+    door, asker: { ...dialog, run: dialog.command }, background: true }) }));
+  ended_(backgroundEnd(result).why);
+}
+if (sub === 'app') await app().catch((e) => { wire.emit({ state: 'ended', why: e.message }); process.exit(1); });
 
 /* This computer's own sign-in for the door: the one kept, else asked now with its own key, made the first time, its code
  * and both keys' fingerprints said and the Activate page opened in the browser, for her to approve there, the system's

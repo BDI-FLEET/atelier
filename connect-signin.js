@@ -96,11 +96,11 @@ const pause = (ms, signal) => new Promise((done) => {
  * This computer's own sign-in at `host`, asked by its line activation with its name `name` and its key's public line
  * `key`: the start's answer carries the system's key (contract ActivationStarted `kernelKey`), without which, or with
  * one not in its form, nothing more is asked and no browser opened; the link, the code and both keys' fingerprints said
- * (`say`), under the labels her page shows them by, and the link handed to `open` (a browser opener, or nothing), then
+ * (`say`), under the labels her page shows them by, and handed apart to `asked` ({ link, code, thisKey, systemKey }), and the link handed to `open` (a browser opener, or nothing), then
  * the host asked every `askMs` until she approved, for as long as the code lives (`codeMs` when the host does not say).
  * → { entry, kernelKey } once kept, `kernelKey` the one she compared, or { why } with nothing kept.
  */
-export async function askLineSignin({ host, name, key, say, open = () => false, signal, askMs = LOGIN_ASK_MS, codeMs = LOGIN_CODE_MS }) {
+export async function askLineSignin({ host, name, key, say, asked = () => {}, open = () => false, signal, askMs = LOGIN_ASK_MS, codeMs = LOGIN_CODE_MS }) {
   const made = await askHost(host, 'POST', `${ACTIVATE_PATH}/new`, { body: lineActivation({ machine: name, key }), signal });
   if (made.status === 0) return { why: unreachable(host) };
   if (made.status === 503 && made.body?.refused === LINE_KEY_UNREAD) return { why: SIGNIN_SAYS.keyUnread(hostName(host)) };
@@ -111,6 +111,7 @@ export async function askLineSignin({ host, name, key, say, open = () => false, 
   const { code, handle, kernelKey } = made.body, link = `${host}/activate?code=${encodeURIComponent(code)}`;
   const until = Date.parse(made.body.expires) || Date.now() + codeMs;
   say(SIGNIN_SAYS.approve(link, code, fingerprintOf(key), kernel));
+  asked({ link, code, thisKey: fingerprintOf(key), systemKey: kernel });
   open(link);
   for (const end = Math.min(until, Date.now() + codeMs); Date.now() < end && !signal?.aborted; await pause(askMs, signal)) {
     const r = await askHost(host, 'GET', `${ACTIVATE_PATH}/${encodeURIComponent(handle)}`, { signal });

@@ -491,3 +491,9 @@ export const RUN_KINDS_MOST = 50;
 
 /* The longest kind she allowed always, in characters, a connected machine keeps and reports, the contract's own number: a press or an answer that would keep a longer one is refused before anything runs. */
 export const RUN_KIND_CHARS = 200;
+
+/* The most bytes of one line the Atelier app says to the run it started (connect-app.js): a longer one is dropped unread. */
+export const APP_LINE_BYTES = 4096;
+
+/* The last things done that the run tells the Atelier app when it asks. */
+export const APP_LATELY_MOST = 30;
