@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { runCommand, linkedFiles, wallStarts, commandEnv, systemVersion, SYSTEM_PATH, START_CHECK } from '../connect-runner.js'
+import { runCommand, linkedFiles, wallStarts, networkWallStarts, LOOPBACK_CHECK, commandEnv, systemVersion, SYSTEM_PATH, START_CHECK } from '../connect-runner.js'
 import { SANDBOX, verifiedOn, WALL_VERIFIED_ON } from '../machine-wall.js'
 import { SECRET_HIDDEN } from '../machine.js'
 import { NAMED_ANTHROPIC_SAMPLE, ANTHROPIC_SAMPLE } from './secret-samples.js'
@@ -197,4 +197,38 @@ test('the wall is said to hold only on darwin, on the macOS it was verified on o
   fs.writeFileSync(plist, '<dict>\n<key>ProductName</key>\n<string>macOS</string>\n<key>ProductVersion</key>\n<string>27.2.1</string>\n</dict>')
   assert.equal(systemVersion(plist), '27.2.1')
   assert.equal(systemVersion(path.join(f.top, 'none')), null)
+})
+
+/* A stand-in for the check's listener on this computer: it accepts nothing unless told to, and says whether it was closed. */
+const fakeDoor = ({ accepts = false, why } = {}) => {
+  const door = { closed: false }
+  door.listen = async () => (why ? { why } : { port: 50123, accepted: () => accepts, close: async () => { door.closed = true } })
+  return door
+}
+
+test('the wall given the network holds only where a walled program trying a listener on this computer was refused by the wall and nothing was accepted, and the listener is closed every time', async () => {
+  const f = fixture()
+  const at = (o) => networkWallStarts({ system: 'darwin', home: f.home, own: [f.own], version: () => '27.2.1', killGroup: () => {}, ...o })
+  const refused = (child, call) => { if (call.args[2] === LOOPBACK_CHECK) child.stderr.write('nc: connectx to 127.0.0.1 port 50123 (tcp) failed: Operation not permitted\n'); child.end(call.args[2] === LOOPBACK_CHECK ? 1 : 0) }
+  const ok = fakeSpawn(refused), door = fakeDoor()
+  assert.deepEqual(await at({ spawn: ok.spawn, listen: door.listen }), { holds: true })
+  assert.equal(door.closed, true)
+  const check = ok.calls.find((c) => c.args[2] === LOOPBACK_CHECK)
+  assert.equal(check.file, SANDBOX)
+  assert.ok(check.args.includes('127.0.0.1') && check.args.at(-1) === '50123', 'it tries the listener on this computer, by its port')
+  assert.match(check.args[1], /\(remote ip4 "\*:50123"\)/, 'the listener\'s port is given, so only the denial of this computer\'s addresses can refuse it')
+  assert.match(check.args[1], /\(deny network-outbound \(remote ip "localhost:\*"\) \(with no-report\)\)/)
+  for (const [what, o] of [
+    ['a connection accepted', { spawn: fakeSpawn(refused).spawn, door: fakeDoor({ accepts: true }) }],
+    ['a probe that could not run', { spawn: fakeSpawn((child, call) => (call.args[2] === LOOPBACK_CHECK ? child.emit('error', new Error('ENOENT')) : child.end(0))).spawn, door: fakeDoor() }],
+    ['a probe that connected', { spawn: fakeSpawn((child, call) => { if (call.args[2] === LOOPBACK_CHECK) child.stderr.write('Connection to 127.0.0.1 port 50123 [tcp/*] succeeded!\n'); child.end(0) }).spawn, door: fakeDoor() }],
+    ['a refusal not said by the wall', { spawn: fakeSpawn((child, call) => { if (call.args[2] === LOOPBACK_CHECK) child.stderr.write('nc: connectx failed: Connection refused\n'); child.end(call.args[2] === LOOPBACK_CHECK ? 1 : 0) }).spawn, door: fakeDoor() }],
+    ['a probe that did not end in time', { spawn: fakeSpawn((child, call) => { if (call.args[2] !== LOOPBACK_CHECK) child.end(0) }).spawn, door: fakeDoor(), settings: { startMs: 50 } }],
+    ['no listener on this computer', { spawn: fakeSpawn(refused).spawn, door: fakeDoor({ why: 'EADDRINUSE' }) }],
+    ['a start that fails', { spawn: fakeSpawn((child) => child.end(null, 'SIGABRT')).spawn, door: fakeDoor() }]]) {
+    const r = await at({ spawn: o.spawn, listen: o.door.listen, settings: o.settings })
+    assert.equal(r.holds, false, what)
+    assert.match(r.why ?? '', /^[^\n]+$/, what)
+    if (what !== 'no listener on this computer' && what !== 'a start that fails') assert.equal(o.door.closed, true, `${what}: the listener is closed`)
+  }
 })

@@ -3,6 +3,7 @@
 // made, atelier's own folders are always denied, and the network is opened only when asked. The trial's verdict says the
 // wall holds only when every refusal was shown against a wall that let its must-pass probes run.
 import { test } from 'node:test'
+import { NETWORK_PORTS } from '../limits.js'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -138,7 +139,7 @@ test('the working folder must lie inside a given folder, and a home or temp fold
   assert.throws(() => wallProfile({ ...base, own: [] }), /refused/)
 })
 
-test('the network is allowed only with its flag, then to IPv4 addresses alone, never inbound, never to a local socket but the one names are resolved through, and is otherwise denied by name', () => {
+test('the network is allowed only with its flag, then to IPv4 addresses on the ports of NETWORK_PORTS alone, never inbound, never to a local socket but the one names are resolved through, and is otherwise denied by name', () => {
   const off = wallProfile(base), on = wallProfile({ ...base, network: true })
   assert.doesNotMatch(off, /\(allow network/)
   assert.doesNotMatch(off, /\(allow system-socket/)
@@ -146,7 +147,11 @@ test('the network is allowed only with its flag, then to IPv4 addresses alone, n
   assert.doesNotMatch(on, /^\(deny network\*\)$/m)
   const allows = on.split('\n').filter((l) => l.startsWith('(allow'))
   const reach = allows.filter((l) => /network|system-socket/.test(l))
-  assert.deepEqual(reach.filter((l) => l.includes('(remote ip')), [`(allow network-outbound (remote ${INTERNET} "*:*"))`], 'addresses of one family, every host the profile can name')
+  assert.deepEqual(reach.filter((l) => l.includes('(remote ip')), [`(allow network-outbound ${NETWORK_PORTS.map((port) => `(remote ${INTERNET} "*:${port}")`).join(' ')})`], 'addresses of one family, every host the profile can name, on the ports given alone')
+  assert.deepEqual([...NETWORK_PORTS].sort((a, b) => a - b), [22, 80, 443])
+  assert.doesNotMatch(on, /"\*:\*"/, 'no allow of every port')
+  assert.match(wallProfile({ ...base, network: true, ports: [...NETWORK_PORTS, 50123] }), /\(remote ip4 "\*:50123"\)/, 'a start check may add the one port it listens on')
+  for (const ports of [[], [0], [65536], ['443'], [1.5], ['80) (remote ip "*:*']]) assert.throws(() => wallProfile({ ...base, network: true, ports }), /refused/, JSON.stringify(ports))
   assert.equal(INTERNET, 'ip4', 'IPv4 alone: an IPv6 address can name this computer\'s IPv4 address in a form the profile cannot deny')
   assert.deepEqual(reach.filter((l) => l.includes('unix-socket')), [`(allow network-outbound (remote unix-socket (path-literal "${NAME_SOCKET}")))`], 'the one local socket, by its whole path')
   assert.equal(reach.length, 2, 'nothing else of the network is allowed')

@@ -414,8 +414,14 @@ export const RUN_WALK_ENTRIES = 20_000;
 /* The most files with another name one command's wall denies one by one, each a line of the profile its argument carries: a folder holding more is not given to that command. */
 export const RUN_CLOSED_FILES = 500;
 
-/* How long the wall's start check, one run of /usr/bin/true under the profile as built, may take before the wall is said not to start. */
+/* How long the wall's start check, one run of /usr/bin/true under the profile as built, may take before the wall is said not to start; the wall given the network has as long again for its check that a walled program reaches no listener on this computer. */
 export const WALL_START_MS = 10_000;
+
+/* The ports a command given the network may connect out to: the web's (443, 80) and git's over ssh (22), and no other, so the other devices of her local network, which the wall cannot deny by address, are reached on these alone. */
+export const NETWORK_PORTS = Object.freeze([443, 80, 22]);
+
+/* How long, in seconds, the check of the wall given the network lets nc wait to connect to its listener and then for an answer: a refusal by the wall comes at once, and both waits end well inside WALL_START_MS. */
+export const NETWORK_CHECK_SECONDS = 2;
 
 /* The random bytes of the key a connected machine seals her commands' switch, level and kinds with, so an edit of its file never turns them on or raises them. */
 export const RUN_SEAL_KEY_BYTES = 32;
