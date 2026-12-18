@@ -21,7 +21,7 @@ test('the run\'s ids, levels, answers, who let it run, why it asks, the abilitie
   assert.equal(RUN_ASK_ID.source, '^ra-[0-9a-f]{8}(?:[0-9a-f]{24})?$')
   assert.deepEqual([[...RUN_LEVELS], RUN_LEVEL_START, [...PAGE_RUN_LEVELS], [...RUN_ANSWERS], [...RUN_BY]], [['ask', 'kind', 'everything'], 'ask', ['ask', 'kind'], ['once', 'kind', 'declined'], ['press', 'level', 'here']])
   assert.deepEqual([...RUN_ASKS_WHYS], ['deletes', 'sends', 'installs', 'script', 'claude', 'runsAnother', 'changes', 'notGiven', 'signs', 'env', 'path'])
-  assert.deepEqual([[...MACHINE_CANS], [...RUN_CANS], [...MACHINE_CANNOTS]], [['chats', 'run', 'run-here', 'door'], ['run', 'run-here'], ['run']], 'the order the contract and this copy meet in')
+  assert.deepEqual([[...MACHINE_CANS], [...RUN_CANS], [...MACHINE_CANNOTS]], [['chats', 'run', 'run-here', 'door', 'task'], ['run', 'run-here'], ['run']], 'the order the contract and this copy meet in')
   assert.deepEqual([...RUN_DIDS], ['run-asked', 'ran', 'run-declined', 'run-unanswered', 'run-refused', 'run-stopped'])
   const runFrom = MACHINE_DIDS.indexOf(RUN_DIDS[0])
   assert.deepEqual(MACHINE_DIDS.slice(runFrom, runFrom + RUN_DIDS.length), [...RUN_DIDS])
