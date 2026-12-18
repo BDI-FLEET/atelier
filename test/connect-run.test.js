@@ -375,6 +375,27 @@ test('with the wall a kind she pressed is kept and runs the next time by her lev
   } finally { await cleanup(s, w) }
 })
 
+test('git and pip3 install are refused before any ask with the sentence that names a task for a new session, at the start, at the kinds she chose and under allow everything kept always, and nothing runs', async () => {
+  const levels = { start: (url) => switchedOn(url), kinds: (url) => { switchedOn(url); changeAs(url, PERSON, { gives: true }, (e) => runChanged(e, PERSON, { level: 'kind', kinds: ['git status'] }, new Date(AT).toISOString())) },
+    always: (url) => { switchedOn(url); assert.ok(runGiving({ host: url, person: PERSON, name: NAME, wall: { holds: true }, token: () => 'an-earlier-run', did: () => {} }).setLevel('always')) } }
+  for (const [level, before] of Object.entries(levels)) {
+    const w = world(), s = await sealed(w, { before })
+    try {
+      await joined(s, { unasked: true })
+      let n = 2
+      for (const [command, word] of [['git status', 'git'], ['git log --oneline', 'git'], ['pip3 install six', 'pip3']]) {
+        const id = `ra-${String(n).padStart(2, '0').repeat(16)}`
+        assert.deepEqual(await runAsk(s, n, { id, command }), { n, refused: RUN_REFUSED_SAYS.walled(word), why: 'walled' }, `${level}: ${command}`)
+        n++
+      }
+      assert.equal(s.fake.calls.length, 0, `${level}: nothing ran`)
+      await waitFor('reported', () => s.door.reports.at(-1)?.lately?.filter((l) => l.did === 'run-refused').length === 3)
+      assert.equal(s.door.reports.at(-1).runAsk, undefined, `${level}: nothing asked`)
+      assert.ok('asked' in await runAsk(s, n, { id: ASK2, command: 'sort notes.txt' }) || s.fake.calls.length === 1, `${level}: a program not on the table is classed as before`)
+    } finally { await cleanup(s, w) }
+  }
+})
+
 test('lowering to the start forgets every kind she allowed always, from her page, at the terminal and when an hour of allow everything ran out, so a kind asks again, also after another kind is allowed', async () => {
   const keeps = (url) => { switchedOn(url); changeAs(url, PERSON, { gives: true }, (e) => runChanged(e, PERSON, { level: 'kind', kinds: ['sort notes.txt', 'date'] }, new Date(AT).toISOString())) }
   const lvl = (s, level) => orderOf({ args: { verb: 'machine-run-level', machine: MACHINE, level }, person: PERSON, privateKey: OURS, at: new Date(s.clock.at).toISOString() })

@@ -6,7 +6,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import {
-  runClass, readsOnly, runDigest, runKindDigest, isRunKind, RUN_KINDS_MOST, RUN_KIND_CHARS, runRefusedSaid, checkRun, REFUSED, ALWAYS_ASKS, ASKED_BY_WORD, READS, RUN_SHELL, RUN_OWN_PLACES, RUN_SAYS, RUN_ASKS_SAID, RUN_REFUSED_SAYS, WORD_SAYS,
+  runClass, readsOnly, runDigest, runKindDigest, isRunKind, RUN_KINDS_MOST, RUN_KIND_CHARS, runRefusedSaid, checkRun, REFUSED, ALWAYS_ASKS, ASKED_BY_WORD, WALL_CANNOT, READS, RUN_SHELL, RUN_OWN_PLACES, RUN_SAYS, RUN_ASKS_SAID, RUN_REFUSED_SAYS, WORD_SAYS,
   RUN_ASK_ID, RUN_LEVELS, RUN_LEVEL_START, PAGE_RUN_LEVELS, RUN_ANSWERS, RUN_BY, RUN_ASKS_WHYS, RUN_CANS, RUN_DIDS, MACHINE_CANS, MACHINE_CANNOTS, MACHINE_CANNOT_SAYS, MACHINE_DIDS, cutToLine,
 } from '../machine.js'
 import { orderOf } from './connect-host.js'
@@ -27,7 +27,10 @@ test('the run\'s ids, levels, answers, who let it run, why it asks, the abilitie
   assert.deepEqual(MACHINE_DIDS.slice(runFrom, runFrom + RUN_DIDS.length), [...RUN_DIDS])
   assert.deepEqual(RUN_SHELL, { darwin: ['/bin/sh', '-c'] })
   assert.deepEqual(RUN_OWN_PLACES, { darwin: ['~/.atelier', '~/.config/atelier'] })
-  for (const table of [REFUSED, ALWAYS_ASKS, ASKED_BY_WORD, READS]) assert.deepEqual(Object.keys(table), ['darwin'])
+  for (const table of [REFUSED, ALWAYS_ASKS, ASKED_BY_WORD, WALL_CANNOT, READS]) assert.deepEqual(Object.keys(table), ['darwin'])
+  assert.deepEqual(JSON.parse(JSON.stringify(WALL_CANNOT)), { darwin: { git: null, pip3: ['install'] } })
+  assert.deepEqual(Object.keys(ASKED_BY_WORD.darwin), ['find', 'man'])
+  assert.equal(RUN_REFUSED_SAYS.walled('git'), 'git cannot do its work inside the wall on her computer: a task for a new Claude Code session there can, where she switched tasks on; tell her so')
 })
 
 test('the programs that only read are the contract\'s, and a command only reads where it is a plain kind of one in a folder she gave, never by an option that writes or runs, a sign or the empty folder', () => {
@@ -44,7 +47,7 @@ test('the programs that only read are the contract\'s, and a command only reads 
 
 test('a command is classed as the contract classes it: refused by group, place or shape, always asked by its reason, or a plain kind, and on no other system than darwin', () => {
   for (const [command, said] of [
-    ['ls', { kind: 'ls' }], ['df -h', { kind: 'df -h' }], ['LS -la', { kind: 'ls -la' }], ['git status', { kind: 'git status' }], ['git push', { asks: 'sends' }], ['git -C invoices status', { asks: 'changes' }],
+    ['ls', { kind: 'ls' }], ['df -h', { kind: 'df -h' }], ['LS -la', { kind: 'ls -la' }], ['git status', { refused: 'walled', word: 'git' }], ['git push', { refused: 'walled', word: 'git' }], ['pip3 install six', { refused: 'walled', word: 'pip3' }], ['pip3 list', { asks: 'installs' }],
     ['find . -delete', { asks: 'deletes' }], ['find . -name invoice.pdf', { kind: 'find .' }], ['man -P cat ls', { asks: 'runsAnother' }], ['rm notes.txt', { asks: 'deletes' }],
     ['python3.11 x.py', { asks: 'script' }], ['claude -p hi', { asks: 'claude' }], ['ls $(echo x)', { asks: 'signs' }], ['X=1 ls', { asks: 'env' }], ['/bin/ls', { asks: 'path' }],
     ['ls ~/Downloads', { asks: 'notGiven' }], ['sort -o/tmp/x notes.txt', { asks: 'notGiven' }], ['cat sudo.txt', { kind: 'cat sudo.txt' }],
