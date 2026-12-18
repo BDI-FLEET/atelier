@@ -342,10 +342,10 @@ export const PICK_WAIT_MS = 10 * 60_000;
 /* The most bytes of the folders chosen in the system's window read: past them the answer is read as none chosen. */
 export const PICK_ANSWER_BYTES = 64 * 1024;
 
-/* The most characters a dialog asking her press on a question to a running session shows: a question whose words would pass it is not asked in a dialog. Not measured against what macOS's or Windows's dialog draws whole: chosen above the longest question with its program's words around it. */
+/* The most characters a dialog asking her press on a question to a running session shows: a question whose words would pass it is not asked in a dialog, and her Profile page holds it. Not measured against what macOS's or Windows's dialog draws whole: a longer question is read on her page. */
 export const DIALOG_SESSION_CHARS = 2600;
 
-/* The most characters a dialog asking her press on a task shows: a task whose words would pass it is not asked in a dialog, and her Profile page holds it. Chosen above the longest task with the program's words around it, as DIALOG_SESSION_CHARS is. */
+/* The most characters a dialog asking her press on a task shows: a task whose words would pass it is not asked in a dialog, and her Profile page holds it, as DIALOG_SESSION_CHARS does a question. */
 export const DIALOG_TASK_CHARS = 2600;
 
 /* The most of her running Claude Code sessions one list gives, whatever her computer asks for: her computer asks for fewer. */

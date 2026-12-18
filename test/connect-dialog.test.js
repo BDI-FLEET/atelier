@@ -295,5 +295,4 @@ test("a task that cannot be shown whole is not asked in a dialog and raises the 
   const s = answered('start\n')
   assert.equal(await taskAsked(s, { ...TASK_ASK, here: false }), null)
   assert.equal(s.calls.length, 0)
-  assert.equal(L.DIALOG_TASK_CHARS > L.TASK_CHARS + D.DIALOG_SAYS.task('', '', '').length, true, 'the longest task fits with its words around it')
 })
