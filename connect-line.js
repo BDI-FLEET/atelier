@@ -31,7 +31,13 @@
  * later words (`doorReads`), and only for a question resting on a message of hers in her own 1:1, checked against the
  * chat the joining's vouch names (machine.js checkDoorWarrant); a question to a session is asked of her where she is by
  * the same asker as a folder's request, one act at a time with her chats and her commands, and what came of it goes up
- * only to a wait for it on the joining it was asked on, checked again as it leaves. Her answers, the agent's reads and every refusal are lines of the machine's own log, and a notice
+ * only to a wait for it on the joining it was asked on, checked again as it leaves. Tasks for a new Claude Code session
+ * here (connect-task.js) only on a sealed joining, only where her computer handed a task's bounds, and only while she
+ * switched them on by typing this computer's name at a terminal here: switched off by her word `machine-task` with `on`
+ * false, at a terminal, and with this computer's entry where another person, another key of the system's or another
+ * computer of hers takes it; her word lowers her level and stops a task as it comes; her standing word for them counts
+ * only where this machine's own word counts, and only for a task resting on a message of hers in her own 1:1 (machine.js
+ * checkDoorWarrant). Her answers, the agent's reads and every refusal are lines of the machine's own log, and a notice
  * where she can see it.
  *
  * At a terminal (connect-terminal.js) she gives before the line opens: a folder given there is allowed always, as her
@@ -49,7 +55,7 @@ import { askHost, hostAnswered, MACHINES_PATH, localTime } from './session.js';
 import { lineTyped } from './value-in.js';
 import {
   FOLDER_ASK_ID, RUN_ASK_ID, checkWord, checkChats, argsOf, folderDigest, folderPath, folderRefused, MACHINE_SYSTEMS, WORD_SAYS, CHATS_SAYS, DID_WITHOUT_FOLDER,
-  RUN_REFUSED_SAYS, DOOR_SAYS, DOOR_HERS, PAGE_DOOR_LEVELS, PAGE_DOOR_REACHES, checkDoorWarrant,
+  RUN_REFUSED_SAYS, DOOR_SAYS, DOOR_HERS, PAGE_DOOR_LEVELS, PAGE_DOOR_REACHES, checkDoorWarrant, TASK_SAYS, TASK_HERS, PAGE_TASK_LEVELS,
 } from './machine.js';
 import { commandsDoor, runGiving, ownPlaces, RUN_SYSTEMS, COMMAND_SAYS } from './connect-run.js';
 import { credentialsDir } from './session.js';
@@ -60,9 +66,11 @@ import { SIGNIN_SAYS } from './connect-signin.js';
 import { askedFolder, givenFolder, reach, look, copyList, pieceOf, privacyRefused, FOLDER_SAYS } from './connect-folders.js';
 import { chatsDoor, CHATS_SYSTEMS, DOOR_SAYS as CHATS_HERE_SAYS } from './connect-chats.js';
 import { sessionsDoor, SESSIONS_SETTINGS, UNANSWERED } from './connect-door.js';
+import { tasksDoor, tasksGiving, TASKS_SETTINGS } from './connect-task.js';
 import {
   changeEntry, changeAs, OTHER_PERSON, openDoor, claim, machineAt, allowedNow, allowIn, allowedOut, chatsAt, chatsOpened, chatsClosed, sessionsAt, sessionsOpened,
   sessionsClosed, sessionsOffered, sessionsWordAt, sessionsWordSet, sessionsWordLowered, sessionsKept, logLine, lately, readState, statePath,
+  tasksAt, tasksSwitchedOn, tasksSwitchedOff, tasksForgotten, tasksWordAt, tasksWordSet, tasksWordLowered,
 } from './connect-state.js';
 import { opDone } from './ops.js';
 import { outsideLine } from './terminal-select.js';
@@ -83,6 +91,7 @@ export const LINE_SETTINGS = Object.freeze({
     chatBytes: CHATS_CHAT_BYTES,
   }),
   door: SESSIONS_SETTINGS,
+  task: TASKS_SETTINGS,
 });
 
 /* The host's word, in its { closed }, when another line of the same sign-in opened in place of this one. */
@@ -135,6 +144,17 @@ export const LINE_SAYS = Object.freeze({
   doorAnswered: (agent, name) => `Your session ${name} replied to ${agent}'s question, and its reply went to ${agent}.`,
   doorKept: (agent, name) => `Your session ${name} replied to ${agent}'s question, and its reply was kept here for you.`,
   doorNoAnswer: (agent, name) => `No answer came from your session ${name} within the wait: ${agent}'s question stays in that session.`,
+  taskAsked: (agent, folder) => `${agent} asks to start a new Claude Code session in ${folder} to do a task: you answer it on your Profile page, under Connected computers.`,
+  taskStarting: (agent, folder) => `A new Claude Code session in ${folder} does ${agent}'s task now, as you: Stop on your Profile page, or atelier connect tasks off here, ends it.`,
+  taskStartingUnasked: (agent, folder) => `A new Claude Code session in ${folder} does ${agent}'s task now, as you, without asking you, as you chose here: Stop on your Profile page, or atelier connect tasks off here, ends it.`,
+  taskGone: (agent, folder) => `${agent}'s task was not started: tasks were switched off, ${folder} is no longer given, or Claude Code was not found here.`,
+  taskAnswered: (agent, folder) => `The session in ${folder} ended, and its answer went to ${agent}. It is saved in your Claude Code history.`,
+  taskUnanswered: (agent, folder) => `The session in ${folder} ended with no answer for ${agent}. It is saved in your Claude Code history.`,
+  taskFailed: (agent, folder) => `Claude Code could not do ${agent}'s task in ${folder}.`,
+  taskStopped: (agent, folder) => `${agent}'s task in ${folder} was stopped: what its session did before stays done.`,
+  taskTimedOut: (agent, folder) => `${agent}'s task in ${folder} ran out of its time and was ended: what its session did before stays done.`,
+  tasksOff: 'Tasks for a new Claude Code session on this computer are switched off.',
+  tasksLowered: 'Your Profile page lowered how tasks start on this computer: each one asks you again.',
   tooManyAsks: (agent, most) => `${agent} asked for more than ${most} folders within an hour: this machine refuses its asks for now.`,
   asksPast: (most) => `more than ${most} asks within an hour: this machine refuses more for now`,
   notJoined: 'this machine is not joined to its computer yet',
@@ -186,6 +206,9 @@ const iso = (ms) => new Date(ms).toISOString();
  * forgotten: wherever another person, another system's key or another computer of hers takes this one, and where her
  * computer no longer offers it. */
 const sessionsForgotten = (entry, at) => { sessionsClosed(entry, at); delete entry.sessionsOffer; };
+/* Everything kept for whoever this computer served, in `entry` at `at`, closed where another person, another system's
+ * key or another computer of hers takes it: her computer, her commands, her chats, the door, and her tasks. */
+const servedForgotten = (entry, at) => { delete entry.computer; delete entry.run; chatsClosed(entry, at); sessionsForgotten(entry, at); tasksForgotten(entry); };
 /* The lower of the machine's own bound and its computer's, when the computer's is a whole number above 0. */
 const lower = (own, theirs) => Math.min(own, Number.isInteger(theirs) && theirs > 0 ? theirs : own);
 
@@ -221,7 +244,7 @@ export function keptCompared(host, pem, at) {
   changeEntry(host, (e) => {
     let same = false;
     try { same = !!e.key && crypto.createPublicKey(e.key).equals(crypto.createPublicKey(pem)); } catch {}
-    if (e.key && !same) { e.allowed = []; delete e.computer; delete e.run; chatsClosed(e, at); sessionsForgotten(e, at); }
+    if (e.key && !same) { e.allowed = []; servedForgotten(e, at); }
     e.key = pem;
     delete e.keyFor;
     delete e.broken;
@@ -260,9 +283,10 @@ const samePress = (op, args) => ['verb', 'machine', 'ask', 'kind', 'folderDigest
  * (`door`) and her computer offered it at its last joining: { agent, on(), open(), close(), reads, level(), reach(),
  * standing(choice) }, opened, closed and her standing word set on the file alone, on her own entry, `reads` whether that
  * computer read the door's later words and took this machine's own word, `token()` the run that holds the line, whose end
- * ends what she sets until atelier connect ends; else null.
+ * ends what she sets until atelier connect ends; else null. `tasks`, where this machine serves them, her tasks as the
+ * setup changes them (connect-task.js tasksGiving), else null.
  */
-export function givingAt({ host, person, ctx, now = Date.now, chats = null, run = null, door = false, token = () => null }) {
+export function givingAt({ host, person, ctx, now = Date.now, chats = null, run = null, door = false, tasks = null, token = () => null }) {
   const did = (what, folder) => logLine(host, what, folder, new Date(now()).toISOString());
   const offer = door ? sessionsOffered(host, person) : null;
   return {
@@ -277,6 +301,7 @@ export function givingAt({ host, person, ctx, now = Date.now, chats = null, run 
     take: (folder) => { for (const x of changeAs(host, person, { gives: false }, (e) => allowedOut(e, (a) => a.folder === folder, ctx))) did('removed', x.folder); },
     chats,
     run,
+    tasks,
     door: offer && {
       agent: outsideLine(offer.agent, SAID_NAME_CHARS) || '?',
       on: () => sessionsAt(host, person).on,
@@ -357,9 +382,17 @@ export async function holdLine(o) {
     gate: oneAct, line: () => joining, told: (what, q) => doorTold(what, q), report: () => report(), shut: () => doorShut(), log: (why) => logLine(host, 'door-run', null, iso(now()), why),
     word: { key: () => key, person, machine, seen: (id) => (readState()[host]?.seen?.[id] ?? 0) > now(), keep: (id, until) => keptSeen(id, until) },
     settings: S.door, now }) : null;
+  const toTasks = door && sealedAt ? tasksDoor({ env: o.chats.env, spawn: o.chats.spawn, ctx,
+    reach: (folder) => taskFolder(folder), on: () => tasksOn(), agent: () => agent ?? '?', offered: () => tasksHanded, here: () => ownWord(),
+    press: (...a) => askedHere('task', ...a), standing: () => tasksLevelNow(),
+    warrant: (stamp) => checkDoorWarrant(stamp, { key, person, chat: vouched?.chat ?? null, computer: vouched?.computer ?? null, now: now(), marginMs: S.clockMarginMs,
+      withinMs: lower(S.task.warrantMs ?? TASKS_SETTINGS.warrantMs, tasksHanded?.warrantMs) }),
+    gate: oneAct, line: () => joining, told: (what, t) => tasksTold(what, t), report: () => report(), log: (why) => logLine(host, 'task-run', null, iso(now()), why),
+    word: { key: () => key, person, machine, seen: (id) => (readState()[host]?.seen?.[id] ?? 0) > now(), keep: (id, until) => keptSeen(id, until) },
+    settings: S.task, now }) : null;
   const claimed = await claim(host, 'running', { token: runDoor.token, door: runDoor.door, pid: process.pid, since: iso(now()), connected: false, agent: null,
     ...(o.background ? { background: true } : {}), ...(sealedAt ? { sealed: true } : {}) }, (e) => {
-    if (e.person !== person) { e.person = person; e.allowed = []; e.seen = {}; delete e.computer; delete e.run; chatsClosed(e, iso(now())); sessionsForgotten(e, iso(now())); }
+    if (e.person !== person) { e.person = person; e.allowed = []; e.seen = {}; servedForgotten(e, iso(now())); }
     e.allowed = (e.allowed ?? []).filter((a) => a.kind === 'always');
     if (!sessionsKept(e, person)) sessionsClosed(e, iso(now()));
   });
@@ -371,8 +404,8 @@ export async function holdLine(o) {
   const signedOut = () => end(sealedAt ? { code: 3, why: SIGNIN_SAYS.ended(hostName(host)), lineEnded: true } : { code: 3, why: LINE_SAYS.signedOut(host) });
 
   let key = null, agent = null, sizes = { pageEntries: S.pageEntries, folderEntries: S.folderEntries }, chatSizes = { ...S.chats }, saidConnected = false;
-  /* The door's bounds her computer handed at its last joining, or null: not offered there. */
-  let sessionsHanded = null;
+  /* The door's bounds her computer handed at its last joining, or null: not offered there; and a task's. */
+  let sessionsHanded = null, tasksHanded = null;
   /* Whether the computer of the joining now reads the door's later words, and what that joining's vouch named: her own
    * chat and her computer. */
   let doorReads = false, vouched = null;
@@ -392,6 +425,11 @@ export async function holdLine(o) {
   const allowed = () => allowedNow(host, person, now(), ctx);
   const chatsOpen = () => chatsAt(host, person).on;
   const sessionsOpen = () => sessionsAt(host, person).on;
+  const tasksOn = () => tasksAt(host, person).on;
+  /* Her level for tasks in force now: ask where this machine's own word does not count; what lasts until atelier connect
+   * ends only while this run holds the line; else as she set it. */
+  const tasksLevelKept = () => { const w = tasksWordAt(host, person); return { level: w.level === 'connect' && w.lasts !== runDoor.token ? 'ask' : w.level, at: w.at }; };
+  const tasksLevelNow = () => (ownWord() ? tasksLevelKept().level : 'ask');
   /* Whether this machine's own word counts on the joining now: her computer takes it and the wall holds here. */
   const ownWord = () => here && !!joining && !!runs?.can().includes('run-here');
   /* Her standing word in force now: the start where this machine's own word does not count or her computer does not read
@@ -433,7 +471,7 @@ export async function holdLine(o) {
       const act = await o.confirmKey(host, stop.signal);
       if (act?.taken !== true) return end({ code: 1, why: act?.why ?? LINE_SAYS.keyNotConfirmed });
     }
-    changeEntry(host, (e) => { e.key = pem; e.keyFor = keyFor; if (sealedAt) e.door = doorPath; if (!same) { e.allowed = []; delete e.computer; delete e.run; delete e.broken; chatsClosed(e, iso(now())); sessionsForgotten(e, iso(now())); } });
+    changeEntry(host, (e) => { e.key = pem; e.keyFor = keyFor; if (sealedAt) e.door = doorPath; if (!same) { e.allowed = []; delete e.broken; servedForgotten(e, iso(now())); } });
     if (!same) o.say(LINE_SAYS.keyTaken);
     else if (again && kept.key) o.say(LINE_SAYS.keySame(hostName(host)));
     const fingerprint = !same || !kept.key ? kernelKeyFingerprint(pem) : null;
@@ -451,6 +489,14 @@ export async function holdLine(o) {
     return { door: { ...sessionsAt(host, person), ...(reads ? { level: w.level, reach: w.reach, since: raised ? w.at : null } : {}), ...(waiting ? { waiting } : {}) }, ...(doorAsk ? { doorAsk } : {}) };
   }
 
+  /* Tasks as her page reads them: on or off and since when, her level and since when, the task running, and the task that
+   * waits for her press. Between joinings her level is said as kept. */
+  function tasksReport() {
+    const { taskAsk, running } = toTasks?.reportOf() ?? {};
+    const w = joining ? { level: tasksLevelNow(), at: tasksLevelKept().at } : tasksLevelKept();
+    return { task: { ...tasksAt(host, person), level: w.level, since: w.level !== 'ask' ? w.at : null, ...(running ? { running } : {}) }, ...(taskAsk ? { taskAsk } : {}) };
+  }
+
   let lastReport = null;
   async function report(force = false) {
     const r = {
@@ -461,6 +507,7 @@ export async function holdLine(o) {
       ...(door ? { chats: chatsAt(host, person) } : {}),
       ...(runs ? runs.reportOf() : {}),
       ...(sessionsHanded ? doorReport() : {}),
+      ...(tasksHanded ? tasksReport() : {}),
     };
     const said = JSON.stringify(r);
     if (!force && said === lastReport) return;
@@ -544,7 +591,7 @@ export async function holdLine(o) {
 
   /* What she may answer where she is, by the asker's way: a question to a running session ('send' or 'no'), and an answer
    * of one she held to read first ('go' or 'keep'). */
-  const PICKS = { session: ['send', 'no'], release: ['go', 'keep'] };
+  const PICKS = { session: ['send', 'no'], release: ['go', 'keep'], task: ['start', 'no'] };
   /* Her answer to the door, asked where she is by the asker's `way` until its time `until`, or until `signal` ends it:
    * one of PICKS, or null when nothing was pressed, said by `done`. */
   async function askPress({ press: { way, ask, until, signal }, done }) {
@@ -588,6 +635,19 @@ export async function holdLine(o) {
     if (didIt) did(didIt, q.project);
     if (what === 'sending' && q.by === 'level') did('door-run', null, 'sent without asking, by her standing word');
     notice(null, what === 'waiting' ? LINE_SAYS.doorWaiting(agent ?? '?', name, localTime(iso(q.waiting.until))) : toldOf(what, q)(agent ?? '?', name, named(q.project)));
+  }
+
+  /* What came of a task, said to her and to her log, each in one line: [did, words]; never the task nor the answer. */
+  const TASKS_TOLD = {
+    asked: [null, LINE_SAYS.taskAsked], starting: [null, LINE_SAYS.taskStarting], unsent: ['task-unsent', TASK_HERS.notStarted], gone: ['task-gone', LINE_SAYS.taskGone],
+    answered: ['task-answered', LINE_SAYS.taskAnswered], unanswered: ['task-unanswered', LINE_SAYS.taskUnanswered], failed: ['task-failed', LINE_SAYS.taskFailed],
+    stopped: ['task-stopped', LINE_SAYS.taskStopped], timedOut: ['task-timed-out', LINE_SAYS.taskTimedOut],
+  };
+  function tasksTold(what, t) {
+    const [didIt, words] = TASKS_TOLD[what];
+    if (didIt) did(didIt, t.folder);
+    if (what === 'starting' && t.by === 'level') did('task-run', null, 'started without asking, by her standing word');
+    notice(null, (what === 'starting' && t.by === 'level' ? LINE_SAYS.taskStartingUnasked : words)(agent ?? '?', named(t.folder)));
   }
 
   /* Her answer to an ask typed at the terminal, as her press of that kind: the op her Profile page's button sends; on the
@@ -639,6 +699,7 @@ export async function holdLine(o) {
   }
 
   const giving = givingAt({ host, person, ctx, now, door: !!toSessions, token: () => runDoor.token,
+    tasks: toTasks ? tasksGiving({ host, person, name: o.name, token: () => runDoor.token, now, did: (what) => did(what, null) }) : null,
     chats: door ? { on: () => chatsOpen(), since: () => chatsAt(host, person).at, open: () => { if (gives((e) => chatsOpened(e, iso(now()))) !== OTHER_PERSON) did('chats-on', null); } } : null,
     run: runs ? runGiving({ host, person, name: o.name, wall, token: () => runDoor.token, now, did: (what) => did(what, null) }) : null });
 
@@ -687,6 +748,27 @@ export async function holdLine(o) {
     return { ok: true };
   }
 
+  /* Her word for tasks, for this machine, obeyed as it comes since each only closes: `on` false switches them off, her
+   * standing word with them, a task waiting dropped and one running ended by its pid; `level` ask lowers her level; `stop`
+   * ends that task. An order of that verb saying anything else, or none of these, is refused whatever signs it: tasks are
+   * switched on, and her level raised, on this machine alone. */
+  function onTaskWord(args) {
+    const keys = Object.keys(args).filter((k) => !['verb', 'machine'].includes(k));
+    const closing = (k) => (k === 'on' ? args.on === false : k === 'level' ? PAGE_TASK_LEVELS.includes(args.level) : k === 'stop' ? typeof args.stop === 'string' : false);
+    if (!keys.length || !keys.every(closing)) { did('refused', null, WORD_SAYS.taskOnlyCloses); return { refused: WORD_SAYS.taskOnlyCloses }; }
+    if (args.machine !== machine) return { refused: WORD_SAYS.otherMachine };
+    if (typeof args.stop === 'string') toTasks?.stop(args.stop);
+    if (args.on === false) {
+      if (closes((e) => tasksSwitchedOff(e, person, iso(now())))) { did('tasks-off', null); notice(null, LINE_SAYS.tasksOff); }
+      toTasks?.off();
+    } else if (args.level !== undefined && closes((e) => tasksWordLowered(e, person))) {
+      did('tasks-lowered', null);
+      notice(null, LINE_SAYS.tasksLowered);
+    }
+    void report();
+    return { ok: true };
+  }
+
   /* Her word for the door to her running sessions, for this machine, obeyed as it comes since each only closes: `on`
    * false closes it, her standing word with it; `level` ask and `reach` marked lower her level and her reach. An order of
    * that verb saying anything else, or none of these, is refused whatever signs it: the door is opened, and both raised,
@@ -710,6 +792,7 @@ export async function holdLine(o) {
   function onWord(order) {
     const args = isObject(order) ? argsOf(order) : null;
     if (args?.verb === 'machine-door') return onDoorWord(args);
+    if (args?.verb === 'machine-task') return onTaskWord(args);
     if (args?.verb === 'machine-chats') return onChatsWord(order, args);
     if (args?.verb === 'machine-forget') {
       if (args.machine !== machine) return { refused: WORD_SAYS.otherMachine };
@@ -751,6 +834,14 @@ export async function holdLine(o) {
     dropAsk(id, 'over');
     closes((e) => allowedOut(e, (x) => x.kind === 'once' && x.ask === id, ctx));
     return { ok: true };
+  }
+
+  /* The folder a task runs in, through the one gate: a folder she gave or one inside it, a folder and not a file. */
+  function taskFolder(folder) {
+    const r = reached(folder), form = folderPath(folder);
+    if (r.refused) { did('refused', form, r.refused); return { refused: r.refused }; }
+    if (!r.stat.isDirectory()) return { refused: LINE_SAYS.aFile(form) };
+    return { form, real: r.real };
   }
 
   /* A read through the one gate; an allowed folder found gone is said to her too, as one this machine could not read. */
@@ -856,6 +947,24 @@ export async function holdLine(o) {
     if (r.refused) did('refused', null, r.refused);
     return r;
   }
+  /* A task's frames, taken on a sealed joining alone: a task taken, her press from her Profile page, the wait for what
+   * came of it, each refusal a line of the log. */
+  async function onTaskAsk(a) {
+    const r = toTasks ? await toTasks.ask(a) : { refused: TASK_SAYS.off };
+    if (r.refused) did('refused', null, r.refused);
+    return r;
+  }
+  function onTaskPress(order) {
+    const r = toTasks ? toTasks.word(order) : { refused: TASK_SAYS.off };
+    if (r.refused) did('refused', null, r.refused);
+    return r;
+  }
+  async function onTaskWait(n, id, via) {
+    const said = toTasks ? await toTasks.wait(id, via) : { refused: TASK_SAYS.notHeld };
+    if (said === UNANSWERED) return;
+    if (await up(n, said, via) && said.taskOver) toTasks.taken(id);
+    await report();
+  }
   async function onDoorWait(n, id, via) {
     const said = toSessions ? await toSessions.wait(id, via) : { refused: DOOR_SAYS.notHeld };
     if (said === UNANSWERED) return;
@@ -874,23 +983,30 @@ export async function holdLine(o) {
         chatSizes = Object.fromEntries(Object.entries(S.chats).map(([k, own]) => [k, lower(own, theirs[k])]));
         runs?.bounds(f.joined.run);
         sessionsHanded = toSessions && isObject(f.joined.door) ? f.joined.door : null;
+        tasksHanded = toTasks && via && isObject(f.joined.task) ? f.joined.task : null;
         doorReads = !!sessionsHanded && !!via && f.joined.doorReads === true;
         changeEntry(host, (e) => {
           if (e.person !== person) return;
           if (sessionsHanded) e.sessionsOffer = { agent, ...(doorReads && ownWord() ? { reads: true } : {}) };
           else sessionsForgotten(e, iso(now()));
+          if (tasksHanded) e.tasksOffer = { agent, ...(ownWord() ? { here: true } : {}) };
+          else delete e.tasksOffer;
         });
         running({ agent });
         if (!saidConnected) { saidConnected = true; o.say(LINE_SAYS.connected(agent, allowed().map((a) => ({ ...a, folder: named(a.folder) })))); }
-        const can = [...(door ? ['chats'] : []), ...(runs ? runs.can() : []), ...(sessionsHanded ? ['door'] : [])];
-        const on = [...(door && chatsOpen() ? ['chats'] : []), ...(runs?.on() ? ['run'] : []), ...(sessionsHanded && sessionsOpen() ? ['door'] : [])];
+        const can = [...(door ? ['chats'] : []), ...(runs ? runs.can() : []), ...(sessionsHanded ? ['door'] : []), ...(tasksHanded ? ['task'] : [])];
+        const on = [...(door && chatsOpen() ? ['chats'] : []), ...(runs?.on() ? ['run'] : []), ...(sessionsHanded && sessionsOpen() ? ['door'] : []), ...(tasksHanded && tasksOn() ? ['task'] : [])];
         const cannot = runs ? runs.cannot() : [];
         answer = { hello: { name: o.name, system, ...(can.length ? { can, on } : {}), ...(cannot.length ? { cannot } : {}) } };
       } else if ('given' in f) {
-        answer = { gives: { allowed: allowed().map(({ folder, kind }) => ({ folder, kind })), ...(door ? { chats: chatsOpen() } : {}), ...(sessionsHanded ? { door: sessionsOpen() } : {}) } };
+        answer = { gives: { allowed: allowed().map(({ folder, kind }) => ({ folder, kind })), ...(door ? { chats: chatsOpen() } : {}), ...(sessionsHanded ? { door: sessionsOpen() } : {}),
+          ...(tasksHanded ? { task: tasksOn() } : {}) } };
       } else if (SEALED_ONLY.some((k) => k in f)) {
         if (!sealedAt || !via) { answer = { refused: NOT_SEALED(o.name) }; did('refused', null, answer.refused); }
         else if ('doorWait' in f) return await onDoorWait(f.n, f.doorWait, via);
+        else if ('taskWait' in f) return await onTaskWait(f.n, f.taskWait, via);
+        else if ('taskAsk' in f) answer = await onTaskAsk(f.taskAsk);
+        else if ('taskWord' in f) answer = onTaskPress(f.taskWord);
         else if ('running' in f) answer = await onRunning();
         else if ('doorAsk' in f) answer = await onDoorAsk(f.doorAsk);
         else if ('doorWord' in f) answer = onDoorPress(f.doorWord);
@@ -907,7 +1023,7 @@ export async function holdLine(o) {
       else answer = { refused: LINE_SAYS.unknown };
     } catch (e) {
       const which = folderPath(f.look ?? f.copy ?? f.ask?.folder ?? '') ?? 'that folder';
-      const claude = ['chats', 'chatAsk', 'running', 'doorAsk', 'doorWait'].some((k) => k in f);
+      const claude = ['chats', 'chatAsk', 'running', 'doorAsk', 'doorWait', 'taskAsk', 'taskWait'].some((k) => k in f);
       const closed = !claude && privacyRefused(e, system);
       if (closed) notice(`closed ${which}`, FOLDER_SAYS.privacy(named(which)));
       answer = { refused: claude ? CHATS_HERE_SAYS.failed : closed ? FOLDER_SAYS.privacy(which) : LINE_SAYS.unreadable(which) };
@@ -950,7 +1066,7 @@ export async function holdLine(o) {
       if (!o.asker?.computer) { toldOther.add(v.computer); o.say(LINE_SAYS.otherComputer(hostName(host))); return; }
       if (!actOn.has(v.computer)) actOn.set(v.computer, o.asker.computer(host, stop.signal).then((act) => {
         if (act?.taken !== true) { toldOther.add(v.computer); if (!stop.signal.aborted) o.say(act?.why ?? LINE_SAYS.computerNotConfirmed); return false; }
-        changeEntry(host, (e) => { e.computer = { id: v.computer, key: v.key }; e.allowed = []; delete e.run; chatsClosed(e, iso(now())); sessionsForgotten(e, iso(now())); });
+        changeEntry(host, (e) => { e.allowed = []; servedForgotten(e, iso(now())); e.computer = { id: v.computer, key: v.key }; });
         did('computer-other', null);
         o.say(LINE_SAYS.computerTaken);
         return true;
@@ -1048,6 +1164,7 @@ export async function holdLine(o) {
     if (e?.running?.off === runDoor.token) { closesAll = true; end({ code: 0 }); }
     else {
       if (!sessionsOpen()) toSessions?.off();
+      if (!tasksOn()) toTasks?.off();
       void report(); hereChats(); runs?.watch();
     }
   };
@@ -1073,6 +1190,7 @@ export async function holdLine(o) {
     door?.end();
     runs?.end();
     toSessions?.end();
+    toTasks?.end();
     changeEntry(host, (e) => {
       if (e.running && e.running.token !== runDoor.token) return;
       e.allowed = (e.allowed ?? []).filter((a) => a.kind === 'always');

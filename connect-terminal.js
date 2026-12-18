@@ -21,13 +21,19 @@
  * sessions (Ask me each time first) and which of them (the ones she marked first), what each higher choice means said
  * before she picks: her standing word, set here alone.
  *
+ * Tasks are a row of their own after commands, only where her computer offered them at its last joining: what a task
+ * means said whole first, then switched on only here, by her typing this computer's name, as commands are; where that
+ * computer took this computer's own word, she then chooses how tasks start (Ask me each time first); once on, her level
+ * or Turn off.
+ *
  * While the line is held: her agent's request for a folder asked here (terminalAsker), the asker connect-line.js asks
  * one at a time, Don't allow first; what she picks goes up as her press, the very op the portal's buttons send. A
  * request to run a command is asked the same way, the command whole or not asked here, Don't run first. And her press on a question of
- * her agent to one of her running sessions, shown whole or not asked here, Don't send first.
+ * her agent to one of her running sessions, shown whole or not asked here, Don't send first; and on a task, shown whole
+ * or not asked here, Don't start first.
  */
 import { outsideLine, wholeLine, linesWhole } from './terminal-select.js';
-import { DOOR_HERS, DOOR_LEVELS, DOOR_REACHES } from './machine.js';
+import { DOOR_HERS, DOOR_LEVELS, DOOR_REACHES, TASK_HERS, TASK_LEVELS } from './machine.js';
 import { SAID_NAME_CHARS, SAID_WHY_CHARS, SAID_PATH_CHARS } from './limits.js';
 import { localTime } from './session.js';
 
@@ -100,12 +106,21 @@ export const TERMINAL_SAYS = Object.freeze({
   runKind: (kind) => `Always allow ${kind}`,
   runWaits: 'Your answer waits on your Profile page, under Connected computers.',
   runSent: (title, answer) => `${title} · ${answer}: done on this computer, and said to your computer`,
+  tasksOn: (agent, level) => `Tasks from ${outsideLine(agent, SAID_NAME_CHARS)} for a new Claude Code session here, as you: on · ${TASK_HERS.levels[level]}. atelier connect tasks off switches them off.`,
+  tasksOff: 'Tasks for a new Claude Code session: off.',
+  tasksOnceAFolder: 'Tasks for a new Claude Code session can be switched on once a folder is given.',
+  tasksOtherWord: (name) => `That is not ${name}: tasks stay off.`,
+  tasksChange: 'Tasks for a new Claude Code session on this computer',
+  tasksNotOn: 'Tasks were not switched on: this computer\'s line is signed in as another person.',
+  taskPressed: (agent, button) => `${agent}'s task · ${button}`,
 });
 
 /* Her three answers to a request, in the order they are offered, as an asker answers them: the portal's three buttons. */
 export const ASKER_ANSWERS = Object.freeze(['no', 'once', 'always']);
 /* Her two answers to a question to a running session, in the order DOOR_HERS.pressButtons offers them. */
 export const PRESS_ANSWERS = Object.freeze(['no', 'send']);
+/* Her two answers to a task, in the order TASK_HERS.pressButtons offers them. */
+export const TASK_ANSWERS_HERE = Object.freeze(['no', 'start']);
 /* Her two answers to an answer she held to read first, in the order DOOR_HERS.releaseButtons offers them. */
 export const RELEASE_ANSWERS = Object.freeze(['keep', 'go']);
 
@@ -221,6 +236,40 @@ const DOOR = {
   },
 };
 
+/* Tasks: off until she reads what they mean and types this computer's name here; where her computer took this computer's
+ * own word, her level chosen next, lowest first; once on, her level or Turn off. → { on, level? }, { level }, { off }, false
+ * or null when she stopped. */
+const TASKS = {
+  gives: (g) => !!g.tasks?.on(),
+  lines: (g) => (!g.tasks ? [] : [g.tasks.on() ? TERMINAL_SAYS.tasksOn(g.tasks.agent, g.tasks.level()) : TERMINAL_SAYS.tasksOff]),
+  async ask(ui, g, signal, { folders }) {
+    if (!g.tasks) return false;
+    const levels = g.tasks.here() ? [...TASK_LEVELS] : [];
+    if (!g.tasks.on()) {
+      if (!folders.length) { ui.note(TERMINAL_SAYS.tasksOnceAFolder); return false; }
+      const yes = await ui.one({ title: TASK_HERS.switch(g.tasks.agent), lines: TASK_HERS.switchMeans, choices: TASK_HERS.switchAnswers }, signal);
+      if (yes === null) return null;
+      if (yes !== 1) return false;
+      const typed = await ui.line({ title: TERMINAL_SAYS.runsType(g.tasks.name) }, signal);
+      if (typed === null) return null;
+      if (typed.toLowerCase() !== g.tasks.name.toLowerCase()) { ui.note(TERMINAL_SAYS.tasksOtherWord(g.tasks.name)); return false; }
+      if (!levels.length) return { on: true };
+      const level = await ui.one({ title: TASK_HERS.level(g.tasks.agent), lines: [TASK_HERS.levelMeans], choices: levels.map((l) => TASK_HERS.levels[l]) }, signal);
+      return level === null ? null : { on: true, level: levels[level] };
+    }
+    const choices = [TERMINAL_SAYS.runsKeep, ...levels.map((l) => TASK_HERS.levels[l]), TERMINAL_SAYS.runsTurnOff];
+    const pick = await ui.one({ title: TERMINAL_SAYS.tasksChange, lines: levels.length ? [TASK_HERS.levelMeans] : [], choices }, signal);
+    if (pick === null) return null;
+    return pick === 0 ? false : pick === choices.length - 1 ? { off: true } : { level: levels[pick - 1] };
+  },
+  apply(g, choice) {
+    if (!g.tasks || !choice) return [];
+    if (choice.off) { g.tasks.off(); return []; }
+    if (choice.on && !g.tasks.switchOn()) return [TERMINAL_SAYS.tasksNotOn];
+    return choice.level && !g.tasks.setLevel(choice.level) ? [TERMINAL_SAYS.tasksNotOn] : [];
+  },
+};
+
 const STAY = {
   gives: (g) => g.stay?.on === true,
   lines: (g) => (!g.stay?.on ? [] : [g.stay.well ? TERMINAL_SAYS.stays : TERMINAL_SAYS.stayMend]),
@@ -243,7 +292,7 @@ const STAY = {
  * which answers the lines it has to say; `after(choice)`, where a row has it, what its choice means for the rows asked
  * after it, read in their `at`; `none`, where a row has it, the line the closing summary says when it gives nothing. One
  * more kind is one more row; the setup that reads them does not change. */
-export const GIVEN_ROWS = Object.freeze([FOLDERS, CHATS, DOOR, RUN, STAY]);
+export const GIVEN_ROWS = Object.freeze([FOLDERS, CHATS, DOOR, RUN, TASKS, STAY]);
 
 /**
  * The setup at the terminal, as holdLine's `give(g, signal)`: `g` is what the run gives with, { folders() the folders
@@ -329,6 +378,18 @@ const terminalQuestion = (ui, sealed) => ({
     return pick === null ? null : PRESS_ANSWERS[pick];
   },
 
+  /* Her press on a task: the agent and the folder, the task whole, each of its lines drawn apart as words from outside, the
+   * one warning line, then Don't start first. A folder that cannot be shown whole on one line, or a task that cannot be
+   * drawn whole on the screen, is not asked here. → 'no', 'start', or null when nothing was picked here. */
+  async task(ask, signal) {
+    const agent = outsideLine(ask.agent, SAID_NAME_CHARS) || '?', folder = wholeLine(ask.folder, SAID_PATH_CHARS), lines = linesWhole(ask.task);
+    if (!folder || !lines) return null;
+    const buttons = TASK_HERS.pressButtons;
+    const pick = await ui.one({ title: TASK_HERS.press(agent, folder), outside: true, whole: true, wholeQuoted: true, quoted: lines, after: [TASK_HERS.warning],
+      choices: buttons, said: (i) => TERMINAL_SAYS.taskPressed(agent, buttons[i]) }, signal);
+    return pick === null ? null : TASK_ANSWERS_HERE[pick];
+  },
+
   /* Her answer to an answer she held to read first: the session's name, the answer whole, each of its lines drawn apart as
    * words from outside, then Keep it here first. An answer that cannot be drawn whole on the screen is not asked here.
    * → 'keep', 'go', or null when nothing was picked here. */
@@ -379,5 +440,6 @@ export const terminalAsker = (ui, { dialog = null, sealed = false } = {}) => {
     run: here.run,
     session: here.session,
     release: here.release,
+    task: here.task,
   };
 };

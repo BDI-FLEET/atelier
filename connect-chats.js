@@ -182,7 +182,7 @@ function chatsOf(root, ctx, S, cache, within) {
 /* A title, or a running session's name, as it leaves: its secrets hidden, made one line safe to show, cut to `most`. */
 export const titleOf = (title, most) => cut(shown(hideSecrets(title).text).replace(/\s+/g, ' '), most);
 /* An answer as it leaves: every character a screen hides made a space, its lines kept. */
-const readable = (text) => text.split('\n').map(shown).join('\n').trim();
+export const readable = (text) => text.split('\n').map(shown).join('\n').trim();
 /* Words of a run of Claude Code as they leave the machine: their secrets hidden and counted, made readable, cut to `most`. → { answer, hidden }. */
 export const leaving = (words, most) => { const { text, hidden } = hideSecrets(words); return { answer: cut(readable(text), most), hidden }; };
 
