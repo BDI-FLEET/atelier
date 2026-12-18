@@ -67,7 +67,7 @@ import { readState, changeEntry, changeAs, isOwn, allowedNow, allowedOut, chatsA
 import { tasksGiving } from './connect-task.js';
 import { runGiving, ownPlaces, RUN_SYSTEMS, RUN_OFF_SAYS } from './connect-run.js';
 import { wallStarts } from './connect-runner.js';
-import { backgroundRun, windowRun } from './connect-window.js';
+import { backgroundRun, windowRun, movedToThisCopy } from './connect-window.js';
 import { folderPath, notAFolder } from './machine.js';
 import { MACHINE_STATUS_LINES, MACHINE_OFF_WAIT_MS, MACHINE_WATCH_MS, MACHINE_RETRY_FIRST_MS, MACHINE_RETRY_MAX_MS, SAID_LINE_CHARS, SAID_NAME_CHARS, SAID_PATH_CHARS } from './limits.js';
 
@@ -252,7 +252,7 @@ for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { if (m
 /* The wall around a command on this machine, asked as it connects (connect-runner.js wallStarts). */
 const wallHere = () => wallStarts({ system: process.platform, home, own: ownPlaces(credentialsDir()), spawn: wallSpawnOf(process.env) });
 const line = { host, name: machineName().replace(/\.local$/, ''), system: process.platform, home, say, signal: ac.signal, chats: { root: claudeRoot(process.env, home), env: process.env },
-  run: { starts: wallHere } };
+  run: { starts: wallHere }, program: LAUNCHER };
 
 /* Which road this run takes: the door's where this computer holds its own sign-in, never another; else as the host's
  * door answers (roadAt), asked again after each wait while nothing answers, said once. → 'door', 'portal', or null once
@@ -342,6 +342,13 @@ let held = await runningHere();
 if (way === 'door' && held?.background && !held.sealed && isOwn(readState()[host], person)) {
   if (!(await ended(held))) fail(LINE_SAYS.stayNotEnded, 1);
   held = null;
+}
+
+/* A background still running the copy before an update moved to this copy where the system can do it (connect-window.js
+ * movedToThisCopy), once per copy. */
+if (held?.background && held.program !== LAUNCHER && isOwn(readState()[host], person) && STAY_SYSTEMS.includes(process.platform)) {
+  held = await movedToThisCopy({ host, held, program: LAUNCHER, say: (text) => console.log(`\n  ${text}`),
+    stay: { state: () => stayState(stayOf()), restart: () => stayRestart(stayOf()) } });
 }
 
 /* atelier connect again: the system's key compared first, which changes nothing. Where it is the key kept, or where the

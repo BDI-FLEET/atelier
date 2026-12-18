@@ -124,6 +124,9 @@ export const LINE_SAYS = Object.freeze({
   notStarted: 'Your computer did not start the connection without a window, so this window keeps this computer connected while it is open. To set that connection up again, type atelier connect stay on.',
   notStartedEnd: 'This window\'s connection ended, and your computer did not start the connection without a window, so this computer is not connected now. To start it again, type atelier connect stay on.',
   moving: 'atelier was updated on this computer: this connection starts again with the new version.',
+  movingHere: 'atelier was updated on this computer: the connection without a window starts again with the new version.',
+  moveByHand: 'The connection without a window still runs the version before this update. To move it to the new one, type atelier connect off, then atelier connect.',
+  moveStayOn: 'The connection without a window still runs the version before this update. To move it to the new one, type atelier connect stay on.',
   moveRefused: 'atelier was updated on this computer, but the new version did not start here, so this connection goes on with the version before. To move to the new one, type atelier connect off, then atelier connect.',
   stayNotEnded: 'the background atelier connect did not end, so staying connected was left as it is',
   otherPerson: 'This computer stays connected without a window as another person, the one signed in here before you, so nothing you give here would be yours and nothing was asked. To use it as you, end that line with atelier connect off, then type atelier connect again.',
@@ -392,7 +395,7 @@ export function givingAt({ host, person, ctx, now = Date.now, chats = null, run 
  * 'once' | 'always' | 'no' | null, session?({ agent, name, project, question, waitMs }, signal) → 'send' | 'no' | null,
  * run?(the ask as connect-run.js askOf gives it, signal) → 'once' | 'kind' | 'no' | null }
  * asks her each ask where she is, in place of the notice: an answer goes up as her press, null leaves her page the
- * place; a question to a running session she is not asked is not sent. `background` marks the run as one the system started. `door` is this run's door
+ * place; a question to a running session she is not asked is not sent. `background` marks the run as one the system started, `program` the copy of the program it runs (its cli.js), kept with it. `door` is this run's door
  * (connect-state.js openDoor), opened here when not given. The line is claimed first, in one step (claim): when another
  * run holds it, nothing else is done; as it ends, what it opened is closed only while no other run holds the line, so a
  * run that lost it never touches the state of the one that took it. Answers { code, why?, held?, lineEnded? } once the
@@ -445,7 +448,7 @@ export async function holdLine(o) {
     word: { key: () => key, person, machine, seen: (id) => (readState()[host]?.seen?.[id] ?? 0) > now(), keep: (id, until) => keptSeen(id, until) },
     settings: S.task, now }) : null;
   const claimed = await claim(host, 'running', { token: runDoor.token, door: runDoor.door, pid: process.pid, since: iso(now()), connected: false, agent: null,
-    ...(o.background ? { background: true } : {}), ...(sealedAt ? { sealed: true } : {}) }, (e) => {
+    ...(o.background ? { background: true } : {}), ...(sealedAt ? { sealed: true } : {}), ...(o.program ? { program: o.program } : {}) }, (e) => {
     if (e.person !== person) { e.person = person; e.allowed = []; e.seen = {}; servedForgotten(e, iso(now())); }
     e.allowed = (e.allowed ?? []).filter((a) => a.kind === 'always');
     if (!sessionsKept(e, person)) sessionsClosed(e, iso(now()));

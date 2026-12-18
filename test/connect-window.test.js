@@ -7,7 +7,9 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { holdLine, givingAt, LINE_SAYS } from '../connect-line.js'
-import { backgroundRun, windowRun } from '../connect-window.js'
+import { backgroundRun, windowRun, movedToThisCopy } from '../connect-window.js'
+import { STAY_SAYS } from '../connect-stay.js'
+import { readState } from '../connect-state.js'
 import { setupAt, terminalAsker, TERMINAL_SAYS } from '../connect-terminal.js'
 import { liveAt } from '../connect-state.js'
 import { terminalUi } from '../terminal-select.js'
@@ -171,4 +173,40 @@ test('after an update the background lets its line go only with nothing in hand,
     assert.equal(seen[1].holder, null, 'and again no run held the line while the system was asked')
     assert.equal(await liveAt(b.host.url, 'running'), null, 'nothing holds the line once it ended, for the new copy to take')
   } finally { bg.abort(); await run; await b.end(Promise.resolve()) }
+})
+
+test('a window of a new copy moves a background of the copy before to it once, only where the system starts this copy, and says the command that moves it where it cannot', async () => {
+  const b = await bench({ on: true })
+  const runs = []
+  const backgroundOf = (program) => {
+    const ac = new AbortController()
+    const run = backgroundRun({ host: b.host.url, say: () => {}, signal: ac.signal, pause: () => sleep(20),
+      hold: (door) => holdLine(b.lineOf({ door, background: true, signal: ac.signal, say: () => {}, program })) })
+    runs.push({ ac, run })
+    return ac
+  }
+  const said = [], settings = { handOverMs: 1500, watchMs: 20 }
+  const on = { on: true, said: STAY_SAYS.on('127.0.0.1') }
+  try {
+    const old = backgroundOf('/release.old/app/cli.js')
+    const held = await holder(b.host.url, (r) => r.background)
+    for (const [state, line] of [[{ on: true, said: STAY_SAYS.other }, LINE_SAYS.moveStayOn], [{ on: true, said: STAY_SAYS.gone }, LINE_SAYS.moveStayOn]]) {
+      let asked = 0
+      assert.equal(await movedToThisCopy({ host: b.host.url, held, program: '/release.new/app/cli.js', say: (t) => said.push(t), settings,
+        stay: { state: async () => state, restart: async () => { asked++; return true } } }), held)
+      assert.deepEqual([asked, said.at(-1)], [0, line], 'the system starts another program: nothing is ended, the command said')
+    }
+    assert.equal((await movedToThisCopy({ host: b.host.url, held, program: '/release.new/app/cli.js', say: (t) => said.push(t), settings,
+      stay: { state: async () => on, restart: async () => false } }))?.token, held.token)
+    assert.equal(said.at(-1), LINE_SAYS.moveByHand, 'the restart refused: said')
+    assert.equal((await liveAt(b.host.url, 'running'))?.program, '/release.old/app/cli.js', 'and the run before still holds the line')
+    let asked = 0
+    await movedToThisCopy({ host: b.host.url, held, program: '/release.new/app/cli.js', say: (t) => said.push(t), settings,
+      stay: { state: async () => on, restart: async () => { asked++; return true } } })
+    assert.deepEqual([asked, said.at(-1)], [0, LINE_SAYS.moveByHand], 'once for this copy, never again')
+    const moved = await movedToThisCopy({ host: b.host.url, held, program: '/release.newer/app/cli.js', say: (t) => said.push(t), settings,
+      stay: { state: async () => on, restart: async () => { old.abort(); await runs[0].run; backgroundOf('/release.newer/app/cli.js'); return true } } })
+    assert.equal(moved?.program, '/release.newer/app/cli.js', 'the background runs the new copy')
+    assert.equal(readState()[b.host.url].moved, '/release.newer/app/cli.js')
+  } finally { for (const r of runs) { r.ac.abort(); await r.run } await b.end(Promise.resolve()) }
 })

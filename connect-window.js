@@ -12,6 +12,7 @@
 import { LINE_SAYS } from './connect-line.js';
 import { readState, changeEntry, liveAt, openDoor, claim } from './connect-state.js';
 import { MACHINE_HANDOVER_MS, MACHINE_WATCH_MS } from './limits.js';
+import { STAY_SAYS } from './connect-stay.js';
 
 const iso = (ms) => new Date(ms).toISOString();
 
@@ -48,6 +49,34 @@ export async function backgroundRun(o) {
   unwait();
   door.close();
   return result;
+}
+
+/**
+ * A window of this copy of the program that finds the line held by a background run of another copy (`held.program`
+ * not `o.program`, as after an update; a copy older than the mark keeps none): `o` = { host, held, program, stay: {
+ * state() → connect-stay.js stayState's answer, restart() → whether the system took it }, say, settings? }. Once per copy
+ * (kept as `moved` on the entry), and only where the system starts this copy for the background (the state says it is
+ * set up as this copy would set it up), the system is asked to end that run and start the background again, which runs
+ * this copy; the run before ends as at any end the system asks of it. → the run holding the line once the new background
+ * holds it, else the one holding it then, with the command that moves it said in one line.
+ */
+export async function movedToThisCopy(o) {
+  const S = { handOverMs: MACHINE_HANDOVER_MS, watchMs: MACHINE_WATCH_MS, ...o.settings };
+  const pause = () => new Promise((done) => setTimeout(done, S.watchMs));
+  const state = await o.stay.state();
+  if (state.why || !state.on) return o.held;
+  if ([STAY_SAYS.gone, STAY_SAYS.other].includes(state.said)) { o.say(LINE_SAYS.moveStayOn); return o.held; }
+  if (readState()[o.host]?.moved === o.program) { o.say(LINE_SAYS.moveByHand); return o.held; }
+  changeEntry(o.host, (e) => { e.moved = o.program; });
+  o.say(LINE_SAYS.movingHere);
+  if (await o.stay.restart()) {
+    for (const until = Date.now() + S.handOverMs; Date.now() < until; await pause()) {
+      const r = await liveAt(o.host, 'running');
+      if (r?.background && r.program === o.program) return r;
+    }
+  }
+  o.say(LINE_SAYS.moveByHand);
+  return liveAt(o.host, 'running');
 }
 
 /**
