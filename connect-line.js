@@ -485,8 +485,9 @@ export async function holdLine(o) {
    * ends only while this run holds the line; else as she set it. */
   const tasksLevelKept = () => { const w = tasksWordAt(host, person); return { level: w.level === 'connect' && w.lasts !== runDoor.token ? 'ask' : w.level, at: w.at }; };
   const tasksLevelNow = () => (ownWord() ? tasksLevelKept().level : 'ask');
-  /* Whether this machine's own word counts on the joining now: her computer takes it and the wall holds here. */
-  const ownWord = () => here && !!joining && !!runs?.can().includes('run-here');
+  /* Whether this machine's own word counts for the door and tasks on the joining now: her computer takes it, and either
+   * said it takes it beside the wall (`ownWord`) or, older, takes it only where the wall holds here. */
+  const ownWord = () => here && !!joining && (ownWordTaken || !!runs?.can().includes('run-here'));
   /* Her standing word in force now: the start where this machine's own word does not count or her computer does not read
    * it; what lasts until atelier connect ends only while the run that set it holds the line; else as she set it. */
   function standingNow() {
@@ -572,7 +573,7 @@ export async function holdLine(o) {
 
   /* The joining whose ssh runs now on the sealed line, whether her computer said it takes her own word on it, and her
    * chats as that word last said them. */
-  let joining = null, here = false, readsUnasked = false, saidChats = null, joinings = 0;
+  let joining = null, here = false, readsUnasked = false, ownWordTaken = false, saidChats = null, joinings = 0;
   /* An answer up the joining it was asked on, or the older road's: → whether it went. */
   const up = async (n, body, via) => {
     if (sealedAt) { if (!via || via !== joining) return false; via.send({ n, ...body }); return true; }
@@ -1056,7 +1057,8 @@ export async function holdLine(o) {
         });
         running({ agent });
         if (!saidConnected) { saidConnected = true; o.say(LINE_SAYS.connected(agent, allowed().map((a) => ({ ...a, folder: named(a.folder) })))); }
-        const can = [...(door ? ['chats'] : []), ...(runs ? runs.can() : []), ...(sessionsHanded ? ['door'] : []), ...(tasksHanded ? ['task'] : []), ...(sessionsHanded || tasksHanded ? ['one-ask'] : [])];
+        const can = [...(door ? ['chats'] : []), ...(runs ? runs.can() : []), ...(sessionsHanded ? ['door'] : []), ...(tasksHanded ? ['task'] : []), ...(sessionsHanded || tasksHanded ? ['one-ask'] : []),
+          ...(via && ownWordTaken ? ['own-word'] : [])];
         const on = [...(door && chatsOpen() ? ['chats'] : []), ...(runs?.on() ? ['run'] : []), ...(sessionsHanded && sessionsOpen() ? ['door'] : []), ...(tasksHanded && tasksOn() ? ['task'] : [])];
         const cannot = runs ? runs.cannot() : [];
         answer = { hello: { name: o.name, system, ...(can.length ? { can, on } : {}), ...(cannot.length ? { cannot } : {}) } };
@@ -1105,7 +1107,7 @@ export async function holdLine(o) {
   function endJoining() {
     const j = joining;
     joining = null;
-    here = readsUnasked = false;
+    here = readsUnasked = ownWordTaken = false;
     doorReads = false;
     vouched = null;
     if (j) { j.end(); running({ joined: false }); runs?.apart(); }
@@ -1149,14 +1151,14 @@ export async function holdLine(o) {
     void (async () => {
       for await (const f of j.frames) {
         if (joining !== j) break;
-        if (isObject(f.joined)) { here = f.joined.here === true; readsUnasked = here && f.joined.unasked === true; saidChats = chatsOpen(); }
+        if (isObject(f.joined)) { here = f.joined.here === true; readsUnasked = here && f.joined.unasked === true; ownWordTaken = here && f.joined.ownWord === true; saidChats = chatsOpen(); }
         void onFrame(f, j);
       }
     })();
     j.ended.then(({ code, said }) => {
       if (joining !== j) return;
       joining = null;
-      here = readsUnasked = false;
+      here = readsUnasked = ownWordTaken = false;
       running({ joined: false });
       runs?.apart();
       if (code !== 0 && !stop.signal.aborted) notice('ssh ended', SSH_SAYS.ended(said));
