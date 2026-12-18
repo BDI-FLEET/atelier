@@ -127,7 +127,7 @@ export const PAGE_DOOR_REACHES = Object.freeze(['marked']);
 export const DOOR_CLASSES = Object.freeze(['asks', 'bypasses']);
 /* What a machine says to her agent when it refuses a question to a running session, one sentence each. */
 export const DOOR_SAYS = Object.freeze({
-  off: 'the door to her running Claude Code sessions on that computer is off: she switches it on only there, as atelier connect starts; tell her so, with no link',
+  off: 'the door to her running Claude Code sessions on that computer is off: she switches it on only there, with atelier connect; tell her so, with no link',
   notListed: 'that session is not one she marked, running now in the folders she gave there: list her running sessions again and name one by its key',
   unmarked: `only a session she marked can be asked: she types /rename ${DOOR_MARK}<a name> in it, in a folder she gave there; tell her so`,
   unmarkedOnly: `she lets questions reach only sessions she marked there: she marks it with /rename ${DOOR_MARK}<a name>, or picks any of her sessions at a terminal there; tell her so`,
@@ -213,7 +213,7 @@ export const TASK_FRAME = (agent, task, by = 'press') => [
 ].join('\n');
 /* What a machine says to her agent when it refuses a task, one sentence each. */
 export const TASK_SAYS = Object.freeze({
-  off: 'tasks for a new Claude Code session on that computer are off: she switches them on only there, by typing its name as atelier connect starts; tell her so, with no link',
+  off: 'tasks for a new Claude Code session on that computer are off: she switches them on only there, by typing its name in atelier connect; tell her so, with no link',
   busy: 'a task, a question or a command on that computer still waits for her or its end: wait for what came of it, then give the next',
   noTask: 'a task needs words',
   tooLong: (most) => `a task is at most ${most} characters: write a shorter one`,

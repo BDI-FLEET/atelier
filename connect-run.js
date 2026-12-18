@@ -36,7 +36,7 @@ import { RUN_ASK_WAIT_MS, RUN_COMMAND_CHARS, RUN_EVERYTHING_MS, MACHINE_CLOCK_MA
 
 /* What atelier connect run off says. */
 export const RUN_OFF_SAYS = Object.freeze({
-  off: 'Commands on this computer are off: a command running was ended and a request waiting dropped. You switch them on again at a terminal as atelier connect starts.',
+  off: 'Commands on this computer are off: a command running was ended and a request waiting dropped. You switch them on again at a terminal with atelier connect.',
   notOn: 'Commands on this computer were not on.',
 });
 
@@ -70,7 +70,7 @@ export const COMMAND_SAYS = Object.freeze({
   ran: (agent, command, by) => `${agent} ran ${command} on this computer, ${by === 'level' ? 'by your level' : by === 'here' ? 'by your answer here' : 'by your press on your Profile page'}.`,
   declined: (command) => `You did not run ${command}.`,
   unanswered: (command) => `No answer came, so ${command} did not run.`,
-  off: 'Commands on this computer are off: nothing runs, and a request waiting was dropped. You switch them on again at a terminal here, as atelier connect starts.',
+  off: 'Commands on this computer are off: nothing runs, and a request waiting was dropped. You switch them on again at a terminal here, with atelier connect.',
   lowered: (level, reads) => `Your Profile page lowered how much runs without asking on this computer: ${level !== 'ask' ? 'Only kinds you allowed' : reads ? 'Ask unless it only reads' : 'Ask every time'}.`,
   resultUnsent: (command) => `What ${command} printed was not sent: the connection it was asked on ended. How it ended is in this computer's log, under atelier connect status.`,
   notKept: 'this computer could not keep that it obeyed this press, so the command did not run: press again once it can',

@@ -18,7 +18,7 @@
  *                                                   atelier connect starts, by typing this computer's name
  *   atelier connect tasks off [--host <url>]        tasks for a new Claude Code session here switched off at once: a
  *                                                   session running ended by its pid, a task waiting dropped; they are
- *                                                   switched on only at a terminal as atelier connect starts, by typing
+ *                                                   switched on only at a terminal with atelier connect, by typing
  *                                                   this computer's name
  *   atelier connect stay on|off|status [--host <url>]  this computer connected without a window, each time you log in
  *   atelier connect background [--host <url>]       the run the system starts for that, its lines in its own log
@@ -77,9 +77,9 @@ const STAY_WORDS = ['on', 'off', 'status'];
 const KEY_WORDS = ['again'];
 const SPEC = {
   usage: 'atelier connect [again] [--host <url>]\n       atelier connect status | off | logout [--host <url>]\n       atelier connect forget <folder> [--host <url>]\n       atelier connect chats off [--host <url>]\n       atelier connect run off [--host <url>]\n       atelier connect tasks off [--host <url>]\n       atelier connect stay on | off | status [--host <url>]\n       atelier connect key [again] [--host <url>]',
-  words: [['<folder>', 'as it is shown, from your home folder: Documents/invoices'], ['off', 'chats: your Claude chats here closed to your agent; your switch on your Profile page opens them, or your answer as atelier connect starts at a terminal'],
-    ['run off', 'commands here switched off at once; you switch them on only at a terminal as atelier connect starts, by typing this computer\'s name'],
-    ['tasks off', 'tasks for a new Claude Code session here switched off at once, a session running ended; you switch them on only at a terminal as atelier connect starts, by typing this computer\'s name'],
+  words: [['<folder>', 'as it is shown, from your home folder: Documents/invoices'], ['off', 'chats: your Claude chats here closed to your agent; your switch on your Profile page opens them, or your answer with atelier connect at a terminal'],
+    ['run off', 'commands here switched off at once; you switch them on only at a terminal with atelier connect, by typing this computer\'s name'],
+    ['tasks off', 'tasks for a new Claude Code session here switched off at once, a session running ended; you switch them on only at a terminal with atelier connect, by typing this computer\'s name'],
     ['on | off | status', 'stay: this computer connected without a window each time you log in, no longer, or whether it is'],
     ['again', 'key: a new key for this computer, made once you typed the host\'s name at a terminal; your computer then asks you to approve this computer again'],
     ['logout', 'this computer\'s own sign-in signed out and its line closed; atelier login\'s sign-in is untouched']],
@@ -169,7 +169,7 @@ if (sub === 'forget') {
 }
 
 if (sub === 'chats') {
-  if (words[0] !== 'off') fail(`chats takes off: your switch on your Profile page opens them, or your answer as atelier connect starts at a terminal\n\n${helpOf(SPEC)}`);
+  if (words[0] !== 'off') fail(`chats takes off: your switch on your Profile page opens them, or your answer with atelier connect at a terminal\n\n${helpOf(SPEC)}`);
   const at = new Date().toISOString();
   const was = changeAs(host, personHere(), { gives: false }, (e) => chatsClosed(e, at));
   if (was) logLine(host, 'chats-off', null, at);
@@ -178,7 +178,7 @@ if (sub === 'chats') {
 }
 
 if (sub === 'run') {
-  if (words[0] !== 'off') fail(`run takes off: commands are switched on only at a terminal as atelier connect starts, by typing this computer's name\n\n${helpOf(SPEC)}`);
+  if (words[0] !== 'off') fail(`run takes off: commands are switched on only at a terminal with atelier connect, by typing this computer's name\n\n${helpOf(SPEC)}`);
   const at = new Date().toISOString(), person = personHere();
   const was = changeAs(host, person, { gives: false }, (e) => runSwitchedOff(e, person, at));
   if (was) logLine(host, 'run-off', null, at);
@@ -187,7 +187,7 @@ if (sub === 'run') {
 }
 
 if (sub === 'tasks') {
-  if (words[0] !== 'off') fail(`tasks takes off: tasks are switched on only at a terminal as atelier connect starts, by typing this computer's name\n\n${helpOf(SPEC)}`);
+  if (words[0] !== 'off') fail(`tasks takes off: tasks are switched on only at a terminal with atelier connect, by typing this computer's name\n\n${helpOf(SPEC)}`);
   const at = new Date().toISOString(), person = personHere();
   const was = changeAs(host, person, { gives: false }, (e) => tasksSwitchedOff(e, person, at));
   if (was) logLine(host, 'tasks-off', null, at);
@@ -214,9 +214,9 @@ if (sub === 'status') {
   for (const a of allowed) lines.push(`  ${pathOf(a.folder)} · ${a.kind === 'always' ? `always allowed, since ${localTime(a.at)}` : `allowed once, until ${localTime(a.until)}`}`);
   const chats = chatsAt(host, e.person);
   lines.push(chats.on ? `Your Claude chats: open, since ${localTime(chats.at)}. atelier connect chats off closes them.`
-    : 'Your Claude chats: closed. You open them on your Profile page, under Connected computers, or as atelier connect starts at a terminal.');
+    : 'Your Claude chats: closed. You open them on your Profile page, under Connected computers, or with atelier connect at a terminal.');
   const run = runAt(host, e.person);
-  if (RUN_SYSTEMS.includes(process.platform)) lines.push(run.on ? 'Commands: on. atelier connect run off switches them off.' : 'Commands: off. Where the wall around a command holds, you switch them on at a terminal as atelier connect starts.');
+  if (RUN_SYSTEMS.includes(process.platform)) lines.push(run.on ? 'Commands: on. atelier connect run off switches them off.' : 'Commands: off. Where the wall around a command holds, you switch them on at a terminal with atelier connect.');
   if (tasksAt(host, e.person).on) lines.push('Tasks for a new Claude Code session: on. atelier connect tasks off switches them off.');
   const stays = await stayState(stayOf());
   lines.push(stays.said ?? stays.why);
