@@ -8,7 +8,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { runCommand, wallStarts, networkWallStarts, LOOPBACK_CHECK, commandEnv, systemVersion, SYSTEM_PATH, START_CHECK } from '../connect-runner.js'
-import { SANDBOX, verifiedOn, WALL_VERIFIED_ON } from '../machine-wall.js'
+import { SANDBOX, verifiedOn, WALL_VERIFIED_ON, WALL_VERIFIED_ALSO } from '../machine-wall.js'
 import { SECRET_HIDDEN } from '../machine.js'
 import { NAMED_ANTHROPIC_SAMPLE, ANTHROPIC_SAMPLE } from './secret-samples.js'
 import { fakeSpawn } from './fake-spawn.js'
@@ -182,6 +182,8 @@ test('the wall is said to hold only on darwin, on the macOS it was verified on o
   for (const v of ['27.2.1', '27.3', '28.0.0', '27.10.1']) assert.equal(verifiedOn(v), true, v)
   for (const v of ['27.2.0', '27.1.9', '26.9', '', 'x', null]) assert.equal(verifiedOn(v), false, String(v))
   assert.equal(WALL_VERIFIED_ON, '27.2.1')
+  assert.deepEqual([...WALL_VERIFIED_ALSO], ['27.0.1'])
+  assert.deepEqual(['27.0.1', '27.0.2', '27.1', '27.0'].map((v) => verifiedOn(v, WALL_VERIFIED_ON, WALL_VERIFIED_ALSO)), [true, false, false, false], 'a version tried alone is taken alone, never the ones around it')
   const plist = path.join(f.top, 'SystemVersion.plist')
   fs.writeFileSync(plist, '<dict>\n<key>ProductName</key>\n<string>macOS</string>\n<key>ProductVersion</key>\n<string>27.2.1</string>\n</dict>')
   assert.equal(systemVersion(plist), '27.2.1')

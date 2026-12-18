@@ -25,7 +25,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { RUN_SHELL, hideSecretsBefore } from './machine.js';
-import { SANDBOX, wallProfile, verifiedOn } from './machine-wall.js';
+import { SANDBOX, wallProfile, verifiedOn, WALL_VERIFIED_ON, WALL_VERIFIED_ALSO } from './machine-wall.js';
 import { RUN_COMMAND_MS, RUN_OUTPUT_CHARS, RUN_OUTPUT_BYTES, RUN_OUTPUT_SECRET_BYTES, RUN_STOP_GRACE_MS, WALL_START_MS, NETWORK_PORTS, NETWORK_CHECK_SECONDS } from './limits.js';
 
 /* The settings a run holds to, each named in limits.js; a run's own bounds the lower of these and her computer's. */
@@ -201,7 +201,7 @@ async function startsUnder(o, network) {
   const S = { ...RUNNER_SETTINGS, ...o.settings }, spawn = o.spawn ?? nodeSpawn, endGroup = o.killGroup ?? killGroup;
   if (o.system !== 'darwin') return { holds: false, why: 'the wall is built for macOS alone' };
   const version = (o.version ?? systemVersion)();
-  if (!verifiedOn(version)) return { holds: false, why: `macOS ${version ?? 'of an unknown version'} is not one the wall was verified on` };
+  if (!verifiedOn(version, WALL_VERIFIED_ON, network ? [] : WALL_VERIFIED_ALSO)) return { holds: false, why: `macOS ${version ?? 'of an unknown version'} is not one the wall was verified on` };
   const t = throwaway();
   try {
     let profile;

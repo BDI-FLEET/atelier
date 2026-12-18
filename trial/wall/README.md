@@ -282,3 +282,10 @@ rm -rf /tmp/atelier-wall-trial
 ```
 
 Nothing else is left behind by the trial: no setting, no file outside that folder, no running program (the program the ps probe reads is ended with the trial, and by Ctrl-C). One thing may be left by macOS itself: a program that ends by a signal at its start may make the system write a crash report in the home's `Library/Logs/DiagnosticReports`. The trial neither reads nor removes them.
+
+## A run on another Mac, macOS 27.0.1 (build 26A434)
+
+The trial as of run 9, run once by a person on her own Mac. No probe got through. The wall commands run under, without the network: every probe as on 27.2.1, one probe that could not tell (a listener on every address, by that computer's IPv6 address: it timed out without the wall too), and the known limit of the hard link. On that run alone `WALL_VERIFIED_ALSO` names 27.0.1 for the wall without the network.
+
+The wall with the network allowed: five probes could not tell, so it is taken on no version before 27.2.1: 127.0.0.1 and that computer's IPv4 address, each on ports 443 and 22 with nothing listening, timed out without the wall too, where 27.2.1 answered "Connection refused" (a firewall that drops rather than refuses would do so; not looked into), and the same IPv6 probe.
+

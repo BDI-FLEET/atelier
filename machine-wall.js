@@ -20,6 +20,10 @@ import { NETWORK_PORTS } from './limits.js';
 export const SANDBOX = '/usr/bin/sandbox-exec';
 /* The macOS the wall was verified on by the trial (trial/wall/README.md): the wall is trusted only on it or a later one. */
 export const WALL_VERIFIED_ON = '27.2.1';
+/* The macOS versions before WALL_VERIFIED_ON on which the wall without the network was tried by the trial and held
+ * (trial/wall/README.md says each run): each alone, never the versions between. The wall given the network is taken
+ * on none of them. */
+export const WALL_VERIFIED_ALSO = Object.freeze(['27.0.1']);
 
 /* What the system itself needs read for a program to start: its programs, libraries, frameworks and their shared
  * cache, time zones, the choice of shell, the public configuration its TLS library reads as a program linked to it
@@ -237,9 +241,11 @@ export function denialsOnlyProfile({ network = false, ...folders }) {
 }
 
 /* Whether the macOS version `version` (as its product version names it, `27.2.1`) is the one the wall was verified on or
- * a later one, compared number by number, a missing number read as 0; false for anything that is not such a version. */
-export function verifiedOn(version, floor = WALL_VERIFIED_ON) {
+ * a later one, compared number by number, a missing number read as 0, or one of `also`, each named whole; false for
+ * anything that is not such a version. */
+export function verifiedOn(version, floor = WALL_VERIFIED_ON, also = []) {
   if (typeof version !== 'string' || !/^\d+(?:\.\d+)*$/.test(version)) return false;
+  if (also.includes(version)) return true;
   const a = version.split('.').map(Number), b = floor.split('.').map(Number);
   for (let i = 0; i < Math.max(a.length, b.length); i++) if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) > (b[i] ?? 0);
   return true;
