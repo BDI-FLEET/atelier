@@ -406,6 +406,102 @@ test('a command run on her press may write the given folder its working folder l
   } finally { await cleanup(s2, w2) }
 })
 
+/* The folders a profile lets a command write, and those it lets it read alone, the command's own throwaway folder left out. */
+const writesOf = (profile) => [...profile.matchAll(/^\(allow file-read\* file-write\* (.*)\)$/gm)].flatMap((m) => [...m[1].matchAll(/\(subpath "([^"]+)"\)/g)].map((x) => x[1])).filter((f) => !f.includes('atelier-command-'))
+const readsOf = (profile) => [...profile.matchAll(/^\(allow file-read\* (\(subpath .*)\)$/gm)].flatMap((m) => [...m[1].matchAll(/\(subpath "([^"]+)"\)/g)].map((x) => x[1])).filter((f) => f.includes('/home/'))
+/* Her level set to Run without asking, always, at the terminal of an earlier run. */
+const always = (url) => { switchedOn(url); assert.ok(runGiving({ host: url, person: PERSON, name: NAME, wall: { holds: true }, token: () => 'an-earlier-run', did: () => {} }).setLevel('always')) }
+const declined = (s, n, id, command, folder = 'Documents/invoices') => word(s, n, orderOf({ args: { verb: 'machine-run', machine: MACHINE, ask: id, answer: 'declined', commandDigest: runDigest(id, folder, command) },
+  person: PERSON, privateKey: OURS, at: new Date(s.clock.at).toISOString() }))
+const pressed = (s, n, id, command, folder = 'Documents/invoices') => word(s, n, orderOf({ args: { verb: 'machine-run', machine: MACHINE, ask: id, answer: 'once', commandDigest: runDigest(id, folder, command) },
+  person: PERSON, privateKey: OURS, at: new Date(s.clock.at).toISOString() }))
+const KNOWS_WRITES = { unasked: true, run: { unaskedWrites: true } }
+
+test('at Run without asking a command that changes files, a script or a wrapper runs unasked with write to its folder and no network, while deleting, sending, system changes and claude still ask', async () => {
+  const w = world(), s = await sealed(w, { wall: { holds: true, network: { holds: true } }, before: always })
+  try {
+    await joined(s, KNOWS_WRITES)
+    let n = 2
+    for (const command of ['touch new.txt', 'python3 tidy.py', 'nice mkdir drafts']) {
+      const id = `ra-${String(n).padStart(2, '0').repeat(16)}`
+      assert.equal((await runAsk(s, n, { id, command })).ran?.by, 'level', command)
+      const profile = s.fake.calls.at(-1).args[1]
+      assert.deepEqual(writesOf(profile), [w.inv], `${command}: the folder it runs in, for writing, and nothing else`)
+      assert.ok(/\(deny network\*\)/.test(profile), `${command}: no network`)
+      n++
+    }
+    for (const [command, asks] of [['rm notes.txt', 'deletes'], ['nice rm notes.txt', 'deletes'], ['env find . -delete', 'deletes'], ['curl -o page.html https://example.com/', 'sends'], ['nohup curl https://example.com/', 'sends'],
+      ['defaults write x y', 'changes'], ['claude -p hi', 'claude'], ['xargs claude', 'claude']]) {
+      const id = `ra-${String(n).padStart(2, '0').repeat(16)}`
+      assert.deepEqual(await runAsk(s, n, { id, command }), { n, asked: { id, kind: null, asks } }, command)
+      assert.deepEqual(await declined(s, n + 100, id, command), { n: n + 100, ok: true })
+      n++
+    }
+    assert.equal(s.fake.calls.length, 3, 'only the three ran')
+  } finally { await cleanup(s, w) }
+})
+
+test('the two lower levels run nothing that changes files without her press and give no write unasked', async () => {
+  const kinds = (url) => { switchedOn(url); changeAs(url, PERSON, { gives: true }, (e) => runChanged(e, PERSON, { level: 'kind', kinds: ['sort notes.txt'] }, new Date(AT).toISOString())) }
+  for (const before of [switchedOn, kinds]) {
+    const w = world(), s = await sealed(w, { wall: { holds: true, network: { holds: true } }, before })
+    try {
+      await joined(s, KNOWS_WRITES)
+      let n = 2
+      for (const [command, asks] of [['touch new.txt', 'writes'], ['python3 tidy.py', 'script'], ['env ls', 'runsAnother']]) {
+        const id = `ra-${String(n).padStart(2, '0').repeat(16)}`
+        assert.deepEqual(await runAsk(s, n, { id, command }), { n, asked: { id, kind: null, asks } }, command)
+        assert.deepEqual(await declined(s, n + 100, id, command), { n: n + 100, ok: true })
+        n++
+      }
+      for (const command of ['ls -la', ...(before === kinds ? ['sort notes.txt'] : [])]) {
+        assert.equal((await runAsk(s, n, { id: `ra-${String(n).padStart(2, '0').repeat(16)}`, command })).ran?.by, 'level', command)
+        assert.deepEqual(writesOf(s.fake.calls.at(-1).args[1]), [], `${command} writes nowhere`)
+        n++
+      }
+    } finally { await cleanup(s, w) }
+  }
+})
+
+test('a command that sends is given the network on her press alone, reading only the folder it may write, and only where the wall given the network held and her computer knows it', async () => {
+  const receipts = (w) => (url) => { switchedOn(url); fs.mkdirSync(path.join(w.home, 'Documents', 'receipts'), { recursive: true })
+    changeEntry(url, (e) => { e.allowed.push({ folder: 'Documents/receipts', kind: 'always', at: new Date(AT).toISOString() }) }) }
+  const download = 'curl -o page.html https://example.com/'
+  for (const [what, wall, more, network] of [['the wall given the network held', { holds: true, network: { holds: true } }, KNOWS_WRITES, true],
+    ['it did not hold', { holds: true, network: { holds: false, why: 'x' } }, KNOWS_WRITES, false], ['her computer is older', { holds: true, network: { holds: true } }, { unasked: true }, false]]) {
+    const w = world(), s = await sealed(w, { wall, before: receipts(w) })
+    try {
+      await joined(s, more)
+      assert.deepEqual(await runAsk(s, 2, { command: download }), { n: 2, asked: { id: ASK, kind: null, asks: 'sends' } }, `${what}: asked`)
+      await waitFor('reported', () => s.door.reports.at(-1)?.runAsk)
+      assert.equal(s.door.reports.at(-1).run.net, more.run ? network : undefined, `${what}: the report says whether her press gives it the network`)
+      assert.equal((await pressed(s, 3, ASK, download)).ran?.by, 'press', what)
+      const profile = s.fake.calls.at(-1).args[1]
+      assert.equal(/\(deny network\*\)/.test(profile), !network, `${what}: the network ${network ? 'given' : 'not given'}`)
+      assert.equal(/\(allow network-outbound/.test(profile), network, what)
+      assert.deepEqual(writesOf(profile), [w.inv], `${what}: the press's write to its folder`)
+      assert.deepEqual(readsOf(profile), network ? [] : [path.join(w.home, 'Documents', 'receipts')], `${what}: ${network ? 'no other folder of hers read' : 'the other folders read as before'}`)
+    } finally { await cleanup(s, w) }
+  }
+})
+
+test('a computer that does not say it knows the highest level changes files has every always-asked command asked there, one that creates or changes files said as one that deletes', async () => {
+  const w = world(), s = await sealed(w, { wall: { holds: true, network: { holds: true } }, before: always })
+  try {
+    await joined(s, { unasked: true })
+    let n = 2
+    for (const [command, asks] of [['touch new.txt', 'deletes'], ['python3 tidy.py', 'script'], ['env ls', 'runsAnother']]) {
+      const id = `ra-${String(n).padStart(2, '0').repeat(16)}`
+      assert.deepEqual(await runAsk(s, n, { id, command }), { n, asked: { id, kind: null, asks } }, command)
+      await waitFor('reported', () => s.door.reports.at(-1)?.runAsk?.id === id)
+      assert.equal(s.door.reports.at(-1).runAsk.asks, asks, `${command}: reported in a word that computer reads`)
+      assert.deepEqual(await declined(s, n + 100, id, command), { n: n + 100, ok: true })
+      n++
+    }
+    assert.equal(s.fake.calls.length, 0, 'nothing ran')
+  } finally { await cleanup(s, w) }
+})
+
 test('git and pip3 install are refused before any ask with the sentence that names a task for a new session, at the start, at the kinds she chose and under allow everything kept always, and nothing runs', async () => {
   const levels = { start: (url) => switchedOn(url), kinds: (url) => { switchedOn(url); changeAs(url, PERSON, { gives: true }, (e) => runChanged(e, PERSON, { level: 'kind', kinds: ['git status'] }, new Date(AT).toISOString())) },
     always: (url) => { switchedOn(url); assert.ok(runGiving({ host: url, person: PERSON, name: NAME, wall: { holds: true }, token: () => 'an-earlier-run', did: () => {} }).setLevel('always')) } }

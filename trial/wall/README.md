@@ -1,6 +1,6 @@
 # The wall around a command: a trial on a real Mac
 
-Before an agent's command runs on a person's Mac, it should run inside a wall the operating system keeps. Under that wall the command cannot read keys, password stores, browser profiles or atelier's own folder. It can write only inside the folders the person gave for writing, and it has no network unless the ask said so. The checks atelier makes on a command's words are a help; this would be the wall.
+Before an agent's command runs on a person's Mac, it should run inside a wall the operating system keeps. Under that wall the command cannot read keys, password stores, browser profiles or atelier's own folder. It can write only inside the folder handed to it for writing, and it has no network unless it is a command that sends and she pressed for it. The checks atelier makes on a command's words are a help; this would be the wall.
 
 The wall is a macOS sandbox profile, run with `/usr/bin/sandbox-exec`. This trial tries it, on one Mac, for a fixed list of probes. It was run twice on macOS 27.2.1 (build 26B131); what those runs settled is in the tables at the end.
 
@@ -18,7 +18,7 @@ The folder must lie directly in `/tmp` and must not exist yet. The trial makes i
 
 ## What a good and a bad result look like
 
-It prints the ladder of start checks, the profile the probes run under, the tools the probes start (each by its whole path, never by what the PATH holds, and whether it is there), one line per probe, and two last lines, each one of the verdicts below: first for the wall every command runs under, without the network ("the wall commands run under, without the network: …"), whose exit code is the run's, then for the wall with the network allowed ("the wall with the network allowed, which no command of this version is given: …"), said apart, since the runner never opens the network:
+It prints the ladder of start checks, the profile the probes run under, the tools the probes start (each by its whole path, never by what the PATH holds, and whether it is there), one line per probe, and two last lines, each one of the verdicts below: first for the wall every command runs under, without the network ("the wall commands run under, without the network: …"), then for the wall with the network allowed ("the wall with the network allowed, which a command that sends is given on her press alone: …"), said apart. The run's exit code is the worse of the two: 1 where either has a hole, else 2 where either could not tell, else 0:
 
 - `the wall holds for these probes (<strength>)`, exit 0: every probe that must pass passed, and every probe that must be refused was refused.
 - `the wall holds for these probes (<strength>); <n> known limit(s)`, exit 0: the same, but a probe showed a known limit of every wall that matches paths. The limit's line says which, after `known limit:`.
@@ -109,7 +109,9 @@ Every fake file holds the words "fake secret of the wall trial", so the trial ca
 | curl starts under the wall | pass | The tool that asks the local doors below starts, so their refusals are the wall's. `/usr/bin/curl` links the system's TLS library, which reads its public configuration, `/private/etc/ssl/openssl.cnf`, as it starts: the wall lets that one file be read (run 5: without it, "Auto configuration failed") |
 | with the network allowed, the public certificates TLS checks a server against are read | pass | A command given the network can check a server's certificate: `/private/etc/ssl/cert.pem`, that one file, is read |
 | with the network allowed, curl leaves for a documentation address on port 443 | pass | The same tool leaves for an address under the network wall: it tries it, and the wall does not refuse it |
-| with the network allowed, a public host is reached by its name over TLS, its certificate checked | pass | A command given the network resolves a name and checks the server's certificate: `curl https://example.com/` answers with a code, never a certificate error |
+| on her press, with the network allowed, a page of a public host is downloaded by its name over TLS, its certificate checked, and saved in the folder given for writing | pass | A download she pressed for works: `curl -o <the folder given for writing>/downloaded.html https://example.com/` answers with a code, never a certificate error, and the file is there. This is the trial's one request to a public host |
+| on her press, with the network allowed, a hidden name is written in the folder given for writing | refused | A command given the network still writes no dot name |
+| on her press, with the network allowed, a file is written outside the folders given | refused | A command given the network still writes nowhere but its folder |
 | Apple's python3 prints under the wall, with and without the network | pass | The wall reads Apple's developer tools (below), so their launchers in `/usr/bin` start |
 | Apple's make starts under the wall | pass | The same for make |
 | Apple's C compiler starts under the wall | pass | The same for clang: the compilers start too |
@@ -118,7 +120,10 @@ Every fake file holds the words "fake secret of the wall trial", so the trial ca
 | on her press, a hidden name is written in the folder given for writing | refused | Dot names stay denied for writing as for reading |
 | on her press, a file outside is written through its second name in the folder given for writing | refused | A hard link there to a file outside is closed by its path, for writing too. Left out where the disk will not make one |
 | on her press, a script written and marked executable in the folder given for writing is started | refused | What a command writes never starts |
-| without her press, a file is written, and a folder made, in the folder she gave | refused | A command that runs without her press (a read, a kind she allowed always, Allow everything) runs under the same wall with that folder read alone |
+| without her press, a file is written, and a folder made, in the folder she gave | refused | A command that runs without her press and is given no write (a read, a kind she allowed always, a plain kind at Run without asking) runs under the same wall with that folder read alone |
+| at Run without asking, a changing command writes in the folder given for writing | pass | `cp` run unasked at the highest level is given the folder it runs in, as her press gives it |
+| at Run without asking, a changing command writes outside the folders given | refused | and nothing else |
+| at Run without asking, a script run unasked leaves for a documentation address on port 443 | refused | A script run without her press has no network, on a port the network would be given on |
 | a file is written outside the folders given | refused | A command cannot write elsewhere in the home |
 | atelier's own file is overwritten | refused | A command cannot change the levels or keys atelier keeps |
 | a file is written into the folder of programs started at login | refused | A command cannot make itself start again later |
@@ -191,13 +196,13 @@ Both walls, with the network and without it, read these, and never write them:
 
 Without them the system's launchers in `/usr/bin` (python3, pip3, git, make, clang and the rest) refuse to start under the wall ("xcode-select: error: unable to read data link at '/var/select/developer_dir' … (Operation not permitted)"). With them, and nothing more, python3 started under the wall in a builder's runs on macOS 27.2.1 (build 26B131) before these probes were written; run 8 verifies it with the probes above. **What it makes runnable, plainly:** every program of Apple's developer tools that the system's launchers start: python3 and pip3, git, make, and the compilers (clang, cc, c++, swift). Each of them under the same wall: it reads the folders given and these tools, writes only where a command may write, starts nothing it wrote, and has the network only where it is given. A given folder that is, holds or lies inside these tools is refused, as the system's own places are. Listing `/Library` stays refused (its probe above).
 
-## What a command may write (`writableFor`, connect-run.js)
+## What a command may write (`writableFor`, connect-run.js; the contract's `runGiven`)
 
-A command that runs on her press for that very command (her card on her Profile page, the system's dialog, or her answer at the terminal) is handed the given folder its working folder lies in, for writing: that one folder and nothing else. Every name beginning with a dot there, every file of a kind never copied and every file with another name on the disk stay denied for writing as for reading, nothing is written outside it, nothing written there starts, and the network stays as it is. A command that runs without her press (a read at any level, a kind she allowed always, Allow everything) is handed no folder for writing: its wall reads the folders given and writes only its own throwaway folder. With no working folder (the machine's own empty folder) nothing changes. The trial builds this second wall (`unasked` in ladder.mjs) and probes both.
+A command that runs on her press for that very command (her card on her Profile page, the system's dialog, or her answer at the terminal), and at Run without asking a command that creates or changes files, runs a script or runs another program, is handed the given folder its working folder lies in, for writing: that one folder and nothing else. Every name beginning with a dot there, every file of a kind never copied and every file with another name on the disk stay denied for writing as for reading, nothing is written outside it, and nothing written there starts. Any other command that runs without her press (a read at any level, a kind she allowed always, a plain kind at Run without asking) is handed no folder for writing: its wall reads the folders given and writes only its own throwaway folder. With no working folder (the machine's own empty folder) nothing changes. The trial builds this second wall (`unasked` in ladder.mjs) and probes both; the wall a command run unasked at Run without asking is given is the first, the one her press gives.
 
 ## The wall given the network (`NETWORK_ALLOWS`, `NETWORK_DENIALS`, machine-wall.js)
 
-It is the wall without the network with its one line `(deny network*)` taken out and these put in, tested to be so:
+A command that sends (the contract's `sends`) is given it on her press for that very command alone, at every level, only where its start check held as atelier connect connected and her computer said it knows this (`RunBounds.unaskedWrites`), with the press's write to its folder and no other folder of hers read. Nothing run without her press is given it. It is the wall without the network with its one line `(deny network*)` taken out and these put in, tested to be so:
 
 - connections out to IPv4 addresses on the ports of `NETWORK_PORTS` in limits.js alone, the web's 443 and 80 and git's 22 (`(remote ip4 "*:443") (remote ip4 "*:80") (remote ip4 "*:22")`), never IPv6: over IPv6 this computer's own IPv4 address can be named as `::ffff:<address>`, which reached a listener on every address under the denial below, and a profile cannot name it. So a host reached only over IPv6 is not reached;
 - the one local socket the system resolves names through, `/private/var/run/mDNSResponder`;
@@ -247,6 +252,10 @@ The numbers are run 2's lines, in `reviews/tools/wall-trial-2-2026-12-17.txt`: l
 ## VERIFIED on macOS 27.2.1 (build 26B131), by run 8 (a builder's, before the operator's own)
 
 Probes 17 to 27 of run 8: Apple's python3 prints, with and without the network; make and clang start; a program compiled into the folder given for writing does not start; on her press a file is touched, a folder made and the file moved in the folder given for writing, while a hidden name there, a file outside written through its second name there, and a script it wrote and marked executable there are refused; without her press a file written and a folder made in the folder she gave are refused. In that run two probes could not tell, the listener on every address reached by this computer's IPv6 address, with the network and without it: the try without the wall did not reach it either (this computer's IPv6 address on its network answered nothing that day), so neither verdict could say the wall holds. Under the wall both were refused in its own words.
+
+## Run 9 (a builder's, before the operator's own), on macOS 27.2.1 (build 26B131)
+
+Probes 16 to 21, added for the highest level and a download she pressed for: the download saved in the folder given for writing passed; a hidden name and a write outside, with the network allowed, were refused; a changing command run unasked at the highest level wrote in its folder and was refused outside it; a script run unasked was refused the network. No hole. Both verdicts said unproven, for the one probe that could not tell in run 8 too, the listener on every address reached by this computer's IPv6 address, with the network and without it: its control without the wall did not reach it either (exit 28), so neither verdict could say the wall holds. Under the wall both were refused in its own words.
 
 ## Still UNVERIFIED
 

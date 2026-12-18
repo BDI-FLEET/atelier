@@ -19,8 +19,8 @@ import { MACHINE_ID_BYTES, MACHINE_SAID_CHARS, RUN_KINDS_MOST, RUN_KIND_CHARS } 
 import { RUN_SAYS, runDigest, runRefusedSaid } from './machine-run.js';
 
 export {
-  REFUSED_GROUPS, RUN_REFUSED_WHYS, REFUSED, ALWAYS_ASKS, ASKED_BY_WORD, WALL_CANNOT, READS, RUN_SHELL, RUN_OWN_PLACES, runClass, readsOnly, RUN_REFUSED_SAYS, runRefusedSaid, RUN_ASKS_SAID, RUN_SAYS,
-  runDigest, runKindDigest, RUN_MAY_CHANGE, RUN_ENDS, MACHINE_CANNOT_SAYS,
+  REFUSED_GROUPS, RUN_REFUSED_WHYS, REFUSED, ALWAYS_ASKS, EVERYTHING_RUNS, ASKED_BY_WORD, WALL_CANNOT, READS, RUN_SHELL, RUN_OWN_PLACES, runClass, readsOnly, runGiven, RUN_REFUSED_SAYS, runRefusedSaid,
+  RUN_ASKS_SAID, RUN_SAYS, runDigest, runKindDigest, RUN_MAY_CHANGE, RUN_MAY_SEND, RUN_NO_NETWORK, RUN_LEVEL_SAID, RUN_TOP_STILL_ASKS, RUN_ENDS, MACHINE_CANNOT_SAYS,
 } from './machine-run.js';
 
 /* A machine by its id, made once at random by the program on it: `mc-` and hex, the contract's idShape('mc'). */
@@ -54,8 +54,9 @@ export const RUN_CANS = Object.freeze(['run', 'run-here']);
 export const MACHINE_CANNOTS = Object.freeze(['run']);
 /* A run ask by the id its computer's supervisor gives it: idShape('ra'). */
 export const RUN_ASK_ID = /^ra-[0-9a-f]{8}(?:[0-9a-f]{24})?$/;
-/* How much runs on her machine without her answer each time, lowest first: every command asked (the start), a kind she
- * allowed always unasked, everything unasked for a set time. */
+/* How much runs on her machine without her answer each time, lowest first, said in RUN_LEVEL_SAID: every command asked
+ * but a read (the start), a kind she allowed always unasked, and at the highest a plain kind and a command of
+ * EVERYTHING_RUNS unasked, for a set time or always (runGiven). */
 export const RUN_LEVELS = Object.freeze(['ask', 'kind', 'everything']);
 export const RUN_LEVEL_START = 'ask';
 /* The levels her page may set, lower only; beside them it may take back one kind she allowed always, never add one. */
@@ -78,8 +79,9 @@ export const isRunKind = (v) => {
 export const RUN_ANSWERS = Object.freeze(['once', 'kind', 'declined']);
 /* Who let a command run: her press on her page, her level, or her answer at the machine itself. */
 export const RUN_BY = Object.freeze(['press', 'level', 'here']);
-/* Why a command always asks, whatever her level. */
-export const RUN_ASKS_WHYS = Object.freeze(['deletes', 'sends', 'installs', 'script', 'claude', 'runsAnother', 'changes', 'notGiven', 'signs', 'env', 'path']);
+/* Why a command is asked and never allowed as a kind: at every level, but those of EVERYTHING_RUNS at the highest;
+ * `writes` said only to a computer that knows it, `deletes` to another. */
+export const RUN_ASKS_WHYS = Object.freeze(['deletes', 'writes', 'sends', 'installs', 'script', 'claude', 'runsAnother', 'changes', 'notGiven', 'signs', 'env', 'path']);
 /* A Claude Code chat by its session id: a UUID, as Claude Code writes it. */
 export const CHAT_SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
