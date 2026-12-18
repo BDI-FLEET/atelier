@@ -57,7 +57,7 @@ import { holdLine, givingAt, chatsOnFile, keyConfirmedAt, keyAgainIs, computerTy
 import { keptKey, keyAgain, keyAgainAt, machineKey, KEY_SAYS } from './connect-key.js';
 import { setupAt, terminalAsker } from './connect-terminal.js';
 import { stayOn, stayOff, stayState, stayStart, stayRestart, movedTo, moveStarts, stableNode, backgroundSay, backgroundLog, backgroundEnd, backgroundFault, STAY_SYSTEMS, STAY_SAYS } from './connect-stay.js';
-import { dialogAsker } from './connect-dialog.js';
+import { dialogAsker, folderPicker } from './connect-dialog.js';
 import { terminalUi, outsideLine } from './terminal-select.js';
 import { claudeRoot, CHATS_SYSTEMS } from './connect-chats.js';
 import { ownForm } from './connect-folders.js';
@@ -399,7 +399,7 @@ async function heldSetup() {
   const token = () => readState()[host]?.running?.token ?? null;
   const tasks = way === 'door' && CHATS_SYSTEMS.includes(process.platform)
     ? tasksGiving({ host, person, name: line.name, token, did: (what) => logLine(host, what, null, new Date().toISOString()) }) : null;
-  return setupAt(ui, { cwd: process.cwd(), stay, system: process.platform, name: line.name })(givingAt({ host, person, ctx: here, chats, run, door: way === 'door' && CHATS_SYSTEMS.includes(process.platform),
+  return setupAt(ui, { cwd: process.cwd(), stay, system: process.platform, name: line.name, pick: folderPicker({ system: process.platform, env: process.env }) })(givingAt({ host, person, ctx: here, chats, run, door: way === 'door' && CHATS_SYSTEMS.includes(process.platform),
     tasks, token }), ac.signal);
 }
 
@@ -412,7 +412,7 @@ if (held && !held.background) {
 const result = forgetEnded(await windowRun({ host, held, stay, heldSetup, say, signal: ac.signal, holdFirst: again, hold: ({ setup, handsOver, yieldsWhen }) => holdLine({
   ...line, ...signedAs(way, entry), handsOver, yieldsWhen,
   confirmKey: again ? keyConfirmedAt(process.stdin, process.stdout) : undefined,
-  ...(ui ? { ...(setup ? { give: setupAt(ui, { cwd: process.cwd(), stay, system: process.platform, name: line.name }) } : {}),
+  ...(ui ? { ...(setup ? { give: setupAt(ui, { cwd: process.cwd(), stay, system: process.platform, name: line.name, pick: folderPicker({ system: process.platform, env: process.env }) }) } : {}),
     asker: { ...terminalAsker(ui, { dialog: dialogAsker({ system: process.platform, env: process.env }), sealed: way === 'door' }), computer: computerTypedAt(ui) } } : {}),
 }) }));
 if (result.why && endedForKey && stay?.on) await stay.start();

@@ -30,12 +30,17 @@
  * the folder and every line said of it are shown whole or it is not asked, the command within DIALOG_COMMAND_CHARS. One
  * that could not be shown, or not whole, where her answer here would count, raises the system's notice on macOS, saying a
  * command waits on her Profile page.
+ *
+ * The system's own window to choose folders (folderPicker), on macOS alone: osascript by its whole path with one constant
+ * script, its one word from the program as an argument, several folders at once, Cancel none; what it prints is only a
+ * list of paths, each then checked by the caller as a typed folder is. Where that window cannot be seen (another system,
+ * a terminal reached from another computer) or does not open, the picker says why and the caller asks for a typed path.
  */
 import { spawn as childSpawn } from 'node:child_process';
 import path from 'node:path';
 import { outsideLine, wholeLine, linesWhole } from './terminal-select.js';
 import { DOOR_HERS } from './machine.js';
-import { DIALOG_WAIT_MS, DIALOG_GRACE_MS, SAID_NAME_CHARS, SAID_WHY_CHARS, SAID_PATH_CHARS, DIALOG_ANSWER_BYTES, DIALOG_SESSION_CHARS, DIALOG_COMMAND_CHARS } from './limits.js';
+import { DIALOG_WAIT_MS, DIALOG_GRACE_MS, SAID_NAME_CHARS, SAID_WHY_CHARS, SAID_PATH_CHARS, DIALOG_ANSWER_BYTES, DIALOG_SESSION_CHARS, DIALOG_COMMAND_CHARS, PICK_WAIT_MS, PICK_ANSWER_BYTES } from './limits.js';
 
 /* The settings a dialog holds to, each named in limits.js. */
 export const DIALOG_SETTINGS = Object.freeze({
@@ -333,5 +338,60 @@ export function dialogAsker(o) {
       const answer = await shown('session', sessionWords(ask, S), signal, { ...S, waitMs: left });
       return answer === FAILED ? null : answer;
     },
+  };
+}
+
+/* macOS, the window to choose folders: argv is the line it shows. Cancel prints nothing; an error prints FAILED; else each
+ * folder chosen as a whole path, one a line. */
+export const MAC_PICK_SCRIPT = Object.freeze([
+  'on run argv',
+  'try',
+  'activate',
+  'set picked to choose folder with prompt (item 1 of argv) default location (path to home folder) with multiple selections allowed',
+  'on error number n',
+  'if n is -128 then return ""',
+  `return "${FAILED}"`,
+  'end try',
+  'set out to ""',
+  'repeat with f in picked',
+  'set out to out & (POSIX path of f) & linefeed',
+  'end repeat',
+  'return out',
+  'end run',
+]);
+
+/* The variables of a terminal reached from another computer, where a window opened here is not seen. */
+const REMOTE = Object.freeze(['SSH_CONNECTION', 'SSH_CLIENT', 'SSH_TTY']);
+
+/**
+ * The system's own window to choose folders: `o` = { system, env, spawn?, settings? }. `why` is null where the window can
+ * open, else 'system' (not macOS) or 'remote' (a terminal reached from another computer). `pick(prompt, signal?)` →
+ * { folders } (whole paths, none where she cancelled), or { why: 'failed' } where the window did not open or did not
+ * answer as it does.
+ */
+export function folderPicker(o) {
+  const spawn = o.spawn ?? childSpawn, waitMs = o.settings?.waitMs ?? PICK_WAIT_MS, answerBytes = o.settings?.answerBytes ?? PICK_ANSWER_BYTES;
+  const why = o.system !== 'darwin' ? 'system' : REMOTE.some((k) => o.env?.[k]) ? 'remote' : null;
+  return {
+    why,
+    pick: (prompt, signal) => new Promise((resolve) => {
+      if (why || signal?.aborted) { resolve({ why: why ?? 'failed' }); return; }
+      let child, out = '', done = false, timer = null;
+      const end = (r) => { if (done) return; done = true; clearTimeout(timer); signal?.removeEventListener('abort', stop); resolve(r); };
+      const stop = () => { try { child?.kill('SIGTERM'); } catch {} end({ folders: [] }); };
+      try {
+        child = spawn(OSASCRIPT, [...MAC_PICK_SCRIPT.flatMap((line) => ['-e', line]), prompt], { env: o.env, shell: false, stdio: ['ignore', 'pipe', 'ignore'] });
+      } catch { end({ why: 'failed' }); return; }
+      signal?.addEventListener('abort', stop, { once: true });
+      timer = setTimeout(stop, waitMs);
+      child.on('error', () => end({ why: 'failed' }));
+      child.stdout?.setEncoding('utf8');
+      child.stdout?.on('data', (d) => { out += d; if (Buffer.byteLength(out) > answerBytes) { try { child.kill('SIGTERM'); } catch {} end({ why: 'failed' }); } });
+      child.on('close', (code, sig) => {
+        const said = out.replace(/\n$/, '');
+        if (code !== 0 || sig !== null || said === FAILED) { end({ why: 'failed' }); return; }
+        end({ folders: said ? said.split('\n').filter((p) => p.startsWith('/')) : [] });
+      });
+    }),
   };
 }

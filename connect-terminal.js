@@ -82,6 +82,14 @@ export const TERMINAL_SAYS = Object.freeze({
   folders: 'Folders your agent may read',
   another: 'Another folder…',
   anotherKeys: 'Enter on Another folder… to type one',
+  choose: 'Choose folders…',
+  chooseKeys: 'Enter on Choose folders… opens the window to pick them',
+  chooseWindow: 'Choose the folders your agent may read. Hold Command to pick more than one.',
+  pickWhy: Object.freeze({
+    system: 'Folders are typed on this computer: the window to choose them opens on a Mac only.',
+    remote: 'Folders are typed here: this terminal is reached from another computer, where the window to choose them would not be seen.',
+    failed: 'The window to choose folders did not open, so type each folder instead.',
+  }),
   none: 'none',
   typed: 'Another folder, from your home folder, like Documents/invoices',
   givenAlready: (folder) => `${outsideLine(folder, SAID_PATH_CHARS)} is given already, by that name: nothing changed.`,
@@ -147,16 +155,17 @@ const FOLDERS = {
   label: TERMINAL_SAYS.rows.folders,
   shown: (g) => g.folders().map((a) => outsideLine(a.folder, SAID_PATH_CHARS)).join(', ') || TERMINAL_SAYS.none,
   gives: (g) => g.folders().length > 0,
-  async ask(ui, g, signal, { cwd }) {
+  async ask(ui, g, signal, { cwd, pick = null }) {
     const given = g.folders(), allowed = given.map((a) => a.folder), offered = [];
     for (const place of [...USUAL_PLACES, cwd]) {
       const f = g.offered(place);
       if (!f.refused && wholeLine(f.folder, SAID_PATH_CHARS) && !allowed.includes(f.folder) && !offered.includes(f.folder)) offered.push(f.folder);
     }
+    const window = !!pick && !pick.why;
     const choices = [...given.map((a) => ({ label: TERMINAL_SAYS.folderGiven(a), ticked: true })), ...offered.map((label) => ({ label, ticked: false }))];
     const named = (t) => choices.filter((_, i) => t[i]).map((c) => c.label).join(', ') || (t.at(-1) ? '' : TERMINAL_SAYS.none);
-    const ticks = await ui.many({ title: TERMINAL_SAYS.folders, choices: [...choices, { label: TERMINAL_SAYS.another, ticked: false, opens: true }],
-      help: ui.keys ? TERMINAL_SAYS.anotherKeys : undefined, said: (t) => [TERMINAL_SAYS.folders, named(t)].filter(Boolean).join(' · ') }, signal);
+    const ticks = await ui.many({ title: TERMINAL_SAYS.folders, choices: [...choices, { label: window ? TERMINAL_SAYS.choose : TERMINAL_SAYS.another, ticked: false, opens: true }],
+      help: ui.keys ? (window ? TERMINAL_SAYS.chooseKeys : TERMINAL_SAYS.anotherKeys) : undefined, said: (t) => [TERMINAL_SAYS.folders, named(t)].filter(Boolean).join(' · ') }, signal);
     if (ticks === null) return null;
     const add = [];
     for (const place of offered.filter((_, i) => ticks[allowed.length + i])) {
@@ -164,16 +173,27 @@ const FOLDERS = {
       if (f.refused) ui.note(`${f.refused}.`);
       else add.push(f.folder);
     }
+    /* A folder picked or typed, through the one gate of a folder given here: → whether it was added. */
+    const added = (path) => {
+      const f = g.check(path);
+      if (f.refused) { ui.note(`${f.refused}.`); return false; }
+      if (add.includes(f.folder) || allowed.includes(f.folder)) { ui.note(TERMINAL_SAYS.givenAlready(f.folder)); return false; }
+      add.push(f.folder);
+      ui.done(f.folder);
+      return true;
+    };
     if (ticks.at(-1)) {
-      for (;;) {
+      let typing = !window;
+      if (window) {
+        const r = await pick.pick(TERMINAL_SAYS.chooseWindow, signal);
+        if (signal?.aborted) return null;
+        if (r.why) { ui.note(TERMINAL_SAYS.pickWhy[r.why]); typing = true; } else r.folders.forEach(added);
+      } else if (pick?.why) ui.note(TERMINAL_SAYS.pickWhy[pick.why]);
+      while (typing) {
         const typed = await ui.line({ title: TERMINAL_SAYS.typed }, signal);
         if (typed === null) return null;
         if (!typed) break;
-        const f = g.check(typed);
-        if (f.refused) { ui.note(`${f.refused}.`); continue; }
-        if (add.includes(f.folder) || allowed.includes(f.folder)) { ui.note(TERMINAL_SAYS.givenAlready(f.folder)); continue; }
-        add.push(f.folder);
-        ui.done(f.folder);
+        added(typed);
       }
     }
     const take = allowed.filter((_, i) => !ticks[i]);
@@ -400,11 +420,12 @@ async function chosenFor(ui, g, signal, { kind, rows, at, name }) {
  * givingAt). `cwd` is the folder atelier connect was started in, offered beside the usual places; `stay` = { on, well,
  * set(want) → { said } or { why } } where this computer can stay connected, else none, `well` whether what is set up would
  * start as it is; `system` the machine's; `name` this computer's name, typed to confirm (the commands' own name unless
- * given). → true once applied, null when she stopped and nothing changed.
+ * given); `pick` the system's window to choose folders (connect-dialog.js folderPicker), where none a folder is typed.
+ * → true once applied, null when she stopped and nothing changed.
  */
-export const setupAt = (ui, { cwd, stay = null, system = process.platform, rows = GIVEN_ROWS, name = null }) => async (giving, signal) => {
+export const setupAt = (ui, { cwd, stay = null, system = process.platform, rows = GIVEN_ROWS, name = null, pick = null }) => async (giving, signal) => {
   const g = { ...giving, stay }, agent = outsideLine(g.agent?.() ?? '', SAID_NAME_CHARS) || TERMINAL_SAYS.yourAgent;
-  const at = { cwd, system, folders: g.folders().map((a) => a.folder) };
+  const at = { cwd, system, pick, folders: g.folders().map((a) => a.folder) };
   let chosen = null;
   ui.print('');
   if (rows.some((r) => r.gives(g))) {

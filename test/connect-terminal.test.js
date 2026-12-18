@@ -15,7 +15,7 @@ import { LINE_SAYS, givingAt, chatsOnFile } from '../connect-line.js'
 import { runGiving } from '../connect-run.js'
 import { STAY_SAYS } from '../connect-stay.js'
 import { setupAt, terminalAsker, TERMINAL_SAYS, GIVEN_ROWS, USUAL_PLACES } from '../connect-terminal.js'
-import { dialogWords, dialogAsker } from '../connect-dialog.js'
+import { dialogWords, dialogAsker, folderPicker, MAC_PICK_SCRIPT } from '../connect-dialog.js'
 import { opDone } from '../ops.js'
 import { terminalUi } from '../terminal-select.js'
 import { machineHost, orderOf, SESSION, within } from './connect-host.js'
@@ -481,6 +481,37 @@ test('the setup reads the folders given once for its question, so what she untic
   const ui = { many: async ({ choices }) => { shown = choices.map((c) => c.label); return choices.map(() => false) }, note: () => {}, done: () => {} }
   const chosen = await GIVEN_ROWS[0].ask(ui, g, undefined, { cwd: '/' })
   assert.deepEqual(chosen.take.map((f) => TERMINAL_SAYS.folderGiven({ folder: f, kind: 'always' })), [shown[0]], 'the folder taken back is the one its row showed')
+})
+
+test('a folder picked in the system\'s window passes the one gate a typed folder does: refused for the same reasons, given only where a typed one would be, and Cancel gives none', async () => {
+  const w = world()
+  process.env.XDG_CONFIG_HOME = w.config
+  try {
+    const g = givingAt({ host: 'http://127.0.0.1:1', person: PERSON, ctx: w.ctx })
+    const paths = [path.join(w.home, 'Library', 'Mail'), path.join(w.home, 'Documents', 'mail'), w.home, path.join(w.home, 'Documents', 'none'), w.outside, `${w.inv}/`, path.join(w.inv, '.git')]
+    const asked = (answer, env = {}) => {
+      const d = dialogSpawn((c) => (answer === null ? c.emit('error', new Error('no such program')) : c.answer(answer)))
+      const notes = [], given = []
+      const ui = { keys: true, many: async ({ choices }) => choices.map((_, i) => i === choices.length - 1), line: async () => '', note: (t) => notes.push(t), done: (t) => given.push(t) }
+      return { d, notes, given, chosen: GIVEN_ROWS[0].ask(ui, g, undefined, { cwd: w.inv, pick: folderPicker({ system: 'darwin', env, spawn: d.spawn }) }) }
+    }
+    const picked = asked(`${paths.join('\n')}\n`)
+    const typed = paths.map((p) => g.check(p))
+    assert.deepEqual((await picked.chosen).add, typed.filter((f) => !f.refused).map((f) => f.folder), 'given exactly where a typed folder is')
+    assert.deepEqual(picked.notes, typed.filter((f) => f.refused).map((f) => `${f.refused}.`), 'refused with the reason a typed folder gets')
+    assert.ok(typed.filter((f) => f.refused).length >= 4, 'the places no press allows are among them')
+    const call = picked.d.calls[0]
+    assert.equal(call.cmd, '/usr/bin/osascript', 'the system\'s own program, by its whole path')
+    assert.deepEqual(call.args, [...MAC_PICK_SCRIPT.flatMap((l) => ['-e', l]), TERMINAL_SAYS.chooseWindow], 'one constant script, the program\'s own words its one argument')
+    const cancelled = asked('')
+    assert.deepEqual((await cancelled.chosen).add, [], 'Cancel gives none')
+    const failed = asked(null)
+    assert.deepEqual((await failed.chosen).add, [])
+    assert.deepEqual(failed.notes, [TERMINAL_SAYS.pickWhy.failed], 'a window that did not open says so, and the folder is typed')
+    const remote = asked('/never', { SSH_CONNECTION: '10.0.0.2 50000 10.0.0.1 22' })
+    await remote.chosen
+    assert.deepEqual([remote.d.calls.length, remote.notes], [0, [TERMINAL_SAYS.pickWhy.remote]], 'reached from another computer: no window opened, one sentence why')
+  } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
 test('a folder typed at the terminal by another name of one given already changes nothing and says it is given already', async () => {

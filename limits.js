@@ -336,6 +336,12 @@ export const DIALOG_GRACE_MS = 5000;
 /* The most bytes of a dialog's answer read: its two words of allowing are far shorter, and anything longer is no answer. */
 export const DIALOG_ANSWER_BYTES = 64;
 
+/* How long the system's window to choose folders waits for her before it is closed and read as none chosen. */
+export const PICK_WAIT_MS = 10 * 60_000;
+
+/* The most bytes of the folders chosen in the system's window read: past them the answer is read as none chosen. */
+export const PICK_ANSWER_BYTES = 64 * 1024;
+
 /* The most characters a dialog asking her press on a question to a running session shows: a question whose words would pass it is not asked in a dialog. Not measured against what macOS's or Windows's dialog draws whole: chosen above the longest question with its program's words around it. */
 export const DIALOG_SESSION_CHARS = 2600;
 
