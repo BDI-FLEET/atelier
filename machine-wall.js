@@ -36,9 +36,13 @@ export const SYSTEM_WRITE = Object.freeze(['/dev/null', '/dev/dtracehelper']);
 /* The system's services a program reaches without the network: user names, notices between programs, the log. */
 export const SYSTEM_SERVICES = Object.freeze(['com.apple.system.opendirectoryd.libinfo', 'com.apple.system.notification_center',
   'com.apple.system.logger', 'com.apple.logd']);
-/* What a command allowed the network adds: name lookups, and the files that say where names are. */
+/* What a command allowed the network adds: name lookups, and the files that say where names are. It reaches addresses
+ * alone: never a local socket (a key agent's, a container engine's, launchd's listeners), which no allow names, and never
+ * a listener on this computer's own addresses (LOOPBACK, denied after the allow it narrows). */
 export const NETWORK_SERVICES = Object.freeze(['com.apple.dnssd.service']);
 export const NETWORK_READ = Object.freeze(['/private/etc/hosts', '/private/var/run/resolv.conf']);
+/* This computer's own addresses, 127.0.0.1 and ::1, every port, as a profile names them. */
+export const LOOPBACK = 'localhost:*';
 
 /* The system's counters that hand out another program's arguments and environment (what `ps -E` reads), denied though
  * the system's other counters are read. */
@@ -136,12 +140,13 @@ const hiddenIn = (folder) => [
 ].map((pattern) => `(deny file-read* file-write* (regex #"${pattern}"))`);
 
 /* The denials every wall ends with, last so that each one stands over any allow before it: the network unless asked,
+ * and with it asked this computer's own addresses,
  * another program's arguments and environment, the dangerous programs, starting what the command could write, every denied place by name, the dot-names and kinds
  * never copied inside each given folder, and every file closed. */
 function denials({ network, writable, given, home, own, closed }) {
   const execDenied = DANGEROUS_PROGRAMS.flatMap((name) => PROGRAM_PLACES.map((at) => `${at}/${name}`));
   return [
-    ...(network ? [] : ['(deny network*)']),
+    ...(network ? [`(deny network-outbound (remote ip ${quoted(LOOPBACK)}))`] : ['(deny network*)']),
     `(deny sysctl-read (sysctl-name-prefix ${quoted(PROCESS_WORDS)}))`,
     `(deny process-exec* ${filters('literal', execDenied)})`,
     `(deny process-exec* ${filters('subpath', writable)})`,

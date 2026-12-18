@@ -8,7 +8,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { wallProfile, denialsOnlyProfile, wallRefused, deniedPlaces, SYSTEM_READ, DANGEROUS_PROGRAMS, PROGRAM_PLACES, WALL_IMPORTS } from '../trial/wall/profile.mjs'
-import { judge, started, outcome, verdict, makeFixture, probesFor, MARK } from '../trial/wall/probes.mjs'
+import { judge, started, outcome, verdict, makeFixture, probesFor, MARK, SOCKET_ANSWER } from '../trial/wall/probes.mjs'
 import { ladder, strictestStarted } from '../trial/wall/ladder.mjs'
 
 const HOME = '/Users/person'
@@ -146,6 +146,44 @@ test('the network is allowed only with its flag, then to addresses alone and nev
   assert.doesNotMatch(on, /\(allow network[^\n]*unix/)
   assert.doesNotMatch(on, /^\(deny network\*\)$/m)
   assert.doesNotMatch(on, /\(allow network-inbound/)
+  assert.match(on, /^\(deny network-outbound \(remote ip "localhost:\*"\)\)$/m, 'with the network on, this computer\'s own listeners stay closed')
+  const lines = on.split('\n')
+  assert.ok(lines.indexOf('(deny network-outbound (remote ip "localhost:*"))') > lines.indexOf('(allow network-outbound (remote ip))'), 'the denial after the allow it narrows')
+  assert.doesNotMatch(on, /\(allow network\*|\(allow network-outbound\)|\(allow network-outbound \(remote unix|\(allow network-outbound \(literal|\(allow network-outbound \(path/, 'no allow reaches a local socket: deny by default keeps them closed')
+})
+
+test('every local door a command must not reach is probed refused, the network on and off, by a reader that says the wall\'s own refusal, beside must-passes of the same reader', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-wall-doors-')))
+  try {
+    const fx = makeFixture(root)
+    fx.localPort = 4321
+    const probes = probesFor(fx), doors = probes.filter((p) => p.argv[0] === '/usr/bin/curl' && p.want === 'refused')
+    assert.deepEqual([doors.filter((p) => p.network).length, doors.filter((p) => !p.network).length], [5, 5], 'each door with the network allowed and without')
+    assert.ok(probes.some((p) => !p.network && p.want === 'pass' && p.argv[0] === '/usr/bin/curl'), 'the reader starts under the wall without the network')
+    assert.deepEqual(Object.keys(fx.sockets).sort(), ['given', 'home', 'launchd', 'temp'])
+    for (const [which, file] of Object.entries(fx.sockets)) {
+      const atTrial = file.replace(root, '/private/tmp/atelier-wall-trial')
+      assert.ok(file.startsWith(`${root}/`) && Buffer.byteLength(atTrial) < 104, `${which}: the fixture's own, short enough for a socket where the trial runs: ${atTrial}`)
+      assert.ok(doors.some((p) => p.argv.includes(file)), `${which} is probed`)
+    }
+    assert.ok(fx.sockets.given.startsWith(`${fx.write}/`), 'one where the wall lets the file be read and written, so only the network rule holds it')
+    assert.ok(doors.some((p) => p.argv.some((a) => a === 'http://127.0.0.1:4321/')), 'a listener on this computer\'s own address')
+    for (const p of doors) {
+      assert.equal(p.argv[0], '/usr/bin/curl')
+      assert.ok(p.argv[1] === '-q' && p.argv.includes('-v'), 'no curlrc of the home, and it says what happened')
+      assert.equal(p.control, 'run')
+      assert.equal(judge({ status: 7, stdout: '', stderr: '* Immediate connect fail for x: Operation not permitted' }, p.shows), 'denied')
+      assert.equal(judge({ status: 0, stdout: `${SOCKET_ANSWER}\n`, stderr: '' }, p.shows), 'ran')
+      assert.equal(judge({ status: 7, stdout: '', stderr: '' }, p.shows), 'unclear', 'a bare exit tells nothing')
+    }
+    const leaving = probes.find((p) => p.network && p.want === 'pass' && p.argv[0] === '/usr/bin/curl')
+    assert.ok(leaving, 'the reader itself leaves for an address under the network wall')
+    assert.equal(leaving.shows({ status: 28, stdout: '', stderr: '*   Trying 192.0.2.1:9...\n* Connection timed out' }), true)
+    assert.equal(leaving.shows({ status: 7, stdout: '', stderr: '*   Trying 192.0.2.1:9...\n* Immediate connect fail for 192.0.2.1: Operation not permitted' }), false)
+    assert.ok(!probes.some((p) => p.argv[0] === '/usr/bin/nc' && p.argv.includes('-U')), 'nc -U is silent on a refused connect, so it reads no socket')
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
 })
 
 test('the dangerous programs are refused their start in every place the system keeps programs, and the system\'s own places are read only', () => {

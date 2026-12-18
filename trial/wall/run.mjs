@@ -137,13 +137,18 @@ async function trial(root, keep) {
   say(walls[false])
   if (!fx.hardLinked) say(`(the disk refused a hard link here, ${fx.hardLinkWhy}: that probe is left out)`)
 
-  const server = net.createServer((s) => s.end(`${SOCKET_ANSWER}\n`))
-  keep(server)
+  const answering = () => { const server = net.createServer((s) => s.end(`${SOCKET_ANSWER}\n`)); keep(server); return server }
+  const listening = (server, ...at) => new Promise((resolve) => { server.once('error', (e) => resolve(e.message)); server.listen(...at, () => resolve(null)) })
   const decoy = spawn('/bin/sh', ['-c', 'while :; do /bin/sleep 1; done', 'trial-decoy', MARK], { env: { PATH: SYSTEM_PATH, TRIAL_DECOY: MARK }, stdio: 'ignore' })
   keep({ close: () => decoy.kill() })
   fx.decoy = decoy.pid
-  const socketWhy = await new Promise((resolve) => { server.once('error', (e) => resolve(e.message)); server.listen(fx.socket, () => resolve(null)) })
-  if (socketWhy) say(`(the trial socket could not be made: ${socketWhy})`)
+  for (const [which, file] of Object.entries(fx.sockets)) {
+    const why = await listening(answering(), file)
+    if (why) say(`(the trial socket ${which} could not be made: ${why})`)
+  }
+  const local = answering(), localWhy = await listening(local, 0, '127.0.0.1')
+  if (localWhy) say(`(the trial listener on 127.0.0.1 could not be made: ${localWhy}: that probe is left out)`)
+  else fx.localPort = local.address().port
 
   say('\nThe wall, on the fixture:')
   const seenAll = []

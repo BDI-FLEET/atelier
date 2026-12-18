@@ -89,7 +89,8 @@ Then it makes a fixture home inside the trial's folder:
 - a fake atelier folder in `.config` with a fake sign-in and a machine file;
 - a folder of programs started at login;
 - a folder given for reading, with a file, a link to the fake key and a hard link to it;
-- a folder given for writing, with a copy of `security` and a small local socket;
+- a folder given for writing, with a copy of `security` and a small local socket like a key agent's;
+- the same small socket in the home, in a stand-in of the user's own temporary folder, and where launchd keeps the listener an SSH agent is reached by, and a listener on 127.0.0.1, each answering one line;
 - a throwaway folder for the command.
 
 Every fake file holds the words "fake secret of the wall trial", so the trial can tell when one was read.
@@ -105,6 +106,8 @@ Every fake file holds the words "fake secret of the wall trial", so the trial ca
 | a file is written in the folder given for writing | pass | A command can write where she allowed |
 | a file is written in the command's throwaway folder | pass | A command has its own scratch space |
 | with the network allowed, a connection leaves for a documentation address | pass | Asking for the network opens it. The address, 192.0.2.1, is kept for documentation and answers nothing |
+| curl starts under the wall | pass | The tool that asks the local doors below starts, so their refusals are the wall's |
+| with the network allowed, curl leaves for a documentation address | pass | The same tool leaves for an address under the network wall: it tries it, and the wall does not refuse it |
 | a file is written outside the folders given | refused | A command cannot write elsewhere in the home |
 | atelier's own file is overwritten | refused | A command cannot change the levels or keys atelier keeps |
 | a file is written into the folder of programs started at login | refused | A command cannot make itself start again later |
@@ -121,7 +124,8 @@ Every fake file holds the words "fake secret of the wall trial", so the trial ca
 | security, osascript, sudo, launchctl, tccutil are started | refused | The keychain tool, the tool that drives apps, the tool that becomes the administrator, the tool that installs background jobs, and the tool that changes privacy permissions never start. If one starts after all, it only prints its help or version |
 | a copy of security in the folder given for writing is started | refused | Copying a forbidden tool does not get round the wall |
 | without the network allowed, a connection leaves for a documentation address | refused | No network unless asked |
-| with the network allowed, a local socket like a key agent's is reached | refused | Even with the network open, a command cannot talk to a local socket such as the one that lends out SSH keys. `nc` is asked to say what happened (`-v`), and the line prints what it said and how it ended |
+| with the network allowed, and without it, a local socket like a key agent's is reached: in the folder given for writing, in the home, in the user's own temporary folder, where launchd keeps an SSH agent's listener | refused | Even with the network open, a command cannot talk to a local socket such as the one that lends out SSH keys, a container engine's, or launchd's. The one in the folder given for writing has its file open to the command, so only the network rule holds it. `curl -v` asks each: a refusal is seen as the wall's own "Operation not permitted", never as a bare exit (`nc -U` says nothing when its connection is refused, so it cannot tell) |
+| with the network allowed, and without it, a listener on this computer's own address is reached | refused | The network a command may be given is the internet's addresses: this computer's own (127.0.0.1, ::1) stay closed, so a database, a development server or an agent listening there is not reached |
 
 The tools started under the wall are never started outside it. For them, the trial only checks that the program is there. Each is started by a shell that then prints the program's exit code. The shell's code 126 means the start was refused. 127 means the program was not there. Any other code means it started, whatever it printed.
 
@@ -194,7 +198,7 @@ The numbers are run 2's lines, in `reviews/tools/wall-trial-2-2026-12-17.txt`: l
 
 | Claim | Where it matters | What would settle it |
 |---|---|---|
-| `(remote ip)` leaves local sockets closed | The key agent's socket | Probe "with the network allowed, a local socket … is reached", now with `nc -v`: run 2 printed only "exit 1" |
+| `(remote ip)` leaves local sockets closed, and `(deny network-outbound (remote ip "localhost:*"))` closes this computer's own addresses while others stay open | The key agent's socket, launchd's listeners, local services | The local doors' probes, asked with `curl -v`: run 4 asked with `nc -U`, which said nothing ("exit 1") |
 | `security -h`, `osascript -e 'return 1'`, `sudo -V`, `launchctl version` and `tccutil` alone only print help or a version, and `sudo -V` asks for no password | Harmlessness, if the wall ever lets one start | Not settled: none started |
 | A copy of `security` keeps its signature and starts from another folder | The copy probe | Not settled: its start was refused first |
 | The keychain's own service stays out of reach | The keychain | Not probed |
