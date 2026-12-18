@@ -8,9 +8,11 @@
  * (Turn off, a lower level, a kind taken back, Don't run, a stop) is obeyed.
  *
  * An ask (MachineRun) is classed first (runClass, with the folders she gave now): refused, with the contract's sentence;
- * else run at once where her level lets it, or where it only reads (readsOnly) and her computer said it knows that
- * (`unasked`), and this machine's own word counts (`here`: the wall holds and her computer takes the machine's word); a
- * read run so is logged and reported as one her level let run. Else held, one at a time with her chats' questions, and asked at the terminal where one is
+ * else run at once where the contract's runGiven lets it at her level in force, and this machine's own word counts
+ * (`here`: the wall holds and her computer takes the machine's word): a read where her computer said it knows that
+ * (`unasked`), a kind she allowed always, and at the highest level a plain kind and, where her computer said it knows it
+ * (RunBounds `unaskedWrites`), a command that creates or changes files, runs a script or runs another program, given the
+ * folder it runs in for writing; each is logged and reported as one her level let run. Else held, one at a time with her chats' questions, and asked at the terminal where one is
  * attached and on her Profile page (the report's runAsk), over after its wait. Her press (MachineRunWord) is obeyed only
  * once checkRun passed; Don't run, a lower level, a kind taken back and Turn off are obeyed as they come, since they only
  * close. Her answer at the terminal counts only where this machine's own word counts, and goes up as its own word
@@ -18,13 +20,16 @@
  * press or answer that would keep another is refused before anything runs. The folders given are looked through once as they are given, while commands are on and the
  * wall holds, and kept true as they change (connect-look.js); each command waits for that look to be proved current.
  * Each command is one line of the log (runLine): when, its folder, its words, who let it run,
- * its exit, how it ended and how long it ran; never what it printed. The run itself is connect-runner.js.
+ * its exit, how it ended and how long it ran; never what it printed. The run itself is connect-runner.js. A command that
+ * sends is given the network on her press alone, where the wall given the network held as this run connected
+ * (connect-runner.js networkWallStarts, `wall.network`) and her computer knows it, reading then only the folder it may
+ * write; to a computer that does not know it, a command that creates or changes files is said `deletes`, as before.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  RUN_ASK_ID, RUN_SAYS, MACHINE_CANNOTS, MACHINE_CANNOT_SAYS, RUN_ASKS_SAID, PAGE_RUN_LEVELS, RUN_LEVELS, RUN_LEVEL_START, RUN_KINDS_MOST, RUN_KIND_CHARS, WORD_SAYS, runClass, readsOnly, runDigest, runKindDigest,
-  runRefusedSaid, checkRun, argsOf, folderPath, isRunKind, RUN_MAY_CHANGE,
+  RUN_ASK_ID, RUN_SAYS, MACHINE_CANNOTS, MACHINE_CANNOT_SAYS, RUN_ASKS_SAID, PAGE_RUN_LEVELS, RUN_LEVELS, RUN_LEVEL_START, RUN_LEVEL_SAID, RUN_KINDS_MOST, RUN_KIND_CHARS, WORD_SAYS, runClass, runGiven,
+  runDigest, runKindDigest, runRefusedSaid, checkRun, argsOf, folderPath, isRunKind, RUN_MAY_CHANGE, RUN_MAY_SEND, RUN_NO_NETWORK,
 } from './machine.js';
 import { wallRefused } from './machine-wall.js';
 import { runCommand, commandsOffered, RUNNER_SETTINGS } from './connect-runner.js';
@@ -71,7 +76,7 @@ export const COMMAND_SAYS = Object.freeze({
   declined: (command) => `You did not run ${command}.`,
   unanswered: (command) => `No answer came, so ${command} did not run.`,
   off: 'Commands on this computer are off: nothing runs, and a request waiting was dropped. You switch them on again at a terminal here, with atelier connect.',
-  lowered: (level, reads) => `Your Profile page lowered how much runs without asking on this computer: ${level !== 'ask' ? 'Only kinds you allowed' : reads ? 'Ask unless it only reads' : 'Ask every time'}.`,
+  lowered: (level) => `Your Profile page lowered how much runs without asking on this computer: ${RUN_LEVEL_SAID[level]}.`,
   resultUnsent: (command) => `What ${command} printed was not sent: the connection it was asked on ended. How it ended is in this computer's log, under atelier connect status.`,
   notKept: 'this computer could not keep that it obeyed this press, so the command did not run: press again once it can',
   kindNotKept: `this computer keeps at most ${RUN_KINDS_MOST} kinds allowed always, each at most ${RUN_KIND_CHARS} characters, so this one was not kept and nothing ran: remove one, or run it once`,
@@ -84,13 +89,13 @@ const iso = (ms) => new Date(ms).toISOString();
 const lower = (own, theirs) => Math.min(own, Number.isInteger(theirs) && theirs > 0 ? theirs : own);
 const rank = (level) => RUN_LEVELS.indexOf(level);
 
-/* The folder a command may write: only one run on her press for that very command (`by` press, on her page or in the
- * system's dialog, or here, at the terminal), in a working folder of hers, is handed the given folder that working folder
- * lies in, the innermost where they nest, and nothing else; one run without her press, or in the machine's own empty
- * folder, is handed none, so what runs unasked only reads. The wall still denies there every hidden name, every file of a
- * kind never copied and every file with another name, and starts nothing from there. */
-export function writableFor(by, cwd, given) {
-  if ((by !== 'press' && by !== 'here') || cwd === null) return [];
+/* The folder a command may write: only one the contract's runGiven gives write (on her press for that very command, or
+ * at the highest level a command that creates or changes files, runs a script or runs another program), in a working
+ * folder of hers, is handed the given folder that working folder lies in, the innermost where they nest, and nothing else;
+ * any other, or one in the machine's own empty folder, is handed none. The wall still denies there every hidden name,
+ * every file of a kind never copied and every file with another name, and starts nothing from there. */
+export function writableFor(write, cwd, given) {
+  if (write !== true || cwd === null) return [];
   const inner = given.filter((f) => cwd === f || cwd.startsWith(f + path.sep)).reduce((a, f) => (a === null || f.length > a.length ? f : a), null);
   return inner === null ? [] : [inner];
 }
@@ -101,7 +106,7 @@ export const keptKinds = (r) => r.kinds.filter(isRunKind).slice(0, RUN_KINDS_MOS
 /* Whether `kind` may be kept beside the kinds in force (`kinds`): one her report can say, kept already or with room for it. */
 const keepable = (kinds, kind) => isRunKind(kind) && (kinds.includes(kind) || kinds.length < RUN_KINDS_MOST);
 /* Her level set to `level` with no end: at the start every kind she allowed always is forgotten, so none comes back by
- * itself; above it they stay (at allow everything kept, not in use, and in use again at the kinds she chose). */
+ * itself; above it they stay (at Run without asking kept, not in use, and in use again at the kinds she chose). */
 const levelSet = (level) => ({ level, until: null, lasts: null, ...(level === RUN_LEVEL_START ? { kinds: [] } : {}) });
 /* The kind of digest `digest` taken back from her commands at `host` for `person` at `at`, sealed again, her level as it
  * was: it only closes, and adds nothing. → the kind taken back, or null where none kept has that digest. */
@@ -113,7 +118,7 @@ export const kindTakenBack = (host, person, digest, at) => changeAs(host, person
 /**
  * The commands of one run of the line: `o` = { host, person, machine, ctx: { system, home }, token (this run's), wall:
  * { holds }, here() (her computer takes this machine's own word on the joining now), unasked() (her computer said on the
- * joining now that it knows a read runs unasked and allow everything may be kept always), allowed() (the folders given now,
+ * joining now that it knows a read runs unasked and Run without asking may be kept always), allowed() (the folders given now,
  * each in its one form), own (atelier's own folders, whole paths), spawn?, killGroup?, settings?, now, agent(), busy()
  * (a question to her chats running), notice(text), report(), queue(id) and unqueue(id) (the terminal's asks), sendHere(run)
  * (her answer here up the line as the machine's own word, on the joining it was asked on alone), joining() (the joining now, so a result made after it ended
@@ -132,7 +137,15 @@ export function commandsDoor(o) {
   const here = () => commandsOffered(o.wall) && o.here() === true;
   /* Whether a command that only reads runs unasked now: where this machine's own word counts and her computer knows it. */
   const reads = () => here() && o.unasked?.() === true;
-  /* Her level in force: ask where this machine's own word does not count; allow everything kept always only where her
+  /* Whether her computer on the joining now knows the highest level runs a command that changes files and a command that
+   * sends is given the network on her press (RunBounds `unaskedWrites`, handed in the first frame of each joining). */
+  let saidWrites = false;
+  const writes = () => reads() && saidWrites;
+  /* Whether the wall given the network held as this run connected. */
+  const netHolds = () => o.wall?.network?.holds === true;
+  /* What a classed command is given here now (runGiven): `pressed` on her press for that very command. */
+  const givenOf = (c, folder, pressed) => runGiven(c, atOf(folder), { pressed, level: levelNow(), kinds: kindsNow(), reads: reads(), writes: writes(), network: netHolds() });
+  /* Her level in force: ask where this machine's own word does not count; Run without asking kept always only where her
    * computer knows it, for an hour only until its time and only while the run that set it holds the line; else as kept. */
   const levelNow = () => {
     const r = state();
@@ -192,9 +205,10 @@ export function commandsDoor(o) {
   }
 
   /* A command run now, its folders' look proved current just before it starts and its process started in that same turn,
-   * under the wall where it holds: → RunRan (stopped, nothing started, where a stop or Turn off came during that wait), or
-   * a refusal where it could not start; its line of the log either way. */
-  async function go({ id, command, folder }, by) {
+   * under the wall where it holds, given what runGiven gave it (`given`): → RunRan (stopped, nothing started, where a stop
+   * or Turn off came during that wait), or a refusal where it could not start; its line of the log either way. A command
+   * given the network reads only the folder it may write. */
+  async function go({ id, command, folder }, by, given) {
     const askedOn = o.joining?.() ?? null, mine = act;
     if (!state().on) { act = null; record({ did: 'run-refused', folder, command, why: RUN_SAYS.off }); return { refused: RUN_SAYS.off }; }
     const p = await prepared(folder);
@@ -205,8 +219,9 @@ export function commandsDoor(o) {
       return { ran: { exit: null, ended: 'stopped', output: '', hidden: 0, cut: false, ms: 0, by } };
     }
     if (p.refused) { act = null; record({ did: 'run-refused', folder, command, why: p.refused }); return { refused: p.refused }; }
-    const write = writableFor(by, p.cwd, p.read);
-    const run = runCommand({ command, cwd: p.cwd, read: p.read.filter((f) => !write.includes(f)), write, closed: p.closed, home: ctx.home, own: o.own,
+    const write = writableFor(given?.write, p.cwd, p.read), network = given?.network === true;
+    const read = network ? [] : p.read.filter((f) => !write.includes(f));
+    const run = runCommand({ command, cwd: p.cwd, read, write, network, closed: p.closed.filter((f) => [...read, ...write].some((g) => f.startsWith(g + path.sep))), home: ctx.home, own: o.own,
       spawn: o.spawn, killGroup: o.killGroup, settings: S, now });
     act = { running: { id, stop: run.stop } };
     const r = await run.done.catch((e) => ({ failed: e.message }));
@@ -259,11 +274,11 @@ export function commandsDoor(o) {
       return { refused: said };
     }
     if (p.refused) { act = null; record({ did: 'run-refused', folder, command: r.command, why: p.refused }); return { refused: p.refused }; }
-    const level = levelNow(), kept = kindsNow();
-    if (c.kind !== undefined && here() && (level === 'everything' || (level === 'kind' && kept.includes(c.kind)) || (reads() && readsOnly(c, atOf(r.folder)))))
-      return go({ id: r.id, command: r.command, folder }, 'level');
+    const unasked = here() ? givenOf(c, r.folder, false) : null;
+    if (unasked) return go({ id: r.id, command: r.command, folder }, 'level', unasked);
     act = null;
-    const ask = { id: r.id, command: r.command, folder, why, agent: agent(), at: iso(now()), kind: c.kind ?? null, asks: c.asks ?? null, closed: p.closed.length, left: p.left };
+    const asks = c.asks === 'writes' && !writes() ? 'deletes' : c.asks ?? null;
+    const ask = { id: r.id, command: r.command, folder, why, agent: agent(), at: iso(now()), kind: c.kind ?? null, asks, closed: p.closed.length, left: p.left };
     ask.timer = later(S.askWaitMs, () => { if (act?.ask?.id === ask.id) { drop('run-unanswered'); o.notice(COMMAND_SAYS.unanswered(ask.command)); } });
     act = { ask };
     record({ did: 'run-asked', folder, command: r.command });
@@ -303,7 +318,7 @@ export function commandsDoor(o) {
       if (rank(args.level) > rank(levelNow())) return { refused: RUN_SAYS.raise };
       const forgets = args.level === RUN_LEVEL_START && state().kinds.length > 0;
       if ((rank(args.level) < rank(state().level) || forgets) && changeAs(host, person, { gives: false }, (e) => runChanged(e, person, levelSet(args.level), iso(now()))))
-        o.notice(COMMAND_SAYS.lowered(args.level, reads()));
+        o.notice(COMMAND_SAYS.lowered(args.level));
       void o.report();
       return { ok: true };
     }
@@ -335,14 +350,14 @@ export function commandsDoor(o) {
       try { record({ did: 'run-refused', folder: act?.ask?.folder ?? null, command: act?.ask?.command, why: COMMAND_SAYS.notKept }); } catch {}
       return { refused: COMMAND_SAYS.notKept };
     }
-    const ask = drop(null);
+    const ask = drop(null), given = givenOf(checked.class, ask.folder, true);
     if (checked.args.answer === 'kind') keepKind(checked.class.kind);
     act = waiting(ask.id);
-    return go(ask, 'press');
+    return go(ask, 'press', given);
   }
 
   /* A kind she allowed always, kept sealed beside her level. Where her level in force is the start (Ask, or an hour of
-   * allow everything that ran out) it becomes Always allow kinds you chose with that kind alone, so no kind forgotten
+   * Run without asking that ran out) it becomes Run the commands I allowed with that kind alone, so no kind forgotten
    * comes back with it; above it the kind is added to those kept. */
   const keepKind = (kind) => changeAs(host, person, { gives: true }, (e) => {
     const fresh = levelNow() === RUN_LEVEL_START;
@@ -367,9 +382,10 @@ export function commandsDoor(o) {
     if (answer === 'kind' && c.asks) return { said: RUN_SAYS.alwaysAsks };
     if (answer === 'kind' && !keepable(kindsNow(), c.kind)) return { said: COMMAND_SAYS.kindNotKept };
     drop(null);
+    const given = givenOf(c, ask.folder, true);
     if (answer === 'kind') keepKind(c.kind);
     act = waiting(id);
-    const ran = await go(ask, 'here');
+    const ran = await go(ask, 'here', given);
     o.sendHere({ ask: id, answer, commandDigest, ...(ran.ran ? { result: ran.ran } : {}) }, askedOn);
     return ran.refused ? { said: ran.refused } : { ok: true };
   }
@@ -380,12 +396,16 @@ export function commandsDoor(o) {
     cannot: () => (walled() ? [] : [...MACHINE_CANNOTS]),
     on: () => walled() && state().on,
     busy: () => act !== null,
-    bounds(theirs) { S = { ...S, ...Object.fromEntries(BOUNDS.map((k) => [k, lower({ ...RUN_SETTINGS, ...o.settings }[k], isObject(theirs) ? theirs[k] : undefined)])) }; },
+    bounds(theirs) {
+      S = { ...S, ...Object.fromEntries(BOUNDS.map((k) => [k, lower({ ...RUN_SETTINGS, ...o.settings }[k], isObject(theirs) ? theirs[k] : undefined)])) };
+      saidWrites = isObject(theirs) && theirs.unaskedWrites === true;
+    },
     reportOf() {
       if (!walled()) { const r = state(); return { run: { on: r.on, here: false, level: 'ask', until: null, at: r.at ?? null, reads: false } }; }
       const r = state(), level = levelNow(), ask = act?.ask;
       return {
-        run: { on: r.on, here: here(), level, until: level === 'everything' && !r.always ? iso(r.until) : null, at: r.at, reads: reads(), ...(r.on && here() ? { kinds: kindsNow() } : {}) },
+        run: { on: r.on, here: here(), level, until: level === 'everything' && !r.always ? iso(r.until) : null, at: r.at, reads: reads(), ...(writes() ? { net: netHolds() } : {}),
+          ...(r.on && here() ? { kinds: kindsNow() } : {}) },
         ...(ask ? { runAsk: { id: ask.id, command: ask.command, folder: ask.folder, why: ask.why, agent: ask.agent, at: ask.at, kind: ask.kind, asks: ask.asks } } : {}),
       };
     },
@@ -401,7 +421,8 @@ export function commandsDoor(o) {
       const ask = act?.ask;
       return ask?.id === id ? { agent: ask.agent, command: ask.command, folder: ask.folder, why: ask.why, kind: here() ? ask.kind : null, asks: ask.asks,
         asksSaid: ask.asks ? RUN_ASKS_SAID[ask.asks] : null, here: here(),
-        notes: [...(ask.folder !== null ? [RUN_MAY_CHANGE] : []), ...(ask.closed ? [COMMAND_SAYS.closed(ask.closed)] : []), ...ask.left.map((l) => COMMAND_SAYS.leftOut(l.folder, l.why))] } : null;
+        notes: [...(ask.folder !== null ? [RUN_MAY_CHANGE] : []), ...(ask.asks === 'sends' && writes() ? [netHolds() ? RUN_MAY_SEND : RUN_NO_NETWORK] : []),
+          ...(ask.closed ? [COMMAND_SAYS.closed(ask.closed)] : []), ...ask.left.map((l) => COMMAND_SAYS.leftOut(l.folder, l.why))] } : null;
     },
     answeredHere,
     /* The joining the act was asked on ended: the command running ended by its group, an ask held dropped. */
@@ -421,9 +442,9 @@ export function commandsDoor(o) {
 /**
  * Her commands as the setup at a terminal here changes them (connect-terminal.js, the commands' row), for `person` at
  * `host`: `name` this computer's name, which she types to switch them on; `wall` whether the wall holds here, without
- * which her level stays at the start; `token` the run that holds the line now, whose end ends allow everything for an
+ * which her level stays at the start; `token` the run that holds the line now, whose end ends Run without asking for an
  * hour. Switched on only through `switchOn`, which only that row calls once she typed the name; `setLevel` takes a level,
- * or `always` for allow everything kept always, never bound to a run, and the start forgets every kind she allowed always;
+ * or `always` for Run without asking kept always, never bound to a run, and the start forgets every kind she allowed always;
  * `kinds()` those kinds as her page is told them (keptKinds), none at the start, and `takeBack(kind)` one of them taken
  * back, which only closes; `did(what)` a line of the log.
  */

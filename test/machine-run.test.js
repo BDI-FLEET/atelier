@@ -20,7 +20,7 @@ const ASK = `ra-${'cd'.repeat(16)}`
 test('the run\'s ids, levels, answers, who let it run, why it asks, the abilities and the lines of what was done are the contract\'s', () => {
   assert.equal(RUN_ASK_ID.source, '^ra-[0-9a-f]{8}(?:[0-9a-f]{24})?$')
   assert.deepEqual([[...RUN_LEVELS], RUN_LEVEL_START, [...PAGE_RUN_LEVELS], [...RUN_ANSWERS], [...RUN_BY]], [['ask', 'kind', 'everything'], 'ask', ['ask', 'kind'], ['once', 'kind', 'declined'], ['press', 'level', 'here']])
-  assert.deepEqual([...RUN_ASKS_WHYS], ['deletes', 'sends', 'installs', 'script', 'claude', 'runsAnother', 'changes', 'notGiven', 'signs', 'env', 'path'])
+  assert.deepEqual([...RUN_ASKS_WHYS], ['deletes', 'writes', 'sends', 'installs', 'script', 'claude', 'runsAnother', 'changes', 'notGiven', 'signs', 'env', 'path'])
   assert.deepEqual([[...MACHINE_CANS], [...RUN_CANS], [...MACHINE_CANNOTS]], [['chats', 'run', 'run-here', 'door', 'task'], ['run', 'run-here'], ['run']], 'the order the contract and this copy meet in')
   assert.deepEqual([...RUN_DIDS], ['run-asked', 'ran', 'run-declined', 'run-unanswered', 'run-refused', 'run-stopped'])
   const runFrom = MACHINE_DIDS.indexOf(RUN_DIDS[0])
@@ -28,7 +28,8 @@ test('the run\'s ids, levels, answers, who let it run, why it asks, the abilitie
   assert.deepEqual(RUN_SHELL, { darwin: ['/bin/sh', '-c'] })
   assert.deepEqual(RUN_OWN_PLACES, { darwin: ['~/.atelier', '~/.config/atelier'] })
   for (const table of [REFUSED, ALWAYS_ASKS, ASKED_BY_WORD, WALL_CANNOT, READS]) assert.deepEqual(Object.keys(table), ['darwin'])
-  assert.deepEqual(JSON.parse(JSON.stringify(WALL_CANNOT)), { darwin: { git: null, pip3: ['install'] } })
+  assert.deepEqual(JSON.parse(JSON.stringify(WALL_CANNOT)), { darwin: { git: null, pip3: ['install'], brew: null, npm: null, npx: null, pnpm: null, yarn: null, pipx: null, cargo: null, go: null, uv: null,
+    uvx: null, port: null, mas: null, conda: null, composer: null } })
   assert.deepEqual(Object.keys(ASKED_BY_WORD.darwin), ['find', 'man'])
   assert.equal(RUN_REFUSED_SAYS.walled('git'), 'git cannot do its work inside the wall on her computer: a task for a new Claude Code session there can, where she switched tasks on; tell her so')
 })

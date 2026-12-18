@@ -2,9 +2,11 @@
  *
  * The CLI cannot import the core, so this file carries its copy of the core's contract/machine-run.ts: the programs
  * never run and those always asked, by system; the programs asked by what they are told; the shell a command runs in;
- * the program's own places; the programs that only read (READS); how a command is classed (runClass) and whether it only
- * reads (readsOnly); the sentences said of a refusal, an ask and a run; and
- * the digest her press names (runDigest). The function is a help, not a wall: a text check cannot see every way a shell
+ * the program's own places; the programs that only read (READS); how a command is classed (runClass), whether it only
+ * reads (readsOnly) and what it is given, unasked at her level or on her press (runGiven, EVERYTHING_RUNS); the sentences
+ * said of a refusal, an ask, a level and a run; and the digest her press names (runDigest). The rule in one sentence:
+ * below the highest level what runs without her press only reads; at the highest level it may also change files in the
+ * folders she gave; nothing reaches the internet without her press for that command. The function is a help, not a wall: a text check cannot see every way a shell
  * reads a line, and only the system's own wall around a command (machine-wall.js) holds one that slipped through it.
  * test/machine-run.test.js holds each copy to the contract's values, and the core's contract/machine-atelier.test.ts to
  * the contract itself.
@@ -32,11 +34,14 @@ export const REFUSED = Object.freeze({
     scripting: Object.freeze(['osascript', 'osacompile', 'shortcuts', 'automator', 'screencapture', 'pbcopy', 'pbpaste']),
   }),
 });
-/* The programs that always ask, whatever her level, by system and why, matched as the line's program, case folded. */
+/* The programs asked and never allowed as a kind, by system and why, matched as the line's program, case folded: at every
+ * level, but a group of EVERYTHING_RUNS at `everything`. `deletes` deletes, wipes or replaces files or disks, or makes a
+ * second name for a file; `writes` only creates or changes files. */
 export const ALWAYS_ASKS = Object.freeze({
   darwin: Object.freeze({
-    deletes: Object.freeze(['rm', 'rmdir', 'unlink', 'mv', 'cp', 'ln', 'dd', 'shred', 'srm', 'truncate', 'tee', 'ditto', 'install', 'chmod', 'chown', 'chgrp', 'chflags', 'xattr',
-      'touch', 'mkdir', 'sed', 'tar', 'zip', 'unzip', 'gzip', 'gunzip', 'bzip2', 'bunzip2', 'xz', 'unxz', 'diskutil', 'hdiutil', 'tmutil']),
+    deletes: Object.freeze(['rm', 'rmdir', 'unlink', 'ln', 'dd', 'shred', 'srm', 'truncate', 'diskutil', 'hdiutil', 'tmutil']),
+    writes: Object.freeze(['mv', 'cp', 'tee', 'ditto', 'install', 'chmod', 'chown', 'chgrp', 'chflags', 'xattr', 'touch', 'mkdir', 'sed', 'tar', 'zip', 'unzip', 'gzip', 'gunzip', 'bzip2',
+      'bunzip2', 'xz', 'unxz']),
     sends: Object.freeze(['curl', 'wget', 'ssh', 'scp', 'sftp', 'rsync', 'nc', 'ncat', 'netcat', 'telnet', 'ftp', 'tftp', 'open', 'mail', 'mailx', 'sendmail', 'socat', 'aria2c',
       'ping', 'dig', 'nslookup', 'host', 'whois', 'traceroute', 'networkquality']),
     installs: Object.freeze(['brew', 'npm', 'npx', 'pnpm', 'yarn', 'pip', 'pip3', 'pipx', 'gem', 'cargo', 'go', 'uv', 'uvx', 'softwareupdate', 'installer', 'port', 'mas', 'conda', 'bundle', 'composer']),
@@ -48,6 +53,10 @@ export const ALWAYS_ASKS = Object.freeze({
     changes: Object.freeze(['defaults', 'networksetup', 'scutil', 'shutdown', 'reboot', 'halt', 'kill', 'killall', 'pkill', 'renice']),
   }),
 });
+/* The groups of ALWAYS_ASKS that run without her press at `everything` in force, given the folder they run in for writing
+ * (runGiven). A line whose program is of one of them, but that names after it a program of another group or a word
+ * ASKED_BY_WORD asks by for another group, is asked by that group (runClass). What a script file does is not read. */
+export const EVERYTHING_RUNS = Object.freeze(['writes', 'script', 'runsAnother']);
 /* A program that asks by what it is told, by system: `words`, a word anywhere after it that makes it ask, by why. */
 export const ASKED_BY_WORD = Object.freeze({
   darwin: Object.freeze({
@@ -56,11 +65,14 @@ export const ASKED_BY_WORD = Object.freeze({
   }),
 });
 /* The programs that cannot do their work inside the wall on her computer, by system, matched as the line's program, case
- * folded, by its name and by its name without a version: refused before any ask whatever her level (`walled`). `null`,
- * the program whole: git, which keeps its work in `.git`, a hidden name the wall denies; a list, the program only where
- * its first word is one of them: pip3 install, which must write into a folder and reach the network together. */
+ * folded, by its name and by its name without a version, read before ALWAYS_ASKS: refused before any ask whatever her
+ * level (`walled`). `null`, the program whole: git, which keeps its work in `.git`, a hidden name the wall denies, and
+ * every installer that is never the system's own program, which the wall cannot start; a list, the program only where its
+ * first word is one of them: pip3 install, which fetches what it installs from the internet, which only a command that
+ * sends is given. */
 export const WALL_CANNOT = Object.freeze({
-  darwin: Object.freeze({ git: null, pip3: Object.freeze(['install']) }),
+  darwin: Object.freeze({ git: null, pip3: Object.freeze(['install']), brew: null, npm: null, npx: null, pnpm: null, yarn: null, pipx: null, cargo: null, go: null, uv: null,
+    uvx: null, port: null, mas: null, conda: null, composer: null }),
 });
 /* The programs that only read and print, by system, matched as a plain kind's program, case folded: a plain kind of one,
  * in a working folder she gave, runs without asking at every level (readsOnly). Admitted only where it is the system's
@@ -150,10 +162,10 @@ export function runClass(command, at) {
   const program = first.toLowerCase(), named = namesOfProgram(program);
   const walled = named.find((n) => hasOwn(cannot, n) && (cannot[n] === null || cannot[n].includes(rest[0])));
   if (walled !== undefined) return { refused: 'walled', word: walled };
-  for (const [why, list] of Object.entries(asks)) if (named.some((n) => list.includes(n))) return { asks: why };
+  for (const [why, list] of Object.entries(asks)) if (named.some((n) => list.includes(n))) return { asks: laterAsks(why, rest, asks, byWord) };
   const ruled = named.find((n) => hasOwn(byWord, n));
   if (ruled !== undefined) {
-    for (const [why, list] of Object.entries(byWord[ruled].words)) if (rest.some((w) => list.includes(w))) return { asks: why };
+    for (const [why, list] of Object.entries(byWord[ruled].words)) if (rest.some((w) => list.includes(w))) return { asks: laterAsks(why, rest, asks, byWord) };
   }
   const isGiven = (word) => {
     const flag = word.startsWith('-'), value = flag ? (word.includes('=') ? word.slice(word.indexOf('=') + 1) : /[/~]/.test(word) ? null : '') : word;
@@ -169,9 +181,42 @@ export function runClass(command, at) {
   return { kind: rest.length ? `${program} ${rest[0]}` : program };
 }
 
+/* Why a line asks whose program asks by `why`: `why` itself, but for a group of EVERYTHING_RUNS whose later words `rest`,
+ * cut at every sign and named by the last name of a path, case folded, with or without a version, name a program of
+ * another group of `asks`, or hold a word `byWord` asks by for another group beside its program's name: that group. */
+function laterAsks(why, rest, asks, byWord) {
+  if (!EVERYTHING_RUNS.includes(why)) return why;
+  const names = rest.flatMap((w) => w.split(CUT_AT)).filter(Boolean).flatMap((w) => namesOfProgram((w.split('/').at(-1) ?? '').toLowerCase()));
+  for (const [other, list] of Object.entries(asks)) if (!EVERYTHING_RUNS.includes(other) && names.some((n) => list.includes(n))) return other;
+  for (const [program, rule] of Object.entries(byWord)) {
+    if (!names.includes(program)) continue;
+    for (const [other, list] of Object.entries(rule.words)) if (!EVERYTHING_RUNS.includes(other) && rest.some((w) => list.includes(w))) return other;
+  }
+  return why;
+}
+
 /* Whether a classed command only reads: a plain kind whose program is in READS for the machine's system, run in a
  * working folder she gave (never the machine's own empty folder). */
 export const readsOnly = (c, at) => !!c && typeof c.kind === 'string' && at.folder !== null && (tableOf(READS, at.system) ?? []).includes(c.kind.split(' ')[0]);
+
+/**
+ * What a classed command is given on her machine, where its own word counts, as the contract's runGiven: null, asked (or
+ * refused); else { write, network }. `g` = { pressed, level, kinds, reads, writes, network }: on her press, run, given
+ * write, and the network only for a command that sends where the wall given the network holds and her computer knows it
+ * (`writes`); without it, at `everything` a plain kind writing nowhere and a command of EVERYTHING_RUNS given write where
+ * her computer knows it, at `kind` a kind she allowed always, and at every level a read where her computer knows it.
+ * Nothing is given the network without her press.
+ */
+export function runGiven(c, at, g) {
+  if (!c || typeof c.refused === 'string') return null;
+  const write = at.folder !== null, kind = typeof c.kind === 'string';
+  if (g.pressed) return { write, network: c.asks === 'sends' && g.writes === true && g.network === true };
+  if (g.level === 'everything' && kind) return { write: false, network: false };
+  if (g.level === 'everything' && typeof c.asks === 'string' && g.writes === true && EVERYTHING_RUNS.includes(c.asks)) return { write, network: false };
+  if (g.level === 'kind' && kind && g.kinds.includes(c.kind)) return { write: false, network: false };
+  if (g.reads === true && readsOnly(c, at)) return { write: false, network: false };
+  return null;
+}
 
 /* The sentence the agent is told where a command is refused before any ask, which it passes on to her; for a refused program, its name. */
 export const RUN_REFUSED_SAYS = Object.freeze({
@@ -196,11 +241,12 @@ export const runRefusedSaid = (c) => RUN_REFUSED_SAYS[c.refused](c.word ?? '');
 /* What her request card and the agent say of a command always asked, after the command itself. */
 export const RUN_ASKS_SAID = Object.freeze({
   deletes: 'deletes, overwrites or changes files: always asked',
-  sends: 'sends to the internet: always asked',
+  writes: 'creates or changes files: asked unless you chose Run without asking',
+  sends: 'can reach the internet, to download or to send: always asked',
   installs: 'installs software: always asked',
-  script: 'runs a script, a shell or an interpreter: always asked',
+  script: 'runs a script, a shell or an interpreter: asked unless you chose Run without asking',
   claude: 'starts Claude: always asked',
-  runsAnother: 'runs another program: always asked',
+  runsAnother: 'runs another program: asked unless you chose Run without asking',
   changes: 'may change your files, your settings or what runs: always asked',
   notGiven: 'names a place you did not give: always asked',
   signs: 'joins commands or hides words in signs: always asked',
@@ -228,6 +274,9 @@ export const RUN_SAYS = Object.freeze({
   notWaiting: 'that request is not waiting on this machine',
   notHere: "her computer does not take this machine's own word for a run: a command is allowed once, on her Profile page",
 });
+/* Her level as she reads it, wherever it is chosen or said (RUN_LEVELS), and the line said under the highest. */
+export const RUN_LEVEL_SAID = Object.freeze({ ask: 'Ask me first', kind: 'Run the commands I allowed', everything: 'Run without asking' });
+export const RUN_TOP_STILL_ASKS = 'Commands that delete, change the system, or reach the internet still ask you each time.';
 /* What her agent is told of what this program says it cannot do here (machine.js MACHINE_CANNOTS), the same sentence as an ask refused there. */
 export const MACHINE_CANNOT_SAYS = Object.freeze({ run: RUN_SAYS.noWall });
 
@@ -244,8 +293,11 @@ export const runDigest = (ask, folder, command) => {
 export const runKindDigest = (kind) => sha256Hex(`machine-kind\n${kind}`);
 
 /* What her card, her dialog and her terminal say of a command asked in a folder she gave: run on her answer, it may change
- * files there, and nothing outside it. */
+ * files there, and nothing outside it; and of a command that sends, that her answer gives it the internet, or, where the
+ * wall given the network does not hold here, that it runs without it. */
 export const RUN_MAY_CHANGE = 'If you let it run now, it may change files in that folder, and nothing outside it.';
+export const RUN_MAY_SEND = 'This command can reach the internet, so it can send out what it reads in this folder.';
+export const RUN_NO_NETWORK = 'This computer cannot give a command the internet and still keep it away from what runs on this computer, so it runs without the internet.';
 
 /* How a command ended: it exited by itself, it was stopped, or it ran out of its time. */
 export const RUN_ENDS = Object.freeze(['exit', 'stopped', 'timeout']);

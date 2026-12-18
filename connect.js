@@ -66,7 +66,7 @@ import { atTerminal } from './value-in.js';
 import { readState, changeEntry, changeAs, isOwn, allowedNow, allowedOut, chatsAt, chatsClosed, sessionsClosed, lately, logLine, liveAt, machineAt, runAt, runSwitchedOff, tasksAt, tasksSwitchedOff } from './connect-state.js';
 import { tasksGiving } from './connect-task.js';
 import { runGiving, ownPlaces, RUN_SYSTEMS, RUN_OFF_SAYS } from './connect-run.js';
-import { wallStarts } from './connect-runner.js';
+import { wallStarts, networkWallStarts } from './connect-runner.js';
 import { backgroundRun, windowRun, movedToThisCopy } from './connect-window.js';
 import { folderPath, notAFolder } from './machine.js';
 import { MACHINE_STATUS_LINES, MACHINE_OFF_WAIT_MS, MACHINE_WATCH_MS, MACHINE_RETRY_FIRST_MS, MACHINE_RETRY_MAX_MS, SAID_LINE_CHARS, SAID_NAME_CHARS, SAID_PATH_CHARS } from './limits.js';
@@ -248,8 +248,13 @@ if (sub === 'off') {
  * is then its answer, and this run ends at once, nothing left in hand. */
 let moving = false;
 for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { if (moving) process.exit(0); ac.abort(); });
-/* The wall around a command on this machine, asked as it connects (connect-runner.js wallStarts). */
-const wallHere = () => wallStarts({ system: process.platform, home, own: ownPlaces(credentialsDir()), spawn: wallSpawnOf(process.env) });
+/* The wall around a command on this machine, asked as it connects (connect-runner.js wallStarts), and where it holds the
+ * wall given the network beside it (networkWallStarts, `network`), which a command that sends is given on her press alone. */
+const wallHere = async () => {
+  const at = { system: process.platform, home, own: ownPlaces(credentialsDir()), spawn: wallSpawnOf(process.env) };
+  const wall = await wallStarts(at);
+  return wall.holds ? { ...wall, network: await networkWallStarts(at) } : wall;
+};
 const line = { host, name: machineName().replace(/\.local$/, ''), system: process.platform, home, say, signal: ac.signal, chats: { root: claudeRoot(process.env, home), env: process.env },
   run: { starts: wallHere }, program: LAUNCHER };
 
