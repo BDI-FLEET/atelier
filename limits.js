@@ -357,6 +357,15 @@ export const DOOR_RUN_MS = 5 * 60_000;
 /* How long the run that lists her running sessions may take before it is stopped: it takes no model turn, and was seen to end in tens of milliseconds. */
 export const DOOR_LIST_MS = 30_000;
 
+/* How long a question she sent, or her standing word sent, is held for a session read busy before it is given up, whatever her computer asks for: the one act at a time on this machine waits that long with it. */
+export const DOOR_IDLE_WAIT_MS = 10 * 60_000;
+
+/* How often the list is read again while a question waits for its session to be idle: each read is one run of the list, no model turn. */
+export const DOOR_IDLE_EVERY_MS = 15_000;
+
+/* The oldest a message of hers may be, by this clock, for her standing word to send a question resting on it without asking her, whatever her computer asks for: an older one shows her the card. */
+export const DOOR_WARRANT_MS = 30 * 60_000;
+
 
 /* The turns the run that carries a question is bound to, as seen working (it took one): a lower bound is untried with the real program. */
 export const DOOR_HELPER_MAX_TURNS = 4;

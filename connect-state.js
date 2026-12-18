@@ -3,7 +3,7 @@
  *
  *   machine.json   per host: { machine, key, keyFor, door, computer, person, allowed: [{ folder, kind, at, ask?, until? }],
  *                  seen: { <order id>: <ms> }, chats?: { on, at }, run?: { on, level, kinds, until, lasts, at, seal },
- *                  sessions?: { on, at }, sessionsOffer?: { agent },
+ *                  sessions?: { on, at }, sessionsOffer?: { agent, reads? }, sessionsWord?: { level, reach, lasts, at, seal },
  *                  running?: { token, door, pid, since, connected, agent, off?, background? }, waiting?: { token, door,
  *                  pid, since }, a background waiting to take the line, offAt?, when an off last ended it, seal,
  *                  broken?, set where a seal did not check }
@@ -24,8 +24,14 @@
  * (a record that does not check reads as off); its off is kept plain, and closes it whoever writes it. Allow everything
  * lasts until `until` and only while the run that held the line when she set it (`lasts`, its token) still holds it.
  * `sessions` is her switch for the door to her running Claude Code sessions, opened only by her at a terminal here, on
- * her own entry, and closed at every start and end of a run; `sessionsOffer` says her computer offered that door at its
- * last joining, and the agent's name then, which the setup at a terminal asks by before the line opens.
+ * her own entry, and closed at every start and end of a run but where her standing word is `always`; `sessionsOffer` says
+ * her computer offered that door at its last joining, the agent's name then, which the setup at a terminal asks by before
+ * the line opens, and `reads` where that computer read the door's later words and took this machine's own word.
+ * `sessionsWord` is her standing word for that door: her level (the contract's DOOR_LEVELS) and her reach (DOOR_REACHES),
+ * set only by her at a terminal here, sealed then with seal.key as her commands are, so an edit of this file never sets
+ * or raises it (a record that does not check reads as Ask me each time and the sessions she marked), lowered from her
+ * page as it comes; `lasts` the run that held the line when she set it, whose end ends it, none for `always`. It lives
+ * only inside an open door: closing the door, wherever, removes it.
  * The fields that decide whom this computer trusts and what it obeys (SEALED: the kernel's key and whose sign-in it is
  * for, the door's path, her computer, the orders seen, her commands, the door to her running sessions and its offer),
  * with the host, the person and the machine's id, are sealed together, with whether it is broken, with seal.key at
@@ -54,7 +60,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { credentialsDir } from './session.js';
-import { newMachineId, DID_WITHOUT_FOLDER, RUN_DIDS, RUN_LEVELS, RUN_LEVEL_START, cutToLine } from './machine.js';
+import { newMachineId, DID_WITHOUT_FOLDER, RUN_DIDS, RUN_LEVELS, RUN_LEVEL_START, DOOR_LEVELS, DOOR_LEVEL_START, DOOR_REACHES, DOOR_REACH_START, cutToLine } from './machine.js';
 import { outsideLine } from './terminal-select.js';
 import { ownForm } from './connect-folders.js';
 import { SAID_PATH_CHARS, SAID_HOST_CHARS, MACHINE_LOG_BYTES, MACHINE_LOCK_STALE_MS, MACHINE_LOCK_TRY_MS, MACHINE_TOKEN_BYTES, MACHINE_DOOR_MS, RUN_SEAL_KEY_BYTES } from './limits.js';
@@ -68,7 +74,7 @@ const lockPath = () => `${statePath()}.lock`;
  * the later ones by their name and only where the entry holds one, so the seal of an entry written by a version that
  * did not know a later field still checks, and a later field added or changed by hand does not. */
 const SEALED_BY_PLACE = Object.freeze(['key', 'keyFor', 'door', 'computer', 'seen', 'run']);
-const SEALED_BY_NAME = Object.freeze(['sessions', 'sessionsOffer']);
+const SEALED_BY_NAME = Object.freeze(['sessions', 'sessionsOffer', 'sessionsWord']);
 export const SEALED = Object.freeze([...SEALED_BY_PLACE, ...SEALED_BY_NAME]);
 const isEntry = (e) => !!e && typeof e === 'object' && !Array.isArray(e);
 const entrySeal = (key, host, e) => crypto.createHmac('sha256', key)
@@ -253,16 +259,54 @@ export function runSwitchedOff(entry, person, at) {
   return was;
 }
 
-/* The door to her running Claude Code sessions at a host for `person`, closed in `entry`, opened in `entry`. */
+/* The door to her running Claude Code sessions at a host for `person`, closed in `entry` with her standing word gone, opened in `entry`. */
 export const sessionsAt = (host, person) => switchAt(host, person, 'sessions');
-export const sessionsClosed = (entry, at) => switchClosed(entry, 'sessions', at);
+export const sessionsClosed = (entry, at) => { delete entry.sessionsWord; return switchClosed(entry, 'sessions', at); };
 export const sessionsOpened = (entry, at) => { entry.sessions = { on: true, at }; };
-/* What her computer said of the door to her running sessions at its last joining with `person`: { agent } where it
- * offered it, else null. */
+/* What her computer said of the door to her running sessions at its last joining with `person`: { agent, reads } where
+ * it offered it, `reads` whether it read the door's later words and took this machine's own word, else null. */
 export function sessionsOffered(host, person) {
   const e = readState()[host], offer = e?.sessionsOffer;
-  return e?.person === person && offer && typeof offer.agent === 'string' ? { agent: offer.agent } : null;
+  return e?.person === person && offer && typeof offer.agent === 'string' ? { agent: offer.agent, reads: offer.reads === true } : null;
 }
+
+/* Her standing word as it starts and as it reads wherever it was not set or does not check. */
+const WORD_START = Object.freeze({ level: DOOR_LEVEL_START, reach: DOOR_REACH_START, lasts: null, at: null });
+const wordSealOf = (key, entry, w) => crypto.createHmac('sha256', key)
+  .update(JSON.stringify(['sessions-word', entry.person, entry.machine ?? null, w.level, w.reach, w.lasts, w.at])).digest('hex');
+const isWord = (w) => !!w && typeof w === 'object' && DOOR_LEVELS.includes(w.level) && DOOR_REACHES.includes(w.reach)
+  && (w.lasts === null || typeof w.lasts === 'string') && typeof w.at === 'string' && typeof w.seal === 'string' && w.seal.length === 64;
+
+/* Her standing word in `entry` for `person`: { level, reach, lasts, at } as she set it, while the door is open and the
+ * record checks against seal.key; else the start, for anyone else, where nothing is kept and wherever it does not check. */
+export function sessionsWordOf(entry, person) {
+  const w = entry?.sessionsWord;
+  if (!entry || entry.person !== person || entry.sessions?.on !== true || !isWord(w)) return { ...WORD_START };
+  const key = sealKey();
+  return key && crypto.timingSafeEqual(Buffer.from(wordSealOf(key, entry, w)), Buffer.from(w.seal)) ? { level: w.level, reach: w.reach, lasts: w.lasts, at: w.at } : { ...WORD_START };
+}
+export const sessionsWordAt = (host, person) => sessionsWordOf(readState()[host], person);
+/* Her standing word set in `entry` at `at`, by her at a terminal here alone, only while the door is open there: kept
+ * sealed with seal.key, made now where there is none, `lasts` the run holding the line, none for `always`; the start
+ * itself keeps no record. Only on her own entry (changeAs gives). → whether it is kept. */
+export function sessionsWordSet(entry, { level, reach }, lasts, at) {
+  if (entry.sessions?.on !== true || !DOOR_LEVELS.includes(level) || !DOOR_REACHES.includes(reach)) return false;
+  if (level === DOOR_LEVEL_START && reach === DOOR_REACH_START) { delete entry.sessionsWord; return true; }
+  const w = { level, reach, lasts: level === 'always' ? null : lasts, at };
+  entry.sessionsWord = { ...w, seal: wordSealOf(sealKey({ make: true }), entry, w) };
+  return true;
+}
+/* Her standing word lowered in `entry` for `person` at `at` by `change` ({ level?, reach? }), each only to its start;
+ * sealed again, or removed where both are at their start; what stays of an `always` then lasts only while `lasts`, the
+ * run holding the line now, holds it. → whether anything was lowered. */
+export function sessionsWordLowered(entry, person, change, lasts, at) {
+  const now = sessionsWordOf(entry, person);
+  const level = change.level === DOOR_LEVEL_START ? DOOR_LEVEL_START : now.level, reach = change.reach === DOOR_REACH_START ? DOOR_REACH_START : now.reach;
+  if (level === now.level && reach === now.reach) return false;
+  return sessionsWordSet(entry, { level, reach }, now.lasts ?? lasts, at);
+}
+/* Whether the door in `entry` outlives the run that ends or starts: only where she set her standing word to always. */
+export const sessionsKept = (entry, person) => sessionsWordOf(entry, person).level === 'always';
 
 /* One line of the log: what was done, on which folder (null: what was refused named none; none for DID_WITHOUT_FOLDER), and
  * why when it was refused; the folder and the why, which may hold what the agent named, each one bounded line

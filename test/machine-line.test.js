@@ -54,9 +54,9 @@ test("a line key has the contract's one form, its type and its blob without a co
     assert.equal(hostKeyVouched(wrong), null, JSON.stringify(wrong))
 })
 
-test("a vouch the kernel signed for her computer's key, aimed at her, in time and in the host's words is taken, and names the key and the computer", () => {
-  assert.deepEqual(checkVouch(good(), ctx()), { key: lineKeyOf(hostKey), computer: COMPUTER, other: false })
-  assert.deepEqual(checkVouch(good(), ctx({ pinned: COMPUTER })), { key: lineKeyOf(hostKey), computer: COMPUTER, other: false })
+test("a vouch the kernel signed for her computer's key, aimed at her, in time and in the host's words is taken, and names the key, the computer and her own chat", () => {
+  assert.deepEqual(checkVouch(good(), ctx()), { key: lineKeyOf(hostKey), computer: COMPUTER, chat: 'chat:5c2b8d', other: false })
+  assert.deepEqual(checkVouch(good(), ctx({ pinned: COMPUTER })), { key: lineKeyOf(hostKey), computer: COMPUTER, chat: 'chat:5c2b8d', other: false })
   assert.equal(checkVouch(good(), ctx({ now: AT + 600_000 + MACHINE_CLOCK_MARGIN_MS - 1 })).why, undefined, 'within its clock margin')
 })
 
@@ -80,7 +80,7 @@ test('each check of the vouch refuses for its own reason, in its own sentence', 
     assert.ok(said, why)
     assert.deepEqual(checkVouch(vouch, ctx()), { why: said }, why)
   }
-  assert.deepEqual(checkVouch(good({ computer: 'computer:aaaaaa' }), ctx({ pinned: COMPUTER })), { key: lineKeyOf(hostKey), computer: 'computer:aaaaaa', other: true },
+  assert.deepEqual(checkVouch(good({ computer: 'computer:aaaaaa' }), ctx({ pinned: COMPUTER })), { key: lineKeyOf(hostKey), computer: 'computer:aaaaaa', chat: 'chat:5c2b8d', other: true },
     'another computer than the one pinned is named, never taken here')
   for (const said of Object.values(VOUCH_SAYS)) assert.ok(!said.includes('\n') && said.length <= 160, said)
 })

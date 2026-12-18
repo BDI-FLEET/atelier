@@ -129,8 +129,9 @@ const sha256Hex = (text) => crypto.createHash('sha256').update(text, 'utf8').dig
  * it is a vouch, never an op's order; that it is aimed at the person this machine is signed in as; that it has not
  * expired, with `marginMs` for this clock and no more; that it is a computer's own word (who, from and word the same);
  * and that its words name a host key (hostKeyVouched). `ctx` = { key, person, pinned, now (ms), marginMs }, `pinned` the
- * computer this machine joined first, or null. → { why }, or { key, computer, other }: the host key in its one form, the
- * computer that vouched, and whether it is another than the one pinned, which is never taken here.
+ * computer this machine joined first, or null. → { why }, or { key, computer, chat, other }: the host key in its one form,
+ * the computer that vouched, the chat its stamp names (her own 1:1, whose primary agent asked the kernel for it), and
+ * whether it is another than the one pinned, which is never taken here.
  */
 export function checkVouch(vouch, ctx) {
   if (!isObject(vouch) || !isObject(vouch.stamp) || typeof vouch.id !== 'string' || typeof vouch.body !== 'string'
@@ -145,5 +146,5 @@ export function checkVouch(vouch, ctx) {
   if (typeof s.from !== 'string' || s.who !== s.from || s.word !== s.from) return { why: VOUCH_SAYS.notComputer };
   const key = hostKeyVouched(vouch.body);
   if (key === null) return { why: VOUCH_SAYS.notHostKey };
-  return { key, computer: s.from, other: !!ctx.pinned && ctx.pinned !== s.from };
+  return { key, computer: s.from, chat: s.in, other: !!ctx.pinned && ctx.pinned !== s.from };
 }
