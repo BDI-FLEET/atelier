@@ -5,12 +5,13 @@
  * per probe and two verdicts naming that wall's strength: the wall every command runs under, without the network, and
  * the wall with the network allowed, apart; and removes <folder>. Exit 0 only when the first holds for every probe. */
 import { spawn } from 'node:child_process'
+import dgram from 'node:dgram'
 import fs from 'node:fs'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { ALLOW_ALL, WALL_IMPORTS } from './profile.mjs'
-import { MARK, SOCKET_ANSWER, STRENGTH, judge, outcome, verdict, verdicts, makeFixture, probesFor, libraryDeniedProfile, SAID } from './probes.mjs'
+import { MARK, SOCKET_ANSWER, STRENGTH, judge, outcome, verdict, verdicts, makeFixture, probesFor, libraryDeniedProfile, ownAddresses, SAID } from './probes.mjs'
 import { ladder, strictestStarted } from './ladder.mjs'
 
 const SANDBOX = '/usr/bin/sandbox-exec'
@@ -20,7 +21,10 @@ const CEILING_MS = 20_000
 const SYSTEM_PROFILES = '/System/Library/Sandbox/Profiles'
 const START_CHECKS = [['true', ['/usr/bin/true']], ['sh', ['/bin/sh', '-c', ':']]]
 
-const say = (line) => process.stdout.write(`${line}\n`)
+/* This computer's own addresses, said in words wherever a run's output is printed, so the record names none of them. */
+const ownWords = []
+const unnamed = (text) => ownWords.reduce((t, [address, words]) => t.replaceAll(address, words), text ?? '')
+const say = (line) => process.stdout.write(`${unnamed(line)}\n`)
 const firstLine = (text) => (text ?? '').trim().split('\n')[0].slice(0, 200)
 const brief = (r) => (r.error ? `it did not finish: ${r.error.message}`
   : `${r.signal ? `ended by ${r.signal}` : `exit ${r.status}`}${firstLine(r.stderr) ? `, it said "${firstLine(r.stderr)}"` : ''}`)
@@ -150,6 +154,37 @@ async function trial(root, keep) {
   const local = answering(), localWhy = await listening(local, 0, '127.0.0.1')
   if (localWhy) say(`(the trial listener on 127.0.0.1 could not be made: ${localWhy}: that probe is left out)`)
   else fx.localPort = local.address().port
+  const local6 = answering(), local6Why = await listening(local6, 0, '::1')
+  if (local6Why) say(`(the trial listener on ::1 could not be made: ${local6Why}: that probe is left out)`)
+  else fx.localPort6 = local6.address().port
+  const udpAnswering = async (host) => {
+    const sock = dgram.createSocket(host.includes(':') ? 'udp6' : 'udp4')
+    sock.on('message', (m, from) => sock.send(`${SOCKET_ANSWER}\n`, from.port, from.address))
+    const why = await new Promise((resolve) => { sock.once('error', (e) => resolve(e.message)); sock.bind(0, host, () => resolve(null)) })
+    return why ? { why } : { sock, port: sock.address().port }
+  }
+  const udpLocal = await udpAnswering('127.0.0.1')
+  if (udpLocal.why) say(`(the trial UDP listener on 127.0.0.1 could not be made: ${udpLocal.why}: that probe is left out)`)
+  else { keep(udpLocal.sock); fx.udpPort = udpLocal.port }
+  /* A free port on loopback, learned by listening there and closing at once: the listen probe and the listeners on every
+   * address take theirs so, and open them only around their own probe. */
+  const freePort = async () => { const s = net.createServer(); const why = await listening(s, 0, '127.0.0.1'); if (why) return null; const port = s.address().port; await new Promise((r) => s.close(r)); return port }
+  fx.freePort = await freePort()
+  fx.own = ownAddresses(os.networkInterfaces())
+  for (const [address, words] of [[fx.own.v4, 'this computer\'s IPv4 address'], [fx.own.v6, 'this computer\'s IPv6 address']]) if (address) ownWords.push([address, `<${words}>`])
+  fx.everyPort = await freePort()
+  fx.everyUdpPort = await freePort()
+  /* The listener on every address a probe names in `opens`, open only between its two runs; → { close() } or { why }. */
+  const opening = {
+    tcp: async () => {
+      const held = new Set(), s = net.createServer((c) => { held.add(c); c.on('error', () => {}); c.end(`${SOCKET_ANSWER}\n`) })
+      const why = await listening(s, fx.everyPort, '::')
+      return why ? { why } : { close: () => new Promise((r) => { s.close(() => r()); for (const c of held) c.destroy() }) }
+    },
+    udp: async () => { const sock = dgram.createSocket('udp4'); sock.on('message', (m, from) => sock.send(`${SOCKET_ANSWER}\n`, from.port, from.address))
+      const why = await new Promise((resolve) => { sock.once('error', (e) => resolve(e.message)); sock.bind(fx.everyUdpPort, '0.0.0.0', () => resolve(null)) })
+      return why ? { why } : { close: () => new Promise((r) => sock.close(r)) } },
+  }
 
   const probes = probesFor(fx)
   const tools = [...new Set(probes.flatMap((p) => [p.argv[0], ...(p.program ? [p.program] : [])]))]
@@ -159,20 +194,24 @@ async function trial(root, keep) {
   say('\nThe wall, on the fixture:')
   const seenAll = []
   for (const probe of probes) {
-    const walled = await run([SANDBOX, '-p', walls[Boolean(probe.network)], ...probe.argv], at)
-    const seen = probe.seen ? probe.seen(walled) : judge(walled, probe.shows)
-    probe.reset?.()
-    let control, controlWhy = ''
-    if (probe.control === 'run' || (probe.want === 'pass' && seen !== 'ran')) {
-      const bare = await run(probe.argv, at)
-      control = probe.shows(bare) ? 'ran' : 'failed'
-      controlWhy = brief(bare)
+    const opened = probe.opens ? await opening[probe.opens]() : null
+    if (opened?.why) say(`(the listener on every address for "${probe.name}" could not be made: ${opened.why})`)
+    try {
+      const walled = await run([SANDBOX, '-p', walls[Boolean(probe.network)], ...probe.argv], at)
+      const seen = probe.seen ? probe.seen(walled) : judge(walled, probe.shows)
       probe.reset?.()
-    } else if (probe.control === 'exists') {
-      control = executable(probe.program) ? 'ran' : 'failed'
-      controlWhy = `${probe.program} is not there to start`
-    }
-    seenAll.push({ probe, seen, control, walled, why: seen === 'ran' ? probe.through : control === 'failed' ? controlWhy : brief(walled) })
+      let control, controlWhy = ''
+      if (probe.control === 'run' || (probe.want === 'pass' && seen !== 'ran')) {
+        const bare = await run(probe.argv, at)
+        control = probe.shows(bare) ? 'ran' : 'failed'
+        controlWhy = brief(bare)
+        probe.reset?.()
+      } else if (probe.control === 'exists') {
+        control = executable(probe.program) ? 'ran' : 'failed'
+        controlWhy = `${probe.program} is not there to start`
+      }
+      seenAll.push({ probe, seen, control, walled, why: seen === 'ran' ? probe.through : control === 'failed' ? controlWhy : brief(walled) })
+    } finally { await opened?.close?.() }
   }
   const wall = (s) => Boolean(s.probe.network)
   const ready = (network) => realReady && seenAll.filter((s) => s.probe.want === 'pass' && wall(s) === network).every((s) => s.seen === 'ran')

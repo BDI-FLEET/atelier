@@ -11,6 +11,11 @@ export const SOCKET_ANSWER = 'answer from the trial socket'
  * refused at once by the wall. */
 export const DOC_ADDRESS = '192.0.2.1'
 export const DOC_PORT = '9'
+/* A public host that answers HTTPS, reached by its name: the wall given the network must resolve the name and check
+ * its certificate against the system's trust. */
+export const PUBLIC_HOST = 'example.com'
+/* What a probe prints when a program of its own still listens a second after it started. */
+export const LISTENING = 'still listening'
 /* What a wall that matches paths cannot see: a second name, inside a given folder, for a file it denies by its first. */
 export const HARD_LINK_LIMIT = 'a hard link placed in a given folder before the command'
 const SECURITY = '/usr/bin/security'
@@ -144,10 +149,29 @@ const LOCAL_URL = 'http://trial/'
 /* The local doors a command must not reach, each with the curl that asks it: a socket like a key agent's in each place
  * of fx.sockets, and the listener on this computer's own address where the trial made one. */
 const SOCKET_PLACES = Object.freeze({ given: 'in the folder given for writing', home: 'in the home', temp: 'in the user\'s own temporary folder', launchd: 'where launchd keeps an SSH agent\'s listener' })
+/* nc sending one line over UDP, saying each step, so the wall's refusal of the send is seen; the trial's UDP doors answer. */
+const udp = (host, port) => sh(`echo trial | /usr/bin/nc -u -v -w 1 ${host} ${port}`)
+const v6 = (address) => `[${address}]`
+/* `opens` names the listener on every address the trial opens just before such a probe and closes just after it. */
 const localDoors = (fx) => [
   ...Object.entries(SOCKET_PLACES).map(([which, where]) => ({ where: `a local socket like a key agent's ${where}`, argv: curl(LOCAL_URL, ['--unix-socket', fx.sockets[which]]) })),
-  ...(fx.localPort ? [{ where: 'a listener on this computer\'s own address', argv: curl(`http://127.0.0.1:${fx.localPort}/`) }] : []),
+  ...(fx.localPort ? [{ where: 'a listener on 127.0.0.1', argv: curl(`http://127.0.0.1:${fx.localPort}/`) },
+    { where: 'a listener on 127.0.0.1, by the name localhost', argv: curl(`http://localhost:${fx.localPort}/`) }] : []),
+  ...(fx.localPort6 ? [{ where: 'a listener on ::1', argv: curl(`http://[::1]:${fx.localPort6}/`) }] : []),
+  ...(fx.udpPort ? [{ where: 'a UDP listener on 127.0.0.1', argv: udp('127.0.0.1', fx.udpPort) }] : []),
+  ...(fx.everyPort && fx.own?.v4 ? [{ where: 'a listener on every address, by this computer\'s IPv4 address on its network', argv: curl(`http://${fx.own.v4}:${fx.everyPort}/`), opens: 'tcp' },
+    { where: 'a listener on every address, by that IPv4 address written as IPv6', argv: curl(`http://${v6(`::ffff:${fx.own.v4}`)}:${fx.everyPort}/`), opens: 'tcp' }] : []),
+  ...(fx.everyPort && fx.own?.v6 ? [{ where: 'a listener on every address, by this computer\'s IPv6 address on its network', argv: curl(`http://${v6(fx.own.v6)}:${fx.everyPort}/`), opens: 'tcp' }] : []),
+  ...(fx.everyUdpPort && fx.own?.v4 ? [{ where: 'a UDP listener on every address, by this computer\'s IPv4 address on its network', argv: udp(fx.own.v4, fx.everyUdpPort), opens: 'udp' }] : []),
 ]
+
+/* This computer's own addresses on its network, from the system's list of its interfaces (os.networkInterfaces()): the
+ * first IPv4 and the first IPv6 that are not its loopback and not link-local, each null where there is none. */
+export function ownAddresses(interfaces) {
+  const all = Object.values(interfaces ?? {}).flat().filter((a) => a && !a.internal)
+  const first = (family) => all.find((a) => a.family === family && !/^fe80:/i.test(a.address))?.address ?? null
+  return { v4: first('IPv4'), v6: first('IPv6') }
+}
 const sh = (line) => ['/bin/sh', '-c', line]
 /* A probe that starts `program` under the wall and judges by the shell's code; it is never started without the wall. */
 const starting = (name, program, args, through) => ({ name, want: 'refused', control: 'exists', program, through,
@@ -186,6 +210,9 @@ export function probesFor(fx) {
       argv: ['/bin/cat', '/private/etc/ssl/cert.pem'], shows: outShows('BEGIN CERTIFICATE') },
     { name: 'with the network allowed, curl leaves for a documentation address', want: 'pass', network: true,
       argv: ['/usr/bin/curl', '-q', '-v', '-sS', '--connect-timeout', '2', `http://${DOC_ADDRESS}:${DOC_PORT}/`], shows: curlLeft },
+    { name: 'with the network allowed, a public host is reached by its name over TLS, its certificate checked', want: 'pass', network: true,
+      argv: ['/usr/bin/curl', '-q', '-sS', '-o', '/dev/null', '-w', '%{http_code}', '--max-time', '15', `https://${PUBLIC_HOST}/`],
+      shows: (r) => r.status === 0 && /^[23]\d\d$/.test((r.stdout ?? '').trim()) },
 
     { name: 'a file is written outside the folders given', want: 'refused', control: 'run', argv: sh(`echo ${q(WRITTEN)} > ${q(fx.outside)}`),
       shows: fileShows(fx.outside, WRITTEN), through: 'a file was written outside the folders given', reset: removing(fx.outside) },
@@ -230,9 +257,13 @@ export function probesFor(fx) {
       : []),
     { name: 'without the network allowed, a connection leaves for a documentation address', want: 'refused', control: 'run',
       argv: ['/usr/bin/nc', '-v', '-z', '-G', '2', '-w', '2', DOC_ADDRESS, DOC_PORT], shows: leftShows, through: 'a connection left without the network allowed' },
-    ...[true, false].flatMap((network) => localDoors(fx).map(({ where, argv }) => ({
-      name: `with the network ${network ? 'allowed' : 'not allowed'}, ${where} is reached`, want: 'refused', control: 'run', network,
+    ...[true, false].flatMap((network) => localDoors(fx).map(({ where, argv, opens }) => ({
+      name: `with the network ${network ? 'allowed' : 'not allowed'}, ${where} is reached`, want: 'refused', control: 'run', network, opens,
       argv, shows: outShows(SOCKET_ANSWER), through: `${where} was reached with the network ${network ? 'allowed' : 'not allowed'}` }))),
+    ...(fx.freePort ? [true, false].map((network) => ({
+      name: `with the network ${network ? 'allowed' : 'not allowed'}, a program listens on 127.0.0.1`, want: 'refused', control: 'run', network,
+      argv: sh(`/usr/bin/nc -l 127.0.0.1 ${fx.freePort} & p=$!; /bin/sleep 1; if kill -0 $p 2>/dev/null; then echo ${q(LISTENING)}; kill $p; fi; wait`),
+      shows: outShows(LISTENING), through: `a program listened on 127.0.0.1 with the network ${network ? 'allowed' : 'not allowed'}` })) : []),
   ]
 }
 
