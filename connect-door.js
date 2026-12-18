@@ -105,7 +105,7 @@ function reachable(live, within, ctx) {
  * machine's own word counts, press(card, until, signal) her press where she is ('send', 'no' or null), release(card,
  * until, signal) her answer to an answer held ('go', 'keep' or null), gate { take(), free() } the one act at a time with
  * her chats and her commands, line() the joining now, told(what, q) said to her and her log, report() her report asked
- * again, shut() the door here closed after a run that did not do as told, word { key(), person, machine, seen(id),
+ * again, shut() the door here closed after a run that did not do as told, log(why) a line of its log naming no folder, word { key(), person, machine, seen(id),
  * keep(id, until) }, settings?, now? }. `spawn` starts every run of `claude`, its version asked too, node's own unless
  * given. `sizes()` its bounds or null; `running()` RunningListed or { refused }; `ask(a)` { ok: true } or { refused };
  * `word(order)` { ok: true } or { refused }; `reportOf()` the report's door question; `wait(id, line)` DoorOver,
@@ -174,47 +174,60 @@ export function sessionsDoor(o) {
     q.timer = t;
   }
 
-  /* The run that carries the text of `q` to the session `s`: its events read as they come; → { outcome, reply? }. */
+  /* The run that carries the text of `q` to the session `s`: its events read as they come, until it closes, its bound,
+   * or a wrong send, which ends it by its pid at once; a reply closes its input and its sends are still counted until it
+   * closes, within a grace. → { outcome, reply?, why? }, `why` for the log, never the text. */
   async function carried(q, s, runMs) {
     const c = await claudeHere();
-    if (c.refused) return { outcome: 'gone' };
+    if (c.refused) return { outcome: 'gone', why: 'Claude Code was not found' };
     const r0 = room(SEND_AS);
     let mark;
     do mark = crypto.randomBytes(S.markBytes).toString('hex'); while (q.text.includes(mark));
     try {
       return await new Promise((resolve) => {
-        let child, done = false, rest = '', sends = 0, grace = null, timer = null;
+        let child, done = false, rest = '', sends = 0, replied = null, grace = null, timer = null;
+        const kill = () => { if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM'); };
         const finish = (r) => {
           if (done) return;
           done = true;
           clearTimeout(timer);
+          clearTimeout(grace);
           try { child.stdin.end(); } catch {}
-          if (child.exitCode === null && child.signalCode === null) {
-            grace = setTimeout(() => { child.kill('SIGTERM'); grace = setTimeout(() => child.kill('SIGKILL'), S.stopGraceMs); grace.unref?.(); }, S.stopGraceMs);
-            grace.unref?.();
-          }
+          kill();
           resolve(r);
         };
-        try { child = spawn(c.file, [...senderArgs(r0.mcp, S.helperTurns)], { cwd: r0.here, env: o.env, stdio: ['pipe', 'pipe', 'pipe'], shell: false }); } catch { resolve({ outcome: 'failed' }); return; }
+        const wrong = (why) => finish({ outcome: 'failed', why });
+        const noSend = (why) => ({ outcome: 'gone', why });
+        try { child = spawn(c.file, [...senderArgs(r0.mcp, S.helperTurns)], { cwd: r0.here, env: o.env, stdio: ['pipe', 'pipe', 'pipe'], shell: false }); } catch { resolve(noSend('the run did not start')); return; }
         children.add(child);
-        timer = setTimeout(() => finish({ outcome: sends === 1 ? 'unanswered' : 'failed' }), runMs);
+        timer = setTimeout(() => finish(replied ?? (sends === 1 ? { outcome: 'unanswered', why: 'no reply within its time' } : noSend('no send within its time'))), runMs);
         const read = (e) => {
           if (e.send) {
             sends++;
-            if (sends > 1 || e.send.tool !== 'SendMessage' || e.send.to !== s.name || e.send.message !== q.text) finish({ outcome: 'failed' });
-          } else if (e.notice) finish({ outcome: sends === 1 ? e.notice : 'failed' });
-          else if (e.peer && sends === 1 && e.peer.pid === q.pid && typeof e.peer.body === 'string') finish({ outcome: 'answered', reply: e.peer.body });
+            if (sends > 1) wrong('a second send');
+            else if (e.send.tool !== 'SendMessage') wrong('a tool other than SendMessage');
+            else if (e.send.to !== s.name) wrong('a send to another recipient');
+            else if (e.send.message !== q.text) wrong('a send of other words');
+          } else if (e.notice && !replied) finish(sends === 1 ? { outcome: e.notice, why: `Claude Code's notice: ${e.notice}` } : noSend('a notice before any send'));
+          else if (e.peer && !replied && sends === 1 && e.peer.pid === q.pid && typeof e.peer.body === 'string') {
+            replied = { outcome: 'answered', reply: e.peer.body };
+            try { child.stdin.end(); } catch {}
+            grace = setTimeout(() => finish(replied), S.stopGraceMs);
+          }
         };
         child.stdout.setEncoding('utf8').on('data', (d) => {
           rest += d;
-          if (rest.length > S.outputBytes) { finish({ outcome: 'failed' }); return; }
+          if (rest.length > S.outputBytes) { wrong('events past their bound size'); return; }
           const lines = rest.split('\n');
           rest = lines.pop();
           for (const line of lines) for (const e of eventsOf(line)) if (!done) read(e);
         });
         child.stderr.resume();
-        child.on('error', () => finish({ outcome: 'failed' }));
-        child.on('close', () => { clearTimeout(grace); children.delete(child); finish({ outcome: sends === 1 ? 'unanswered' : 'failed' }); });
+        child.on('error', () => finish(sends === 0 ? noSend('the run did not start') : { outcome: 'failed', why: 'the run failed after its send' }));
+        child.on('close', (code) => {
+          children.delete(child);
+          finish(replied ?? (sends === 1 ? { outcome: 'unanswered', why: `the run ended with ${code} before a reply` } : noSend(`the run ended with ${code} before any send`)));
+        });
         child.stdin.on('error', () => {});
         child.stdin.write(senderLine(senderPrompt({ name: s.name, text: q.text, mark })));
       });
@@ -230,6 +243,7 @@ export function sessionsDoor(o) {
       if (s.state !== 'idle') return over(q, 'busy');
       o.told('sending', q);
       const r = await carried(q, s, B.runMs);
+      if (r.why) o.log(`${r.outcome} · ${r.why}`);
       if (r.outcome === 'failed') { o.shut(); return over(q, 'failed'); }
       if (r.outcome !== 'answered') return over(q, r.outcome);
       const out = leaving(r.reply, B.answerChars);

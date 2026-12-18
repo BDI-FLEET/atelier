@@ -329,7 +329,7 @@ export async function holdLine(o) {
   const toSessions = door && sealedAt ? sessionsDoor({ env: o.chats.env, spawn: o.chats.spawn, ctx,
     within: () => allowed().map((a) => a.folder), on: () => sessionsOpen(), agent: () => agent ?? '?', offered: () => sessionsHanded,
     here: () => here && !!joining && !!runs?.can().includes('run-here'), press: (...a) => askedHere('session', ...a), release: (...a) => askedHere('release', ...a),
-    gate: oneAct, line: () => joining, told: (what, q) => doorTold(what, q), report: () => report(), shut: () => doorShut(),
+    gate: oneAct, line: () => joining, told: (what, q) => doorTold(what, q), report: () => report(), shut: () => doorShut(), log: (why) => logLine(host, 'door-run', null, iso(now()), why),
     word: { key: () => key, person, machine, seen: (id) => (readState()[host]?.seen?.[id] ?? 0) > now(), keep: (id, until) => keptSeen(id, until) },
     settings: S.door, now }) : null;
   const claimed = await claim(host, 'running', { token: runDoor.token, door: runDoor.door, pid: process.pid, since: iso(now()), connected: false, agent: null,

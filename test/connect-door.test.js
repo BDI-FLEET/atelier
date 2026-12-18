@@ -20,7 +20,7 @@ import { FIXTURE_HOME } from '../connect-home.js'
 import { keepLineSignin } from '../connect-signin.js'
 import { machineKey } from '../connect-key.js'
 import { lineKeyOf, MACHINES_DOOR_PATH, NOT_SEALED } from '../machine-line.js'
-import { changeEntry, changeAs, allowIn, allowedOut, readState, sessionsAt, statePath, runSwitchedOn } from '../connect-state.js'
+import { changeEntry, changeAs, allowIn, allowedOut, readState, sessionsAt, statePath, runSwitchedOn, logPath } from '../connect-state.js'
 import { orderOf, within } from './connect-host.js'
 import { PERSON, MACHINE, OURS, OURS_PEM, CHAT, CHAT_BOUNDS, AT, world, keptAt, fixtureEnv, line } from './connect-world.js'
 import { fakeKeygen, publicLine } from './fake-ssh-keygen.js'
@@ -301,7 +301,8 @@ test('after her Send one run carries the text with its prompt as one stream-json
       '--disallowedTools', 'mcp__*', '--strict-mcp-config', '--mcp-config', '--permission-mode', 'dontAsk', '--permission-prompts', 'none', '--max-turns', String(L.DOOR_HELPER_MAX_TURNS), '--no-session-persistence'])
     assert.ok(path.basename(sent.cwd).startsWith('atelier-send-') && sent.cwdEntries.length === 0, 'an empty folder of its own, the name the session sees')
     assert.ok(JSON.parse(sent.line).message.content.includes(M.DOOR_FRAME('Bayard', QUESTION)), 'the whole text, between its marks')
-    await until(() => signals(w).includes('closed'), 'its standard input closed once the reply came')
+    await until(() => signals(w).some((x) => x === 'closed' || x === 'SIGTERM'), 'its standard input closed once the reply came, or it was ended')
+    assert.equal(signals(w)[0], 'closed', 'its input closed first')
   } finally { await l.stop(); clean(w) }
 })
 
@@ -321,6 +322,21 @@ test('a second send, another recipient or other words in the stream end the run 
     } finally { await l.stop(); fs.rmSync(w.record, { force: true }) }
   }
   clean(w)
+})
+
+test('a run that ends having sent nothing is gone, not failed: the door stays open and the log says why, never the text', async () => {
+  need()
+  const w = world(), halden = row('door-halden', at(w, 'code', 'halden-site'))
+  fakeClaude(w, { agents: [halden], stream: [{ end: true }] })
+  const l = await doorLine(w)
+  try {
+    await askedOf(l, halden)
+    assert.equal((await l.host.send({ doorWord: pressOn(l) })).ok, true)
+    assert.equal((await outcomeOf(l)).outcome, 'gone')
+    assert.equal(sessionsAt(l.host.url, PERSON).on, true, 'still open: nothing was sent')
+    const log = fs.readFileSync(logPath(), 'utf8')
+    assert.ok(log.includes('before any send') && !log.includes(QUESTION), 'why, never the text')
+  } finally { await l.stop(); clean(w) }
 })
 
 test('no reply within runMs ends the run as unanswered, and Claude Code\'s notice that it holds the message is held, neither passing anything on', async () => {
