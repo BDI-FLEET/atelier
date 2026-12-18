@@ -4,9 +4,11 @@
  * this file alone, and every shape it does not know reads as nothing, never as a guess.
  *
  * The list: `claude agents --json`, no model turn, rows of kind `interactive` with `name`, `sessionId`, `pid`,
- * `startedAt` (milliseconds since 1970), `cwd` and `status`; other rows carry other keys and are read for their name
- * alone, so a name is judged alone over every live row. A session is idle only where its row says `idle`; any other
- * status, or none, is busy, so a session whose state cannot be told is never sent to.
+ * `startedAt` (milliseconds since 1970), `cwd` and `status`; a row with no name is read with none (what Claude Code
+ * prints for a session never named was not seen); other rows carry other keys and are read for their name alone, so a
+ * name is judged alone over every live row. A session is idle only where its row says `idle`; any other status, or none,
+ * is busy, so a session whose state cannot be told is never sent to. A session with background agents of its own
+ * running was seen read as busy the whole while, and nothing in a row tells that from a turn of its own, so either is busy.
  *
  * The carrying run: `claude -p` reading its prompt as one stream-json user line on its standard input, held open until
  * the reply or the bound, and printing its events as stream-json with the user events replayed. Its sends are
@@ -44,8 +46,8 @@ const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const whole = (v) => Number.isSafeInteger(v) && v > 0;
 
 /* What `claude agents --json` printed: `names`, the name of every live row of any kind; `sessions`, each interactive row
- * read whole ({ sessionId, pid, startedAt, name, cwd, state }), a row missing one of these left out. Null where the print
- * is not a list. */
+ * read whole ({ sessionId, pid, startedAt, name, cwd, state }), its name null where it has none, a row missing one of the
+ * others left out. Null where the print is not a list. */
 export function liveSessions(out) {
   let rows;
   try { rows = JSON.parse(String(out)); } catch { return null; }
@@ -54,8 +56,8 @@ export function liveSessions(out) {
   for (const r of rows) {
     if (!isObject(r)) continue;
     if (typeof r.name === 'string' && r.name) names.push(r.name);
-    if (r.kind !== INTERACTIVE || typeof r.sessionId !== 'string' || !whole(r.pid) || !whole(r.startedAt) || typeof r.name !== 'string' || typeof r.cwd !== 'string') continue;
-    sessions.push({ sessionId: r.sessionId, pid: r.pid, startedAt: r.startedAt, name: r.name, cwd: r.cwd, state: r.status === IDLE ? 'idle' : 'busy' });
+    if (r.kind !== INTERACTIVE || typeof r.sessionId !== 'string' || !whole(r.pid) || !whole(r.startedAt) || typeof r.cwd !== 'string') continue;
+    sessions.push({ sessionId: r.sessionId, pid: r.pid, startedAt: r.startedAt, name: typeof r.name === 'string' && r.name ? r.name : null, cwd: r.cwd, state: r.status === IDLE ? 'idle' : 'busy' });
   }
   return { names, sessions };
 }

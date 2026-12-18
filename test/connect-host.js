@@ -108,6 +108,13 @@ export async function machineHost({ key }) {
 }
 
 /* An op's order as the kernel signs one, with `privateKey`: { id, kind: 'op', body, at, stamp }, the body's args `args`. */
+/* The kernel's stamp on a message of hers in the chat `chat` to the computer `computer`, signed by `privateKey`, `stamp` over its fields. */
+export function messageStampOf({ privateKey, person, chat, computer, at = '2026-12-12T10:00:00.000Z', kind = 'text', id = `m-${crypto.randomBytes(16).toString('hex')}`, stamp = {} }) {
+  const fields = { who: person, from: 'service:messengers', in: chat, as: 'persona:bayard', word: person, target: computer, at,
+    expires: new Date(Date.parse(at) + 300_000).toISOString(), kind, id, parent: null, body: crypto.createHash('sha256').update('What did we decide?').digest('hex'), ...stamp }
+  return { ...fields, sig: crypto.sign(null, stampBytes(fields), privateKey).toString('base64') }
+}
+
 export function orderOf({ args, person, privateKey, at = '2026-12-12T10:00:00.000Z', lifeMs = 60_000, id = `op-${crypto.randomBytes(16).toString('hex')}`, stamp = {}, bodyExtra = {} }) {
   const body = JSON.stringify({ op: id, args, person, name: 'Ana', from: 'portal', sandbox: 'sandbox:9e8d7c6b5a4f3e2d', line: 'computer:1a2b#owner', ...bodyExtra })
   const sha = (t) => crypto.createHash('sha256').update(t).digest('hex')

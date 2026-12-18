@@ -63,7 +63,7 @@ export const COMMAND_SAYS = Object.freeze({
   noWhy: 'a request to run a command says why in one line',
   leftOut: (folder, why) => `${folder} is not given to commands on this computer: ${LEFT_WHY[why]}`,
   failed: 'the command could not be started on this computer',
-  asked: (agent, command) => `${agent} asks to run: ${command}. Your answer waits on your Profile page, under Connected devices.`,
+  asked: (agent, command) => `${agent} asks to run: ${command}. Your answer waits on your Profile page, under Connected computers.`,
   ran: (agent, command, by) => `${agent} ran ${command} on this computer, ${by === 'level' ? 'by your level' : by === 'here' ? 'by your answer here' : 'by your press on your Profile page'}.`,
   declined: (command) => `You did not run ${command}.`,
   unanswered: (command) => `No answer came, so ${command} did not run.`,

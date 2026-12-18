@@ -5,7 +5,8 @@
  *
  * The list. Claude Code's own list of its live sessions, asked with no model turn from an empty folder of the program's
  * own. A session is listed only when she marked it (the contract's doorMarked: she typed /rename door-<a name> in it),
- * its folder is, or is inside, a folder allowed now, read where it really is on the disk as her chats are
+ * or, where her computer reads them (`reads()`, the contract's doorReads), marked or not, said so, one with no name among
+ * them, which nothing addresses and nothing is ever sent to; its folder is, or is inside, a folder allowed now, read where it really is on the disk as her chats are
  * (connect-chats.js), never in a hidden folder or apps' data, never a run of the program's own, and its name is borne by
  * no other live row, of any kind. Each is bound to its session id, pid and start (the contract's sessionBinding) and
  * named by that binding (runningKey), so a session started again under the same name is another session.
@@ -17,8 +18,18 @@
  * from her page is obeyed only once checkDoor passed and its id was kept as seen; with no Send within the wait nothing is
  * sent and nothing is typed anywhere.
  *
- * After her Send it lists again: a session no longer the one she pressed gets nothing (`gone`), and one not idle gets
- * nothing (`busy`). Else one run of Claude Code carries the text, its events read as they come: exactly one send, to that
+ * Her standing word (`word()`, the contract's DOOR_LEVELS and DOOR_REACHES, in force only where this machine's own word
+ * counts and her computer reads it): above Ask me each time, a question resting on a message of hers in her own 1:1
+ * (`warrant(stamp)` null) is sent at once as after her Send, by `level`, no card shown, and any other is asked of her as
+ * before; a session she did not mark is sent to only where her reach is `any`, else refused, and one with no name never.
+ *
+ * After her Send, or her standing word, it lists again: a session no longer the one she pressed, or no longer in her
+ * reach, gets nothing (`gone`); one not idle gets nothing yet: where her computer reads it the question is held, said to
+ * her and up to a wait once (DoorWaiting), and the list read again every `idleEveryMs` until it is idle, then sent, the
+ * same checks made again at that moment, or past `idleWaitMs` given up (`busy`); elsewhere it is `busy` at once. A held
+ * question lets go of the one act while it waits, so commands, looks and her chats go on; it takes the act again only to
+ * look and send, and waits on where something else holds it. One question is held a session: another for the same
+ * session is refused while one waits there. Else one run of Claude Code carries the text, its events read as they come: exactly one send, to that
  * name, with that text; a second send, another recipient or other words end it by its pid as `failed`, and the door here
  * is closed until she opens it at a terminal again (the send has happened by then: the reading sees it, it cannot stop
  * it). The reply is the body of the first message from another session whose vouched pid is the pressed session's;
@@ -31,12 +42,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn as nodeSpawn } from 'node:child_process';
-import { DOOR_SAYS, DOOR_ASK_ID, DOOR_FRAME, RUNNING_KEY, checkDoor, doorDigest, doorMarked, questionRefused, runningKey, sessionBinding, shown } from './machine.js';
+import { DOOR_SAYS, DOOR_ASK_ID, DOOR_FRAME, RUNNING_KEY, checkDoor, doorDigest, doorMarked, doorNamed, questionRefused, runningKey, sessionBinding, shown } from './machine.js';
 import { insideOf, placeOnDisk, homeForm } from './connect-folders.js';
 import { claudeFinder, runClaude, leftOut, givenPlaces, claudeFailure, leaving, titleOf, NO_SERVERS } from './connect-chats.js';
 import { AGENTS_ARGS, senderArgs, senderLine, senderPrompt, liveSessions, eventsOf } from './connect-door-claude.js';
 import {
-  DOOR_PAGE_ENTRIES, DOOR_QUESTION_CHARS, DOOR_ANSWER_CHARS, DOOR_NAME_CHARS, DOOR_PRESS_WAIT_MS, DOOR_RUN_MS, DOOR_LIST_MS,
+  DOOR_PAGE_ENTRIES, DOOR_QUESTION_CHARS, DOOR_ANSWER_CHARS, DOOR_NAME_CHARS, DOOR_PRESS_WAIT_MS, DOOR_RUN_MS, DOOR_LIST_MS, DOOR_IDLE_WAIT_MS, DOOR_IDLE_EVERY_MS, DOOR_WARRANT_MS,
   DOOR_HELPER_MAX_TURNS, DOOR_MARK_BYTES, CHATS_STOP_GRACE_MS, CHATS_OUTPUT_BYTES, CHATS_VERSION_MS, CLAUDE_VERSION_FLOOR, MACHINE_CLOCK_MARGIN_MS,
 } from './limits.js';
 
@@ -45,10 +56,10 @@ export const SESSIONS_SETTINGS = Object.freeze({
   pageEntries: DOOR_PAGE_ENTRIES, questionChars: DOOR_QUESTION_CHARS, answerChars: DOOR_ANSWER_CHARS, nameChars: DOOR_NAME_CHARS,
   pressWaitMs: DOOR_PRESS_WAIT_MS, runMs: DOOR_RUN_MS, listMs: DOOR_LIST_MS, helperTurns: DOOR_HELPER_MAX_TURNS,
   markBytes: DOOR_MARK_BYTES, stopGraceMs: CHATS_STOP_GRACE_MS, outputBytes: CHATS_OUTPUT_BYTES, versionMs: CHATS_VERSION_MS,
-  floor: CLAUDE_VERSION_FLOOR, clockMarginMs: MACHINE_CLOCK_MARGIN_MS,
+  floor: CLAUDE_VERSION_FLOOR, clockMarginMs: MACHINE_CLOCK_MARGIN_MS, idleWaitMs: DOOR_IDLE_WAIT_MS, idleEveryMs: DOOR_IDLE_EVERY_MS, warrantMs: DOOR_WARRANT_MS,
 });
-/* The bounds her computer hands (the contract's DoorBounds). */
-const BOUNDS = Object.freeze(['pageEntries', 'questionChars', 'answerChars', 'nameChars', 'pressWaitMs', 'runMs']);
+/* The bounds her computer hands (the contract's DoorBounds), the last two only a computer that reads the door's later words hands. */
+const BOUNDS = Object.freeze(['pageEntries', 'questionChars', 'answerChars', 'nameChars', 'pressWaitMs', 'runMs', 'idleWaitMs', 'warrantMs']);
 
 /* What the door says beside the contract's DOOR_SAYS, for what only this machine meets, one sentence each. */
 export const SESSIONS_SAYS = Object.freeze({
@@ -75,10 +86,10 @@ const folded = (name) => name.toLowerCase();
 /* Whether a project is a run of the program's own, by the name of a folder in it. */
 const ownRun = (project) => project.split('/').some((n) => OWN.some((p) => n.startsWith(p)));
 
-/* The marked sessions of a list in a folder allowed now (`within`), each bound and keyed with where it really is and its
- * project: `sessions` those alone under their name among every live row, `shared` how many were left out for a name borne
- * twice. */
-function reachable(live, within, ctx) {
+/* The sessions of a list in a folder allowed now (`within`), each bound and keyed with where it really is, its project
+ * and whether she marked it: the marked ones alone, or with `all` every one whose name a list may carry or that has none;
+ * `sessions` those alone under their name among every live row, `shared` how many were left out for a name borne twice. */
+function reachable(live, within, ctx, all) {
   const places = givenPlaces(within, ctx);
   const home = placeOnDisk(ctx.home, ctx.system) ?? ctx.home;
   const count = new Map();
@@ -86,15 +97,16 @@ function reachable(live, within, ctx) {
   const sessions = [];
   let shared = 0;
   for (const s of live.sessions) {
-    if (!doorMarked(s.name)) continue;
+    const marked = doorMarked(s.name);
+    if (!marked && !(all && (s.name === null || doorNamed(s.name)))) continue;
     const place = placeOnDisk(s.cwd, ctx.system);
     if (place === null || !places.some((p) => insideOf(p, place))) continue;
     const project = homeForm(place, home);
     if (project === null || ownRun(project) || leftOut(project, ctx)) continue;
     const binding = sessionBinding(s.sessionId, s.pid, s.startedAt);
     if (binding === null) continue;
-    if ((count.get(folded(s.name)) ?? 0) > 1) { shared++; continue; }
-    sessions.push({ ...s, place, project, binding, key: runningKey(binding) });
+    if (s.name !== null && (count.get(folded(s.name)) ?? 0) > 1) { shared++; continue; }
+    sessions.push({ ...s, marked, place, project, binding, key: runningKey(binding) });
   }
   return { sessions, shared };
 }
@@ -106,10 +118,13 @@ function reachable(live, within, ctx) {
  * until, signal) her answer to an answer held ('go', 'keep' or null), gate { take(), free() } the one act at a time with
  * her chats and her commands, line() the joining now, told(what, q) said to her and her log, report() her report asked
  * again, shut() the door here closed after a run that did not do as told, log(why) a line of its log naming no folder, word { key(), person, machine, seen(id),
- * keep(id, until) }, settings?, now? }. `spawn` starts every run of `claude`, its version asked too, node's own unless
+ * keep(id, until) }, reads() whether her computer reads the door's later words, standing() her standing word in force
+ * now { level, reach }, warrant(stamp) null where the message a question rests on checks (machine.js checkDoorWarrant)
+ * or why not, settings?, now? }. `spawn` starts every run of `claude`, its version asked too, node's own unless
  * given. `sizes()` its bounds or null; `running()` RunningListed or { refused }; `ask(a)` { ok: true } or { refused };
- * `word(order)` { ok: true } or { refused }; `reportOf()` the report's door question; `wait(id, line)` DoorOver,
- * { refused } or UNANSWERED; `taken(id)` once a wait's answer went up; `off()` a press and a run stopped; `end()`
+ * `word(order)` { ok: true } or { refused }; `reportOf()` the report's door question and the question waiting for its
+ * session to be idle; `wait(id, line)` DoorOver, DoorWaiting once, { refused } or UNANSWERED; `taken(id)` once a wait's
+ * answer went up; `off()` a press and a run stopped; `end()`
  * everything stopped and removed.
  */
 export function sessionsDoor(o) {
@@ -117,6 +132,8 @@ export function sessionsDoor(o) {
   const claudeHere = claudeFinder(o.env, S, o.spawn);
   const questions = new Map(), children = new Set(), runs = new Set(), timers = new Set();
   let waiting = null;
+  const reads = () => o.reads?.() === true;
+  const standing = () => (reads() ? o.standing?.() ?? { level: 'ask', reach: 'marked' } : { level: 'ask', reach: 'marked' });
 
   function sizes() {
     const theirs = o.offered();
@@ -147,8 +164,15 @@ export function sessionsDoor(o) {
     if (r.timedOut || r.overflow) return { refused: SESSIONS_SAYS.noList };
     const live = r.code === 0 ? liveSessions(r.out) : null;
     if (!live) return { refused: claudeFailure(`${r.out}\n${r.err}`) ?? SESSIONS_SAYS.noList };
-    return reachable(live, o.within(), o.ctx);
+    return reachable(live, o.within(), o.ctx, reads());
   }
+  /* The session `q` names in a list read now, still in her reach, or none. */
+  const stillThere = (listed, q) => listed.sessions?.find((x) => x.binding === q.binding && x.name === q.name && (x.marked || standing().reach === 'any'));
+  /* A wait of the question's own stop, or of `ms`. */
+  const pausing = (q, ms) => new Promise((done) => {
+    const t = setTimeout(done, ms);
+    q.stop.signal.addEventListener('abort', () => { clearTimeout(t); done(); }, { once: true });
+  });
 
   /* Every press shown and every run stopped: the door closed. */
   function off() {
@@ -166,7 +190,7 @@ export function sessionsDoor(o) {
     q.stop.abort();
     q.over = { id: q.id, outcome, project: q.project, ...(outcome !== 'unsent' && q.by ? { by: q.by } : {}), ...more };
     o.told(outcome, q);
-    o.gate.free();
+    if (q.gated) { q.gated = false; o.gate.free(); }
     void o.report();
     for (const done of q.waiters.splice(0)) done();
     const t = setTimeout(() => { timers.delete(t); questions.delete(q.id); }, q.keepMs);
@@ -234,13 +258,33 @@ export function sessionsDoor(o) {
     } finally { leave(r0.run); }
   }
 
-  /* After her Send: the list again, then the run, then what came of it. */
+  /* After her Send or her standing word: the list again, held while the session is busy where her computer reads it, then
+   * the run, then what came of it. */
   async function sent(q, B) {
     try {
-      const again = await listNow();
-      const s = again.sessions?.find((x) => x.binding === q.binding && x.name === q.name);
+      let s = stillThere(await listNow(), q);
+      if (s && s.state !== 'idle' && reads() && B.idleWaitMs > 0) {
+        q.waiting = { until: now() + B.idleWaitMs, said: false };
+        q.keepMs += B.idleWaitMs;
+        q.gated = false;
+        o.gate.free();
+        o.told('waiting', q);
+        void o.report();
+        for (const done of q.waiters.splice(0)) done();
+        for (;;) {
+          await pausing(q, S.idleEveryMs);
+          if (q.stop.signal.aborted || !o.on() || now() >= q.waiting.until) break;
+          if (!o.gate.take()) continue;
+          q.gated = true;
+          s = stillThere(await listNow(), q);
+          if (!s || s.state === 'idle') break;
+          q.gated = false;
+          o.gate.free();
+        }
+      }
       if (!s || q.stop.signal.aborted || !o.on()) return over(q, 'gone');
       if (s.state !== 'idle') return over(q, 'busy');
+      if (q.by === 'level' && standing().level === 'ask') return over(q, 'unsent');
       o.told('sending', q);
       const r = await carried(q, s, B.runMs);
       if (r.why) o.log(`${r.outcome} · ${r.why}`);
@@ -279,9 +323,10 @@ export function sessionsDoor(o) {
       const listed = await listNow();
       if (listed.refused) return listed;
       if (!o.on()) return { refused: DOOR_SAYS.off };
-      const fit = listed.sessions.filter((s) => s.name.length <= B.nameChars).sort((a, b) => b.startedAt - a.startedAt);
+      const fit = listed.sessions.filter((s) => s.name === null || s.name.length <= B.nameChars).sort((a, b) => b.startedAt - a.startedAt);
+      const all = reads();
       return {
-        listed: fit.slice(0, B.pageEntries).map((s) => ({ key: s.key, name: titleOf(s.name, B.nameChars), project: s.project, state: s.state })),
+        listed: fit.slice(0, B.pageEntries).map((s) => ({ key: s.key, name: s.name === null ? null : titleOf(s.name, B.nameChars), project: s.project, state: s.state, ...(all ? { marked: s.marked } : {}) })),
         of: fit.length, shared: listed.shared,
       };
     },
@@ -301,12 +346,24 @@ export function sessionsDoor(o) {
         if (!o.on()) return { refused: DOOR_SAYS.off };
         const s = listed.sessions.find((x) => x.key === a.session);
         if (!s) return { refused: DOOR_SAYS.notListed };
-        const text = DOOR_FRAME(o.agent(), plainQuestion(a.question));
+        if (s.name === null) return { refused: DOOR_SAYS.noName };
+        if ([...questions.values()].some((x) => x.waiting && !x.over && x.binding === s.binding)) return { refused: DOOR_SAYS.waitsThere };
+        const word = standing();
+        if (!s.marked && word.reach !== 'any') return { refused: DOOR_SAYS.unmarkedOnly };
+        const why = word.level === 'ask' ? null : a.warrant === undefined ? 'no message of hers it rests on was handed' : o.warrant(a.warrant);
+        if (why) o.log(`asked, not sent without asking · ${why}`);
+        const unasked = word.level !== 'ask' && why === null;
+        const text = DOOR_FRAME(o.agent(), plainQuestion(a.question), unasked ? 'level' : 'press');
         const q = { id: a.id, key: s.key, binding: s.binding, pid: s.pid, name: s.name, project: s.project, place: s.place, state: s.state, text, at: new Date(now()).toISOString(),
-          until: now() + B.pressWaitMs, keepMs: B.pressWaitMs + B.runMs, over: null, pressed: false, waiters: [], stop: new AbortController(), timer: null, pressTimer: null, by: null, hold: false };
+          until: now() + B.pressWaitMs, keepMs: B.pressWaitMs + B.runMs, over: null, pressed: false, waiters: [], stop: new AbortController(), timer: null, pressTimer: null, by: null, hold: false, waiting: null };
+        q.gated = true;
         questions.set(q.id, q);
-        waiting = q;
         taken = true;
+        if (unasked) {
+          pressed(q, 'send', 'level', false, B);
+          return { ok: true, by: 'level' };
+        }
+        waiting = q;
         q.pressTimer = setTimeout(() => pressed(q, 'no', null, false, B), B.pressWaitMs);
         void o.report();
         if (o.here() && o.press) {
@@ -333,7 +390,11 @@ export function sessionsDoor(o) {
     /* The question that waits for her, as her Profile page draws its card (the contract's MachineReport doorAsk), or nothing. */
     reportOf() {
       const q = waiting && !waiting.pressed && !waiting.over ? waiting : null;
-      return q ? { doorAsk: { id: q.id, key: q.key, binding: q.binding, name: q.name, project: q.project, state: q.state, text: q.text, agent: o.agent(), at: q.at, last: null, here: !!o.here() } } : {};
+      const held = [...questions.values()].find((x) => x.waiting && !x.over);
+      return {
+        ...(q ? { doorAsk: { id: q.id, key: q.key, binding: q.binding, name: q.name, project: q.project, state: q.state, text: q.text, agent: o.agent(), at: q.at, last: null, here: !!o.here() } } : {}),
+        ...(held ? { waiting: { name: held.name, project: held.project, until: new Date(held.waiting.until).toISOString() } } : {}),
+      };
     },
 
     /* What came of a question, to a wait on the joining it was asked on; an answer only while the door is on and the
@@ -341,14 +402,20 @@ export function sessionsDoor(o) {
     async wait(id, line) {
       const q = typeof id === 'string' ? questions.get(id) : undefined;
       if (!q) return { refused: DOOR_SAYS.notHeld };
-      if (!q.over) await new Promise((done) => q.waiters.push(done));
-      if (line !== o.line() || questions.get(id) !== q || !q.over) return UNANSWERED;
+      const sayWaiting = () => !q.over && q.waiting && !q.waiting.said;
+      if (!q.over && !sayWaiting()) await new Promise((done) => q.waiters.push(done));
+      if (line !== o.line() || questions.get(id) !== q) return UNANSWERED;
+      if (sayWaiting()) return { doorWaiting: { id: q.id, project: q.project, by: q.by, until: new Date(q.waiting.until).toISOString() } };
+      if (!q.over) return UNANSWERED;
       const refused = q.over.outcome !== 'answered' ? null : !o.on() ? DOOR_SAYS.off : !stillGiven(q.place) ? DOOR_SAYS.notListed : null;
       if (refused) { clearTimeout(q.timer); questions.delete(id); return { refused }; }
       return { doorOver: q.over };
     },
 
-    taken(id) { const q = questions.get(id); if (q?.over) { clearTimeout(q.timer); questions.delete(id); } },
+    taken(id) {
+      const q = questions.get(id);
+      if (q?.over) { clearTimeout(q.timer); questions.delete(id); } else if (q?.waiting) q.waiting.said = true;
+    },
 
     off,
 

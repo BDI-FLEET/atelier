@@ -39,9 +39,9 @@ export const DIALOG_SETTINGS = Object.freeze({
 export const DIALOG_SAYS = Object.freeze({
   title: 'Atelier',
   asks: (agent, folder, why) => `${agent} asks to read the folder ${folder} on this computer.\n\nWhy: ${why}\n\n`
-    + 'Only this folder is read, and only to read: nothing on this computer is changed. You can also answer on your Profile page, under Connected devices.',
+    + 'Only this folder is read, and only to read: nothing on this computer is changed. You can also answer on your Profile page, under Connected computers.',
   no: 'Don\'t allow', once: 'Allow once', always: 'Always allow this folder',
-  notice: (agent, folder) => `${agent} asks to read the folder ${folder}. Answer on your Profile page, under Connected devices.`,
+  notice: (agent, folder) => `${agent} asks to read the folder ${folder}. Answer on your Profile page, under Connected computers.`,
   session: (agent, name, project, question) => `${DOOR_HERS.press(agent, name, project)}\n\n${question}\n\n${DOOR_HERS.mode}`,
 });
 

@@ -199,7 +199,7 @@ export const RUN_SAYS = Object.freeze({
   noWarrant: 'a command is asked only on a message of hers in her own chat sent a short time ago: ask her first',
   busy: 'another act is running on that computer: wait until it ends, then ask',
   tooMany: 'too many commands were asked in the last hour: no more until an hour has passed since the first of them',
-  asked: 'a request waits on that computer or on her Profile page, under Connected devices: tell her so, with no link',
+  asked: 'a request waits on that computer or on her Profile page, under Connected computers: tell her so, with no link',
   unanswered: 'no answer came in time, so it did not run: ask again only if she asks again',
   declined: 'she chose not to run it',
   stopped: 'it was stopped before it ended',

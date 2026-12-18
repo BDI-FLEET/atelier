@@ -16,7 +16,10 @@
  * is here too.
  *
  * The door to her running Claude Code sessions is a row of its own after her chats, only where her computer offered it
- * at its last joining, opened only here, on her own entry, and closed here by her No.
+ * at its last joining, opened only here, on her own entry, and closed here by her No. Once she opens it, where that
+ * computer read the door's later words and took this computer's own word, she chooses here how questions reach her
+ * sessions (Ask me each time first) and which of them (the ones she marked first), what each higher choice means said
+ * before she picks: her standing word, set here alone.
  *
  * While the line is held: her agent's request for a folder asked here (terminalAsker), the asker connect-line.js asks
  * one at a time, Don't allow first; what she picks goes up as her press, the very op the portal's buttons send. A
@@ -24,7 +27,7 @@
  * her agent to one of her running sessions, shown whole or not asked here, Don't send first.
  */
 import { outsideLine, wholeLine, linesWhole } from './terminal-select.js';
-import { DOOR_HERS } from './machine.js';
+import { DOOR_HERS, DOOR_LEVELS, DOOR_REACHES } from './machine.js';
 import { SAID_NAME_CHARS, SAID_WHY_CHARS, SAID_PATH_CHARS } from './limits.js';
 import { localTime } from './session.js';
 
@@ -50,8 +53,8 @@ export const TERMINAL_SAYS = Object.freeze({
   chatsOpen: (since) => `Your Claude chats: open${since ? `, since ${localTime(since)}` : ''}. atelier connect chats off closes them.`,
   chatsClosed: 'Your Claude chats: closed until you open them.',
   chatsOnceAFolder: 'Your Claude chats can be given once a folder is.',
-  doorOpen: (agent) => `Questions from ${outsideLine(agent, SAID_NAME_CHARS)} to your Claude Code sessions running here, in the folders you give, each sent only once you press Send, until atelier connect ends`,
-  doorClosed: 'Questions to your Claude Code sessions: closed. They close each time this computer connects again.',
+  doorOpen: (agent, level = 'ask', reach = 'marked') => `Questions from ${outsideLine(agent, SAID_NAME_CHARS)} to your Claude Code sessions running here, in the folders you give: ${DOOR_HERS.levels[level]} · ${DOOR_HERS.reaches[reach]}${level === 'always' ? '' : ' · open until atelier connect ends'}`,
+  doorClosed: 'Questions to your Claude Code sessions: closed until you open them here.',
   doorOnceAFolder: 'Questions to your Claude Code sessions can be let through once a folder is given.',
   doorNotOpened: 'Questions to your Claude Code sessions were not let through: this computer\'s line is signed in as another person.',
   pressed: (agent, name, button) => `${agent}'s question to your session ${name} · ${button}`,
@@ -95,7 +98,7 @@ export const TERMINAL_SAYS = Object.freeze({
   runIn: (folder) => (folder === null ? 'in an empty folder of its own' : `in ${folder}`),
   runAnswers: Object.freeze(["Don't run", 'Run once']),
   runKind: (kind) => `Always allow ${kind}`,
-  runWaits: 'Your answer waits on your Profile page, under Connected devices.',
+  runWaits: 'Your answer waits on your Profile page, under Connected computers.',
   runSent: (title, answer) => `${title} · ${answer}: done on this computer, and said to your computer`,
 });
 
@@ -193,18 +196,27 @@ const RUN = {
   },
 };
 
+/* The door: opened or closed by her answer here; once open, where her computer reads it, her level and her reach chosen
+ * here, lowest first, each higher one's meaning said before she picks. → { open, level?, reach? }, or null when she stopped. */
 const DOOR = {
   gives: (g) => !!g.door?.on(),
-  lines: (g) => (!g.door ? [] : [g.door.on() ? TERMINAL_SAYS.doorOpen(g.door.agent) : TERMINAL_SAYS.doorClosed]),
+  lines: (g) => (!g.door ? [] : [g.door.on() ? TERMINAL_SAYS.doorOpen(g.door.agent, g.door.level?.(), g.door.reach?.()) : TERMINAL_SAYS.doorClosed]),
   async ask(ui, g, signal, { folders }) {
     if (!g.door) return false;
-    if (!folders.length) { ui.note(g.door.on() ? TERMINAL_SAYS.doorOpen(g.door.agent) : TERMINAL_SAYS.doorOnceAFolder); return g.door.on(); }
+    if (!folders.length) { ui.note(g.door.on() ? TERMINAL_SAYS.doorOpen(g.door.agent, g.door.level?.(), g.door.reach?.()) : TERMINAL_SAYS.doorOnceAFolder); return { open: g.door.on() }; }
     const yes = await ui.one({ title: DOOR_HERS.setup(g.door.agent), lines: [DOOR_HERS.setupMeans], choices: DOOR_HERS.setupAnswers }, signal);
-    return yes === null ? null : yes === 1;
+    if (yes === null) return null;
+    if (yes !== 1 || !g.door.reads) return { open: yes === 1 };
+    const level = await ui.one({ title: DOOR_HERS.level(g.door.agent), lines: [DOOR_HERS.levelMeans], choices: DOOR_LEVELS.map((l) => DOOR_HERS.levels[l]) }, signal);
+    if (level === null) return null;
+    const reach = await ui.one({ title: DOOR_HERS.reach(g.door.agent), lines: [DOOR_HERS.anyMeans], choices: DOOR_REACHES.map((r) => DOOR_HERS.reaches[r]) }, signal);
+    if (reach === null) return null;
+    return { open: true, level: DOOR_LEVELS[level], reach: DOOR_REACHES[reach] };
   },
-  apply(g, open) {
-    if (!g.door || open === g.door.on()) return [];
-    return (open ? g.door.open() : g.door.close()) ? [] : [TERMINAL_SAYS.doorNotOpened];
+  apply(g, choice) {
+    if (!g.door || !choice) return [];
+    if (choice.open !== g.door.on() && !(choice.open ? g.door.open() : g.door.close())) return [TERMINAL_SAYS.doorNotOpened];
+    return choice.open && choice.level && !g.door.standing({ level: choice.level, reach: choice.reach }) ? [TERMINAL_SAYS.doorNotOpened] : [];
   },
 };
 

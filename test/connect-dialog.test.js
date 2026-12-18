@@ -42,7 +42,7 @@ test('the dialog says who asks, the folder whole and the agent\'s line why, and 
   assert.deepEqual(w, {
     title: 'Atelier',
     text: 'Bayard asks to read the folder Documents/invoices on this computer.\n\nWhy: to copy your invoices into the project Halden\n\n'
-      + 'Only this folder is read, and only to read: nothing on this computer is changed. You can also answer on your Profile page, under Connected devices.',
+      + 'Only this folder is read, and only to read: nothing on this computer is changed. You can also answer on your Profile page, under Connected computers.',
     no: 'Don\'t allow', once: 'Allow once', always: 'Always allow this folder',
   })
   assert.deepEqual([DIALOG_SAYS.no, DIALOG_SAYS.once, DIALOG_SAYS.always], ['Don\'t allow', 'Allow once', 'Always allow this folder'], 'the words of her page\'s presses')

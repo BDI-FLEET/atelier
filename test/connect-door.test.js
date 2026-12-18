@@ -20,8 +20,8 @@ import { FIXTURE_HOME } from '../connect-home.js'
 import { keepLineSignin } from '../connect-signin.js'
 import { machineKey } from '../connect-key.js'
 import { lineKeyOf, MACHINES_DOOR_PATH, NOT_SEALED } from '../machine-line.js'
-import { changeEntry, changeAs, allowIn, allowedOut, readState, sessionsAt, statePath, sealKeyPath, runSwitchedOn, logPath } from '../connect-state.js'
-import { orderOf, within } from './connect-host.js'
+import { changeEntry, changeAs, allowIn, allowedOut, readState, sessionsAt, sessionsWordAt, sessionsWordSet, statePath, sealKeyPath, runSwitchedOn, runChanged, logPath } from '../connect-state.js'
+import { orderOf, within, messageStampOf } from './connect-host.js'
 import { PERSON, MACHINE, OURS, OURS_PEM, CHAT, CHAT_BOUNDS, AT, world, keptAt, fixtureEnv, line } from './connect-world.js'
 import { fakeKeygen, publicLine } from './fake-ssh-keygen.js'
 import { machinesDoor, fakeSsh, vouchOf, LINE_SESSION } from './machine-door.js'
@@ -98,7 +98,7 @@ function wired(end) {
 /* One run of the sealed line whose computer joins it with the door's `bounds` (none: her computer does not offer it), the
  * door opened as her setup at a terminal opens it unless `open` is false, and the folders `given` always allowed. `before(url)` is done on the kept file before the line starts. `host` speaks for her computer:
  * send(frame), reportWhere(pred), lastReport(), url, rejoin() a new joining after the last ended. */
-async function doorLine(w, { asker = null, bounds = BOUNDS, open = true, given = ['code'], settings = {}, before = () => {}, held = {} } = {}) {
+async function doorLine(w, { asker = null, bounds = BOUNDS, open = true, given = ['code'], settings = {}, before = () => {}, held = {}, reads = false } = {}) {
   process.env.XDG_CONFIG_HOME = w.config
   const machines = await machinesDoor({ key: OURS_PEM })
   fs.mkdirSync(path.join(w.config, 'atelier'), { recursive: true })
@@ -112,11 +112,11 @@ async function doorLine(w, { asker = null, bounds = BOUNDS, open = true, given =
   const done = holdLine({ host: machines.url, sealedAt: MACHINES_DOOR_PATH, session: LINE_SESSION, expires: EXPIRES, person: PERSON, name: NAME, system: 'darwin', home: w.home,
     say: (t) => said.push(t), signal: ac.signal, now: () => clock.at, env: fixtureEnv({ HOME: w.home, XDG_CONFIG_HOME: w.config, [FIXTURE_HOME]: w.home, PATH: bin }),
     settings: { retryFirstMs: 10, retryMaxMs: 40, watchMs: 20, ...settings }, chats: { root: w.root, env: claudeEnv(w), spawn: claude.spawn },
-    ...(asker ? { asker } : {}), ...held })
+    ...(asker ? { asker } : {}), ...(reads ? { run: walled() } : {}), ...held })
   await machines.open()
   const now = new Date(AT).toISOString()
   changeEntry(machines.url, (e) => {
-    if (open) e.sessions = { on: true, at: now }
+    if (open) e.sessions = { on: true, at: e.sessions?.on ? e.sessions.at : now }
     for (const folder of given) allowIn(e, { folder, kind: 'always', at: now }, w.ctx)
   })
   let line = null
@@ -125,7 +125,7 @@ async function doorLine(w, { asker = null, bounds = BOUNDS, open = true, given =
     const end = await j.dialled()
     end.hostKey(hostKey)
     line = wired(end)
-    return line.joined({ joined: { agent: 'Bayard', pageEntries: 50, folderEntries: 1000, chats: CHAT_BOUNDS, ...(bounds ? { door: bounds } : {}) } })
+    return line.joined({ joined: { agent: 'Bayard', pageEntries: 50, folderEntries: 1000, chats: CHAT_BOUNDS, ...(bounds ? { door: bounds } : {}), ...(reads ? { here: true, doorReads: true } : {}) } })
   }
   const joined = await join()
   const host = {
@@ -146,6 +146,16 @@ async function doorLine(w, { asker = null, bounds = BOUNDS, open = true, given =
   return { host, said, joined, claude, clock, stop }
 }
 const asking = (l, o = {}) => l.host.send({ doorAsk: { id: `dq-${'a'.repeat(32)}`, question: 'What did we decide about the launch?', ...o } })
+/* A run's wall that holds, so this machine's own word counts where her computer takes it. */
+const walled = () => { const f = fakeSpawn(); return { spawn: f.spawn, killGroup: f.killGroup, starts: async () => ({ holds: true }) } }
+/* The chat the stand-in vouch names, her own 1:1. */
+const HER_CHAT = 'chat:5c2b8d'
+/* The kernel's stamp on a message of hers in her own chat, sent a moment before the line's clock, `o` over it. */
+const hersAt = (l, o = {}) => messageStampOf({ privateKey: OURS, person: PERSON, chat: HER_CHAT, computer: COMPUTER, at: new Date(l.clock.at - 60_000).toISOString(), ...o })
+/* Her standing word set as her setup at a terminal sets it, lasting as long as the run that holds the line now. */
+const standing = (l, level, reach = 'marked') => changeAs(l.host.url, PERSON, { gives: true }, (e) => sessionsWordSet(e, { level, reach }, e.running?.token ?? null, new Date(l.clock.at).toISOString()))
+/* A question asked as her own chat's turn asks it, resting on her message's stamp. */
+const askedUnasked = (l, r, o = {}) => asking(l, { session: keyFor(r), warrant: hersAt(l), ...o })
 const keyOf = async (l, name) => (await l.host.send({ running: {} })).listed.find((s) => s.name === name)?.key
 /* Her press on the question her machine reports waiting, as the kernel signs her Profile page's op, `o` over its args. */
 const pressOn = (l, o = {}) => {
@@ -170,7 +180,7 @@ test('the running sessions are read by one run of claude agents --json, no promp
   } finally { await l.stop(); clean(w) }
 })
 
-test('a session she did not mark is never listed nor asked, nor one outside her folders, in a hidden folder, a run of the program\'s own, a row not interactive, or one whose name another live row bears', async () => {
+test('where her computer reads only the door\'s first words, a session she did not mark is never listed nor asked, nor one outside her folders, hidden, the program\'s own, not interactive, or of a shared name', async () => {
   need()
   const w = world(), halden = row('door-halden', at(w, 'code', 'halden-site'), { n: 1 }), plain = row('halden', at(w, 'code', 'plain'), { n: 2 })
   fakeClaude(w, { agents: [halden, plain, row('door-out', at(w, 'elsewhere'), { n: 3 }), row('door-hidden', at(w, 'code', '.keys'), { n: 4 }), row('door-own', at(w, 'code', 'atelier-send-0a1b'), { n: 5 }),
@@ -368,7 +378,7 @@ test('her tick to hold the answer counts only where this machine\'s own word cou
   } finally { await l.stop(); clean(w) }
 })
 
-test('her machine-door word closes the door at once, an order of that verb saying anything but on false is refused whatever signs it, and the door is closed at every start of connect', async () => {
+test('her machine-door word closes the door at once, an order of that verb that opens it is refused whatever signs it, and the door is closed at every start of connect', async () => {
   need()
   const w = world()
   fakeClaude(w, { agents: [row('door-halden', at(w, 'code', 'halden-site'))] })
@@ -470,3 +480,160 @@ test('an entry sealed by a version that knew no door reads whole after an update
   } finally { clean(w) }
 })
 
+test('with her standing word a question to a marked session is sent at once on a message of hers in her own chat, no card shown, framed and told as sent by her standing word', async () => {
+  need()
+  const w = world(), halden = row('door-halden', at(w, 'code', 'halden-site'))
+  fakeClaude(w, { agents: [halden], stream: [{ send: {} }, { peer: { pid: halden.pid, body: 'Friday.' } }] })
+  const l = await doorLine(w, { reads: true })
+  try {
+    assert.equal(standing(l, 'connect'), true)
+    assert.deepEqual(await askedUnasked(l, halden), { n: 2, ok: true, by: 'level' })
+    assert.deepEqual(await outcomeOf(l), { id: `dq-${'a'.repeat(32)}`, outcome: 'answered', project: 'code/halden-site', by: 'level', answer: 'Friday.', hidden: 0 })
+    const [sent] = sendRuns(w)
+    assert.ok(JSON.parse(sent.line).message.content.includes(M.DOOR_FRAME('Bayard', QUESTION, 'level')), 'the frame says her standing word let it through, never a press')
+    assert.equal(l.host.lastReport().doorAsk, undefined, 'no card for a question sent')
+    assert.equal(l.host.lastReport().door.level, 'connect')
+    assert.ok(fs.readFileSync(logPath(), 'utf8').includes('sent without asking'), 'in this computer\'s log')
+  } finally { await l.stop(); clean(w) }
+})
+
+test('with Ask me each time, or with her standing word on no recent message of hers in her own chat, a question is asked of her and nothing is sent before her press', async () => {
+  need()
+  const w = world(), halden = row('door-halden', at(w, 'code', 'halden-site'))
+  fakeClaude(w, { agents: [halden], stream: [{ send: {} }] })
+  for (const warrant of ['ask', undefined, 'room', 'old']) {
+    const l = await doorLine(w, { reads: true, asker: silent() })
+    try {
+      if (warrant !== 'ask') standing(l, 'connect')
+      const stamp = warrant === 'room' ? hersAt(l, { chat: 'chat:9a9a9a' }) : warrant === 'old' ? hersAt(l, { at: new Date(l.clock.at - 3_600_000).toISOString() }) : warrant === 'ask' ? hersAt(l) : undefined
+      assert.deepEqual(await asking(l, { session: keyFor(halden), ...(stamp ? { warrant: stamp } : {}) }), { n: 2, ok: true }, String(warrant))
+      await l.host.reportWhere((x) => !!x.doorAsk)
+      assert.deepEqual(sendRuns(w), [], `${warrant}: nothing sent`)
+    } finally { await l.stop(); fs.rmSync(w.record, { force: true }) }
+  }
+  clean(w)
+})
+
+test('an older computer that does not say it reads the door\'s later words never has a question sent without asking, nor an unmarked session listed, whatever her standing word says', async () => {
+  need()
+  const w = world(), halden = row('door-halden', at(w, 'code', 'halden-site'), { n: 1 }), plain = row('halden', at(w, 'code', 'plain'), { n: 2 })
+  fakeClaude(w, { agents: [halden, plain], stream: [{ send: {} }] })
+  const l = await doorLine(w, { held: { run: walled() }, asker: silent() })
+  try {
+    standing(l, 'connect', 'any')
+    assert.deepEqual((await l.host.send({ running: {} })).listed.map((s) => [s.name, s.marked]), [['door-halden', undefined]])
+    assert.deepEqual(await askedUnasked(l, halden), { n: 3, ok: true })
+    await l.host.reportWhere((x) => !!x.doorAsk)
+    assert.deepEqual(sendRuns(w), [], 'asked of her, nothing sent')
+  } finally { await l.stop(); clean(w) }
+})
+
+test('where her computer reads it every session in her folders is listed, said marked or not, one with no name among them, and a session she did not mark is never sent to without her reach', async () => {
+  need()
+  const w = world(), halden = row('door-halden', at(w, 'code', 'halden-site'), { n: 1 }), plain = row('halden', at(w, 'code', 'plain'), { n: 2 })
+  const nameless = { ...row('x', at(w, 'code', 'plain'), { n: 3 }), name: undefined }, out = row('elsewhere', at(w, 'elsewhere'), { n: 4 })
+  fakeClaude(w, { agents: [halden, plain, nameless, out], stream: [{ send: {} }] })
+  const l = await doorLine(w, { reads: true, asker: silent() })
+  try {
+    standing(l, 'connect')
+    const listed = await l.host.send({ running: {} })
+    assert.deepEqual(listed.listed.map((s) => [s.key, s.name, s.marked]), [[keyFor(halden), 'door-halden', true], [keyFor(plain), 'halden', false], [keyFor(nameless), null, false]])
+    assert.equal((await askedUnasked(l, plain)).refused, M.DOOR_SAYS.unmarkedOnly)
+    assert.equal((await askedUnasked(l, nameless, { id: `dq-${'b'.repeat(32)}` })).refused, M.DOOR_SAYS.noName)
+    assert.deepEqual(sendRuns(w), [], 'nothing sent')
+  } finally { await l.stop(); clean(w) }
+})
+
+test('with her reach any a question to a session she did not mark is sent, and only the session shown receives it, never another of the same folder', async () => {
+  need()
+  const w = world(), plain = row('halden', at(w, 'code', 'plain'), { n: 2 }), other = row('notes', at(w, 'code', 'plain'), { n: 3 })
+  fakeClaude(w, { agents: [plain, other], stream: [{ send: {} }, { peer: { pid: other.pid, body: 'Not the one shown.' } }, { peer: { pid: plain.pid, body: 'Friday.' } }] })
+  const l = await doorLine(w, { reads: true })
+  try {
+    standing(l, 'connect', 'any')
+    assert.deepEqual(await askedUnasked(l, plain), { n: 2, ok: true, by: 'level' })
+    const over = await outcomeOf(l)
+    assert.deepEqual([over.outcome, over.answer], ['answered', 'Friday.'])
+    const [sent] = sendRuns(w)
+    assert.ok(JSON.parse(sent.line).message.content.includes('to the session named "halden"'), 'addressed to the session shown alone')
+    assert.equal(sendRuns(w).length, 1)
+  } finally { await l.stop(); clean(w) }
+})
+
+test('with her standing word a session started again under its name before the send is another session and gets nothing', async () => {
+  need()
+  const w = world(), halden = row('door-halden', at(w, 'code', 'halden-site'))
+  fakeClaude(w, { agentsSeq: [[halden], [{ ...halden, pid: 4999, startedAt: AT + 5000 }]], stream: [{ send: {} }] })
+  const l = await doorLine(w, { reads: true })
+  try {
+    standing(l, 'connect')
+    assert.equal((await askedUnasked(l, halden)).by, 'level')
+    assert.deepEqual(await outcomeOf(l), { id: `dq-${'a'.repeat(32)}`, outcome: 'gone', project: 'code/halden-site', by: 'level' })
+    assert.deepEqual(sendRuns(w), [])
+  } finally { await l.stop(); clean(w) }
+})
+
+test('a question held for a busy session lets go of the one act: a command at her level runs meanwhile, and the question is sent exactly once when the session turns idle', async () => {
+  need()
+  const w = world(), halden = row('door-halden', at(w, 'code', 'halden-site')), stream = [{ send: {} }, { peer: { pid: halden.pid, body: 'Friday.' } }]
+  fakeClaude(w, { agentsSeq: [[halden], [{ ...halden, status: 'busy' }]], stream })
+  const runOn = (url) => changeAs(url, PERSON, { gives: true }, (e) => runSwitchedOn(e, new Date(AT).toISOString()))
+  const l = await doorLine(w, { reads: true, before: runOn, settings: { door: { idleWaitMs: 60_000, idleEveryMs: 30 } } })
+  try {
+    changeAs(l.host.url, PERSON, { gives: true }, (e) => runChanged(e, PERSON, { level: 'everything', until: l.clock.at + 3_600_000, lasts: e.running.token }, new Date(l.clock.at).toISOString()))
+    standing(l, 'connect')
+    assert.equal((await askedUnasked(l, halden)).by, 'level')
+    assert.ok((await l.host.send({ doorWait: `dq-${'a'.repeat(32)}` })).doorWaiting, 'held for the busy session')
+    const ran = await l.host.send({ run: { id: `ra-${'c'.repeat(32)}`, command: 'ls', folder: null, why: 'to see the folder' } })
+    assert.equal(ran.ran?.by, 'level', `a command runs while the question waits: ${JSON.stringify(ran)}`)
+    assert.equal((await asking(l, { id: `dq-${'b'.repeat(32)}`, session: keyFor(halden), warrant: hersAt(l) })).refused, M.DOOR_SAYS.waitsThere, 'one held question a session')
+    assert.deepEqual(sendRuns(w), [], 'nothing sent while it is busy')
+    fakeClaude(w, { agents: [halden], stream })
+    const over = await outcomeOf(l)
+    assert.deepEqual([over.outcome, over.by], ['answered', 'level'])
+    assert.equal(sendRuns(w).length, 1, 'sent once')
+  } finally { await l.stop(); clean(w) }
+})
+
+test('her page lowers her standing word and her reach as it comes, and an order that raises either is refused whatever signs it', async () => {
+  need()
+  const w = world()
+  fakeClaude(w, { agents: [row('door-halden', at(w, 'code', 'halden-site'))] })
+  const word = (args) => orderOf({ args: { verb: 'machine-door', machine: MACHINE, ...args }, person: PERSON, privateKey: OURS })
+  const l = await doorLine(w, { reads: true })
+  try {
+    standing(l, 'connect', 'any')
+    for (const raise of [{ level: 'always' }, { level: 'connect' }, { reach: 'any' }, {}, { level: 'ask', on: true }])
+      assert.equal((await l.host.send({ word: word(raise) })).refused, M.WORD_SAYS.doorOnlyOff, JSON.stringify(raise))
+    assert.deepEqual([sessionsWordAt(l.host.url, PERSON).level, sessionsWordAt(l.host.url, PERSON).reach], ['connect', 'any'], 'nothing raised or lowered by a refused order')
+    assert.equal((await l.host.send({ word: word({ level: 'ask' }) })).ok, true)
+    assert.deepEqual([sessionsWordAt(l.host.url, PERSON).level, sessionsWordAt(l.host.url, PERSON).reach], ['ask', 'any'])
+    assert.equal((await l.host.send({ word: word({ reach: 'marked' }) })).ok, true)
+    assert.deepEqual([sessionsWordAt(l.host.url, PERSON).level, sessionsWordAt(l.host.url, PERSON).reach], ['ask', 'marked'])
+    assert.equal(sessionsAt(l.host.url, PERSON).on, true, 'the door stays open')
+    assert.equal((await l.host.reportWhere((r) => r.door?.level === 'ask' && r.door?.reach === 'marked')).door.since, null)
+  } finally { await l.stop(); clean(w) }
+})
+
+test('her standing word is sealed with the entry: a hand edit that sets or raises it reads as Ask me each time and the entry as broken, and an entry sealed before it existed reads whole', () => {
+  const w = world()
+  process.env.XDG_CONFIG_HOME = w.config
+  const host = 'http://127.0.0.1:9', at = new Date(AT).toISOString()
+  try {
+    changeEntry(host, (e) => { e.machine = MACHINE; e.person = PERSON; e.sessions = { on: true, at }; e.sessionsOffer = { agent: 'Bayard', reads: true } })
+    const before = JSON.parse(fs.readFileSync(statePath(), 'utf8'))[host]
+    assert.equal(readState()[host].broken, undefined, 'an entry with the door and no standing word, sealed as the version before it sealed it, reads whole')
+    assert.equal(before.sessionsWord, undefined)
+    changeAs(host, PERSON, { gives: true }, (e) => sessionsWordSet(e, { level: 'connect', reach: 'marked' }, 'tok', at))
+    assert.equal(sessionsWordAt(host, PERSON).level, 'connect', 'set through the one writer, sealed')
+    const kept = JSON.parse(fs.readFileSync(statePath(), 'utf8'))
+    kept[host].sessionsWord = { ...kept[host].sessionsWord, level: 'always', reach: 'any' }
+    fs.writeFileSync(statePath(), JSON.stringify(kept))
+    assert.deepEqual([sessionsWordAt(host, PERSON).level, sessionsWordAt(host, PERSON).reach, readState()[host].broken], ['ask', 'marked', true], 'a hand edit never raises it')
+    fs.writeFileSync(statePath(), JSON.stringify({ [host]: { ...before, sessionsWord: { level: 'always', reach: 'any', lasts: null, at, seal: 'e'.repeat(64) } } }))
+    assert.deepEqual([sessionsWordAt(host, PERSON).level, readState()[host].broken, sessionsAt(host, PERSON).on], ['ask', true, false], 'one written by hand into an older entry')
+    fs.rmSync(sealKeyPath())
+    fs.writeFileSync(statePath(), JSON.stringify({ [host]: { machine: MACHINE, person: PERSON, sessions: { on: true, at }, sessionsWord: { level: 'always', reach: 'any', lasts: null, at, seal: 'e'.repeat(64) } } }))
+    assert.equal(sessionsWordAt(host, PERSON).level, 'ask', 'with no seal key made yet, nothing written by hand gives it')
+  } finally { clean(w) }
+})

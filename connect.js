@@ -9,7 +9,8 @@
  *                                                   terminal it takes nothing
  *   atelier connect status [--host <url>]           connected or not, what is allowed, whether it stays connected, the
  *                                                   last things done
- *   atelier connect off [--host <url>]              end the line a running atelier connect holds
+ *   atelier connect off [--host <url>]              end the line a running atelier connect holds, and close questions to
+ *                                                   your Claude Code sessions, even those you let through always
  *   atelier connect forget <folder> [--host <url>]  a folder allowed is allowed no more
  *   atelier connect chats off [--host <url>]        your Claude chats here closed to your agent at once
  *   atelier connect run off [--host <url>]          commands here switched off at once: a command running ended, a
@@ -21,8 +22,8 @@
  *                                                   fingerprints; again: a new one,
  *                                                   made only once a person at a terminal here typed the host's name, after
  *                                                   which her computer asks her to approve this computer again
- *   atelier connect logout [--host <url>]           this computer's own sign-in signed out and its line closed; atelier
- *                                                   login's is untouched
+ *   atelier connect logout [--host <url>]           this computer's own sign-in signed out and its line closed, questions
+ *                                                   to your Claude Code sessions closed with it; atelier login's is untouched
  *
  * Which road (docs/CLI.md, Which road): where this computer holds its own sign-in for the host (connect-signin.js), or
  * held one there since its last atelier connect logout, the machines' door, sealed by SSH, and never anything else; where
@@ -34,7 +35,7 @@
  * Connecting allows nothing by itself. At a terminal it first says what this computer gives your agent and lets you
  * change it: folders to read, your Claude chats for this run, and whether it stays connected (connect-terminal.js).
  * Your agent may also ask to read one folder: at a terminal you answer there, in the background in the system's own
- * dialog (connect-dialog.js), and on your Profile page, under Connected devices, whichever comes first; with neither,
+ * dialog (connect-dialog.js), and on your Profile page, under Connected computers, whichever comes first; with neither,
  * only there, and nothing typed is read. Only a folder you allowed is read, only to read; nothing on this machine is
  * changed. The line, its checks and what is kept are connect-line.js, connect-folders.js, connect-chats.js,
  * connect-door.js, connect-state.js and connect-stay.js; this computer's own key is connect-key.js.
@@ -56,7 +57,7 @@ import { claudeRoot, CHATS_SYSTEMS } from './connect-chats.js';
 import { ownForm } from './connect-folders.js';
 import { homeOf, wallSpawnOf } from './connect-home.js';
 import { atTerminal } from './value-in.js';
-import { readState, changeEntry, changeAs, isOwn, allowedNow, allowedOut, chatsAt, chatsClosed, chatsOpened, lately, logLine, liveAt, machineAt, runAt, runSwitchedOff, OTHER_PERSON } from './connect-state.js';
+import { readState, changeEntry, changeAs, isOwn, allowedNow, allowedOut, chatsAt, chatsClosed, chatsOpened, sessionsClosed, lately, logLine, liveAt, machineAt, runAt, runSwitchedOff, OTHER_PERSON } from './connect-state.js';
 import { runGiving, ownPlaces, RUN_SYSTEMS, RUN_OFF_SAYS } from './connect-run.js';
 import { wallStarts } from './connect-runner.js';
 import { backgroundRun, windowRun } from './connect-window.js';
@@ -198,7 +199,7 @@ if (sub === 'status') {
   for (const a of allowed) lines.push(`  ${pathOf(a.folder)} · ${a.kind === 'always' ? `always allowed, since ${localTime(a.at)}` : `allowed once, until ${localTime(a.until)}`}`);
   const chats = chatsAt(host, e.person);
   lines.push(chats.on ? `Your Claude chats: open, since ${localTime(chats.at)}. atelier connect chats off closes them.`
-    : 'Your Claude chats: closed. You open them on your Profile page, under Connected devices, or as atelier connect starts at a terminal.');
+    : 'Your Claude chats: closed. You open them on your Profile page, under Connected computers, or as atelier connect starts at a terminal.');
   const run = runAt(host, e.person);
   if (RUN_SYSTEMS.includes(process.platform)) lines.push(run.on ? 'Commands: on. atelier connect run off switches them off.' : 'Commands: off. Where the wall around a command holds, you switch them on at a terminal as atelier connect starts.');
   const stays = await stayState(stayOf());
@@ -213,13 +214,14 @@ if (sub === 'logout') {
   const r = lineSigninAt(host) ? await runningHere() : null;
   if (r && !(await ended(r))) fail('the running atelier connect did not end: stop it with Ctrl-C in its terminal', 1);
   const out = await lineSignOut({ host });
-  changeEntry(host, (e) => { delete e.sealed; });
+  changeEntry(host, (e) => { delete e.sealed; sessionsClosed(e, new Date().toISOString()); });
   console.log(`\n  ${out.said}\n`);
   process.exit(0);
 }
 
 if (sub === 'off') {
   const r = await runningHere();
+  changeEntry(host, (e) => { sessionsClosed(e, new Date().toISOString()); });
   if (!r) { console.log('\n  atelier connect is not running here.\n'); process.exit(0); }
   if (await ended(r)) { console.log(`\n  ${LINE_SAYS.disconnected}\n`); process.exit(0); }
   fail('the running atelier connect did not end: stop it with Ctrl-C in its terminal', 1);
@@ -334,7 +336,8 @@ async function heldSetup() {
     ? { on: () => chatsAt(host, person).on, since: () => chatsAt(host, person).at, open: chatsOpenedHere } : null;
   const run = way === 'door' && RUN_SYSTEMS.includes(process.platform) ? runGiving({ host, person, name: line.name, wall: await wallHere(),
     token: () => readState()[host]?.running?.token ?? null, did: (what) => logLine(host, what, null, new Date().toISOString()) }) : null;
-  return setupAt(ui, { cwd: process.cwd(), stay, system: process.platform })(givingAt({ host, person, ctx: here, chats, run, door: way === 'door' && CHATS_SYSTEMS.includes(process.platform) }), ac.signal);
+  return setupAt(ui, { cwd: process.cwd(), stay, system: process.platform })(givingAt({ host, person, ctx: here, chats, run, door: way === 'door' && CHATS_SYSTEMS.includes(process.platform),
+    token: () => readState()[host]?.running?.token ?? null }), ac.signal);
 }
 
 const stay = ui ? await stayHere() : null;

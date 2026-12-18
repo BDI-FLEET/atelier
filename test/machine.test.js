@@ -14,7 +14,7 @@ import {
 } from '../machine.js'
 import * as M from '../machine.js'
 import { PIECE } from '../limits.js'
-import { orderOf } from './connect-host.js'
+import { orderOf, messageStampOf } from './connect-host.js'
 import { SECRET_SAMPLES, NAMED_ANTHROPIC_SAMPLE } from './secret-samples.js'
 
 const FIXTURE = JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'connect-order.json'), 'utf8'))
@@ -156,10 +156,12 @@ test('her switch for Claude chats is obeyed only when the kernel signed it for h
 })
 
 test('the door\'s words to her agent and to her, the shape of a running session\'s key and of a question\'s id, and the checks of a question are the contract\'s', () => {
-  assert.deepEqual(Object.keys(M.DOOR_SAYS ?? {}), ['off', 'notListed', 'unmarked', 'sharedName', 'busy', 'noQuestion', 'tooLong', 'unseen', 'tooMany', 'noWarrant', 'notHeld', 'otherPress', 'notWaiting'])
+  assert.deepEqual(Object.keys(M.DOOR_SAYS ?? {}), ['off', 'notListed', 'unmarked', 'unmarkedOnly', 'noName', 'waitsThere', 'sharedName', 'busy', 'noQuestion', 'tooLong', 'unseen', 'tooMany', 'noWarrant', 'notHeld', 'otherPress', 'notWaiting'])
   assert.equal(M.DOOR_SAYS.tooLong(2000), 'a question to a session is at most 2000 characters: ask a shorter one')
-  assert.deepEqual(Object.keys(M.DOOR_HERS), ['setup', 'setupMeans', 'setupAnswers', 'mark', 'press', 'state', 'mode', 'last', 'hold', 'pressButtons', 'release', 'releaseButtons', 'notSent', 'failed'])
-  assert.deepEqual([[...M.DOOR_HERS.setupAnswers], [...M.DOOR_HERS.pressButtons]], [['No', 'Yes, until atelier connect ends'], ['Don\'t send', 'Send']])
+  assert.deepEqual(Object.keys(M.DOOR_HERS), ['setup', 'setupMeans', 'setupAnswers', 'mark', 'press', 'state', 'mode', 'last', 'hold', 'pressButtons', 'release', 'releaseButtons', 'notSent', 'failed',
+    'level', 'levelMeans', 'levels', 'reach', 'anyMeans', 'reaches', 'stayedBusy'])
+  assert.deepEqual([[...M.DOOR_HERS.setupAnswers], [...M.DOOR_HERS.pressButtons]], [['No', 'Yes'], ['Don\'t send', 'Send']])
+  assert.deepEqual([Object.keys(M.DOOR_HERS.levels), Object.keys(M.DOOR_HERS.reaches)], [[...M.DOOR_LEVELS], [...M.DOOR_REACHES]], 'each level and reach worded, lowest first')
   assert.equal(M.DOOR_HERS.notSent('Bayard', 'halden'), 'Bayard\'s question to halden was not sent')
   assert.match('rs-0a1b2c3d', M.RUNNING_KEY)
   for (const key of ['rs-0A1B2C3D', 'rs-0a1b2c3', 'rs-0a1b2c3d4', 'fa-0a1b2c3d']) assert.doesNotMatch(key, M.RUNNING_KEY, key)
@@ -183,4 +185,27 @@ test('a running session is bound to its session id, pid and start, named by its 
   const text = M.DOOR_FRAME('Bayard', 'What did we decide?')
   assert.equal(text.split('\n')[0], '[atelier · a question from Bayard]')
   assert.equal(M.doorDigest(`dq-${'cd'.repeat(16)}`, binding, text), '8118013a6d82969ec68263fe9abbef6a6737069221f48379a9c5cfa325ae09c0')
+})
+
+test('her standing word sends without asking only on the kernel\'s stamp of a recent message she wrote in her own chat to her computer, and on nothing else', () => {
+  const kernel = crypto.generateKeyPairSync('ed25519'), person = 'person:7f3a2c9d1e0b4a5f', chat = 'chat:5c2b8d', computer = 'computer:1a2b3c4d5e6f7a8b', at = '2026-12-18T10:00:00.000Z'
+  const ctx = (o = {}) => ({ key: kernel.publicKey, person, chat, computer, now: Date.parse(at) + 60_000, withinMs: 1_800_000, marginMs: 120_000, ...o })
+  const hers = (o = {}) => messageStampOf({ privateKey: kernel.privateKey, person, chat, computer, at, ...o })
+  assert.equal(M.checkDoorWarrant(hers(), ctx()), null)
+  for (const kind of ['voice', 'file', 'edit']) assert.equal(M.checkDoorWarrant(hers({ kind }), ctx()), null, kind)
+  const other = crypto.generateKeyPairSync('ed25519').privateKey
+  const refused = [
+    [messageStampOf({ privateKey: other, person, chat, computer, at }), 'signed by another key'],
+    [{ ...hers(), in: 'chat:000000' }, 'a field changed after signing'],
+    [hers({ stamp: { who: 'person:0000000000000000', word: 'person:0000000000000000' } }), 'another person\'s message'],
+    [hers({ stamp: { word: 'computer:1a2b3c4d5e6f7a8b' } }), 'not on her own word'],
+    [hers({ chat: 'chat:9a9a9a' }), 'a room or another chat'],
+    [hers({ computer: 'computer:0000000000000000' }), 'to another computer'],
+    [hers({ kind: 'op' }), 'not a message of her words'],
+    [hers({ at: '2026-12-18T09:00:00.000Z' }), 'older than the bound'],
+    [hers({ at: '2026-12-18T11:00:00.000Z' }), 'from the future'],
+    [undefined, 'none handed'],
+  ]
+  for (const [stamp, why] of refused) assert.equal(typeof M.checkDoorWarrant(stamp, ctx()), 'string', why)
+  assert.equal(typeof M.checkDoorWarrant(hers(), ctx({ chat: null })), 'string', 'no vouch of this joining named her chat')
 })
