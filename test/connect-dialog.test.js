@@ -198,3 +198,49 @@ test('the door\'s dialog answers send or no only by its own word, gives up withi
     assert.equal(none.calls.length, 0, 'nothing shown')
   }
 })
+
+const RUN = { agent: 'Bayard', command: 'sort -r notes.txt', folder: 'Documents/invoices', why: 'to see your notes newest first', kind: 'sort -r', asksSaid: null, here: true, notes: [] }
+const command = (s, a = RUN, signal, system = 'darwin') => dialogAsker({ system, env: system === 'win32' ? WINDOWS_ENV : {}, spawn: s.spawn }).command(a, signal)
+
+test("a command's dialog offers Don't run first and as the default, Run once, and Always allow its kind only where the ask offers one, on macOS and on Windows", () => {
+  const w = D.commandWords(RUN), once = D.commandWords({ ...RUN, kind: null, asksSaid: 'deletes, overwrites or changes files: always asked', command: 'rm notes.txt' })
+  assert.deepEqual([w.no, w.once, w.kind], ["Don't run", 'Run once', 'Always allow sort -r'])
+  assert.ok(w.text.includes('sort -r notes.txt') && w.text.includes('Documents/invoices') && w.text.includes(RUN.why))
+  assert.equal('kind' in once, false, 'no kind for a command always asked')
+  assert.ok(once.text.includes('deletes, overwrites or changes files: always asked'))
+  for (const script of [D.MAC_COMMAND_SCRIPT, D.MAC_COMMAND_ONCE_SCRIPT]) { const mac = script.join('\n'); assert.match(mac, /default button 1/); assert.match(mac, /cancel button 1/) }
+  for (const script of [D.WINDOWS_COMMAND_SCRIPT, D.WINDOWS_COMMAND_ONCE_SCRIPT]) { assert.match(script, /AcceptButton = \$no/); assert.match(script, /CancelButton = \$no/) }
+  const call = dialogCall('darwin', once, { kind: 'commandOnce' })
+  assert.deepEqual(call.args.slice(-4, -1), [once.text, "Don't run", 'Run once'], 'every word an argument after the constant script')
+  assert.ok(!D.MAC_COMMAND_SCRIPT.join('\n').includes('sort') && !D.WINDOWS_COMMAND_SCRIPT.includes('sort'))
+})
+
+test("a command's dialog closed, given up, ended on an error, stopped or printing anything but its own word never runs the command, and only its own word is an answer", async () => {
+  assert.equal(await command(answered('no')), 'no', 'Escape or Don\'t run')
+  assert.equal(await command(answered('once')), 'once')
+  assert.equal(await command(answered('kind')), 'kind')
+  assert.equal(await command(answered('kind'), { ...RUN, kind: null, asksSaid: 'runs another program: always asked', command: 'xargs ls' }), null, 'no kind where none was offered')
+  for (const [out, code] of [['', 0], ['always', 0], ['once\nkind', 0], ['once', 1]]) assert.equal(await command(answered(out, code)), null, JSON.stringify([out, code]))
+  const errored = spawner((c) => c.emit('error', new Error('no osascript')))
+  assert.equal(await command(errored), null, 'an error answers nothing')
+  assert.equal(errored.calls.at(-1).args.includes(DIALOG_SAYS.commandNotice('Bayard')), true, 'and raises the notice that a command waits on her Profile page')
+  const ac = new AbortController(), held = spawner(() => ac.abort())
+  assert.equal(await command(held, RUN, ac.signal), null, 'a stop closes it')
+  assert.deepEqual(held.calls[0].child.killed, ['SIGTERM'])
+  const slow = spawner(() => {})
+  assert.equal(await dialogAsker({ system: 'darwin', env: {}, spawn: slow.spawn, settings: { waitMs: 5, graceMs: 5 } }).command(RUN), null, 'its wait running out answers nothing')
+})
+
+test("a command that cannot be shown whole is not asked in a dialog, and where this machine's own word does not count no dialog is shown at all", async () => {
+  for (const a of [{ ...RUN, command: `ls ${'a'.repeat(L.DIALOG_COMMAND_CHARS)}` }, { ...RUN, command: 'ls‮ x' }, { ...RUN, folder: `Documents/${'b'.repeat(SAID_PATH_CHARS)}` },
+    { ...RUN, notes: [`x‮y`] }, { ...RUN, why: '' }]) {
+    assert.equal(D.commandWords(a), null, JSON.stringify(a).slice(0, 60))
+    const s = answered('once')
+    assert.equal(await command(s, a), null)
+    assert.ok(s.calls.every((c) => !c.args.includes("Don't run")), 'no dialog shown')
+  }
+  const s = answered('once')
+  assert.equal(await command(s, { ...RUN, here: false }), null)
+  assert.equal(s.calls.length, 0, 'no dialog and no notice where her answer here would not count')
+  assert.equal(D.commandWords({ ...RUN, here: false }), null)
+})

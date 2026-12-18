@@ -259,8 +259,9 @@ async function background() {
   if (!way) process.exit(0);
   const entry = way === 'door' ? lineSigninAt(host) : sessionFor(readCredentials(), host);
   if (!entry) { say(way === 'door' ? SIGNIN_SAYS.atTerminal(hostName(host)) : notSignedIn(host)); process.exit(0); }
+  const dialog = dialogAsker({ system: process.platform, env: process.env });
   const result = forgetEnded(await backgroundRun({ host, say, signal: ac.signal, pause, hold: (door) => holdLine({ ...line, ...signedAs(way, entry),
-    door, asker: dialogAsker({ system: process.platform, env: process.env }), background: true }) }));
+    door, asker: { ...dialog, run: dialog.command }, background: true }) }));
   const e = backgroundEnd(result);
   say(e.why ?? LINE_SAYS.disconnected);
   process.exit(e.exit);

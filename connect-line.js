@@ -310,7 +310,8 @@ export function givingAt({ host, person, ctx, now = Date.now, chats = null, run 
  * `expires` its session's. `give(g, signal)`, given at a terminal (connect-terminal.js setupAt), is her setup, run once
  * the key is settled and before the line opens; `handsOver()`, asked once that setup is done, says the line goes to the
  * background instead (connect-window.js): the run then ends { code: 0, handedOver: true } with no line opened. `asker` = { folder({ agent, folder, why }, signal) →
- * 'once' | 'always' | 'no' | null, session?({ agent, name, project, question, waitMs }, signal) → 'send' | 'no' | null }
+ * 'once' | 'always' | 'no' | null, session?({ agent, name, project, question, waitMs }, signal) → 'send' | 'no' | null,
+ * run?(the ask as connect-run.js askOf gives it, signal) → 'once' | 'kind' | 'no' | null }
  * asks her each ask where she is, in place of the notice: an answer goes up as her press, null leaves her page the
  * place; a question to a running session she is not asked is not sent. `background` marks the run as one the system started. `door` is this run's door
  * (connect-state.js openDoor), opened here when not given. The line is claimed first, in one step (claim): when another

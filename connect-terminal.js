@@ -80,7 +80,7 @@ export const TERMINAL_SAYS = Object.freeze({
   runsWhat: Object.freeze([
     'Once you let your agent run commands on your computer, it can do on that computer most of what you can do in a terminal. We hold it back three ways. It asks you first for anything that deletes, sends, installs or runs a script; a command that only reads, like ls or grep, in a folder you gave, runs without asking. It is refused your passwords, keys and logged-in sessions, where your computer lets us enforce that. You can see and stop everything it did.',
     'What we cannot promise. A message, web page or file your agent reads can try to talk it into something. If you say yes to a command you did not read, or set it to run everything without asking, that command runs as you. Whatever a command shows your agent can leave your computer. Your approval is only as safe as your phone, your Signal account and our servers.',
-    'Read each request before you answer it. Keep "Allow everything" for moments you are watching.',
+    'Read each request before you answer it. "Allow everything" runs commands without showing them to you first, for an hour or always: choose it only for a computer and folders you trust your agent with.',
   ]),
   runsChoices: Object.freeze(['No', 'Yes']),
   runsType: (name) => `To switch it on, type this computer's name: ${name}`,

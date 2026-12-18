@@ -22,17 +22,25 @@
  * left for her press, and a question it cannot show whole (a line that is not one plain line, or more than
  * DIALOG_SESSION_CHARS with its words around it) is not asked. One that could not be shown answers null and raises no
  * notice.
+ *
+ * Its third kind, `command(ask, signal?)` with `ask` as connect-run.js askOf gives it = { agent, command, folder, why,
+ * kind, asksSaid, here, notes }, is her answer to a command her agent asked to run: the same rules, its own constant
+ * scripts, Don't run first and the default, Run once, and Always allow its kind only where the ask offers a kind,
+ * answering 'no', 'once' or 'kind', or null. It is asked only where this machine's own word counts (`here`); the command,
+ * the folder and every line said of it are shown whole or it is not asked, the command within DIALOG_COMMAND_CHARS. One
+ * that could not be shown, or not whole, where her answer here would count, raises the system's notice on macOS, saying a
+ * command waits on her Profile page.
  */
 import { spawn as childSpawn } from 'node:child_process';
 import path from 'node:path';
 import { outsideLine, wholeLine, linesWhole } from './terminal-select.js';
 import { DOOR_HERS } from './machine.js';
-import { DIALOG_WAIT_MS, DIALOG_GRACE_MS, SAID_NAME_CHARS, SAID_WHY_CHARS, SAID_PATH_CHARS, DIALOG_ANSWER_BYTES, DIALOG_SESSION_CHARS } from './limits.js';
+import { DIALOG_WAIT_MS, DIALOG_GRACE_MS, SAID_NAME_CHARS, SAID_WHY_CHARS, SAID_PATH_CHARS, DIALOG_ANSWER_BYTES, DIALOG_SESSION_CHARS, DIALOG_COMMAND_CHARS } from './limits.js';
 
 /* The settings a dialog holds to, each named in limits.js. */
 export const DIALOG_SETTINGS = Object.freeze({
   waitMs: DIALOG_WAIT_MS, graceMs: DIALOG_GRACE_MS, nameChars: SAID_NAME_CHARS, whyChars: SAID_WHY_CHARS, folderChars: SAID_PATH_CHARS, answerBytes: DIALOG_ANSWER_BYTES,
-  sessionChars: DIALOG_SESSION_CHARS,
+  sessionChars: DIALOG_SESSION_CHARS, commandChars: DIALOG_COMMAND_CHARS,
 });
 
 /* What the dialog says: the press words her page's request card says. */
@@ -43,6 +51,10 @@ export const DIALOG_SAYS = Object.freeze({
   no: 'Don\'t allow', once: 'Allow once', always: 'Always allow this folder',
   notice: (agent, folder) => `${agent} asks to read the folder ${folder}. Answer on your Profile page, under Connected computers.`,
   session: (agent, name, project, question) => `${DOOR_HERS.press(agent, name, project)}\n\n${question}\n\n${DOOR_HERS.mode}`,
+  command: (agent, command, folder, why, lines) => `${agent} asks to run a command on this computer:\n\n${command}\n\n${folder === null ? 'In an empty folder of its own.' : `In ${folder}.`}`
+    + `${why ? `\n\nWhy: ${why}` : ''}${lines.map((l) => `\n\n${l}`).join('')}\n\nYou can also answer on your Profile page, under Connected computers.`,
+  runNo: 'Don\'t run', runOnce: 'Run once', runKind: (kind) => `Always allow ${kind}`,
+  commandNotice: (agent) => `${agent} asks to run a command on this computer. Answer on your Profile page, under Connected computers.`,
 });
 
 /* The systems whose own dialog this file knows. */
@@ -90,9 +102,45 @@ export const MAC_SESSION_SCRIPT = Object.freeze([
   'end run',
 ]);
 
+/* macOS, her answer to a command, with and without a kind to allow always: argv is the title, the text, the presses
+ * and the seconds to wait. Don't run is the cancel button, so Escape presses it; giving up and every other error print
+ * nothing. */
+export const MAC_COMMAND_SCRIPT = Object.freeze([
+  'on run argv',
+  'set {theTitle, theText, saidNo, saidOnce, saidKind, theWait} to argv',
+  'try',
+  'activate',
+  'set pressed to display dialog theText with title theTitle buttons {saidNo, saidOnce, saidKind} default button 1 cancel button 1 giving up after (theWait as integer) with icon caution',
+  'on error number n',
+  'if n is -128 then return "no"',
+  `return "${FAILED}"`,
+  'end try',
+  'if gave up of pressed then return ""',
+  'if button returned of pressed is saidOnce then return "once"',
+  'if button returned of pressed is saidKind then return "kind"',
+  'return ""',
+  'end run',
+]);
+export const MAC_COMMAND_ONCE_SCRIPT = Object.freeze([
+  'on run argv',
+  'set {theTitle, theText, saidNo, saidOnce, theWait} to argv',
+  'try',
+  'activate',
+  'set pressed to display dialog theText with title theTitle buttons {saidNo, saidOnce} default button 1 cancel button 1 giving up after (theWait as integer) with icon caution',
+  'on error number n',
+  'if n is -128 then return "no"',
+  `return "${FAILED}"`,
+  'end try',
+  'if gave up of pressed then return ""',
+  'if button returned of pressed is saidOnce then return "once"',
+  'return ""',
+  'end run',
+]);
+
 /* The environment variables a Windows dialog reads its words from. */
 export const DIALOG_ENV = Object.freeze({
-  title: 'ATELIER_ASK_TITLE', text: 'ATELIER_ASK_TEXT', no: 'ATELIER_ASK_NO', once: 'ATELIER_ASK_ONCE', always: 'ATELIER_ASK_ALWAYS', send: 'ATELIER_ASK_SEND', ms: 'ATELIER_ASK_MS',
+  title: 'ATELIER_ASK_TITLE', text: 'ATELIER_ASK_TEXT', no: 'ATELIER_ASK_NO', once: 'ATELIER_ASK_ONCE', always: 'ATELIER_ASK_ALWAYS', send: 'ATELIER_ASK_SEND', kind: 'ATELIER_ASK_KIND',
+  ms: 'ATELIER_ASK_MS',
 });
 
 /* Windows: a form of its own, since the system's message box cannot name its buttons, with one button for each of
@@ -144,15 +192,19 @@ ${presses.map((p) => `  $${p} = New-Object System.Windows.Forms.Button
 }
 `;
 
-/* The two kinds of question a dialog asks: each its scripts and its presses in the order shown, the first the one that
- * allows or sends nothing; a press is the one word its script prints. */
+/* The kinds of question a dialog asks: each its scripts and its presses in the order shown, the first the one that
+ * allows, sends or runs nothing; a press is the one word its script prints. */
 const KINDS = Object.freeze({
   folder: Object.freeze({ mac: MAC_SCRIPT, presses: Object.freeze(['no', 'once', 'always']) }),
   session: Object.freeze({ mac: MAC_SESSION_SCRIPT, presses: Object.freeze(['no', 'send']) }),
+  command: Object.freeze({ mac: MAC_COMMAND_SCRIPT, presses: Object.freeze(['no', 'once', 'kind']) }),
+  commandOnce: Object.freeze({ mac: MAC_COMMAND_ONCE_SCRIPT, presses: Object.freeze(['no', 'once']) }),
 });
 export const WINDOWS_SCRIPT = windowsForm(KINDS.folder.presses);
 export const WINDOWS_SESSION_SCRIPT = windowsForm(KINDS.session.presses);
-const WINDOWS = Object.freeze({ folder: WINDOWS_SCRIPT, session: WINDOWS_SESSION_SCRIPT });
+export const WINDOWS_COMMAND_SCRIPT = windowsForm(KINDS.command.presses);
+export const WINDOWS_COMMAND_ONCE_SCRIPT = windowsForm(KINDS.commandOnce.presses);
+const WINDOWS = Object.freeze({ folder: WINDOWS_SCRIPT, session: WINDOWS_SESSION_SCRIPT, command: WINDOWS_COMMAND_SCRIPT, commandOnce: WINDOWS_COMMAND_ONCE_SCRIPT });
 
 /* The words a dialog shows for `ask`, or null when it is not to be asked here: a folder that cannot be shown whole on
  * one line (terminal-select.js wholeLine), or no agent, folder or line why to show. */
@@ -174,7 +226,20 @@ export function sessionWords({ agent, name, project, question } = {}, settings =
   return text.length > S.sessionChars ? null : { title: DIALOG_SAYS.title, text, no: DOOR_HERS.pressButtons[0], send: DOOR_HERS.pressButtons[1] };
 }
 
-/* How the system's dialog of `kind` ('folder' or 'session') is run for `words`: → { cmd, args, env } for spawn with no
+/* The words a dialog shows for her answer to a command her agent asked, or null when it is not to be asked here: where
+ * this machine's own word does not count, or no agent, command or line why to show, a command that is not one plain line
+ * of at most `commandChars`, or a folder, a kind or a line said of it that cannot be shown whole on one line. */
+export function commandWords({ agent, command, folder, why, kind, asksSaid, here, notes } = {}, settings = {}) {
+  const S = { ...DIALOG_SETTINGS, ...settings };
+  if (here !== true) return null;
+  const by = outsideLine(agent, S.nameChars), line = wholeLine(command, S.commandChars), because = outsideLine(why, S.whyChars);
+  const place = folder === null ? null : wholeLine(folder, S.folderChars), allow = kind === null || kind === undefined ? null : wholeLine(kind, S.commandChars);
+  const said = [...(asksSaid ? [asksSaid] : []), ...(Array.isArray(notes) ? notes : [])], lines = said.map((l) => wholeLine(l, S.commandChars));
+  if (!by || !line || !because || (folder !== null && !place) || (kind != null && !allow) || lines.some((l) => !l)) return null;
+  return { title: DIALOG_SAYS.title, text: DIALOG_SAYS.command(by, line, place, because, lines), no: DIALOG_SAYS.runNo, once: DIALOG_SAYS.runOnce, ...(allow ? { kind: DIALOG_SAYS.runKind(allow) } : {}) };
+}
+
+/* How the system's dialog of `kind` ('folder', 'session', 'command' or 'commandOnce') is run for `words`: → { cmd, args, env } for spawn with no
  * shell, or null on a system this file does not know, or a Windows that does not say where it is (no PowerShell is
  * looked for on PATH). */
 export function dialogCall(system, words, { env = {}, settings = {}, kind = 'folder' } = {}) {
@@ -195,13 +260,11 @@ export function dialogCall(system, words, { env = {}, settings = {}, kind = 'fol
 /* macOS's notice: argv is the title and the text. */
 export const MAC_NOTICE = Object.freeze(['on run argv', 'display notification (item 2 of argv) with title (item 1 of argv)', 'end run']);
 
-/* The system's notice for `ask` where its dialog could not be shown: macOS's, run and not waited for; none elsewhere. */
-function noticed(system, ask, spawn, S) {
-  if (system !== 'darwin') return;
-  const name = outsideLine(ask.agent, S.nameChars), place = wholeLine(ask.folder, S.folderChars);
-  if (!name || !place) return;
+/* The system's notice of `text` where a dialog could not be shown: macOS's, run and not waited for; none elsewhere. */
+function noticed(system, text, spawn) {
+  if (system !== 'darwin' || !text) return;
   try {
-    const c = spawn(OSASCRIPT, [...MAC_NOTICE.flatMap((line) => ['-e', line]), DIALOG_SAYS.title, DIALOG_SAYS.notice(name, place)], { shell: false, stdio: 'ignore', windowsHide: true });
+    const c = spawn(OSASCRIPT, [...MAC_NOTICE.flatMap((line) => ['-e', line]), DIALOG_SAYS.title, text], { shell: false, stdio: 'ignore', windowsHide: true });
     c.on?.('error', () => {});
   } catch {}
 }
@@ -237,7 +300,7 @@ function shownOnce(call, signal, spawn, S, answers) {
 /**
  * The asker of the system's own dialog: `o` = { system, env, spawn?, settings? }, `env` the environment the dialog runs
  * in, `spawn` node's own unless given. `folder(ask, signal?)` → 'once' | 'always' | 'no' | null; `session(ask, signal?)`
- * → 'send' | 'no' | null; one dialog at a time, of either kind.
+ * → 'send' | 'no' | null; `command(ask, signal?)` → 'once' | 'kind' | 'no' | null; one dialog at a time, of any kind.
  */
 export function dialogAsker(o) {
   const S = { ...DIALOG_SETTINGS, ...o.settings }, spawn = o.spawn ?? childSpawn;
@@ -253,7 +316,16 @@ export function dialogAsker(o) {
     folder: async (ask, signal) => {
       const answer = await shown('folder', dialogWords(ask, S), signal, S);
       if (answer !== FAILED) return answer;
-      noticed(o.system, ask, spawn, S);
+      const name = outsideLine(ask?.agent, S.nameChars), place = wholeLine(ask?.folder, S.folderChars);
+      noticed(o.system, name && place ? DIALOG_SAYS.notice(name, place) : null, spawn);
+      return null;
+    },
+    command: async (ask, signal) => {
+      const words = commandWords(ask, S);
+      const answer = words ? await shown(words.kind ? 'command' : 'commandOnce', words, signal, S) : ask?.here === true && !signal?.aborted ? FAILED : null;
+      if (answer !== FAILED) return answer;
+      const name = outsideLine(ask?.agent, S.nameChars);
+      noticed(o.system, name ? DIALOG_SAYS.commandNotice(name) : null, spawn);
       return null;
     },
     session: async (ask, signal) => {
