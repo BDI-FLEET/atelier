@@ -428,7 +428,8 @@ export async function holdLine(o) {
   let questionOn = false;
   const oneAct = { take: () => (questionOn || runs?.busy() ? false : (questionOn = true)), free: () => { questionOn = false; } };
   const runs = o.run && sealedAt && RUN_SYSTEMS.includes(system) ? commandsDoor({ host, person, machine, ctx, token: runDoor.token, wall,
-    here: () => here && !!joining, unasked: () => here && readsUnasked && !!joining, allowed: () => allowed().map((a) => a.folder), own: ownPlaces(credentialsDir()), spawn: o.run.spawn, killGroup: o.run.killGroup,
+    here: () => here && !!joining, unasked: () => here && readsUnasked && !!joining, ownWord: () => here && ownWordTaken && !!joining && !!sealedAt,
+    env: o.chats?.env ?? process.env, shell: o.chats?.shell, allowed: () => allowed().map((a) => a.folder), own: ownPlaces(credentialsDir()), spawn: o.run.spawn, killGroup: o.run.killGroup,
     settings: o.run.settings, now, agent: () => agent ?? '?', busy: () => questionOn, key: () => key, notice: (text) => notice(null, text), report: () => report(),
     queue: (id) => { if (o.asker) { queued.push(id); void askNext(); } else { const v = runs.askOf(id); if (v) notice(null, COMMAND_SAYS.asked(v.agent, v.command)); } },
     unqueue: (id) => unasked(id), sendHere: (run, via) => { if (here && joining && joining === via) joining.send({ here: { run } }); }, joining: () => joining }) : null;
@@ -1061,7 +1062,7 @@ export async function holdLine(o) {
         running({ agent });
         if (!saidConnected) { saidConnected = true; o.say(LINE_SAYS.connected(agent, allowed().map((a) => ({ ...a, folder: named(a.folder) })))); }
         const can = [...(door ? ['chats'] : []), ...(runs ? runs.can() : []), ...(sessionsHanded ? ['door'] : []), ...(tasksHanded ? ['task'] : []), ...(sessionsHanded || tasksHanded ? ['one-ask'] : []),
-          ...(via && ownWordTaken ? ['own-word'] : [])];
+          ...(via && ownWordTaken ? ['own-word'] : []), ...(via && runs?.canUnwalled() ? ['run-unwalled'] : [])];
         const on = [...(door && chatsOpen() ? ['chats'] : []), ...(runs?.on() ? ['run'] : []), ...(sessionsHanded && sessionsOpen() ? ['door'] : []), ...(tasksHanded && tasksOn() ? ['task'] : [])];
         const cannot = runs ? runs.cannot() : [];
         answer = { hello: { name: o.name, system, ...(can.length ? { can, on } : {}), ...(cannot.length ? { cannot } : {}) } };

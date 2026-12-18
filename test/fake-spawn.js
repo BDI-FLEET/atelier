@@ -15,7 +15,8 @@ export function fakeSpawn(script = (child) => { child.end(0) }) {
     child.stdout = new PassThrough()
     child.stderr = new PassThrough()
     child.end = (code, signal = null) => { if (child.ended) return; child.ended = true; child.emit('exit', code, signal); child.stdout.end(); child.stderr.end(); setImmediate(() => child.emit('close', code, signal)) }
-    const call = { file, args, options, child, temp: path.dirname(options.env.HOME), exists: fs.existsSync(path.dirname(options.env.HOME)) }
+    const temp = typeof options.env?.HOME === 'string' ? path.dirname(options.env.HOME) : null
+    const call = { file, args, options, child, temp, exists: temp !== null && fs.existsSync(temp) }
     calls.push(call)
     setImmediate(() => script(child, call))
     return child

@@ -31,11 +31,11 @@
  * run answers the wait its computer asks again.
  */
 import { spawn as nodeSpawn } from 'node:child_process';
-import os from 'node:os';
 import { TASK_ASK_ID, TASK_FRAME, TASK_SAYS, checkTask, taskRefused, hideSecrets, cutToLine } from './machine.js';
 import { claudeFinder, claudeFailure, readable } from './connect-chats.js';
 import { plainQuestion, UNANSWERED } from './connect-door.js';
 import { taskArgs, taskWalled, resultOf, startOf } from './connect-task-claude.js';
+import { recordedShell } from './login-shell.js';
 import { tasksAt, tasksOffered, tasksSwitchedOn, tasksSwitchedOff, tasksWordAt, tasksWordSet, changeAs, readState, OTHER_PERSON } from './connect-state.js';
 import { outsideLine } from './terminal-select.js';
 import {
@@ -81,7 +81,7 @@ const iso = (ms) => new Date(ms).toISOString();
 export function tasksDoor(o) {
   const S = { ...TASKS_SETTINGS, ...o.settings }, now = o.now ?? Date.now, spawn = o.spawn ?? nodeSpawn;
   const claudeHere = claudeFinder(o.env, S, o.spawn);
-  const shellOf = o.shell ?? (() => { try { return os.userInfo().shell; } catch { return null; } });
+  const shellOf = o.shell ?? recordedShell;
   const tasks = new Map(), timers = new Set();
   let current = null;
 

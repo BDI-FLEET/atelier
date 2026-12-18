@@ -14,7 +14,8 @@
  *
  * Commands are switched on only here, by her typing this computer's name, never by a flag, a variable or a file: a setup
  * that switches them on, and Full access whatever it finds, asks that name once for the whole setup. Once on, her level
- * is chosen here, above the start only where the wall holds.
+ * is chosen here, above the start only where the wall holds, but for Run as me, with no wall, which needs no wall and is
+ * chosen only on her typing this computer's name for it, again where she chooses it alone; Full access sets it.
  *
  * The door to her running Claude Code sessions is a row only where her computer offered it at its last joining, opened
  * only here, on her own entry. Once she opens it, where that computer read the door's later words and took this
@@ -37,7 +38,7 @@
  * or not asked here, Don't start first.
  */
 import { outsideLine, wholeLine, linesWhole } from './terminal-select.js';
-import { DOOR_HERS, DOOR_LEVELS, DOOR_REACHES, TASK_HERS, TASK_LEVELS, RUN_LEVEL_SAID, RUN_TOP_STILL_ASKS } from './machine.js';
+import { DOOR_HERS, DOOR_LEVELS, DOOR_REACHES, TASK_HERS, TASK_LEVELS, RUN_LEVEL_SAID, RUN_TOP_STILL_ASKS, RUN_UNWALLED_STILL_ASKS, RUN_UNWALLED_MEANS } from './machine.js';
 import { SAID_NAME_CHARS, SAID_WHY_CHARS, SAID_PATH_CHARS } from './limits.js';
 import { localTime } from './session.js';
 
@@ -55,17 +56,17 @@ export const TERMINAL_SAYS = Object.freeze({
   setups: Object.freeze({
     read: Object.freeze({ name: 'Read only', means: (agent, Agent) => `${Agent} reads the folders you pick. Nothing else.` }),
     work: Object.freeze({ name: 'Work with me', means: (agent, Agent) => `${Agent} reads, runs commands that only read, and asks your Claude sessions. Anything that changes or downloads asks you first.` }),
-    full: Object.freeze({ name: 'Full access', means: (agent, Agent) => `${Agent} runs commands, starts tasks and asks any of your sessions without asking you. For a computer you trust ${agent} with.`,
-      warn: 'Commands run without asking and may change files in your folders; deleting and reaching the internet still ask you. A task\'s session works as you, outside the wall.' }),
+    full: Object.freeze({ name: 'Full access', means: (agent, Agent) => `${Agent} runs commands as you, starts tasks and asks any of your sessions without asking you. For a computer you would let ${agent} sit at.`,
+      warn: 'Commands and tasks act as you on this computer, with nothing between your agent and your files, keys and logins; deleting and changing the system still ask you.' }),
     each: Object.freeze({ name: 'Choose each one', means: () => 'Go through every setting yourself.' }),
   }),
   whatMeans: 'What does this mean?',
   setupsMean: (agent) => [
     `Read only: ${agent} may read the folders you pick, and nothing else. Your saved Claude chats, commands, questions to your Claude Code sessions and tasks stay off.`,
     `Work with me: ${agent} may also ask your saved Claude chats in those folders, run a command that only reads, like ls or grep, without asking, and send a question to a session you marked once you say yes to it. Any other command asks you first, and tasks stay off.`,
-    `Full access: ${agent} runs commands, sends questions to any of your sessions in those folders and starts a new Claude Code session for a task, without asking you, also after a restart. Commands run inside the wall and may change files in the folder they run in, without asking you. A command that deletes, changes the system or reaches the internet still asks you each time, and only the command you let reach the internet reaches it. A task's session works as you, outside the wall, with your tools and logins.`,
-    'Commands are refused your passwords, keys and logged-in sessions, where your computer lets us enforce that, and you can see and stop everything they did.',
-    'What we cannot promise. A message, web page or file your agent reads can try to talk it into something. If you say yes to a command you did not read, or let commands run without asking, that command runs as you: at Run without asking a command can change or destroy files in the folders you gave without showing you first. A command you let reach the internet can send out what it reads in its folder. Whatever a command shows your agent can leave your computer.',
+    `Full access: ${agent} runs commands as you, sends questions to any of your sessions in those folders and starts a new Claude Code session for a task, without asking you, also after a restart. Commands and tasks act as you on this computer, with your own tools and logins and nothing between ${agent} and your files, keys and logged-in sessions: git, installs and downloads work. A command that deletes or changes the system still asks you each time. The administrator's tools, the password tools, the system's settings and the scripting of other apps are refused by their names alone, not by a wall, so a script can still do what they would. Choose it only for a computer you would let ${agent} sit at.`,
+    'Below Full access, commands run inside a wall that refuses them your passwords, keys and logged-in sessions, where your computer lets us enforce that. You can see and stop everything they did.',
+    'What we cannot promise. A message, web page or file your agent reads can try to talk it into something. If you say yes to a command you did not read, or let commands run without asking, that command runs as you: at Run without asking a command can change or destroy files in the folders you gave without showing you first, and at Full access it can reach anything you can on this computer. A command you let reach the internet can send out what it reads. Whatever a command shows your agent can leave your computer.',
   ],
   confirmType: (name) => `To confirm, type this computer's name: ${name}`,
   confirmOther: (name) => `That is not ${name}: nothing was changed.`,
@@ -77,7 +78,7 @@ export const TERMINAL_SAYS = Object.freeze({
   changeHint: 'Change any of this:  atelier connect',
   rows: Object.freeze({ folders: 'Folders', commands: 'Commands', sessions: 'Sessions', chats: 'Saved chats', connection: 'Connection' }),
   shownRuns: Object.freeze({ off: 'off', ask: `${RUN_LEVEL_SAID.ask} · reading runs without asking`, kind: `${RUN_LEVEL_SAID.kind} · the rest asks`,
-    always: `${RUN_LEVEL_SAID.everything}, always · ${RUN_TOP_STILL_ASKS}`, noWall: 'they do not run on this computer' }),
+    always: `${RUN_LEVEL_SAID.everything}, always · ${RUN_TOP_STILL_ASKS}`, unwalled: `${RUN_LEVEL_SAID.unwalled} · ${RUN_UNWALLED_STILL_ASKS}`, noWall: 'they do not run on this computer' }),
   shownRunsHour: (until) => `${RUN_LEVEL_SAID.everything} until ${localTime(new Date(until).toISOString())} · ${RUN_TOP_STILL_ASKS}`,
   shownSessions: Object.freeze({ off: 'off', marked: 'the ones you marked', any: 'any of yours in the folders', ask: 'asks you each time',
     connect: 'sent without asking until atelier connect ends', always: 'sent without asking, always' }),
@@ -134,12 +135,17 @@ export const TERMINAL_SAYS = Object.freeze({
     'Read each request before you answer it. "Run without asking" runs commands without showing them to you first, for an hour or always: choose it only for a computer and folders you trust your agent with.',
   ]),
   runsChoices: Object.freeze(['No', 'Yes']),
+  runsAsMe: `Yes, ${RUN_LEVEL_SAID.unwalled.toLowerCase()}`,
+  runsAsMeMeans: Object.freeze([RUN_UNWALLED_MEANS, RUN_UNWALLED_STILL_ASKS]),
   runsType: (name) => `To switch it on, type this computer's name: ${name}`,
+  runsTypeAsMe: (name) => `To let commands run as you, with no wall, type this computer's name: ${name}`,
+  runsAsMeOther: (name) => `That is not ${name}: how much runs without asking was not changed.`,
   runsOtherWord: (name) => `That is not ${name}: commands stay off.`,
   runsNoWall: 'Commands do not run on this computer: it cannot keep a command away from your passwords, your keys and atelier\'s own files.',
   runsChange: 'Commands on this computer',
   runsKeep: 'Keep it as it is',
-  runsLevels: Object.freeze({ ask: RUN_LEVEL_SAID.ask, kind: RUN_LEVEL_SAID.kind, everything: `${RUN_LEVEL_SAID.everything} for an hour, while this connection runs`, always: `${RUN_LEVEL_SAID.everything}, always` }),
+  runsLevels: Object.freeze({ ask: RUN_LEVEL_SAID.ask, kind: RUN_LEVEL_SAID.kind, everything: `${RUN_LEVEL_SAID.everything} for an hour, while this connection runs`, always: `${RUN_LEVEL_SAID.everything}, always`,
+    unwalled: RUN_LEVEL_SAID.unwalled }),
   runsTurnOff: 'Turn off',
   runsKinds: (kinds, inForce) => `${inForce ? 'Always allowed' : 'Kinds kept, not in use now'}: ${kinds.map((k) => outsideLine(k, SAID_PATH_CHARS)).join(', ')}`,
   runsTakeBack: 'Remove a kind allowed always',
@@ -248,6 +254,16 @@ const FOLDERS = {
   },
 };
 
+/* Run as me, with no wall, chosen alone: what it means said, then this computer's name typed for it. → `choice`, false
+ * where the name typed was another, or null where she stopped. */
+async function asMeTyped(ui, g, signal, choice) {
+  for (const means of TERMINAL_SAYS.runsAsMeMeans) ui.note(means);
+  const typed = await ui.line({ title: TERMINAL_SAYS.runsTypeAsMe(g.run.name) }, signal);
+  if (typed === null) return null;
+  if (typed.toLowerCase() !== g.run.name.toLowerCase()) { ui.note(TERMINAL_SAYS.runsAsMeOther(g.run.name)); return false; }
+  return choice;
+}
+
 /* Commands: off until she types this computer's name here; once on, her level (Run without asking for an hour or always,
  * the line that deleting, changing the system and reaching the internet still ask said with it),
  * the kinds she allowed always, each one she unticks taken back, or Turn off. Where the wall does not hold they never
@@ -257,43 +273,52 @@ const RUN = {
   label: TERMINAL_SAYS.rows.commands,
   shown(g) {
     if (!g.run) return null;
+    if (g.run.on() && g.run.level() === 'unwalled') return TERMINAL_SAYS.shownRuns.unwalled;
     if (!g.run.here()) return TERMINAL_SAYS.shownRuns.noWall;
     if (!g.run.on()) return TERMINAL_SAYS.shownRuns.off;
     const level = g.run.level(), until = g.run.until(), kinds = g.run.kinds?.() ?? [];
     const words = level !== 'everything' ? TERMINAL_SAYS.shownRuns[level] : until === null ? TERMINAL_SAYS.shownRuns.always : TERMINAL_SAYS.shownRunsHour(until);
     return kinds.length ? `${words} · ${TERMINAL_SAYS.runsKinds(kinds, level === 'kind')}` : words;
   },
-  gives: (g) => !!g.run?.here() && g.run.on(),
+  gives: (g) => !!g.run && g.run.on() && (g.run.here() || g.run.level() === 'unwalled'),
   async ask(ui, g, signal) {
-    if (!g.run || (!g.run.here() && !g.run.on())) { if (g.run) ui.note(TERMINAL_SAYS.runsNoWall); return false; }
+    if (!g.run) return false;
+    const here = g.run.here();
     if (!g.run.on()) {
-      const yes = await askedWithMeans(ui, { title: TERMINAL_SAYS.runs, lines: [TERMINAL_SAYS.runsShort], choices: TERMINAL_SAYS.runsChoices }, TERMINAL_SAYS.runsWhat, signal);
+      const choices = here ? [...TERMINAL_SAYS.runsChoices, TERMINAL_SAYS.runsAsMe] : [TERMINAL_SAYS.runsChoices[0], TERMINAL_SAYS.runsAsMe];
+      const lines = here ? [TERMINAL_SAYS.runsShort] : [TERMINAL_SAYS.runsNoWall];
+      const yes = await askedWithMeans(ui, { title: TERMINAL_SAYS.runs, lines, choices }, [...TERMINAL_SAYS.runsWhat, ...TERMINAL_SAYS.runsAsMeMeans], signal);
       if (yes === null) return null;
-      if (yes !== 1) return false;
+      if (yes === 0) return false;
+      if (choices[yes] === TERMINAL_SAYS.runsAsMe) return asMeTyped(ui, g, signal, { on: true, level: 'unwalled' });
       const typed = await ui.line({ title: TERMINAL_SAYS.runsType(g.run.name) }, signal);
       if (typed === null) return null;
       if (typed.toLowerCase() !== g.run.name.toLowerCase()) { ui.note(TERMINAL_SAYS.runsOtherWord(g.run.name)); return false; }
       return { on: true };
     }
-    const levels = g.run.here() ? Object.keys(TERMINAL_SAYS.runsLevels) : [], kinds = g.run.kinds?.() ?? [];
+    const level = g.run.level(), levels = here ? Object.keys(TERMINAL_SAYS.runsLevels) : ['ask', 'unwalled'], kinds = g.run.kinds?.() ?? [];
     const choices = [TERMINAL_SAYS.runsKeep, ...levels.map((l) => TERMINAL_SAYS.runsLevels[l]), ...(kinds.length ? [TERMINAL_SAYS.runsTakeBack] : []), TERMINAL_SAYS.runsTurnOff];
-    const lines = !g.run.here() ? [TERMINAL_SAYS.runsNoWall] : [...(kinds.length ? [TERMINAL_SAYS.runsKinds(kinds, g.run.level() === 'kind'), TERMINAL_SAYS.runsForgets] : []), RUN_TOP_STILL_ASKS];
+    const lines = level === 'unwalled' ? [...TERMINAL_SAYS.runsAsMeMeans] : !here ? [TERMINAL_SAYS.runsNoWall]
+      : [...(kinds.length ? [TERMINAL_SAYS.runsKinds(kinds, level === 'kind'), TERMINAL_SAYS.runsForgets] : []), RUN_TOP_STILL_ASKS];
     const pick = await ui.one({ title: TERMINAL_SAYS.runsChange, lines, choices, air: true }, signal);
     if (pick === null) return null;
     if (choices[pick] === TERMINAL_SAYS.runsTakeBack) {
       const ticks = await ui.many({ title: TERMINAL_SAYS.runsKindsTicks, choices: kinds.map((k) => ({ label: outsideLine(k, SAID_PATH_CHARS), ticked: true })) }, signal);
       return ticks === null ? null : { takeBack: kinds.filter((_, i) => !ticks[i]) };
     }
-    return pick === 0 ? false : pick === choices.length - 1 ? { off: true } : { level: levels[pick - 1] };
+    if (pick === 0) return false;
+    if (pick === choices.length - 1) return { off: true };
+    const chosen = levels[pick - 1];
+    return chosen === 'unwalled' ? asMeTyped(ui, g, signal, { level: 'unwalled' }) : { level: chosen };
   },
   setup(g, setup) {
     if (!g.run) return { choice: false, left: setup === 'read' ? [] : [TERMINAL_SAYS.leftRuns] };
     const on = g.run.on();
     if (setup === 'read') return { choice: on ? { off: true } : false };
+    if (setup === 'full') return { choice: on ? { level: 'unwalled' } : { on: true, level: 'unwalled' }, confirms: true };
     if (setup === 'work' && on) return { choice: { level: 'ask' } };
     if (!g.run.here()) return { choice: false, left: [TERMINAL_SAYS.runsNoWall] };
-    if (setup === 'work') return { choice: { on: true }, confirms: true };
-    return { choice: on ? { level: 'always' } : { on: true, level: 'always' }, confirms: !on };
+    return { choice: { on: true }, confirms: true };
   },
   apply(g, choice) {
     if (!choice) return [];
