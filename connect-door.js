@@ -19,8 +19,8 @@
  * sent and nothing is typed anywhere.
  *
  * Her standing word (`word()`, the contract's DOOR_LEVELS and DOOR_REACHES, in force only where this machine's own word
- * counts and her computer reads it): above Ask me each time, a question resting on a message of hers in her own 1:1
- * (`warrant(stamp)` null) is sent at once as after her Send, by `level`, no card shown, and any other is asked of her as
+ * counts and her computer reads it): above Ask me each time, a question resting on a message of hers in her own 1:1 and
+ * the kernel's ticket for that one question on it (`standingWord(ask)` null) is sent at once as after her Send, by `level`, no card shown, and any other is asked of her as
  * before; a session she did not mark is sent to only where her reach is `any`, else refused, and one with no name never.
  *
  * After her Send, or her standing word, it lists again: a session no longer the one she pressed, or no longer in her
@@ -119,8 +119,8 @@ function reachable(live, within, ctx, all) {
  * her chats and her commands, line() the joining now, told(what, q) said to her and her log, report() her report asked
  * again, shut() the door here closed after a run that did not do as told, log(why) a line of its log naming no folder, word { key(), person, machine, seen(id),
  * keep(id, until) }, reads() whether her computer reads the door's later words, standing() her standing word in force
- * now { level, reach }, warrant(stamp) null where the message a question rests on checks (machine.js checkDoorWarrant)
- * or why not, settings?, now? }. `spawn` starts every run of `claude`, its version asked too, node's own unless
+ * now { level, reach }, standingWord({ id, to, words, warrant, ticket }) null where the message a question rests on and
+ * the kernel's ticket for it check and the ticket was kept as seen (machine.js checkStandingWord), or why not, settings?, now? }. `spawn` starts every run of `claude`, its version asked too, node's own unless
  * given. `sizes()` its bounds or null; `running()` RunningListed or { refused }; `ask(a)` { ok: true } or { refused };
  * `word(order)` { ok: true } or { refused }; `reportOf()` the report's door question and the question waiting for its
  * session to be idle; `wait(id, line)` DoorOver, DoorWaiting once, { refused } or UNANSWERED; `taken(id)` once a wait's
@@ -350,7 +350,8 @@ export function sessionsDoor(o) {
         if ([...questions.values()].some((x) => x.waiting && !x.over && x.binding === s.binding)) return { refused: DOOR_SAYS.waitsThere };
         const word = standing();
         if (!s.marked && word.reach !== 'any') return { refused: DOOR_SAYS.unmarkedOnly };
-        const why = word.level === 'ask' ? null : a.warrant === undefined ? 'no message of hers it rests on was handed' : o.warrant(a.warrant);
+        const why = word.level === 'ask' ? null : a.warrant === undefined || a.ticket === undefined ? 'no message of hers and no ticket for it were handed'
+          : o.standingWord({ id: a.id, to: a.session, words: a.question, warrant: a.warrant, ticket: a.ticket });
         if (why) o.log(`asked, not sent without asking · ${why}`);
         const unasked = word.level !== 'ask' && why === null;
         const text = DOOR_FRAME(o.agent(), plainQuestion(a.question), unasked ? 'level' : 'press');

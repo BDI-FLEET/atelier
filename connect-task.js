@@ -12,7 +12,8 @@
  * checkTask passed and its id was kept as seen; with no Start within the wait nothing starts.
  *
  * Her standing word (`standing()`, the contract's TASK_LEVELS, in force only where this machine's own word counts):
- * above Ask me each time, a task resting on a message of hers in her own 1:1 (`warrant(stamp)` null) starts at once as
+ * above Ask me each time, a task resting on a message of hers in her own 1:1 and the kernel's ticket for that one task on
+ * it (`standingWord(ask)` null) starts at once as
  * after her Start, by `level`, no card shown; any other is asked of her as before.
  *
  * After her Start, or her standing word: tasks still on and the folder still reached, else nothing starts (`gone`). Then
@@ -61,8 +62,9 @@ const iso = (ms) => new Date(ms).toISOString();
  * this machine's own word counts, press(card, until, signal) her press where she is ('start', 'no' or null), gate {
  * take(), free() } the one act at a time with her chats, her commands and the door, line() the joining now, told(what, t)
  * said to her and her log, report() her report asked again, log(why) a line of its log naming no folder, word { key(),
- * person, machine, seen(id), keep(id, until) }, standing() her level in force now, warrant(stamp) null where the message a
- * task rests on checks (machine.js checkDoorWarrant) or why not, shell?() her login shell as the system records it
+ * person, machine, seen(id), keep(id, until) }, standing() her level in force now, standingWord({ id, to, words, warrant,
+ * ticket }) null where the message a task rests on and the kernel's ticket for it check and the ticket was kept as seen
+ * (machine.js checkStandingWord), or why not, shell?() her login shell as the system records it
  * (os.userInfo's unless given), settings?, now? }. `spawn` starts every run of `claude`,
  * its version asked too, node's own unless given. `sizes()` its bounds or null; `ask(a)` { ok: true }, { ok: true, by:
  * 'level' } or { refused }; `word(order)` { ok: true } or { refused }; `stop(id)` the task waiting or running ended;
@@ -190,7 +192,8 @@ export function tasksDoor(o) {
         const at = o.reach(a.folder);
         if (at.refused) return { refused: at.refused };
         const level = o.standing();
-        const why = level === 'ask' ? null : a.warrant === undefined ? 'no message of hers it rests on was handed' : o.warrant(a.warrant);
+        const why = level === 'ask' ? null : a.warrant === undefined || a.ticket === undefined ? 'no message of hers and no ticket for it were handed'
+          : o.standingWord({ id: a.id, to: a.folder, words: a.task, warrant: a.warrant, ticket: a.ticket });
         if (why) o.log(`asked, not started without asking · ${why}`);
         const unasked = level !== 'ask' && why === null;
         const task = plainQuestion(a.task);

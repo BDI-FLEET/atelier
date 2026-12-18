@@ -14,7 +14,7 @@ import {
 } from '../machine.js'
 import * as M from '../machine.js'
 import { PIECE } from '../limits.js'
-import { orderOf, messageStampOf } from './connect-host.js'
+import { orderOf, messageStampOf, ticketStampOf } from './connect-host.js'
 import { SECRET_SAMPLES, NAMED_ANTHROPIC_SAMPLE } from './secret-samples.js'
 
 const FIXTURE = JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'connect-order.json'), 'utf8'))
@@ -95,7 +95,7 @@ test('the stamp\'s signed bytes, the digest of an order\'s marks, the shapes of 
   assert.deepEqual([...MACHINE_DIDS], ['asked', 'allowed', 'declined', 'removed', 'looked', 'copied', 'refused', 'chats-listed', 'chat-asked',
     'run-asked', 'ran', 'run-declined', 'run-unanswered', 'run-refused', 'run-stopped', ...M.DOOR_OUTCOMES.map((o) => `door-${o}`),
     'task-unsent', 'task-gone', 'task-answered', 'task-unanswered', 'task-failed', 'task-stopped', 'task-timed-out'])
-  assert.deepEqual([...MACHINE_CANS], ['chats', 'run', 'run-here', 'door', 'task'])
+  assert.deepEqual([...MACHINE_CANS], ['chats', 'run', 'run-here', 'door', 'task', 'one-ask'])
   for (const id of ['0b6c1f9e-3a2d-4e5f-8a7b-9c0d1e2f3a4b']) assert.match(id, CHAT_SESSION_ID)
   for (const id of ['0B6C1F9E-3A2D-4E5F-8A7B-9C0D1E2F3A4B', '0b6c1f9e3a2d4e5f8a7b9c0d1e2f3a4b', '--fork-session', '../0b6c1f9e-3a2d-4e5f-8a7b-9c0d1e2f3a4b', '0b6c1f9e-3a2d-4e5f-8a7b-9c0d1e2f3a4b.jsonl'])
     assert.doesNotMatch(id, CHAT_SESSION_ID, id)
@@ -190,10 +190,12 @@ test('a running session is bound to its session id, pid and start, named by its 
 
 test('her standing word sends without asking only on the kernel\'s stamp of a recent message she wrote in her own chat to her computer, and on nothing else', () => {
   const kernel = crypto.generateKeyPairSync('ed25519'), person = 'person:7f3a2c9d1e0b4a5f', chat = 'chat:5c2b8d', computer = 'computer:1a2b3c4d5e6f7a8b', at = '2026-12-18T10:00:00.000Z'
-  const ctx = (o = {}) => ({ key: kernel.publicKey, person, chat, computer, now: Date.parse(at) + 60_000, withinMs: 1_800_000, marginMs: 120_000, ...o })
+  const ctx = (o = {}) => ({ key: kernel.publicKey, person, chat, computer, now: Date.parse(at) + 30_000, withinMs: 1_800_000, marginMs: 120_000, seen: () => false, ...o })
   const hers = (o = {}) => messageStampOf({ privateKey: kernel.privateKey, person, chat, computer, at, ...o })
-  assert.equal(M.checkDoorWarrant(hers(), ctx()), null)
-  for (const kind of ['voice', 'file', 'edit']) assert.equal(M.checkDoorWarrant(hers({ kind }), ctx()), null, kind)
+  const ask = (warrant, o = {}) => ({ id: `dq-${'cd'.repeat(16)}`, to: 'rs-0a1b2c3d', words: 'What did we decide?', warrant, ...o })
+  const ticketed = (warrant) => ({ ...ask(warrant), ticket: ticketStampOf({ privateKey: kernel.privateKey, person, chat, computer, kind: M.DOOR_WORD, warrant, ...ask(warrant), ask: ask(warrant).id }) })
+  assert.equal(M.checkStandingWord(M.DOOR_WORD, ticketed(hers()), ctx()).why, undefined)
+  for (const kind of ['voice', 'file', 'edit']) assert.equal(M.checkStandingWord(M.DOOR_WORD, ticketed(hers({ kind })), ctx()).why, undefined, kind)
   const other = crypto.generateKeyPairSync('ed25519').privateKey
   const refused = [
     [messageStampOf({ privateKey: other, person, chat, computer, at }), 'signed by another key'],
@@ -207,8 +209,36 @@ test('her standing word sends without asking only on the kernel\'s stamp of a re
     [hers({ at: '2026-12-18T11:00:00.000Z' }), 'from the future'],
     [undefined, 'none handed'],
   ]
-  for (const [stamp, why] of refused) assert.equal(typeof M.checkDoorWarrant(stamp, ctx()), 'string', why)
-  assert.equal(typeof M.checkDoorWarrant(hers(), ctx({ chat: null })), 'string', 'no vouch of this joining named her chat')
+  for (const [stamp, why] of refused) assert.equal(typeof M.checkStandingWord(M.DOOR_WORD, { ...ticketed(hers()), warrant: stamp }, ctx()).why, 'string', why)
+  assert.equal(typeof M.checkStandingWord(M.DOOR_WORD, ticketed(hers()), ctx({ chat: null })).why, 'string', 'no vouch of this joining named her chat')
+})
+
+test('her standing word sends one ask on one message: only on the kernel\'s ticket for this ask on that message, of its kind, hers, unexpired and never seen, its id kept as seen until its expiry and the margin', () => {
+  const kernel = crypto.generateKeyPairSync('ed25519'), person = 'person:7f3a2c9d1e0b4a5f', chat = 'chat:5c2b8d', computer = 'computer:1a2b3c4d5e6f7a8b', at = '2026-12-18T10:00:00.000Z'
+  const ctx = (o = {}) => ({ key: kernel.publicKey, person, chat, computer, now: Date.parse(at) + 30_000, withinMs: 1_800_000, marginMs: 120_000, seen: () => false, ...o })
+  const warrant = messageStampOf({ privateKey: kernel.privateKey, person, chat, computer, at })
+  const asked = { id: `tq-${'cd'.repeat(16)}`, to: 'code/site', words: 'Find a free hour on Thursday.', warrant }
+  const ticket = (o = {}) => ticketStampOf({ privateKey: kernel.privateKey, person, chat, computer, kind: M.TASK_WORD, warrant, ask: asked.id, to: asked.to, words: asked.words, ...o })
+  const good = ticket({ id: `ow-${'ab'.repeat(16)}` })
+  assert.deepEqual(M.checkStandingWord(M.TASK_WORD, { ...asked, ticket: good }, ctx()), { id: good.id, until: Date.parse(good.expires) + 120_000 })
+  assert.equal(M.askSentDigest(M.TASK_WORD, asked.id, asked.to, asked.words), crypto.createHash('sha256').update(`task-word\n${asked.id}\n${asked.to}\n${asked.words}`).digest('hex'), 'the contract\'s digest of an ask as sent')
+  assert.equal(M.onceBody('dq-1', 'ab'), 'dq-1\nab')
+  const refused = [
+    [undefined, 'no ticket'],
+    [ticketStampOf({ privateKey: crypto.generateKeyPairSync('ed25519').privateKey, person, chat, computer, kind: M.TASK_WORD, warrant, ask: asked.id, to: asked.to, words: asked.words }), 'signed by another key'],
+    [{ ...good, parent: 'm-another' }, 'a field changed after signing'],
+    [ticket({ kind: M.DOOR_WORD }), 'a ticket for a question, not a task'],
+    [ticket({ stamp: { parent: 'm-another-message' } }), 'resting on another message'],
+    [ticket({ ask: `tq-${'ce'.repeat(16)}` }), 'for another ask'],
+    [ticket({ words: 'Delete my calendar.' }), 'for other words'],
+    [ticket({ to: 'code/other' }), 'for another folder'],
+    [ticket({ stamp: { who: 'person:0000000000000000', word: 'person:0000000000000000' } }), 'another person\'s'],
+    [ticket({ stamp: { in: 'chat:9a9a9a' } }), 'in a room'],
+    [ticket({ stamp: { target: 'computer:0000000000000000' } }), 'for another computer'],
+    [ticket({ lifeMs: 1_000, at: '2026-12-18T09:50:00.000Z' }), 'expired'],
+  ]
+  for (const [t, why] of refused) assert.equal(typeof M.checkStandingWord(M.TASK_WORD, { ...asked, ticket: t }, ctx()).why, 'string', why)
+  assert.equal(typeof M.checkStandingWord(M.TASK_WORD, { ...asked, ticket: good }, ctx({ seen: (id) => id === good.id })).why, 'string', 'a ticket seen before')
 })
 
 test('her press on a task starts it only when the kernel signed it for her, for this machine, for the task, folder and whole text this machine showed, unexpired, new, with tasks on', () => {
