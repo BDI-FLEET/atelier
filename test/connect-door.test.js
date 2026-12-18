@@ -497,15 +497,15 @@ test('with her standing word a question to a marked session is sent at once on a
   } finally { await l.stop(); clean(w) }
 })
 
-test('with her standing word a question resting on no message of hers in her own chat, or on an old one, is asked of her as at Ask me each time, nothing sent before her press', async () => {
+test('with Ask me each time, or with her standing word on no recent message of hers in her own chat, a question is asked of her and nothing is sent before her press', async () => {
   need()
   const w = world(), halden = row('door-halden', at(w, 'code', 'halden-site'))
   fakeClaude(w, { agents: [halden], stream: [{ send: {} }] })
-  for (const warrant of [undefined, 'room', 'old']) {
+  for (const warrant of ['ask', undefined, 'room', 'old']) {
     const l = await doorLine(w, { reads: true, asker: silent() })
     try {
-      standing(l, 'connect')
-      const stamp = warrant === 'room' ? hersAt(l, { chat: 'chat:9a9a9a' }) : warrant === 'old' ? hersAt(l, { at: new Date(l.clock.at - 3_600_000).toISOString() }) : undefined
+      if (warrant !== 'ask') standing(l, 'connect')
+      const stamp = warrant === 'room' ? hersAt(l, { chat: 'chat:9a9a9a' }) : warrant === 'old' ? hersAt(l, { at: new Date(l.clock.at - 3_600_000).toISOString() }) : warrant === 'ask' ? hersAt(l) : undefined
       assert.deepEqual(await asking(l, { session: keyFor(halden), ...(stamp ? { warrant: stamp } : {}) }), { n: 2, ok: true }, String(warrant))
       await l.host.reportWhere((x) => !!x.doorAsk)
       assert.deepEqual(sendRuns(w), [], `${warrant}: nothing sent`)

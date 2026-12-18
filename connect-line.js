@@ -396,7 +396,10 @@ export async function holdLine(o) {
   /* Her standing word in force now: the start where this machine's own word does not count or her computer does not read
    * it; what lasts until atelier connect ends only while the run that set it holds the line; else as she set it. */
   function standingNow() {
-    if (!ownWord() || !doorReads) return { level: 'ask', reach: 'marked', at: null };
+    return ownWord() && doorReads ? standingKept() : { level: 'ask', reach: 'marked', at: null };
+  }
+  /* Her standing word as kept for this run: what lasts until atelier connect ends only while this run holds the line. */
+  function standingKept() {
     const w = sessionsWordAt(host, person), mine = w.lasts === runDoor.token;
     return { level: w.level === 'connect' && !mine ? 'ask' : w.level, reach: w.reach === 'any' && w.level !== 'always' && !mine ? 'marked' : w.reach, at: w.at };
   }
@@ -438,11 +441,13 @@ export async function holdLine(o) {
   }
 
   /* The door as her page reads it: open or closed and since when, where her computer reads them her level, reach and a
-   * question waiting for its session to be idle, and the question that waits for her press. */
+   * question waiting for its session to be idle, and the question that waits for her press. Between joinings (her
+   * computer asleep) her level and reach are said as kept, where her computer read them at its last joining. */
   function doorReport() {
-    const { doorAsk, waiting } = toSessions?.reportOf() ?? {}, w = standingNow();
+    const { doorAsk, waiting } = toSessions?.reportOf() ?? {};
+    const reads = joining ? doorReads : sessionsOffered(host, person)?.reads === true, w = joining ? standingNow() : standingKept();
     const raised = w.level !== 'ask' || w.reach !== 'marked';
-    return { door: { ...sessionsAt(host, person), ...(doorReads ? { level: w.level, reach: w.reach, since: raised ? w.at : null } : {}), ...(waiting ? { waiting } : {}) }, ...(doorAsk ? { doorAsk } : {}) };
+    return { door: { ...sessionsAt(host, person), ...(reads ? { level: w.level, reach: w.reach, since: raised ? w.at : null } : {}), ...(waiting ? { waiting } : {}) }, ...(doorAsk ? { doorAsk } : {}) };
   }
 
   let lastReport = null;

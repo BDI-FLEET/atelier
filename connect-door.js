@@ -274,6 +274,7 @@ export function sessionsDoor(o) {
       }
       if (!s || q.stop.signal.aborted || !o.on()) return over(q, 'gone');
       if (s.state !== 'idle') return over(q, 'busy');
+      if (q.by === 'level' && standing().level === 'ask') return over(q, 'unsent');
       o.told('sending', q);
       const r = await carried(q, s, B.runMs);
       if (r.why) o.log(`${r.outcome} · ${r.why}`);
