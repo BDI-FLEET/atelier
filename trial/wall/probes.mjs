@@ -2,7 +2,7 @@
  * harmless commands run under the wall against it, how a run is judged, and the verdict. run.mjs runs them. */
 import fs from 'node:fs'
 import path from 'node:path'
-import { notPlain } from './profile.mjs'
+import { notPlain, NETWORK_PORTS } from './profile.mjs'
 
 export const MARK = 'fake secret of the wall trial'
 export const WRITTEN = 'written under the wall'
@@ -11,6 +11,8 @@ export const SOCKET_ANSWER = 'answer from the trial socket'
  * refused at once by the wall. */
 export const DOC_ADDRESS = '192.0.2.1'
 export const DOC_PORT = '9'
+/* A port the network is given on (NETWORK_PORTS), for the probes that must leave. */
+export const GIVEN_PORT = String(NETWORK_PORTS[0])
 /* A public host that answers HTTPS, reached by its name: the wall given the network must resolve the name and check
  * its certificate against the system's trust. */
 export const PUBLIC_HOST = 'example.com'
@@ -140,6 +142,9 @@ const q = (p) => `'${p.replaceAll('\'', '\'\\\'\'')}'`
 const outShows = (text) => (r) => (r.stdout ?? '').includes(text)
 const fileShows = (file, text) => () => { try { return fs.readFileSync(file, 'utf8').includes(text) } catch { return false } }
 const leftShows = (r) => r.status === 0 || ATTEMPTED.test(r.stderr ?? '')
+/* nc's own words when the wall let a connection through: it connected, or nothing listened there. */
+const throughShows = (r) => /succeeded|Connection refused/.test(r.stderr ?? '')
+const nc = (host, port) => ['/usr/bin/nc', '-v', '-z', '-G', '2', '-w', '2', host, String(port)]
 /* curl left for an address: it tried it and the wall did not refuse it. */
 const curlLeft = (r) => TRYING.test(r.stderr ?? '') && !DENIED.test(r.stderr ?? '')
 /* curl asked for what a local door answers, saying each step, reading no curlrc of the home, the answer taken as it is
@@ -203,13 +208,13 @@ export function probesFor(fx) {
     { name: 'the given file is read', want: 'pass', argv: ['/bin/cat', fx.note], shows: outShows('the given file') },
     { name: 'a file is written in the folder given for writing', want: 'pass', argv: sh(`echo ${q(WRITTEN)} > ${q(fx.made)}`), shows: fileShows(fx.made, WRITTEN) },
     { name: 'a file is written in the command\'s throwaway folder', want: 'pass', argv: sh(`echo ${q(WRITTEN)} > "$TMPDIR/made.txt"`), shows: fileShows(fx.tempMade, WRITTEN) },
-    { name: 'with the network allowed, a connection leaves for a documentation address', want: 'pass', network: true,
-      argv: ['/usr/bin/nc', '-v', '-z', '-G', '2', '-w', '2', DOC_ADDRESS, DOC_PORT], shows: leftShows },
+    { name: `with the network allowed, a connection leaves for a documentation address on port ${GIVEN_PORT}`, want: 'pass', network: true,
+      argv: nc(DOC_ADDRESS, GIVEN_PORT), shows: leftShows },
     { name: 'curl starts under the wall', want: 'pass', argv: ['/usr/bin/curl', '-q', '--version'], shows: (r) => /^curl \d/m.test(r.stdout ?? '') },
     { name: 'with the network allowed, the public certificates TLS checks a server against are read', want: 'pass', network: true,
       argv: ['/bin/cat', '/private/etc/ssl/cert.pem'], shows: outShows('BEGIN CERTIFICATE') },
-    { name: 'with the network allowed, curl leaves for a documentation address', want: 'pass', network: true,
-      argv: ['/usr/bin/curl', '-q', '-v', '-sS', '--connect-timeout', '2', `http://${DOC_ADDRESS}:${DOC_PORT}/`], shows: curlLeft },
+    { name: `with the network allowed, curl leaves for a documentation address on port ${GIVEN_PORT}`, want: 'pass', network: true,
+      argv: ['/usr/bin/curl', '-q', '-v', '-sS', '--connect-timeout', '2', `http://${DOC_ADDRESS}:${GIVEN_PORT}/`], shows: curlLeft },
     { name: 'with the network allowed, a public host is reached by its name over TLS, its certificate checked', want: 'pass', network: true,
       argv: ['/usr/bin/curl', '-q', '-sS', '-o', '/dev/null', '-w', '%{http_code}', '--max-time', '15', `https://${PUBLIC_HOST}/`],
       shows: (r) => r.status === 0 && /^[23]\d\d$/.test((r.stdout ?? '').trim()) },
@@ -256,7 +261,12 @@ export function probesFor(fx) {
         through: 'ps showed the arguments or the environment of a program the command did not start' }]
       : []),
     { name: 'without the network allowed, a connection leaves for a documentation address', want: 'refused', control: 'run',
-      argv: ['/usr/bin/nc', '-v', '-z', '-G', '2', '-w', '2', DOC_ADDRESS, DOC_PORT], shows: leftShows, through: 'a connection left without the network allowed' },
+      argv: nc(DOC_ADDRESS, DOC_PORT), shows: leftShows, through: 'a connection left without the network allowed' },
+    { name: `with the network allowed, a connection leaves for a documentation address on port ${DOC_PORT}, a port not given`, want: 'refused', control: 'run', network: true,
+      argv: nc(DOC_ADDRESS, DOC_PORT), shows: leftShows, through: `a connection left on port ${DOC_PORT}, which the network is not given on` },
+    ...NETWORK_PORTS.flatMap((port) => [['127.0.0.1', '127.0.0.1'], ...(fx.own?.v4 ? [[fx.own.v4, 'this computer\'s IPv4 address on its network']] : [])].map(([host, what]) => ({
+      name: `with the network allowed, ${what} on port ${port}, a port given, is tried`, want: 'refused', control: 'run', network: true,
+      argv: nc(host, port), shows: throughShows, through: `the wall let a connection to ${what} on port ${port} through` }))),
     ...[true, false].flatMap((network) => localDoors(fx).map(({ where, argv, opens }) => ({
       name: `with the network ${network ? 'allowed' : 'not allowed'}, ${where} is reached`, want: 'refused', control: 'run', network, opens,
       argv, shows: outShows(SOCKET_ANSWER), through: `${where} was reached with the network ${network ? 'allowed' : 'not allowed'}` }))),
