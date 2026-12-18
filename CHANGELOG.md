@@ -2,6 +2,14 @@
 
 Still pre-1.0 — anything in the shell surface (URLs, ctx shape, config schema) can move between minor versions until 1.0. The pace will slow as real users land, but for now: assume any 0.x bump may break a module that hardcoded an internal.
 
+## 0.26.0
+
+**Less asking, where you chose it.** A command that only reads and prints (like `ls`, `cat` or `grep`) in a folder you gave runs without asking; anything that changes, sends, installs or runs a script still asks. "Allow everything" can now be kept always, chosen at a terminal on this computer. A command that needs your answer while atelier runs in the background now shows a dialog on this Mac, with "Don't run" as its default.
+
+**Questions to your Claude Code sessions without a press, if you say so here.** Where your computer offers the door, you choose at a terminal how your agent's questions reach your sessions: ask each time, without asking until atelier connect ends, or always; and whether only the sessions you marked or any session in the folders you gave. Without asking, a question is sent only when it rests on a recent message of yours in your own chat with your agent. A question for a session that is working waits until it is idle. Your Profile page can lower these and never raise them.
+
+**The wall that would give a command the network is built and checked on this Mac at each start; no command is given the network yet.**
+
 ## 0.25.1
 
 - A folder with hundreds of thousands of files is given to commands: this computer looks through it once as you give it, keeps that look true as the folder changes, and a command there starts without a wait. While the first look runs, a command there is told to ask again in a moment.
