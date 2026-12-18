@@ -237,7 +237,7 @@ export function tasksDoor(o) {
       const t = current && !current.over ? current : null;
       return {
         ...(t && !t.pressed ? { taskAsk: { id: t.id, folder: t.folder, text: t.text, agent: o.agent(), at: t.at, here: !!o.here() } } : {}),
-        ...(t && t.pressed && t.started !== null ? { running: { project: t.folder, at: iso(t.started), by: t.by } } : {}),
+        ...(t && t.pressed && t.started !== null ? { running: { id: t.id, project: t.folder, at: iso(t.started), by: t.by } } : {}),
       };
     },
 

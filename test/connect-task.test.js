@@ -352,7 +352,7 @@ test('her Stop from her page ends the session by its pid, SIGINT then SIGTERM, a
     await givenOf(l)
     assert.equal((await l.host.send({ taskWord: pressOn(l) })).ok, true)
     const running = await l.host.reportWhere((x) => !!x.task?.running)
-    assert.deepEqual([running.task.running.project, running.task.running.by], ['code/calendar', 'press'])
+    assert.deepEqual([running.task.running.id, running.task.running.project, running.task.running.by], [ID, 'code/calendar', 'press'])
     await until(() => sessions(w).length === 1, 'the session started')
     assert.equal((await l.host.send({ word: wordOf(l, { stop: ID }) })).ok, true)
     assert.deepEqual(await overOf(l), { id: ID, outcome: 'stopped', project: 'code/calendar', by: 'press' })
