@@ -103,6 +103,8 @@ export const TERMINAL_SAYS = Object.freeze({
 export const ASKER_ANSWERS = Object.freeze(['no', 'once', 'always']);
 /* Her two answers to a question to a running session, in the order DOOR_HERS.pressButtons offers them. */
 export const PRESS_ANSWERS = Object.freeze(['no', 'send']);
+/* Her two answers to an answer she held to read first, in the order DOOR_HERS.releaseButtons offers them. */
+export const RELEASE_ANSWERS = Object.freeze(['keep', 'go']);
 
 const FOLDERS = {
   gives: (g) => g.folders().length > 0,
@@ -313,6 +315,19 @@ const terminalQuestion = (ui, sealed) => ({
       choices: buttons, said: (i) => TERMINAL_SAYS.pressed(agent, name, buttons[i]) }, signal);
     return pick === null ? null : PRESS_ANSWERS[pick];
   },
+
+  /* Her answer to an answer she held to read first: the session's name, the answer whole, each of its lines drawn apart as
+   * words from outside, then Keep it here first. An answer that cannot be drawn whole on the screen is not asked here.
+   * → 'keep', 'go', or null when nothing was picked here. */
+  async release(ask, signal) {
+    const agent = outsideLine(ask.agent, SAID_NAME_CHARS) || '?', name = wholeLine(ask.name, SAID_PATH_CHARS);
+    const lines = linesWhole(ask.answer);
+    if (!name || !lines) return null;
+    const buttons = DOOR_HERS.releaseButtons;
+    const pick = await ui.one({ title: DOOR_HERS.release(agent, name), outside: true, whole: true, wholeQuoted: true, quoted: lines, choices: buttons,
+      said: (i) => TERMINAL_SAYS.pressed(agent, name, buttons[i]) }, signal);
+    return pick === null ? null : RELEASE_ANSWERS[pick];
+  },
 });
 
 /* Her agent's request asked at the terminal, as connect-line.js's asker: the folder and the agent's line why, drawn
@@ -350,5 +365,6 @@ export const terminalAsker = (ui, { dialog = null, sealed = false } = {}) => {
     },
     run: here.run,
     session: here.session,
+    release: here.release,
   };
 };

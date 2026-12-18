@@ -21,8 +21,8 @@
  * copy's list, a chat's answer) against them again once the wait is over. Her Claude chats
  * (connect-chats.js) only while her switch is on, and only in the folders allowed now, read fresh from the file at each frame: switched on only after
  * checkChats, closed as it comes, by `atelier connect chats off` and when the run ends. The door to her running Claude
- * Code sessions (connect-door.js) only while it is offered (DOOR_OFFERED), only on a sealed joining, only where her
- * computer handed its bounds and only while she opened it at a terminal here: opened only there, never by a frame or an
+ * Code sessions (connect-door.js) only on a sealed joining, only where her
+ * computer handed its bounds (as her computer's settings offer it) and only while she opened it at a terminal here: opened only there, never by a frame or an
  * op, closed by her word `machine-door` with `on` false, by her at a terminal and at every start and end of a run; a
  * question to a session is asked of her where she is by the same asker as a folder's request, one act at a time with
  * her chats and her commands, and what came of it goes up only to a wait for it on the joining it was asked on, checked
@@ -54,7 +54,7 @@ import { keptKey, KEY_SAYS } from './connect-key.js';
 import { SIGNIN_SAYS } from './connect-signin.js';
 import { askedFolder, givenFolder, reach, look, copyList, pieceOf, privacyRefused, FOLDER_SAYS } from './connect-folders.js';
 import { chatsDoor, CHATS_SYSTEMS, DOOR_SAYS as CHATS_HERE_SAYS } from './connect-chats.js';
-import { sessionsDoor, SESSIONS_SETTINGS, UNANSWERED, DOOR_OFFERED } from './connect-door.js';
+import { sessionsDoor, SESSIONS_SETTINGS, UNANSWERED } from './connect-door.js';
 import {
   changeEntry, changeAs, OTHER_PERSON, openDoor, claim, machineAt, allowedNow, allowIn, allowedOut, chatsAt, chatsOpened, chatsClosed, sessionsAt, sessionsOpened,
   sessionsClosed, sessionsOffered, logLine, lately, readState, statePath,
@@ -118,12 +118,14 @@ export const LINE_SAYS = Object.freeze({
   doorOff: 'Questions to your Claude Code sessions on this computer are closed again.',
   doorListed: (agent) => `${agent} looked at the list of your Claude Code sessions running here.`,
   doorNotSent: DOOR_HERS.notSent,
-  doorGone: (agent, name) => `${agent}'s question was not sent: your session ${name} is no longer running alone under that name.`,
-  doorSent: (agent, name, project) => `${agent}'s question was sent to your Claude Code session ${name} in ${project}, and stays in that session.`,
+  doorAsked: (agent, name, project) => `${agent} asks to send a question to your Claude Code session ${name} in ${project}: you answer it on your Profile page, under Connected devices.`,
+  doorSending: (agent, name, project) => `${agent}'s question is being sent to your Claude Code session ${name} in ${project}, and stays in that session.`,
+  doorBusy: (agent, name) => `${agent}'s question was not sent: your session ${name} was working when you pressed Send.`,
+  doorGone: (agent, name) => `${agent}'s question was not sent: your session ${name} is no longer the one you pressed, or did not take it.`,
+  doorHeld: (agent, name) => `Your session ${name} holds ${agent}'s question for your approval in its own window.`,
   doorAnswered: (agent, name) => `Your session ${name} replied to ${agent}'s question, and its reply went to ${agent}.`,
+  doorKept: (agent, name) => `Your session ${name} replied to ${agent}'s question, and its reply was kept here for you.`,
   doorNoAnswer: (agent, name) => `No answer came from your session ${name} within the wait: ${agent}'s question stays in that session.`,
-  doorStrayed: (agent, name) => `${agent}'s question to your session ${name} may not have been delivered as asked, so no answer was passed on: look at that session.`,
-  doorStrayedWhy: 'the question was not delivered as asked, or no reply could be read from the run that carried it',
   tooManyAsks: (agent, most) => `${agent} asked for more than ${most} folders within an hour: this machine refuses its asks for now.`,
   asksPast: (most) => `more than ${most} asks within an hour: this machine refuses more for now`,
   notJoined: 'this machine is not joined to its computer yet',
@@ -281,7 +283,7 @@ export function givingAt({ host, person, ctx, now = Date.now, chats = null, run 
  * settings?, now?, confirmKey?, chats?, doorOffered? }. `chats` = { root, env, settings?, spawn? }, where her Claude chats
  * are kept, the environment a copy is asked in (connect-chats.js chatsDoor) and what starts `claude` for the door to her
  * running sessions (node's own unless given): without it, or on a system the door does not know, the machine says it
- * cannot do chats. `doorOffered`, DOOR_OFFERED unless given, says whether that door is offered at all.
+ * cannot do chats.
  * `confirmKey(host, signal)`, given by atelier connect again, asks the host for its key whatever is kept and is her act
  * on a key other than the one kept (keyConfirmedAt): { taken: true } takes it, { why } ends the run with nothing changed. `home` is the real home folder, `person` the id the host signed this machine in as,
  * `expires` its session's. `give(g, signal)`, given at a terminal (connect-terminal.js setupAt), is her setup, run once
@@ -324,9 +326,12 @@ export async function holdLine(o) {
     settings: o.run.settings, now, agent: () => agent ?? '?', busy: () => questionOn, key: () => key, notice: (text) => notice(null, text), report: () => report(),
     queue: (id) => { if (o.asker) { queued.push(id); void askNext(); } else { const v = runs.askOf(id); if (v) notice(null, COMMAND_SAYS.asked(v.agent, v.command)); } },
     unqueue: (id) => unasked(id), sendHere: (run, via) => { if (here && joining && joining === via) joining.send({ here: { run } }); }, joining: () => joining }) : null;
-  const toSessions = door && sealedAt && (o.doorOffered ?? DOOR_OFFERED) ? sessionsDoor({ env: o.chats.env, spawn: o.chats.spawn, ctx,
-    within: () => allowed().map((a) => a.folder), on: () => sessionsOpen(), agent: () => agent ?? '?', offered: () => sessionsHanded, press: (...a) => pressHere(...a),
-    gate: oneAct, line: () => joining, told: (what, q) => doorTold(what, q), settings: S.door, now }) : null;
+  const toSessions = door && sealedAt ? sessionsDoor({ env: o.chats.env, spawn: o.chats.spawn, ctx,
+    within: () => allowed().map((a) => a.folder), on: () => sessionsOpen(), agent: () => agent ?? '?', offered: () => sessionsHanded,
+    here: () => here && !!joining && !!runs?.can().includes('run-here'), press: (...a) => askedHere('session', ...a), release: (...a) => askedHere('release', ...a),
+    gate: oneAct, line: () => joining, told: (what, q) => doorTold(what, q), report: () => report(), shut: () => doorShut(),
+    word: { key: () => key, person, machine, seen: (id) => (readState()[host]?.seen?.[id] ?? 0) > now(), keep: (id, until) => keptSeen(id, until) },
+    settings: S.door, now }) : null;
   const claimed = await claim(host, 'running', { token: runDoor.token, door: runDoor.door, pid: process.pid, since: iso(now()), connected: false, agent: null,
     ...(o.background ? { background: true } : {}), ...(sealedAt ? { sealed: true } : {}) }, (e) => {
     if (e.person !== person) { e.person = person; e.allowed = []; e.seen = {}; delete e.computer; delete e.run; chatsClosed(e, iso(now())); sessionsForgotten(e, iso(now())); }
@@ -403,7 +408,7 @@ export async function holdLine(o) {
       lately: lately(host, S.lately),
       ...(door ? { chats: chatsAt(host, person) } : {}),
       ...(runs ? runs.reportOf() : {}),
-      ...(sessionsHanded ? { door: sessionsAt(host, person) } : {}),
+      ...(sessionsHanded ? { door: sessionsAt(host, person), ...(toSessions?.reportOf() ?? {}) } : {}),
     };
     const said = JSON.stringify(r);
     if (!force && said === lastReport) return;
@@ -485,34 +490,48 @@ export async function holdLine(o) {
     void askNext();
   }
 
-  /* Her press on a question to a running session, asked where she is until its time `until`, or until `signal` ends it:
-   * 'send', 'no', or null when nothing was pressed, said by `done`. */
-  async function askPress({ press: { ask, until, signal }, done }) {
+  /* What she may answer where she is, by the asker's way: a question to a running session ('send' or 'no'), and an answer
+   * of one she held to read first ('go' or 'keep'). */
+  const PICKS = { session: ['send', 'no'], release: ['go', 'keep'] };
+  /* Her answer to the door, asked where she is by the asker's `way` until its time `until`, or until `signal` ends it:
+   * one of PICKS, or null when nothing was pressed, said by `done`. */
+  async function askPress({ press: { way, ask, until, signal }, done }) {
     const ac = new AbortController();
     asking = { id: null, stop: ac, pressing: false };
     const left = until - now();
     let pick = null;
-    if (left > 0 && !signal.aborted && typeof o.asker.session === 'function') {
+    if (left > 0 && !signal.aborted && typeof o.asker[way] === 'function') {
       const t = setTimeout(() => ac.abort(), left), stopIt = () => ac.abort();
       signal.addEventListener('abort', stopIt, { once: true });
-      try { pick = await o.asker.session({ ...ask, waitMs: left }, ac.signal); } catch {} finally { clearTimeout(t); signal.removeEventListener('abort', stopIt); }
+      try { pick = await o.asker[way]({ ...ask, waitMs: left }, ac.signal); } catch {} finally { clearTimeout(t); signal.removeEventListener('abort', stopIt); }
     }
-    done(pick === 'send' || pick === 'no' ? pick : null);
+    done(PICKS[way].includes(pick) ? pick : null);
     asking = null;
     void askNext();
   }
-  const pressHere = (ask, until, signal) => (o.asker ? new Promise((done) => { queued.push({ press: { ask, until, signal }, done }); void askNext(); }) : Promise.resolve(null));
+  const askedHere = (way, ask, until, signal) => (o.asker ? new Promise((done) => { queued.push({ press: { way, ask, until, signal }, done }); void askNext(); }) : Promise.resolve(null));
+  /* Her press's id kept as seen until `until`, on the file every run reads, and read back: whether it was kept. */
+  const keptSeen = (id, until) => {
+    const at = now();
+    try {
+      changeAs(host, person, { gives: false }, (e) => { e.seen = Object.fromEntries(Object.entries(e.seen ?? {}).filter(([, ms]) => ms > at)); e.seen[id] = until; });
+      return readState()[host]?.seen?.[id] === until;
+    } catch { return false; }
+  };
+  /* The door here closed after a run that did not do as told, until she opens it at a terminal again. */
+  const doorShut = () => { if (closes((e) => sessionsClosed(e, iso(now())))) did('door-off', null); };
 
   /* What came of a question to a running session, said to her and to her log, each in one line: [did, words]. */
   const DOOR_TOLD = {
-    unsent: ['door-unsent', LINE_SAYS.doorNotSent], gone: ['door-unsent', LINE_SAYS.doorGone], sent: ['door-sent', LINE_SAYS.doorSent],
-    answered: ['door-answered', LINE_SAYS.doorAnswered], unanswered: [null, LINE_SAYS.doorNoAnswer], undelivered: ['refused', LINE_SAYS.doorStrayed],
+    asked: [null, LINE_SAYS.doorAsked], sending: [null, LINE_SAYS.doorSending],
+    unsent: ['door-unsent', LINE_SAYS.doorNotSent], busy: ['door-busy', LINE_SAYS.doorBusy], gone: ['door-gone', LINE_SAYS.doorGone],
+    held: ['door-held', LINE_SAYS.doorHeld], answered: ['door-answered', LINE_SAYS.doorAnswered], sent: ['door-sent', LINE_SAYS.doorKept],
+    unanswered: ['door-unanswered', LINE_SAYS.doorNoAnswer], failed: ['door-failed', DOOR_HERS.failed],
   };
   function doorTold(what, q) {
     const [didIt, words] = DOOR_TOLD[what];
-    if (didIt) did(didIt, q.project, didIt === 'refused' ? LINE_SAYS.doorStrayedWhy : undefined);
+    if (didIt) did(didIt, q.project);
     notice(null, words(agent ?? '?', outsideLine(q.name, SAID_NAME_CHARS), named(q.project)));
-    void report();
   }
 
   /* Her answer to an ask typed at the terminal, as her press of that kind: the op her Profile page's button sends; on the
@@ -764,6 +783,13 @@ export async function holdLine(o) {
     return r;
   }
   /* A wait for what came of a question, answered on the joining it came on alone, the outcome kept until its answer went up. */
+  /* Her press on a question from her Profile page, the kernel's order handed down unchanged: refused where the door is
+   * not built here, each refusal a line of the log. */
+  function onDoorPress(order) {
+    const r = toSessions ? toSessions.word(order) : { refused: DOOR_SAYS.off };
+    if (r.refused) did('refused', null, r.refused);
+    return r;
+  }
   async function onDoorWait(n, id, via) {
     const said = toSessions ? await toSessions.wait(id, via) : { refused: DOOR_SAYS.notHeld };
     if (said === UNANSWERED) return;
@@ -800,6 +826,7 @@ export async function holdLine(o) {
         else if ('doorWait' in f) return await onDoorWait(f.n, f.doorWait, via);
         else if ('running' in f) answer = await onRunning();
         else if ('doorAsk' in f) answer = await onDoorAsk(f.doorAsk);
+        else if ('doorWord' in f) answer = onDoorPress(f.doorWord);
         else if ('here' in f) answer = { refused: LINE_SAYS.unknown };
         else answer = await onRunFrame(f);
       }

@@ -313,6 +313,7 @@ export const WORD_SAYS = Object.freeze({
   notAnAllow: 'that order is not an allowance',
   notChats: 'that order does not switch her Claude chats on',
   doorOnlyOff: 'that order does not close the door to her running sessions, and the door is opened only on this computer',
+  notADoorPress: 'that order is not her press on a question to one of her running sessions',
   otherPerson: 'that order was asked by someone other than the person this machine is signed in as',
   otherMachine: 'that order is for another machine',
   noAsk: 'that request is not waiting on this machine',
@@ -399,6 +400,32 @@ export function checkChats(order, ctx) {
   const other = notOurs(op, ctx);
   if (other) return { why: other };
   return inTime(order, ctx);
+}
+
+/**
+ * Her press on a question to one of her running sessions, checked here before anything is sent, in this order: the
+ * kernel's signature with the key kept when this machine was connected; that the stamp is an op's and covers this order;
+ * that the op is `machine-door-press`, send or don't send; that the person who asked is the one this machine is signed in
+ * as, and the machine named is this one; that the question is one it holds and still waiting; that the digest is that
+ * question's (doorDigest of its id, its session's binding and its whole text); that the order has not expired, with
+ * `marginMs` for this clock and no more, and was never obeyed before; and that the door is still on. `ctx` = { key,
+ * person, machine, asks: Map(id → { id, binding, text }), seen(id), now, marginMs, on }. Answers { why } or { args, ask,
+ * until }, `until` how long its id is kept as seen.
+ */
+export function checkDoor(order, ctx) {
+  const op = signedOp(order, ctx.key);
+  if (op.why) return op;
+  const { args } = op;
+  if (!args || args.verb !== 'machine-door-press' || !DOOR_ANSWERS.includes(args.answer) || typeof args.hold !== 'boolean') return { why: WORD_SAYS.notADoorPress };
+  const other = notOurs(op, ctx);
+  if (other) return { why: other };
+  const ask = typeof args.ask === 'string' ? ctx.asks.get(args.ask) : undefined;
+  if (!ask) return { why: DOOR_SAYS.notWaiting };
+  if (args.digest !== doorDigest(ask.id, ask.binding, ask.text)) return { why: DOOR_SAYS.otherPress };
+  const time = inTime(order, ctx);
+  if (time.why) return time;
+  if (!ctx.on) return { why: DOOR_SAYS.off };
+  return { args, ask, until: time.until };
 }
 
 /**

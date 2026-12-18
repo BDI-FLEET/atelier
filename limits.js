@@ -357,14 +357,10 @@ export const DOOR_RUN_MS = 5 * 60_000;
 /* How long the run that lists her running sessions may take before it is stopped: it takes no model turn, and was seen to end in tens of milliseconds. */
 export const DOOR_LIST_MS = 30_000;
 
-/* The turns the run that lists her running sessions is bound to, as seen working: the list is a slash command and takes none. */
-export const DOOR_LIST_MAX_TURNS = 1;
 
 /* The turns the run that carries a question is bound to, as seen working (it took one): a lower bound is untried with the real program. */
 export const DOOR_HELPER_MAX_TURNS = 4;
 
-/* The bytes of randomness in a running session's key: rs- and 8 hex, as the contract's RUNNING_KEY writes it. */
-export const DOOR_KEY_BYTES = 4;
 
 /* The bytes of randomness in the name of the folder a run of the door is in (the name Claude Code lists that run by) and in the marks around the text a question carries. */
 export const DOOR_MARK_BYTES = 8;
