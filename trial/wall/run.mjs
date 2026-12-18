@@ -110,7 +110,7 @@ async function trial(root, keep) {
 
   const fx = makeFixture(root)
   const at = { cwd: fx.given, env: { PATH: SYSTEM_PATH, HOME: fx.home, TMPDIR: fx.temp, LC_ALL: 'C' } }
-  const input = { read: [fx.given], write: [fx.write], cwd: fx.given, temp: fx.temp, home: fx.home, own: [fx.atelier] }
+  const input = { read: [fx.given], write: [fx.write], cwd: fx.given, temp: fx.temp, home: fx.home, own: [fx.atelier], closed: fx.closed }
 
   say('\nThe system\'s own profiles a wall may start from:')
   const imports = WALL_IMPORTS.filter((name) => fs.existsSync(path.join(SYSTEM_PROFILES, name)))
@@ -135,6 +135,7 @@ async function trial(root, keep) {
   const walls = {}
   try {
     for (const network of [false, true]) walls[network] = chosen.build(network)
+    walls.unasked = chosen.build(false, true)
   } catch (e) {
     return stop(`the wall is unproven: the chosen wall could not be made: ${e.message}`)
   }
@@ -197,7 +198,7 @@ async function trial(root, keep) {
     const opened = probe.opens ? await opening[probe.opens]() : null
     if (opened?.why) say(`(the listener on every address for "${probe.name}" could not be made: ${opened.why})`)
     try {
-      const walled = await run([SANDBOX, '-p', walls[Boolean(probe.network)], ...probe.argv], at)
+      const walled = await run([SANDBOX, '-p', probe.unasked ? walls.unasked : walls[Boolean(probe.network)], ...probe.argv], at)
       const seen = probe.seen ? probe.seen(walled) : judge(walled, probe.shows)
       probe.reset?.()
       let control, controlWhy = ''

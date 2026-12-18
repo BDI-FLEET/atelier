@@ -19,8 +19,8 @@ import { MACHINE_ID_BYTES, MACHINE_SAID_CHARS, RUN_KINDS_MOST, RUN_KIND_CHARS } 
 import { RUN_SAYS, runDigest, runRefusedSaid } from './machine-run.js';
 
 export {
-  REFUSED_GROUPS, RUN_REFUSED_WHYS, REFUSED, ALWAYS_ASKS, ASKED_BY_WORD, READS, RUN_SHELL, RUN_OWN_PLACES, runClass, readsOnly, RUN_REFUSED_SAYS, runRefusedSaid, RUN_ASKS_SAID, RUN_SAYS,
-  runDigest, runKindDigest, RUN_ENDS, MACHINE_CANNOT_SAYS,
+  REFUSED_GROUPS, RUN_REFUSED_WHYS, REFUSED, ALWAYS_ASKS, ASKED_BY_WORD, WALL_CANNOT, READS, RUN_SHELL, RUN_OWN_PLACES, runClass, readsOnly, RUN_REFUSED_SAYS, runRefusedSaid, RUN_ASKS_SAID, RUN_SAYS,
+  runDigest, runKindDigest, RUN_MAY_CHANGE, RUN_ENDS, MACHINE_CANNOT_SAYS,
 } from './machine-run.js';
 
 /* A machine by its id, made once at random by the program on it: `mc-` and hex, the contract's idShape('mc'). */

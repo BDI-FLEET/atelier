@@ -8,7 +8,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { wallProfile, denialsOnlyProfile, wallRefused, deniedPlaces, SYSTEM_READ, DANGEROUS_PROGRAMS, PROGRAM_PLACES, WALL_IMPORTS, INTERNET, NAME_SOCKET, LOOPBACK,
+import { wallProfile, denialsOnlyProfile, wallRefused, deniedPlaces, SYSTEM_READ, DEVELOPER_TOOLS, DANGEROUS_PROGRAMS, PROGRAM_PLACES, WALL_IMPORTS, INTERNET, NAME_SOCKET, LOOPBACK,
   NETWORK_CLOSED, NETWORK_ALLOWS, NETWORK_DENIALS } from '../trial/wall/profile.mjs'
 import { judge, started, outcome, verdict, verdicts, makeFixture, probesFor, MARK, SOCKET_ANSWER } from '../trial/wall/probes.mjs'
 import { ladder, strictestStarted } from '../trial/wall/ladder.mjs'
@@ -245,6 +245,24 @@ test('a program\'s start is judged by the shell\'s code alone: 126 refused, 127 
   assert.equal(started({ status: 0, stdout: 'ended:126\n', stderr: 'sh: /usr/bin/security: Operation not permitted' }), 'denied')
   assert.equal(started({ status: 0, stdout: 'ended:127\n', stderr: 'sh: x: not found' }), 'unclear')
   assert.equal(started({ status: 1, stdout: '', stderr: 'Operation not permitted' }), 'unclear')
+})
+
+test('Apple\'s developer tools are read in both walls and never written nor started from a writable place, and a folder that is, holds or lies inside them is never given', () => {
+  for (const network of [false, true]) {
+    const lines = forms(wallProfile({ ...base, network }))
+    const tools = [...DEVELOPER_TOOLS.subpaths, ...DEVELOPER_TOOLS.literals]
+    const readAt = lines.filter((f) => f.line.startsWith('(allow file-read*') && !f.line.includes('file-write')).flatMap((f) => f.paths)
+    for (const p of tools) assert.ok(readAt.includes(p), `${p} read, network ${network}`)
+    const looked = lines.filter((f) => f.line.startsWith('(allow file-read-metadata')).flatMap((f) => f.paths)
+    for (const p of DEVELOPER_TOOLS.lookedAt) assert.ok(looked.includes(p), `${p} looked at alone`)
+    assert.ok(!lines.some((f) => f.line.startsWith('(allow file-read*') && f.paths.some((p) => DEVELOPER_TOOLS.lookedAt.includes(p))), 'the folders above them are never read whole')
+    const written = lines.filter((f) => f.line.startsWith('(allow') && f.line.includes('file-write')).flatMap((f) => f.paths)
+    assert.ok(!written.some((w) => tools.some((t) => overlap(w, t))), 'never written')
+    const execDenied = lines.filter((f) => f.line.startsWith('(deny process-exec*')).flatMap((f) => f.paths)
+    for (const w of [WRITE, TEMP]) assert.ok(execDenied.includes(w), `nothing starts from ${w}`)
+  }
+  for (const folder of ['/Library/Developer/CommandLineTools', '/Library/Developer/CommandLineTools/usr', '/Library/Developer', '/Library'])
+    assert.ok(wallRefused(folder, { home: HOME, own: [OWN] }), folder)
 })
 
 test('the fixture\'s probes name only the fixture\'s own files, the system\'s programs and its public certificates, and every refused probe has its control and what got through', () => {

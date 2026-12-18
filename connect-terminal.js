@@ -144,6 +144,7 @@ export const TERMINAL_SAYS = Object.freeze({
   runsKinds: (kinds, inForce) => `${inForce ? 'Always allowed' : 'Kinds kept, not in use now'}: ${kinds.map((k) => outsideLine(k, SAID_PATH_CHARS)).join(', ')}`,
   runsTakeBack: 'Remove a kind allowed always',
   runsKindsTicks: 'Kinds allowed always: untick one to remove it',
+  runsForgets: 'Ask unless it only reads forgets every kind you allowed always; Allow everything keeps them, not in use, for when you choose your kinds again.',
   runsNotOn: 'Commands were not switched on: this computer\'s line is signed in as another person.',
   runsNotSet: 'How much runs without asking was not changed: this computer\'s line is signed in as another person.',
   run: (agent) => `${agent} asks to run a command on this computer`,
@@ -272,7 +273,7 @@ const RUN = {
     }
     const levels = g.run.here() ? Object.keys(TERMINAL_SAYS.runsLevels) : [], kinds = g.run.kinds?.() ?? [];
     const choices = [TERMINAL_SAYS.runsKeep, ...levels.map((l) => TERMINAL_SAYS.runsLevels[l]), ...(kinds.length ? [TERMINAL_SAYS.runsTakeBack] : []), TERMINAL_SAYS.runsTurnOff];
-    const pick = await ui.one({ title: TERMINAL_SAYS.runsChange, lines: g.run.here() ? (kinds.length ? [TERMINAL_SAYS.runsKinds(kinds, g.run.level() === 'kind')] : []) : [TERMINAL_SAYS.runsNoWall], choices, air: true }, signal);
+    const pick = await ui.one({ title: TERMINAL_SAYS.runsChange, lines: !g.run.here() ? [TERMINAL_SAYS.runsNoWall] : kinds.length ? [TERMINAL_SAYS.runsKinds(kinds, g.run.level() === 'kind'), TERMINAL_SAYS.runsForgets] : [], choices, air: true }, signal);
     if (pick === null) return null;
     if (choices[pick] === TERMINAL_SAYS.runsTakeBack) {
       const ticks = await ui.many({ title: TERMINAL_SAYS.runsKindsTicks, choices: kinds.map((k) => ({ label: outsideLine(k, SAID_PATH_CHARS), ticked: true })) }, signal);

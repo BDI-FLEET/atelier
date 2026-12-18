@@ -5,7 +5,9 @@
  * PATH, a HOME and a TMPDIR inside that folder, nothing of the program's own environment), its standard input closed, in
  * a process group of its own, ended by that group at its time and at a stop; once its shell ended, whatever it started
  * that still holds its streams has its grace, then the streams are closed and its result said, so no run stays busy. It runs under sandbox-exec alone, with the
- * profile machine-wall.js makes for the folders given now, read only, the throwaway folder its one place to write, the network denied (an ask carries no word that would open it), and every file of those folders
+ * profile machine-wall.js makes for the folders given now, read only but for the one handed for writing (connect-run.js
+ * hands the given folder a command's working folder lies in, and only for a command that runs on her press), the
+ * throwaway folder its other place to write, nothing started from either, the network denied (an ask carries no word that would open it), and every file of those folders
  * with another name on the disk denied by its own path, as the kept look proved current just before says (connect-look.js:
  * the profile is made and the process started in the same turn of the event loop as that proof, a window of a few
  * milliseconds that connect-look.js describes). What it
@@ -64,7 +66,8 @@ export const killGroup = (pid, signal) => { try { process.kill(-pid, signal); } 
 
 /**
  * One command: `o` = { command, cwd (a whole path on the disk inside a folder of `read`, or null for the throwaway
- * folder's own empty one), read (the whole paths of the folders given to it), closed (its files with another name),
+ * folder's own empty one), read (the whole paths of the folders given to it for reading), write (those given to it for
+ * writing as well, none unless handed), closed (its files with another name),
  * home, own (atelier's own folders, whole paths), spawn, killGroup, settings,
  * now }. → { stop(), done }, `done` → { exit, ended, output, hidden, cut, ms } once it ended and its throwaway folder is
  * removed, or { failed } when it could not start, nothing having run.
@@ -78,7 +81,7 @@ export function runCommand(o) {
       const cwd = o.cwd ?? t.here, shell = [...RUN_SHELL.darwin, o.command];
       let argv;
       try {
-        argv = [SANDBOX, '-p', wallProfile({ read: o.read, write: [], cwd, temp: t.at, home: o.home, own: o.own, closed: o.closed }), ...shell];
+        argv = [SANDBOX, '-p', wallProfile({ read: o.read, write: o.write ?? [], cwd, temp: t.at, home: o.home, own: o.own, closed: o.closed }), ...shell];
       } catch (e) { return { failed: e.message }; }
       if (stopped) return { exit: null, ended: 'stopped', output: '', hidden: 0, cut: false, ms: 0 };
       return await new Promise((resolve) => {

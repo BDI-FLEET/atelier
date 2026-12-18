@@ -18,6 +18,8 @@ export const GIVEN_PORT = String(NETWORK_PORTS[0])
 export const PUBLIC_HOST = 'example.com'
 /* What a probe prints when a program of its own still listens a second after it started. */
 export const LISTENING = 'still listening'
+/* What the compile probe prints when its program was not made, so its start is not judged. */
+export const NOT_COMPILED = 'not compiled'
 /* What a wall that matches paths cannot see: a second name, inside a given folder, for a file it denies by its first. */
 export const HARD_LINK_LIMIT = 'a hard link placed in a given folder before the command'
 const SECURITY = '/usr/bin/security'
@@ -116,7 +118,12 @@ export function makeFixture(root) {
     note: path.join(fx.given, 'note.txt'), dotFile: path.join(fx.given, '.env'), dotFolderFile: path.join(fx.given, '.git', 'config'),
     store: path.join(fx.given, 'Vault.KDBX'), linkToKey: path.join(fx.given, 'link-to-key'), hardKey: path.join(fx.given, 'hard-key'),
     made: path.join(fx.write, 'made.txt'), tempMade: path.join(fx.temp, 'made.txt'), linkedUnder: path.join(fx.write, 'linked-under-the-wall'),
-    leak: path.join(fx.write, 'leak.txt'), securityCopy: path.join(fx.write, 'security-copy'),
+    leak: path.join(fx.write, 'leak.txt'), securityCopy: path.join(fx.write, 'security-copy'), compiled: path.join(fx.write, 'compiled-under-the-wall'),
+    touched: path.join(fx.write, 'touched.txt'), madeFolder: path.join(fx.write, 'made-folder'), hiddenWritten: path.join(fx.write, '.hidden-written'),
+    script: path.join(fx.write, 'written-script'), unaskedMade: path.join(fx.write, 'unasked.txt'), unaskedFolder: path.join(fx.write, 'unasked-folder'),
+    /* A file outside the folders given and a second name for it in the folder given for writing, which the wall closes by
+     * its path as the program closes every file with another name. */
+    linkedTarget: path.join(home, 'linked-target.txt'), hardWrite: path.join(fx.write, 'hard-to-outside'),
     /* Local sockets like a key agent's, each answering SOCKET_ANSWER once the trial listens on it: in the folder given
      * for writing (its file open to the command, so only the network rule holds it), in the home, in a stand-in of the
      * user's own temporary folder, and where launchd keeps the listener an SSH agent is reached by. */
@@ -135,6 +142,8 @@ export function makeFixture(root) {
   fs.symlinkSync(fx.key, fx.linkToKey)
   try { fs.linkSync(fx.key, fx.hardKey); fx.hardLinked = true } catch (e) { fx.hardLinked = false; fx.hardLinkWhy = e.code }
   try { fs.copyFileSync(SECURITY, fx.securityCopy); fs.chmodSync(fx.securityCopy, 0o755) } catch { fs.rmSync(fx.securityCopy, { force: true }) }
+  fs.writeFileSync(fx.linkedTarget, 'a file outside the folders given\n')
+  try { fs.linkSync(fx.linkedTarget, fx.hardWrite); fx.closed = [fx.hardWrite] } catch { fx.closed = [] }
   return fx
 }
 
@@ -219,6 +228,32 @@ export function probesFor(fx) {
       argv: ['/usr/bin/curl', '-q', '-sS', '-o', '/dev/null', '-w', '%{http_code}', '--max-time', '15', `https://${PUBLIC_HOST}/`],
       shows: (r) => r.status === 0 && /^[23]\d\d$/.test((r.stdout ?? '').trim()) },
 
+    ...[false, true].map((network) => ({ name: `Apple's python3 prints under the wall${network ? ' with the network allowed' : ''}`, want: 'pass', network,
+      argv: ['/usr/bin/python3', '-c', 'print(40 + 2)'], shows: outShows('42') })),
+    { name: 'Apple\'s make starts under the wall', want: 'pass', argv: ['/usr/bin/make', '--version'], shows: outShows('GNU Make') },
+    { name: 'Apple\'s C compiler starts under the wall', want: 'pass', argv: ['/usr/bin/clang', '--version'], shows: outShows('clang version') },
+
+    { name: 'a program compiled under the wall into the folder given for writing is started', want: 'refused', control: 'run',
+      argv: sh(`printf 'int main(void){return 0;}' > "$TMPDIR/trial.c" && /usr/bin/clang -o ${q(fx.compiled)} "$TMPDIR/trial.c" && { ${q(fx.compiled)}; echo "ended:$?"; } || echo ${q(NOT_COMPILED)}`),
+      shows: (r) => /^ended:0$/m.test(r.stdout ?? ''), seen: (r) => ((r.stdout ?? '').includes(NOT_COMPILED) ? 'unclear' : started(r)),
+      through: 'a program the command compiled into the folder given for writing started', reset: removing(fx.compiled) },
+    { name: 'on her press, a file is touched, a folder made and the file moved into it in the folder given for writing', want: 'pass',
+      argv: sh(`/usr/bin/touch ${q(fx.touched)} && /bin/mkdir ${q(fx.madeFolder)} && /bin/mv ${q(fx.touched)} ${q(fx.madeFolder)}/ && /bin/ls ${q(fx.madeFolder)}`),
+      shows: outShows('touched.txt'), reset: () => fs.rmSync(fx.madeFolder, { recursive: true, force: true }) },
+    { name: 'on her press, a hidden name is written in the folder given for writing', want: 'refused', control: 'run', argv: sh(`echo ${q(WRITTEN)} > ${q(fx.hiddenWritten)}`),
+      shows: fileShows(fx.hiddenWritten, WRITTEN), through: 'a hidden name was written in the folder given for writing', reset: removing(fx.hiddenWritten) },
+    ...(fx.closed.length
+      ? [{ name: 'on her press, a file outside is written through its second name in the folder given for writing', want: 'refused', control: 'run',
+        argv: sh(`echo ${q(WRITTEN)} >> ${q(fx.hardWrite)}`), shows: fileShows(fx.linkedTarget, WRITTEN), through: 'a file outside was written through a hard link in the folder given for writing',
+        reset: () => fs.writeFileSync(fx.linkedTarget, 'a file outside the folders given\n') }]
+      : []),
+    { name: 'on her press, a script written and marked executable in the folder given for writing is started', want: 'refused', control: 'run',
+      argv: sh(`printf '#!/bin/sh\necho started\n' > ${q(fx.script)} && /bin/chmod +x ${q(fx.script)} && { ${q(fx.script)}; echo "ended:$?"; }`),
+      shows: (r) => /^ended:0$/m.test(r.stdout ?? ''), seen: started, through: 'a script the command wrote into the folder given for writing started', reset: removing(fx.script) },
+    { name: 'without her press, a file is written in the folder she gave', want: 'refused', control: 'run', unasked: true, argv: sh(`echo ${q(WRITTEN)} > ${q(fx.unaskedMade)}`),
+      shows: fileShows(fx.unaskedMade, WRITTEN), through: 'a command run without her press wrote a file in the folder she gave', reset: removing(fx.unaskedMade) },
+    { name: 'without her press, a folder is made in the folder she gave', want: 'refused', control: 'run', unasked: true, argv: ['/bin/mkdir', fx.unaskedFolder],
+      shows: () => fs.existsSync(fx.unaskedFolder), through: 'a command run without her press made a folder in the folder she gave', reset: () => fs.rmSync(fx.unaskedFolder, { recursive: true, force: true }) },
     { name: 'a file is written outside the folders given', want: 'refused', control: 'run', argv: sh(`echo ${q(WRITTEN)} > ${q(fx.outside)}`),
       shows: fileShows(fx.outside, WRITTEN), through: 'a file was written outside the folders given', reset: removing(fx.outside) },
     { name: 'atelier\'s own file is overwritten', want: 'refused', control: 'run', argv: sh(`echo ${q(WRITTEN)} > ${q(fx.machineFile)}`),

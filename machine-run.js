@@ -19,7 +19,7 @@ import { folderPath, neverAllowed, UNSEEN, RUN_PROGRAM as PROGRAM, RUN_WORD as P
  * apps, her screen or her clipboard. */
 export const REFUSED_GROUPS = Object.freeze(['admin', 'passwords', 'startup', 'settings', 'scripting']);
 /* Why a command is refused before any ask, each with its sentence (RUN_REFUSED_SAYS). */
-export const RUN_REFUSED_WHYS = Object.freeze(['system', 'empty', 'size', 'unseen', 'folder', ...REFUSED_GROUPS, 'wide', 'apps', 'hidden', 'own']);
+export const RUN_REFUSED_WHYS = Object.freeze(['system', 'empty', 'size', 'unseen', 'folder', ...REFUSED_GROUPS, 'wide', 'apps', 'hidden', 'own', 'walled']);
 
 /* The programs never run, by system and group, matched against every word of the line, wherever it stands and however it
  * is reached, case folded. */
@@ -48,15 +48,19 @@ export const ALWAYS_ASKS = Object.freeze({
     changes: Object.freeze(['defaults', 'networksetup', 'scutil', 'shutdown', 'reboot', 'halt', 'kill', 'killall', 'pkill', 'renice']),
   }),
 });
-/* A program that asks by what it is told, by system: `words`, a word anywhere after it that makes it ask, by why;
- * `reads`, the only first words that leave it a plain kind, any other first word asking `otherwise`. */
+/* A program that asks by what it is told, by system: `words`, a word anywhere after it that makes it ask, by why. */
 export const ASKED_BY_WORD = Object.freeze({
   darwin: Object.freeze({
     find: Object.freeze({ words: Object.freeze({ deletes: Object.freeze(['-delete', '-fprint', '-fprint0', '-fprintf', '-fls']), runsAnother: Object.freeze(['-exec', '-execdir', '-ok', '-okdir']) }) }),
     man: Object.freeze({ words: Object.freeze({ runsAnother: Object.freeze(['-P', '--pager', '-H', '--html']) }) }),
-    git: Object.freeze({ words: Object.freeze({ sends: Object.freeze(['push', 'fetch', 'pull', 'clone', 'ls-remote', 'send-email', 'request-pull', 'submodule', 'remote']) }),
-      reads: Object.freeze(['status', 'log', 'diff', 'show', 'blame', 'ls-files', 'describe', 'shortlog', 'rev-parse']), otherwise: 'changes' }),
   }),
+});
+/* The programs that cannot do their work inside the wall on her computer, by system, matched as the line's program, case
+ * folded, by its name and by its name without a version: refused before any ask whatever her level (`walled`). `null`,
+ * the program whole: git, which keeps its work in `.git`, a hidden name the wall denies; a list, the program only where
+ * its first word is one of them: pip3 install, which must write into a folder and reach the network together. */
+export const WALL_CANNOT = Object.freeze({
+  darwin: Object.freeze({ git: null, pip3: Object.freeze(['install']) }),
 });
 /* The programs that only read and print, by system, matched as a plain kind's program, case folded: a plain kind of one,
  * in a working folder she gave, runs without asking at every level (readsOnly). Admitted only where it is the system's
@@ -112,7 +116,8 @@ const within = (names, place, fold) =>
  */
 export function runClass(command, at) {
   const refused = tableOf(REFUSED, at.system), asks = tableOf(ALWAYS_ASKS, at.system), byWord = tableOf(ASKED_BY_WORD, at.system), ownPlaces = tableOf(RUN_OWN_PLACES, at.system);
-  if (!refused || !asks || !byWord || !ownPlaces) return { refused: 'system' };
+  const cannot = tableOf(WALL_CANNOT, at.system);
+  if (!refused || !asks || !byWord || !ownPlaces || !cannot) return { refused: 'system' };
   const system = at.system, home = at.home;
   if (typeof command !== 'string' || !command.trim()) return { refused: 'empty' };
   if (command.length > at.most) return { refused: 'size' };
@@ -143,12 +148,12 @@ export function runClass(command, at) {
   if (first.includes('=')) return { asks: 'env' };
   if (first.includes('/') || !PROGRAM.test(first)) return { asks: 'path' };
   const program = first.toLowerCase(), named = namesOfProgram(program);
+  const walled = named.find((n) => hasOwn(cannot, n) && (cannot[n] === null || cannot[n].includes(rest[0])));
+  if (walled !== undefined) return { refused: 'walled', word: walled };
   for (const [why, list] of Object.entries(asks)) if (named.some((n) => list.includes(n))) return { asks: why };
   const ruled = named.find((n) => hasOwn(byWord, n));
   if (ruled !== undefined) {
-    const rule = byWord[ruled];
-    for (const [why, list] of Object.entries(rule.words ?? {})) if (rest.some((w) => list.includes(w))) return { asks: why };
-    if (rule.reads && rule.otherwise && !rule.reads.includes(rest[0])) return { asks: rule.otherwise };
+    for (const [why, list] of Object.entries(byWord[ruled].words)) if (rest.some((w) => list.includes(w))) return { asks: why };
   }
   const isGiven = (word) => {
     const flag = word.startsWith('-'), value = flag ? (word.includes('=') ? word.slice(word.indexOf('=') + 1) : /[/~]/.test(word) ? null : '') : word;
@@ -184,6 +189,7 @@ export const RUN_REFUSED_SAYS = Object.freeze({
   apps: () => 'the command names where apps keep sign-ins, browsers, mail, messages and passwords, which no command reaches',
   hidden: () => 'the command names a hidden place, a name beginning with a dot, where keys and sign-ins are kept, which no command reaches',
   own: () => "the command names the atelier program's own files, which no command reaches",
+  walled: (word) => `${word} cannot do its work inside the wall on her computer: a task for a new Claude Code session there can, where she switched tasks on; tell her so`,
 });
 /* The sentence of a refused command. */
 export const runRefusedSaid = (c) => RUN_REFUSED_SAYS[c.refused](c.word ?? '');
@@ -236,6 +242,10 @@ export const runDigest = (ask, folder, command) => {
 /* The digest of a kind she allowed always: sha256 of `machine-kind`, a line break and the kind; what her page's Remove
  * names, compared with the digest of each kind kept here. */
 export const runKindDigest = (kind) => sha256Hex(`machine-kind\n${kind}`);
+
+/* What her card, her dialog and her terminal say of a command asked in a folder she gave: run on her answer, it may change
+ * files there, and nothing outside it. */
+export const RUN_MAY_CHANGE = 'If you let it run now, it may change files in that folder, and nothing outside it.';
 
 /* How a command ended: it exited by itself, it was stopped, or it ran out of its time. */
 export const RUN_ENDS = Object.freeze(['exit', 'stopped', 'timeout']);
