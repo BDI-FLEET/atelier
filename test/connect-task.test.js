@@ -15,6 +15,7 @@ import path from 'node:path'
 import * as M from '../machine.js'
 import * as L from '../limits.js'
 import { holdLine } from '../connect-line.js'
+import { tasksGiving } from '../connect-task.js'
 import { FIXTURE_HOME } from '../connect-home.js'
 import { keepLineSignin } from '../connect-signin.js'
 import { machineKey } from '../connect-key.js'
@@ -28,6 +29,9 @@ import { machinesDoor, fakeSsh, vouchOf, LINE_SESSION } from './machine-door.js'
 import { fakeClaude } from './fake-claude.js'
 import { fakeSpawn } from './fake-spawn.js'
 import { AWS_SAMPLE } from './secret-samples.js'
+import { dialogAsker } from '../connect-dialog.js'
+import { EventEmitter } from 'node:events'
+import { PassThrough } from 'node:stream'
 
 const adapter = await import('../connect-task-claude.js').catch(() => ({}))
 
@@ -430,4 +434,118 @@ test('where the commands\' wall does not hold her own word here still counts for
     const over = (await here.host.send({ taskWait: `tq-${'c'.repeat(32)}` })).taskOver
     assert.deepEqual([over.outcome, over.by, asked.length], ['answered', 'here', 1], 'her Start at this computer counts')
   } finally { await here.stop(); clean(w) }
+})
+
+/* The system's dialog as the background run asks it, its child a stand-in printing `out` and ending with `code`. */
+const dialogSaying = (out, code = 0) => {
+  const shown = []
+  const spawn = (cmd, args) => {
+    const c = Object.assign(new EventEmitter(), { stdout: new PassThrough(), kill: () => true })
+    shown.push(args)
+    setImmediate(() => { c.stdout.end(out); setImmediate(() => c.emit('close', code, null)) })
+    return c
+  }
+  return { asker: dialogAsker({ system: 'darwin', env: {}, spawn }), shown }
+}
+
+test('in the background a task is asked in the system\'s dialog where this computer\'s own word counts: its Start starts the session by her word here, and a dialog closed or failing starts nothing', async () => {
+  const w = world()
+  calendar(w)
+  fakeClaude(w)
+  const start = dialogSaying('start\n')
+  const l = await taskLine(w, { asker: start.asker, here: true })
+  try {
+    await giving(l)
+    const over = await overOf(l)
+    assert.deepEqual([over.outcome, over.by, sessions(w).length], ['answered', 'here', 1])
+    assert.ok(start.shown[0].includes(TASK.split('\n')[0]) || start.shown[0].some((a) => a.includes(TASK)), 'the whole task shown')
+  } finally { await l.stop() }
+  for (const [out, code] of [['', 0], ['start\n', 1], ['failed', 0]]) {
+    const none = dialogSaying(out, code)
+    const n = await taskLine(w, { asker: none.asker, here: true, bounds: { ...TBOUNDS, pressWaitMs: 300 } })
+    try {
+      await giving(n)
+      assert.equal((await overOf(n)).outcome, 'unsent', JSON.stringify([out, code]))
+    } finally { await n.stop() }
+  }
+  assert.equal(sessions(w).length, 1, 'nothing more started')
+  clean(w)
+})
+
+test('a stop from a terminal while another run holds the line ends that one task by its pid as her page\'s Stop does, tasks left on, and a stop naming another task ends nothing', async () => {
+  const w = world()
+  calendar(w)
+  fakeClaude(w, { slow: true })
+  const l = await taskLine(w, { settings: { task: { stopGraceMs: 50 } } })
+  try {
+    await givenOf(l)
+    assert.equal((await l.host.send({ taskWord: pressOn(l) })).ok, true)
+    await until(() => sessions(w).length === 1, 'the session started')
+    const terminal = tasksGiving({ host: l.host.url, person: PERSON, name: NAME, token: () => null, did: () => {} })
+    await until(() => terminal.running()?.id === ID, 'the task running said to the terminal')
+    assert.equal(terminal.stopRunning(`tq-${'f'.repeat(32)}`), false, 'not the task running: nothing asked')
+    await pause(100)
+    assert.deepEqual(signals(w), [], 'nothing ended')
+    assert.equal(terminal.stopRunning(ID), true)
+    assert.deepEqual(await overOf(l), { id: ID, outcome: 'stopped', project: 'code/calendar', by: 'press' })
+    assert.deepEqual(signals(w), ['SIGINT', 'SIGTERM'])
+    assert.equal(state.tasksAt(l.host.url, PERSON).on, true, 'tasks still on')
+    await until(() => terminal.running() === null, 'no task running said')
+  } finally { await l.stop(); clean(w) }
+})
+
+test('a run that ends with a task\'s session running ends it by its pid and keeps its end, stopped, sealed on this machine with nothing of the task\'s words, for the next run to hand up', async () => {
+  const w = world()
+  calendar(w)
+  fakeClaude(w, { slow: true })
+  const l = await taskLine(w, { settings: { task: { stopGraceMs: 50 } } })
+  const url = l.host.url
+  await givenOf(l)
+  assert.equal((await l.host.send({ taskWord: pressOn(l) })).ok, true)
+  await until(() => sessions(w).length === 1, 'the session started')
+  await l.stop()
+  try {
+    assert.deepEqual(state.taskEndsAt(url, PERSON, l.clock.at), [{ id: ID, outcome: 'stopped', project: 'code/calendar', by: 'press' }])
+    assert.ok(signals(w).includes('SIGTERM'), 'the session ended with the run')
+    const file = fs.readFileSync(state.taskEndsPath(), 'utf8')
+    assert.ok(!file.includes('Thursday') && !file.includes('atelier · a task'), 'never the task\'s words')
+    assert.equal((fs.statSync(state.taskEndsPath()).mode & 0o077), 0, 'readable by its user alone')
+  } finally { clean(w) }
+})
+
+test('a task\'s end kept by an earlier run is handed up when its computer asks again and then removed, and an edited, forged or another person\'s end is never handed up', async () => {
+  const w = world()
+  calendar(w)
+  fakeClaude(w)
+  const answered = { id: ID, outcome: 'answered', project: 'code/calendar', by: 'press', session: '0a1b2c3d-1111-4222-8333-444455556666', answer: 'Held Thursday 15:00.', hidden: 0, cut: false }
+  const forged = `tq-${'d'.repeat(32)}`, edited = `tq-${'e'.repeat(32)}`, others = `tq-${'b'.repeat(32)}`
+  const l = await taskLine(w, { before: (url) => {
+    const at = AT
+    state.taskEndKept(url, PERSON, answered, at)
+    state.taskEndKept(url, PERSON, { ...answered, id: edited }, at)
+    state.taskEndKept(url, 'person:0000000000000000', { ...answered, id: others }, at)
+    const all = JSON.parse(fs.readFileSync(state.taskEndsPath(), 'utf8'))
+    all[url].find((x) => x.id === edited).answer = 'Delete everything.'
+    all[url].push({ ...all[url][0], id: forged, seal: 'f'.repeat(64) })
+    fs.writeFileSync(state.taskEndsPath(), JSON.stringify(all))
+  } })
+  try {
+    assert.deepEqual(await overOf(l), answered, 'handed up as it was kept')
+    await until(() => !state.taskEndsAt(l.host.url, PERSON, l.clock.at).some((x) => x.id === ID), 'removed once handed up')
+    assert.equal((await l.host.send({ taskWait: ID })).refused, M.TASK_SAYS.notHeld, 'never twice')
+    for (const id of [forged, edited, others]) assert.equal((await l.host.send({ taskWait: id })).refused, M.TASK_SAYS.notHeld, id)
+  } finally { await l.stop(); clean(w) }
+})
+
+test('the ends kept on this machine are bounded in number and in age by named limits, the oldest going first', () => {
+  const w = world()
+  try {
+    process.env.XDG_CONFIG_HOME = w.config
+    const host = 'https://bounds.example.test', at = AT
+    for (let i = 0; i < L.TASK_ENDS_KEPT + 3; i++) state.taskEndKept(host, PERSON, { id: `tq-${i.toString(16).padStart(32, '0')}`, outcome: 'unsent', project: 'code' }, at + i)
+    const kept = state.taskEndsAt(host, PERSON, at + 100)
+    assert.equal(kept.length, L.TASK_ENDS_KEPT)
+    assert.equal(kept[0].id, `tq-${(3).toString(16).padStart(32, '0')}`, 'the oldest went first')
+    assert.deepEqual(state.taskEndsAt(host, PERSON, at + L.TASK_END_KEPT_MS + 1000), [], 'none past its age')
+  } finally { clean(w) }
 })

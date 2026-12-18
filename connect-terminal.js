@@ -161,6 +161,9 @@ export const TERMINAL_SAYS = Object.freeze({
   tasksRow: 'Tasks',
   tasksShown: (level) => `on · ${TASK_HERS.levels[level]}`,
   tasksShownOff: 'off',
+  tasksRunning: (since) => `a task is running since ${localTime(since)}`,
+  tasksStop: 'Stop the task running now',
+  tasksStopGone: 'That task had already ended: nothing was stopped.',
 });
 
 /* The ready setups, in the order the first question offers them, then going through every setting. */
@@ -344,14 +347,15 @@ const DOOR = {
 
 /* Tasks: off until she reads what they mean and types this computer's name here, how they start chosen next, lowest
  * first, kept as she chose it where her computer does not take this computer's word for it yet; once on, her level or
- * Turn off. A choice is false (nothing changes), { on: true, level? }, { level } or { off: true }. */
+ * Turn off; while a task runs, Stop the task running now, which ends that one run and leaves tasks on. A choice is false
+ * (nothing changes), { on: true, level? }, { level }, { stop: id } or { off: true }. */
 const TASKS = {
   label: TERMINAL_SAYS.tasksRow,
   shown(g) {
     if (!g.tasks) return null;
     if (!g.tasks.on()) return TERMINAL_SAYS.tasksShownOff;
-    const level = g.tasks.kept?.() ?? g.tasks.level();
-    return [TERMINAL_SAYS.tasksShown(level), ...(level !== 'ask' && !g.tasks.here() ? [TERMINAL_SAYS.notYet] : [])].join(' · ');
+    const level = g.tasks.kept?.() ?? g.tasks.level(), running = g.tasks.running?.() ?? null;
+    return [TERMINAL_SAYS.tasksShown(level), ...(level !== 'ask' && !g.tasks.here() ? [TERMINAL_SAYS.notYet] : []), ...(running ? [TERMINAL_SAYS.tasksRunning(running.since)] : [])].join(' · ');
   },
   gives: (g) => !!g.tasks?.on(),
   async ask(ui, g, signal, { folders }) {
@@ -371,10 +375,13 @@ const TASKS = {
       const picked = await level();
       return picked === null ? null : { on: true, level: levels[picked] };
     }
-    const choices = [TERMINAL_SAYS.runsKeep, ...levels.map((l) => TASK_HERS.levels[l]), TERMINAL_SAYS.runsTurnOff];
-    const pick = await ui.one({ title: TERMINAL_SAYS.tasksChange, lines: [TASK_HERS.levelMeans], choices, air: true }, signal);
+    const running = g.tasks.running?.() ?? null;
+    const choices = [TERMINAL_SAYS.runsKeep, ...(running ? [TERMINAL_SAYS.tasksStop] : []), ...levels.map((l) => TASK_HERS.levels[l]), TERMINAL_SAYS.runsTurnOff];
+    const lines = [...(running ? [TERMINAL_SAYS.tasksRunning(running.since)] : []), TASK_HERS.levelMeans];
+    const pick = await ui.one({ title: TERMINAL_SAYS.tasksChange, lines, choices, air: true }, signal);
     if (pick === null) return null;
-    return pick === 0 ? false : pick === choices.length - 1 ? { off: true } : { level: levels[pick - 1] };
+    if (choices[pick] === TERMINAL_SAYS.tasksStop) return { stop: running.id };
+    return pick === 0 ? false : pick === choices.length - 1 ? { off: true } : { level: levels[pick - (running ? 2 : 1)] };
   },
   setup(g, setup, { folders }) {
     if (!g.tasks) return { choice: false, left: setup === 'full' ? [TERMINAL_SAYS.leftTasks] : [] };
@@ -385,6 +392,7 @@ const TASKS = {
   },
   apply(g, choice) {
     if (!g.tasks || !choice) return [];
+    if (choice.stop) return g.tasks.stopRunning(choice.stop) ? [] : [TERMINAL_SAYS.tasksStopGone];
     if (choice.off) { g.tasks.off(); return []; }
     if (choice.on && !g.tasks.switchOn()) return [TERMINAL_SAYS.tasksNotOn];
     return choice.level && !g.tasks.setLevel(choice.level) ? [TERMINAL_SAYS.tasksNotOn] : [];

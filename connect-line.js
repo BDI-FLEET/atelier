@@ -72,7 +72,7 @@ import { tasksDoor, tasksGiving, TASKS_SETTINGS } from './connect-task.js';
 import {
   changeEntry, changeAs, OTHER_PERSON, openDoor, claim, machineAt, allowedNow, allowIn, allowedOut, chatsAt, chatsOpened, chatsClosed, sessionsAt, sessionsOpened,
   sessionsClosed, sessionsOffered, sessionsWordAt, sessionsWordSet, sessionsWordLowered, sessionsWordLapsed, logLine, lately, readState, statePath,
-  tasksAt, tasksSwitchedOn, tasksSwitchedOff, tasksForgotten, tasksWordAt, tasksWordSet, tasksWordLowered,
+  tasksAt, tasksSwitchedOn, tasksSwitchedOff, tasksForgotten, tasksWordAt, tasksWordSet, tasksWordLowered, taskEndKept, taskEndsAt, taskEndTaken,
 } from './connect-state.js';
 import { opDone } from './ops.js';
 import { outsideLine } from './terminal-select.js';
@@ -445,6 +445,7 @@ export async function holdLine(o) {
     press: (...a) => askedHere('task', ...a), standing: () => tasksLevelNow(),
     standingWord: (ask) => standingWordOf(TASK_WORD, ask, lower(S.task.warrantMs ?? TASKS_SETTINGS.warrantMs, tasksHanded?.warrantMs)),
     gate: oneAct, line: () => joining, told: (what, t) => tasksTold(what, t), report: () => report(), log: (why) => logLine(host, 'task-run', null, iso(now()), why),
+    kept: { put: (x) => taskEndKept(host, person, x, now()), get: (id) => taskEndsAt(host, person, now()).find((x) => x.id === id), take: (id) => taskEndTaken(host, id) },
     word: { key: () => key, person, machine, seen: (id) => (readState()[host]?.seen?.[id] ?? 0) > now(), keep: (id, until) => keptSeen(id, until) },
     settings: S.task, now }) : null;
   const claimed = await claim(host, 'running', { token: runDoor.token, door: runDoor.door, pid: process.pid, since: iso(now()), connected: false, agent: null,
@@ -707,6 +708,8 @@ export async function holdLine(o) {
   };
   function tasksTold(what, t) {
     const [didIt, words] = TASKS_TOLD[what];
+    if (what === 'starting') running({ task: { id: t.id, since: iso(now()) } });
+    else if (t.over) running({ task: undefined, taskStop: undefined });
     if (didIt) did(didIt, t.folder);
     if (what === 'starting' && t.by === 'level') did('task-run', null, 'started without asking, by her standing word');
     notice(null, (what === 'starting' && t.by === 'level' ? LINE_SAYS.taskStartingUnasked : words)(agent ?? '?', named(t.folder)));
@@ -1223,11 +1226,14 @@ export async function holdLine(o) {
     return 'dropped';
   }
 
-  /* Another terminal's word, read from the file: an off for this run ends it; a folder forgotten is reported. */
+  /* Another terminal's word, read from the file: an off for this run ends it; a folder forgotten is reported; a stop of
+   * the task this run runs, named by its id, ends that task as her page's Stop does. */
   watched = () => {
     const e = readState()[host];
     if (e?.running?.off === runDoor.token) end({ code: 0 });
     else {
+      const stopping = e?.running?.token === runDoor.token ? e.running.taskStop : undefined;
+      if (typeof stopping === 'string') { running({ taskStop: undefined }); if (e.running.task?.id === stopping) toTasks?.stop(stopping); }
       if (!sessionsOpen()) toSessions?.off();
       if (!tasksOn()) toTasks?.off();
       void report(); hereChats(); runs?.watch();

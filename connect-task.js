@@ -24,6 +24,11 @@
  * (`timedOut`), at her Stop from her page or tasks switched off (`stopped`), or as the line's run ends. Its answer leaves
  * with its secrets hidden, cut to `answerChars` and said cut; nothing it printed but that is kept, and nothing of the task
  * nor the answer is written in the log.
+ *
+ * What came of a task is kept beside its memory on this machine (`kept`, connect-state.js task-ends.json), sealed, never
+ * the task's words, until a wait for it was answered on the joining it was asked on: a run that ends, or is moved to a
+ * new copy, with a session running ends it by its pid and keeps it `stopped` (one not started yet, `gone`), so the next
+ * run answers the wait its computer asks again.
  */
 import { spawn as nodeSpawn } from 'node:child_process';
 import os from 'node:os';
@@ -31,7 +36,7 @@ import { TASK_ASK_ID, TASK_FRAME, TASK_SAYS, checkTask, taskRefused, hideSecrets
 import { claudeFinder, claudeFailure, readable } from './connect-chats.js';
 import { plainQuestion, UNANSWERED } from './connect-door.js';
 import { taskArgs, taskWalled, resultOf, startOf } from './connect-task-claude.js';
-import { tasksAt, tasksOffered, tasksSwitchedOn, tasksSwitchedOff, tasksWordAt, tasksWordSet, changeAs, OTHER_PERSON } from './connect-state.js';
+import { tasksAt, tasksOffered, tasksSwitchedOn, tasksSwitchedOff, tasksWordAt, tasksWordSet, changeAs, readState, OTHER_PERSON } from './connect-state.js';
 import { outsideLine } from './terminal-select.js';
 import {
   TASK_CHARS, TASK_ANSWER_CHARS, TASK_PRESS_WAIT_MS, TASK_RUN_MS, TASK_WARRANT_MS, TASK_MAX_TURNS, CHATS_STOP_GRACE_MS, CHATS_OUTPUT_BYTES, CHATS_VERSION_MS,
@@ -59,7 +64,8 @@ const iso = (ms) => new Date(ms).toISOString();
 /**
  * Tasks for one run of the line: `o` = { env, spawn?, ctx, reach(folder) → { form, real } or { refused }, the one gate,
  * on() whether tasks are on, agent() the agent's name, offered() the bounds her computer handed or null, here() whether
- * this machine's own word counts, press(card, until, signal) her press where she is ('start', 'no' or null), gate {
+ * this machine's own word counts, kept { put(end), get(id), take(id) } where what came of a task is kept past this run,
+ * press(card, until, signal) her press where she is ('start', 'no' or null), gate {
  * take(), free() } the one act at a time with her chats, her commands and the door, line() the joining now, told(what, t)
  * said to her and her log, report() her report asked again, log(why) a line of its log naming no folder, word { key(),
  * person, machine, seen(id), keep(id, until) }, standing() her level in force now, standingWord({ id, to, words, warrant,
@@ -92,6 +98,7 @@ export function tasksDoor(o) {
     clearTimeout(t.pressTimer);
     t.stop.abort();
     t.over = { id: t.id, outcome, project: t.folder, ...(outcome !== 'unsent' && t.by ? { by: t.by } : {}), ...more };
+    try { o.kept?.put(t.over); } catch (e) { o.log(`its end not kept on this machine: ${e.message}`); }
     o.told(outcome, t);
     o.gate.free();
     void o.report();
@@ -206,7 +213,7 @@ export function tasksDoor(o) {
         t.pressTimer = setTimeout(() => pressed(t, 'no', null, B), B.pressWaitMs);
         void o.report();
         if (o.here() && o.press) {
-          void o.press({ agent: o.agent(), folder: t.folder, task, text: t.text }, t.until, t.stop.signal)
+          void o.press({ agent: o.agent(), folder: t.folder, task, text: t.text, here: true }, t.until, t.stop.signal)
             .then((pick) => { if (pick === 'start' || pick === 'no') pressed(t, pick, 'here', B); }, () => {});
         } else o.told('asked', t);
         return { ok: true };
@@ -247,7 +254,11 @@ export function tasksDoor(o) {
     /* What came of a task, to a wait on the joining it was asked on. */
     async wait(id, line) {
       const t = typeof id === 'string' ? tasks.get(id) : undefined;
-      if (!t) return { refused: TASK_SAYS.notHeld };
+      if (!t) {
+        const k = typeof id === 'string' ? o.kept?.get(id) : undefined;
+        if (!k) return { refused: TASK_SAYS.notHeld };
+        return line === o.line() ? { taskOver: k } : UNANSWERED;
+      }
       if (!t.over) await new Promise((done) => t.waiters.push(done));
       if (line !== o.line() || tasks.get(id) !== t || !t.over) return UNANSWERED;
       return { taskOver: t.over };
@@ -256,11 +267,13 @@ export function tasksDoor(o) {
     taken(id) {
       const t = tasks.get(id);
       if (t?.over) { clearTimeout(t.timer); tasks.delete(id); }
+      try { o.kept?.take(id); } catch (e) { o.log(`its end not removed on this machine: ${e.message}`); }
     },
 
     off,
 
     end() {
+      for (const t of tasks.values()) if (!t.over && t.pressed) over(t, t.child ? 'stopped' : 'gone');
       off();
       for (const t of tasks.values()) t.child?.kill('SIGTERM');
       for (const t of timers) clearTimeout(t);
@@ -275,7 +288,9 @@ export function tasksDoor(o) {
  * on; `agent` the agent's name then; `here()` whether that joining took this machine's own word, without which her level
  * stays at Ask me each time (`level()` the one in force, `kept()` the one she set, kept for when it counts); `token()`
  * the run that holds the line now, whose end ends what she sets until atelier connect ends. Switched on only through `switchOn`, which only that row calls once she typed the name; `did(what)` a
- * line of the log. → null where her computer did not offer them.
+ * line of the log. `running()` the task the run holding the line runs now, as that run keeps it ({ id, since }), or null;
+ * `stopRunning(id)` asks that run to end it, by its id alone, as her page's Stop does, tasks left on: → whether it was
+ * still the one running. → null where her computer did not offer them.
  */
 export function tasksGiving({ host, person, name, token, now = Date.now, did }) {
   const offer = tasksOffered(host, person);
@@ -299,5 +314,14 @@ export function tasksGiving({ host, person, name, token, now = Date.now, did }) 
       return true;
     },
     off() { if (changeAs(host, person, { gives: false }, (e) => tasksSwitchedOff(e, person, at()))) did('tasks-off'); },
+    running() {
+      const t = readState()[host]?.running?.task;
+      return t && typeof t.id === 'string' && typeof t.since === 'string' ? { id: t.id, since: t.since } : null;
+    },
+    stopRunning(id) {
+      if (!changeAs(host, person, { gives: false }, (e) => { if (e.running?.task?.id !== id) return false; e.running.taskStop = id; return true; })) return false;
+      did('task-stop-asked');
+      return true;
+    },
   };
 }

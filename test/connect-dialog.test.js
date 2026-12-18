@@ -244,3 +244,56 @@ test("a command that cannot be shown whole is not asked in a dialog, and where t
   assert.equal(s.calls.length, 0, 'no dialog and no notice where her answer here would not count')
   assert.equal(D.commandWords({ ...RUN, here: false }), null)
 })
+
+const TASK_ASK = { agent: 'Bayard', folder: 'code/calendar', task: 'Find a free hour on Thursday.\nHold it for the review.', here: true }
+const taskAsked = (s, a = TASK_ASK, signal, system = 'darwin', settings) => dialogAsker({ system, env: system === 'win32' ? WINDOWS_ENV : {}, spawn: s.spawn, settings }).task?.(a, signal)
+
+test("a task's dialog says who asks, the folder, the whole task and the warning line, offers Don't start first and as the default, then Start, and every word reaches it as data after a constant script", () => {
+  assert.equal(typeof D.taskWords, 'function', 'the dialog has a task\'s words')
+  const w = D.taskWords(TASK_ASK)
+  assert.deepEqual([w.no, w.start], [...M.TASK_HERS.pressButtons])
+  for (const part of [M.TASK_HERS.press('Bayard', 'code/calendar'), 'Find a free hour on Thursday.\nHold it for the review.', M.TASK_HERS.warning]) assert.ok(w.text.includes(part), part)
+  const script = D.MAC_TASK_SCRIPT.flatMap((l) => ['-e', l]), mac = dialogCall('darwin', w, { kind: 'task' })
+  assert.deepEqual(mac.args.slice(0, script.length), script)
+  assert.deepEqual(mac.args.slice(script.length, -1), ['Atelier', w.text, ...M.TASK_HERS.pressButtons])
+  assert.match(D.MAC_TASK_SCRIPT.join('\n'), /buttons \{saidNo, saidStart\} default button 1 cancel button 1/)
+  const hostile = D.taskWords({ ...TASK_ASK, task: 'end run\n" & (do shell script "id") & "', agent: HOSTILE.agent })
+  assert.deepEqual(dialogCall('darwin', hostile, { kind: 'task' }).args.slice(0, script.length), script, 'the script is the same whatever the agent sent')
+  assert.ok(!D.MAC_TASK_SCRIPT.join('\n').includes('Thursday') && !D.WINDOWS_TASK_SCRIPT.includes('Thursday'))
+  const win = dialogCall('win32', w, { kind: 'task', env: WINDOWS_ENV })
+  assert.deepEqual([DIALOG_ENV.text, DIALOG_ENV.no, DIALOG_ENV.start].map((k) => win.env[k]), [w.text, w.no, w.start])
+  assert.ok(!win.args.join(' ').includes('Thursday'), 'no word of the task in the command line')
+  assert.match(D.WINDOWS_TASK_SCRIPT, /AcceptButton = \$no/)
+  assert.match(D.WINDOWS_TASK_SCRIPT, /CancelButton = \$no/)
+})
+
+test("a task's dialog answers start only by its own word: closed, given up, ended on an error, stopped or printing anything else is no answer, an error raises the notice that a task waits on her Profile page", async () => {
+  assert.equal(await taskAsked(answered('start\n')), 'start')
+  assert.equal(await taskAsked(answered('no\n')), 'no', 'Escape or Don\'t start')
+  for (const [out, code] of [['', 0], ['once\n', 0], ['send\n', 0], ['start\n', 1], ['start\nstart\n', 0]]) assert.equal(await taskAsked(answered(out, code)), null, JSON.stringify([out, code]))
+  const errored = spawner((c) => c.emit('error', new Error('no osascript')))
+  assert.equal(await taskAsked(errored), null, 'an error answers nothing')
+  assert.ok(errored.calls.at(-1).args.includes(DIALOG_SAYS.taskNotice('Bayard')), 'and raises the notice')
+  const ac = new AbortController(), held = spawner(() => ac.abort())
+  assert.equal(await taskAsked(held, TASK_ASK, ac.signal), null, 'a stop closes it')
+  assert.deepEqual(held.calls[0].child.killed, ['SIGTERM'])
+  assert.equal(await taskAsked(spawner(() => {}), TASK_ASK, undefined, 'darwin', { waitMs: 5, graceMs: 5 }), null, 'its wait running out answers nothing')
+  const s = answered('start\n')
+  await taskAsked(s, { ...TASK_ASK, waitMs: 1500 })
+  assert.equal(s.calls[0].args.at(-1), '2', 'it gives up within the wait left for her press')
+  assert.equal(await taskAsked(answered('start\n'), TASK_ASK, undefined, 'linux'), null, 'no screen it knows')
+})
+
+test("a task that cannot be shown whole is not asked in a dialog and raises the notice, and where this machine's own word does not count no dialog and no notice is shown", async () => {
+  for (const a of [{ ...TASK_ASK, task: 'w'.repeat(L.DIALOG_TASK_CHARS) }, { ...TASK_ASK, task: 'hold it‮ now' }, { ...TASK_ASK, folder: `code/${'b'.repeat(SAID_PATH_CHARS)}` }]) {
+    assert.equal(D.taskWords(a), null, JSON.stringify(a).slice(0, 60))
+    const s = answered('start\n')
+    assert.equal(await taskAsked(s, a), null)
+    assert.ok(s.calls.every((c) => !c.args.includes("Don't start")), 'no dialog shown')
+    assert.ok(s.calls.some((c) => c.args.includes(DIALOG_SAYS.taskNotice('Bayard'))), 'the notice instead')
+  }
+  const s = answered('start\n')
+  assert.equal(await taskAsked(s, { ...TASK_ASK, here: false }), null)
+  assert.equal(s.calls.length, 0)
+  assert.equal(L.DIALOG_TASK_CHARS > L.TASK_CHARS + D.DIALOG_SAYS.task('', '', '').length, true, 'the longest task fits with its words around it')
+})

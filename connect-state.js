@@ -9,6 +9,11 @@
  *                  pid, since }, a background waiting to take the line, offAt?, when an off last ended it, seal,
  *                  broken?, set where a seal did not check }
  *   seal.key       the key the entries and her commands' switch are sealed with, made the first time one is sealed
+ *   task-ends.json per host: the ends of tasks not yet handed up to its computer, each { id, outcome, project, by?,
+ *                  session?, answer?, hidden?, cut?, why?, person, at, seal }: what the contract's TaskOver says and
+ *                  whose and when, never the task's words; sealed one by one with seal.key, so an edited or forged end
+ *                  reads as none; at most TASK_ENDS_KEPT a host, none older than TASK_END_KEPT_MS, each removed once
+ *                  handed up
  *   connect.log    one JSON line for each thing done: { at, host, did, folder, why? }, a line whose folder is null left
  *                  out of what is reported, and a list of her chats (DID_WITHOUT_FOLDER) kept with none; a command's
  *                  line (runLine) { at, host, did, folder, command, by?, exit?, ended?, ms?, why? }, never what it
@@ -78,11 +83,12 @@ import { credentialsDir } from './session.js';
 import { newMachineId, DID_WITHOUT_FOLDER, RUN_DIDS, RUN_LEVELS, RUN_LEVEL_START, DOOR_LEVELS, DOOR_LEVEL_START, DOOR_REACHES, DOOR_REACH_START, TASK_LEVELS, TASK_LEVEL_START, cutToLine } from './machine.js';
 import { outsideLine } from './terminal-select.js';
 import { ownForm } from './connect-folders.js';
-import { SAID_PATH_CHARS, SAID_HOST_CHARS, MACHINE_LOG_BYTES, MACHINE_LOCK_STALE_MS, MACHINE_LOCK_TRY_MS, MACHINE_TOKEN_BYTES, MACHINE_DOOR_MS, RUN_SEAL_KEY_BYTES } from './limits.js';
+import { SAID_PATH_CHARS, SAID_HOST_CHARS, MACHINE_LOG_BYTES, MACHINE_LOCK_STALE_MS, MACHINE_LOCK_TRY_MS, MACHINE_TOKEN_BYTES, MACHINE_DOOR_MS, RUN_SEAL_KEY_BYTES, TASK_ENDS_KEPT, TASK_END_KEPT_MS } from './limits.js';
 
 export const statePath = () => path.join(credentialsDir(), 'machine.json');
 export const logPath = () => path.join(credentialsDir(), 'connect.log');
 export const sealKeyPath = () => path.join(credentialsDir(), 'seal.key');
+export const taskEndsPath = () => path.join(credentialsDir(), 'task-ends.json');
 const lockPath = () => `${statePath()}.lock`;
 
 /* The fields of an entry sealed together (connect-state.js header). The first are sealed by their place, held or not;
@@ -394,6 +400,55 @@ export function tasksWordLowered(entry, person) {
   if (tasksWordOf(entry, person).level === TASK_LEVEL_START) return false;
   delete entry.tasksWord;
   return true;
+}
+
+/* The fields of a task's end kept (the contract's TaskOver), in the order they are sealed. */
+const TASK_END_FIELDS = Object.freeze(['id', 'outcome', 'project', 'by', 'session', 'answer', 'hidden', 'cut', 'why']);
+const taskEndSealOf = (key, host, x) => crypto.createHmac('sha256', key)
+  .update(JSON.stringify(['task-end', host, x.person ?? null, ...TASK_END_FIELDS.map((f) => x[f] ?? null), x.at ?? null])).digest('hex');
+const taskEndChecks = (key, host, x) => isEntry(x) && typeof x.seal === 'string' && x.seal.length === 64 && typeof x.at === 'string'
+  && crypto.timingSafeEqual(Buffer.from(taskEndSealOf(key, host, x)), Buffer.from(x.seal));
+function taskEndsRead() {
+  try { const all = JSON.parse(fs.readFileSync(taskEndsPath(), 'utf8')); return isEntry(all) ? all : {}; } catch { return {}; }
+}
+/* The ends kept at `host` that check against seal.key and are within TASK_END_KEPT_MS of `now`, oldest first. */
+function taskEndsChecked(all, host, key, now) {
+  const kept = Array.isArray(all[host]) ? all[host] : [];
+  return key ? kept.filter((x) => taskEndChecks(key, host, x) && now - Date.parse(x.at) <= TASK_END_KEPT_MS) : [];
+}
+function taskEndsWritten(all) {
+  const file = taskEndsPath(), tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(all, null, 2) + '\n', { mode: 0o600 });
+  fs.chmodSync(tmp, 0o600);
+  fs.renameSync(tmp, file);
+}
+const endOf = (x) => Object.fromEntries(TASK_END_FIELDS.filter((f) => x[f] !== undefined).map((f) => [f, x[f]]));
+/* The ends of tasks kept at `host` for `person` (the contract's TaskOver each), oldest first: only those that check. */
+export function taskEndsAt(host, person, now) {
+  return taskEndsChecked(taskEndsRead(), host, sealKey(), now).filter((x) => x.person === person).map(endOf);
+}
+/* The end of a task (TaskOver) kept at `host` for `person` at `now`, sealed, in place of one of its id, the oldest
+ * dropped past TASK_ENDS_KEPT and every one past TASK_END_KEPT_MS. */
+export function taskEndKept(host, person, end, now) {
+  lock();
+  try {
+    const all = taskEndsRead(), key = sealKey({ make: true });
+    const x = { ...endOf(end), person, at: new Date(now).toISOString() };
+    x.seal = taskEndSealOf(key, host, x);
+    all[host] = [...taskEndsChecked(all, host, key, now).filter((k) => k.id !== x.id), x].slice(-TASK_ENDS_KEPT);
+    taskEndsWritten(all);
+  } finally { unlock(); }
+}
+/* The end of the task `id` kept at `host` removed, once handed up. */
+export function taskEndTaken(host, id) {
+  lock();
+  try {
+    const all = taskEndsRead();
+    if (!Array.isArray(all[host]) || !all[host].some((x) => x?.id === id)) return;
+    all[host] = all[host].filter((x) => x?.id !== id);
+    if (!all[host].length) delete all[host];
+    taskEndsWritten(all);
+  } finally { unlock(); }
 }
 
 /* One line of the log: what was done, on which folder (null: what was refused named none; none for DID_WITHOUT_FOLDER), and
