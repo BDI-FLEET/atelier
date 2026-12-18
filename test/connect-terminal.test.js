@@ -877,7 +877,7 @@ test('a ready setup never gives more than its settings chosen one by one: Read o
   } finally { fs.rmSync(w2.top, { recursive: true, force: true }) }
 })
 
-test('Full access is reached only with this computer\'s name typed: another word or Ctrl-C at the name changes nothing, and the name typed once gives commands run as her with no wall, any session without asking and tasks started without asking always', async () => {
+test('Full access is reached only with this computer\'s name typed, another word or Ctrl-C changing nothing, and the name once gives commands as her with no wall, any session and tasks unasked always', async () => {
   for (const typed of [['MacBook'], []]) {
     const w = world()
     try {

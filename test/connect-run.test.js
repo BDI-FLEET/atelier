@@ -111,7 +111,7 @@ test('commands are switched on only by typing this computer\'s name at the termi
   } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
-test('without the wall the setup at the terminal offers commands only as Run as me, with no wall, says why the levels inside the wall do not run here, and where they were on offers the start, that level or Turn off', async () => {
+test('without the wall the setup offers commands only as Run as me, with no wall, says why the levels inside the wall do not run here, and once on offers the start, that level or Turn off', async () => {
   const w = world()
   process.env.XDG_CONFIG_HOME = w.config
   const host = 'http://127.0.0.1:9'
@@ -809,7 +809,7 @@ const HER_SHELL = '/bin/zsh', HER_ENV = { PATH: '/opt/homebrew/bin:/usr/bin:/bin
 const asHerHeld = (w) => ({ chats: { root: w.root, env: HER_ENV, shell: () => HER_SHELL } })
 const idOf = (n) => `ra-${String(n).padStart(2, '0').repeat(16)}`
 
-test('Run as me, with no wall is set only by this computer\'s name typed at its terminal: Full access or its own choice, never another word, a hand edit, a frame or her page, and a record sealed before it still reads', async () => {
+test('Run as me, with no wall is set only by this computer\'s name typed at its terminal, by Full access or alone, never by another word, a hand edit, a frame or her page, and an older seal still reads', async () => {
   const w = world()
   process.env.XDG_CONFIG_HOME = w.config
   const host = 'http://127.0.0.1:9', at = new Date(AT).toISOString()
@@ -853,7 +853,7 @@ test('Run as me, with no wall is set only by this computer\'s name typed at its 
   } finally { await cleanup(s, w2) }
 })
 
-test('only at Run as me, with no wall does a command start outside the wall, through her login shell with her environment: at every level below it under sandbox-exec, as the one function that decides says for every class', async () => {
+test('only at Run as me, with no wall does a command start outside the wall, through her login shell with her environment, every level below it under sandbox-exec, as runGiven says for every class', async () => {
   const at = { system: 'darwin', home: '/Users/ana', given: ['Documents/invoices'], folder: 'Documents/invoices', most: 2000 }
   for (const level of RUN_LEVELS)
     for (const pressed of [false, true])
