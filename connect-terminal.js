@@ -99,6 +99,9 @@ export const TERMINAL_SAYS = Object.freeze({
   runsKeep: 'Keep it as it is',
   runsLevels: Object.freeze({ ask: 'Ask unless it only reads', kind: 'Always allow kinds you chose', everything: 'Allow everything for an hour, while this connection runs', always: 'Allow everything, always' }),
   runsTurnOff: 'Turn off',
+  runsKinds: (kinds, inForce) => `${inForce ? 'Always allowed' : 'Kinds kept, not in use now'}: ${kinds.map((k) => outsideLine(k, SAID_PATH_CHARS)).join(', ')}`,
+  runsTakeBack: 'Remove a kind allowed always',
+  runsKindsTicks: 'Kinds allowed always: untick one to remove it',
   runsNotOn: 'Commands were not switched on: this computer\'s line is signed in as another person.',
   run: (agent) => `${agent} asks to run a command on this computer`,
   runIn: (folder) => (folder === null ? 'in an empty folder of its own' : `in ${folder}`),
@@ -183,12 +186,14 @@ const CHATS = {
   },
 };
 
-/* Commands: off until she types this computer's name here; once on, her level (allow everything for an hour or always)
- * or Turn off. Where the wall does not hold
+/* Commands: off until she types this computer's name here; once on, her level (allow everything for an hour or always),
+ * the kinds she allowed always, each one she unticks taken back, or Turn off. Where the wall does not hold
  * they never run: nothing switches them on, and where they were on, Turn off alone is offered. */
 const RUN = {
   gives: (g) => !!g.run?.here() && g.run.on(),
-  lines: (g) => (!g.run ? [] : !g.run.here() ? [TERMINAL_SAYS.runsNoWall] : g.run.on() ? [TERMINAL_SAYS.runsLevel(g.run.level(), g.run.until()), TERMINAL_SAYS.runsOn] : [TERMINAL_SAYS.runsOff]),
+  lines: (g) => (!g.run ? [] : !g.run.here() ? [TERMINAL_SAYS.runsNoWall] : g.run.on()
+    ? [TERMINAL_SAYS.runsLevel(g.run.level(), g.run.until()), ...(g.run.kinds?.().length ? [TERMINAL_SAYS.runsKinds(g.run.kinds(), g.run.level() === 'kind')] : []), TERMINAL_SAYS.runsOn]
+    : [TERMINAL_SAYS.runsOff]),
   async ask(ui, g, signal) {
     if (!g.run || (!g.run.here() && !g.run.on())) return false;
     if (!g.run.on()) {
@@ -200,16 +205,21 @@ const RUN = {
       if (typed.toLowerCase() !== g.run.name.toLowerCase()) { ui.note(TERMINAL_SAYS.runsOtherWord(g.run.name)); return false; }
       return { on: true };
     }
-    const levels = g.run.here() ? Object.keys(TERMINAL_SAYS.runsLevels) : [];
-    const choices = [TERMINAL_SAYS.runsKeep, ...levels.map((l) => TERMINAL_SAYS.runsLevels[l]), TERMINAL_SAYS.runsTurnOff];
+    const levels = g.run.here() ? Object.keys(TERMINAL_SAYS.runsLevels) : [], kinds = g.run.kinds?.() ?? [];
+    const choices = [TERMINAL_SAYS.runsKeep, ...levels.map((l) => TERMINAL_SAYS.runsLevels[l]), ...(kinds.length ? [TERMINAL_SAYS.runsTakeBack] : []), TERMINAL_SAYS.runsTurnOff];
     const pick = await ui.one({ title: TERMINAL_SAYS.runsChange, lines: g.run.here() ? [] : [TERMINAL_SAYS.runsNoWall], choices }, signal);
     if (pick === null) return null;
+    if (choices[pick] === TERMINAL_SAYS.runsTakeBack) {
+      const ticks = await ui.many({ title: TERMINAL_SAYS.runsKindsTicks, choices: kinds.map((k) => ({ label: outsideLine(k, SAID_PATH_CHARS), ticked: true })) }, signal);
+      return ticks === null ? null : { takeBack: kinds.filter((_, i) => !ticks[i]) };
+    }
     return pick === 0 ? false : pick === choices.length - 1 ? { off: true } : { level: levels[pick - 1] };
   },
   apply(g, choice) {
     if (!choice) return [];
     if (choice.on) return g.run.switchOn() ? [] : [TERMINAL_SAYS.runsNotOn];
     if (choice.off) { g.run.off(); return []; }
+    if (choice.takeBack) { for (const kind of choice.takeBack) g.run.takeBack(kind); return []; }
     g.run.setLevel(choice.level);
     return [];
   },

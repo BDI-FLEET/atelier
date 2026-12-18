@@ -12,7 +12,7 @@
  * Kept free of packages (node builtins and machine.js).
  */
 import crypto from 'node:crypto';
-import { folderPath, neverAllowed, UNSEEN } from './machine.js';
+import { folderPath, neverAllowed, UNSEEN, RUN_PROGRAM as PROGRAM, RUN_WORD as PLAIN } from './machine.js';
 
 /* The groups of programs never run, whatever she answers: acting as the computer's administrator, reaching her passwords
  * and keys, changing what starts by itself, changing the computer's protection, power or system settings, acting in her
@@ -74,10 +74,6 @@ export const RUN_OWN_PLACES = Object.freeze({ darwin: Object.freeze(['~/.atelier
 
 /* A sign that joins commands, hides a word, redirects, expands or names a place inside a word, at which a line is cut into the words the refused scan reads. */
 const CUT_AT = /[\s|;&<>()`$={}[\],:]+/;
-/* The characters of a plain word: letters and digits of any script and `- _ . / : , = + @ % ~`. */
-const PLAIN = /^[\p{L}\p{N}\p{M}_./:,=+@%~-]+$/u;
-/* A program's name, plain: ASCII letters and digits first, then those and `. _ + -`. */
-const PROGRAM = /^[a-z0-9][a-z0-9._+-]*$/i;
 const hasOwn = (table, key) => typeof key === 'string' && Object.hasOwn(table, key);
 /* A system's own entry of a table by system, or undefined for a system it has none for, never another's. */
 const tableOf = (table, system) => (hasOwn(table, system) ? table[system] : undefined);
@@ -236,6 +232,10 @@ export const runDigest = (ask, folder, command) => {
   const at = folder === null ? '' : folderPath(folder);
   return at === null ? null : sha256Hex(`machine-run\n${ask}\n${at}\n${command}`);
 };
+
+/* The digest of a kind she allowed always: sha256 of `machine-kind`, a line break and the kind; what her page's Remove
+ * names, compared with the digest of each kind kept here. */
+export const runKindDigest = (kind) => sha256Hex(`machine-kind\n${kind}`);
 
 /* How a command ended: it exited by itself, it was stopped, or it ran out of its time. */
 export const RUN_ENDS = Object.freeze(['exit', 'stopped', 'timeout']);

@@ -20,7 +20,7 @@ import { RUN_SAYS, runDigest, runRefusedSaid } from './machine-run.js';
 
 export {
   REFUSED_GROUPS, RUN_REFUSED_WHYS, REFUSED, ALWAYS_ASKS, ASKED_BY_WORD, READS, RUN_SHELL, RUN_OWN_PLACES, runClass, readsOnly, RUN_REFUSED_SAYS, runRefusedSaid, RUN_ASKS_SAID, RUN_SAYS,
-  runDigest, RUN_ENDS, MACHINE_CANNOT_SAYS,
+  runDigest, runKindDigest, RUN_ENDS, MACHINE_CANNOT_SAYS,
 } from './machine-run.js';
 
 /* A machine by its id, made once at random by the program on it: `mc-` and hex, the contract's idShape('mc'). */
@@ -56,8 +56,23 @@ export const RUN_ASK_ID = /^ra-[0-9a-f]{8}(?:[0-9a-f]{24})?$/;
  * allowed always unasked, everything unasked for a set time. */
 export const RUN_LEVELS = Object.freeze(['ask', 'kind', 'everything']);
 export const RUN_LEVEL_START = 'ask';
-/* The levels her page may set, lower only. */
+/* The levels her page may set, lower only; beside them it may take back one kind she allowed always, never add one. */
 export const PAGE_RUN_LEVELS = Object.freeze(['ask', 'kind']);
+/* A program's name as a command names it, plain: ASCII letters and digits first, then those and `. _ + -`. */
+export const RUN_PROGRAM = /^[a-z0-9][a-z0-9._+-]*$/i;
+/* A plain word of a command: letters and digits of any script and `- _ . / : , = + @ % ~`. */
+export const RUN_WORD = /^[\p{L}\p{N}\p{M}_./:,=+@%~-]+$/u;
+/* The kinds she allowed always kept here, at most RUN_KINDS_MOST, each at most RUN_KIND_CHARS characters: a kind past
+ * either is never kept, and the press or answer that would keep it is refused before anything runs. */
+export const RUN_KINDS_MOST = 50;
+export const RUN_KIND_CHARS = 200;
+/* Whether a word is a kind as runClass forms it: a program's name in lower case, then one space and its first word where
+ * it has one, within RUN_KIND_CHARS. */
+export const isRunKind = (v) => {
+  if (typeof v !== 'string' || v.length > RUN_KIND_CHARS) return false;
+  const [program, word, ...more] = v.split(' ');
+  return more.length === 0 && RUN_PROGRAM.test(program) && program === program.toLowerCase() && (word === undefined || RUN_WORD.test(word));
+};
 /* Her answer to a run ask: once, always this kind, or don't run. */
 export const RUN_ANSWERS = Object.freeze(['once', 'kind', 'declined']);
 /* Who let a command run: her press on her page, her level, or her answer at the machine itself. */
