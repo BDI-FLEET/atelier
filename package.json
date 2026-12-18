@@ -45,6 +45,7 @@
     "connect.js",
     "connect-line.js",
     "connect-chats.js",
+    "connect-door.js",
     "connect-folders.js",
     "connect-state.js",
     "connect-terminal.js",

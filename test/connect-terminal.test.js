@@ -20,6 +20,8 @@ import { terminalUi } from '../terminal-select.js'
 import { machineHost, orderOf, SESSION, within } from './connect-host.js'
 import { atelierSpawn, homeEnv, PERSON, MACHINE, FOLDER, OURS, OURS_PEM, world, line, asked, keptAt, touchedBy, OPENS } from './connect-world.js'
 import { fakeTerminal, KEYS } from './terminal-screen.js'
+import * as M from '../machine.js'
+import { changeEntry } from '../connect-state.js'
 
 const { up, down, space, enter, ctrlC } = KEYS
 const idOf = (c) => `fa-${c.repeat(32)}`
@@ -876,4 +878,83 @@ test('on macOS a folder the system keeps closed is said in one sentence naming P
     assert.equal(givenFolder(FOLDER, w.ctx).refused, why, 'a folder she gives at the terminal')
     assert.equal(privacyRefused({ code: 'EPERM' }, 'win32'), false, 'on Windows a refusal is said as before')
   } finally { fs.chmodSync(w.inv, 0o755); await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+/* The door offered by her computer at the last joining, as the running line keeps it, for the setup at `host`. */
+const doorOffered = (host, offer = { agent: 'Bayard' }) => changeEntry(host, (e) => { e.person = PERSON; if (offer) e.sessionsOffer = offer; else delete e.sessionsOffer })
+
+test('the setup asks the door\'s question after her chats, No first, only where her computer offered the door, and Yes opens it on her own entry', async () => {
+  assert.ok(M.DOOR_HERS, 'the contract\'s words for the door')
+  const w = world(), t = fakeTerminal({ columns: 200 }), host = 'http://127.0.0.1:1'
+  process.env.XDG_CONFIG_HOME = w.config
+  try {
+    doorOffered(host)
+    const ui = terminalUi(t.input, t.screen, { env: {}, settleMs: 0 })
+    const chats = { on: () => false, open: () => ({ code: 0 }) }
+    const gave = setupAt(ui, { cwd: w.inv })({ ...givingAt({ host, person: PERSON, ctx: w.ctx, door: true }), chats })
+    await t.answer([[TERMINAL_SAYS.another, down, space, enter], [TERMINAL_SAYS.chats, enter], [M.DOOR_HERS.setupMeans, down, enter]])
+    await t.shows(TERMINAL_SAYS.gives)
+    assert.equal(await gave, true)
+    const screen = t.flowing()
+    assert.ok(screen.indexOf(TERMINAL_SAYS.chats) < screen.indexOf(M.DOOR_HERS.setup('Bayard')), 'after her chats')
+    assert.ok(screen.includes(`${M.DOOR_HERS.setup('Bayard')} · ${M.DOOR_HERS.setupAnswers[1]}`), screen)
+    assert.equal(M.DOOR_HERS.setupAnswers[0], 'No')
+    assert.equal(keptAt(w, host).sessions.on, true, 'opened on her entry')
+    assert.ok(screen.slice(screen.lastIndexOf(TERMINAL_SAYS.gives)).includes(TERMINAL_SAYS.doorOpen('Bayard')), 'and said in the closing summary')
+  } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('the door\'s row is one calm line with no folder given, and with no offer from her computer it is neither asked nor said', async () => {
+  assert.ok(M.DOOR_HERS, 'the contract\'s words for the door')
+  const w = world(), host = 'http://127.0.0.1:1'
+  process.env.XDG_CONFIG_HOME = w.config
+  try {
+    doorOffered(host)
+    const t = fakeTerminal({ columns: 200 }), ui = terminalUi(t.input, t.screen, { env: {}, settleMs: 0 })
+    const gave = setupAt(ui, { cwd: w.inv })(givingAt({ host, person: PERSON, ctx: w.ctx, door: true }))
+    await t.answer([[TERMINAL_SAYS.another, enter]])
+    await t.shows(TERMINAL_SAYS.gives)
+    assert.equal(await gave, true)
+    assert.equal(t.flowing().includes(M.DOOR_HERS.setup('Bayard')), false, 'no question whose yes would give nothing')
+    assert.ok(t.flowing().includes(TERMINAL_SAYS.doorOnceAFolder), t.flowing())
+    assert.notEqual(keptAt(w, host).sessions?.on, true)
+    doorOffered(host, null)
+    const u = fakeTerminal({ columns: 200 }), ui2 = terminalUi(u.input, u.screen, { env: {}, settleMs: 0 })
+    const again = setupAt(ui2, { cwd: w.inv })(givingAt({ host, person: PERSON, ctx: w.ctx, door: true }))
+    await u.answer([[TERMINAL_SAYS.another, down, space, enter]])
+    await u.shows(TERMINAL_SAYS.gives)
+    assert.equal(await again, true)
+    assert.equal(u.flowing().includes(M.DOOR_HERS.setup('Bayard')), false, 'not offered, not asked')
+    assert.equal(u.flowing().includes('Claude Code sessions'), false, 'and not said')
+  } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+const PRESSED = { agent: 'Bayard', name: 'halden', project: 'code/halden-site', question: 'What did we decide about the launch?\n\nAnd who signs the contract?' }
+
+test('her press at the terminal shows the agent, the session and its project, the whole question marked apart from the program\'s words, then what sending means, with Don\'t send first', async () => {
+  for (const [keys, answer] of [[[enter], 'no'], [[down, enter], 'send']]) {
+    const t = fakeTerminal()
+    const asker = terminalAsker(terminalUi(t.input, t.screen, { env: {}, settleMs: 0 }))
+    assert.equal(typeof asker.session, 'function', 'the terminal asks her press on a question to a session')
+    const pick = asker.session(PRESSED)
+    await t.shows('Enter to answer')
+    const flowing = t.flowing().replace(/│ /g, ''), rows = t.visible()
+    const order = [M.DOOR_HERS.press('Bayard', 'halden', 'code/halden-site'), 'What did we decide about the launch?', 'And who signs the contract?', M.DOOR_HERS.pressMeans].map((x) => flowing.indexOf(x))
+    assert.ok(order.every((x, i) => x >= 0 && (i === 0 || x > order[i - 1])), `${order} ${flowing}`)
+    for (const r of rows.filter((x) => x.includes('decide') || x.includes('signs'))) assert.match(r, /^\s*│/, `a row of the agent's words is marked apart: ${r}`)
+    assert.ok(rows.includes('❯ Don\'t send'), rows.join(' | '))
+    assert.ok(rows.some((r) => r.trim() === 'Send'))
+    t.press(...keys)
+    assert.equal(await pick, answer)
+  }
+})
+
+test('a question that cannot be drawn whole within the terminal\'s height, or a line of it that is not one plain line, is not asked at the terminal', async () => {
+  for (const question of [Array.from({ length: 30 }, (_, i) => `line ${i}`).join('\n'), 'what  did we decide?']) {
+    const t = fakeTerminal({ rows: 24 })
+    const asker = terminalAsker(terminalUi(t.input, t.screen, { env: {}, settleMs: 0 }))
+    assert.equal(typeof asker.session, 'function', 'the terminal asks her press on a question to a session')
+    assert.equal(await asker.session({ ...PRESSED, question }, AbortSignal.timeout(500)), null, question.slice(0, 20))
+    assert.equal(t.written, '', 'nothing was drawn')
+  }
 })

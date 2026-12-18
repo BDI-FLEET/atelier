@@ -14,7 +14,7 @@
  * reported, only when that id is not the chat's and was no chat's before; otherwise nothing is
  * removed and no answer is given. What leaves is the answer alone, its secrets hidden and counted, cut to its bound.
  */
-import { spawn, execFile } from 'node:child_process';
+import { spawn as nodeSpawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -56,7 +56,8 @@ const SESSION_FILE = /^(.+)\.jsonl$/;
 /* The start of the name of the folder each copy runs in: a chat whose folder holds it is one of the program's own. */
 const RUN_PREFIX = 'atelier-chat-ask-';
 const RUN_HERE = 'here';
-const NO_SERVERS = JSON.stringify({ mcpServers: {} });
+/* The file of servers of tools every run of `claude` is given: none. */
+export const NO_SERVERS = JSON.stringify({ mcpServers: {} });
 const NO_FOLLOW = fs.constants.O_NOFOLLOW ?? 0;
 const CLAUDE = 'claude';
 const VERSION = /(\d+)\.(\d+)\.(\d+)/;
@@ -129,7 +130,7 @@ function chatOf(file, st, S) {
 /* Whether a chat is left out by its project: a folder a copy of the program's own ran in; a place no press allows as
  * hidden or as apps' data (a wide one is not: a chat run in the home folder itself is listed). One hidden pair is read
  * as if it were not there, here alone and never for a folder: `.claude/worktrees/<name>`, Claude Code's own worktrees. */
-function leftOut(project, ctx) {
+export function leftOut(project, ctx) {
   const names = project.split('/');
   if (names.some((n) => n.startsWith(RUN_PREFIX))) return true;
   const worktree = (i) => names[i] === CLAUDE_DIR && names[i + 1] === WORKTREES && i + 2 < names.length;
@@ -139,7 +140,7 @@ function leftOut(project, ctx) {
 }
 
 /* Where on this disk the folders allowed now are (`within`, each in its one form), each as placeOnDisk reads it. */
-const givenPlaces = (within, ctx) => within.map((folder) => placeOnDisk(diskPath(folder, ctx.home), ctx.system)).filter((p) => p !== null);
+export const givenPlaces = (within, ctx) => within.map((folder) => placeOnDisk(diskPath(folder, ctx.home), ctx.system)).filter((p) => p !== null);
 
 /* Every chat listed now whose working folder is in a folder allowed (`within`), newest first, at most `S.files` read:
  * { id, project, title (as written), at, bytes }. An id named in more than one project folder, by a file, a link or
@@ -178,10 +179,12 @@ function chatsOf(root, ctx, S, cache, within) {
   return listed;
 }
 
-/* A title as it leaves: its secrets hidden, made one line safe to show, cut to `most`. */
-const titleOf = (title, most) => cut(shown(hideSecrets(title).text).replace(/\s+/g, ' '), most);
+/* A title, or a running session's name, as it leaves: its secrets hidden, made one line safe to show, cut to `most`. */
+export const titleOf = (title, most) => cut(shown(hideSecrets(title).text).replace(/\s+/g, ' '), most);
 /* An answer as it leaves: every character a screen hides made a space, its lines kept. */
 const readable = (text) => text.split('\n').map(shown).join('\n').trim();
+/* Words of a run of Claude Code as they leave the machine: their secrets hidden and counted, made readable, cut to `most`. → { answer, hidden }. */
+export const leaving = (words, most) => { const { text, hidden } = hideSecrets(words); return { answer: cut(readable(text), most), hidden }; };
 
 /* One page of the chats listed: ChatsListed, at most `pageEntries` from `after`, each title as it leaves. */
 function pageOf(listed, { after, pageEntries, titleChars }) {
@@ -221,35 +224,43 @@ export const walled = (args, session) => Array.isArray(args) && args[0] === '-p'
   && once(args, '--permission-mode', 'dontAsk') && once(args, '--permission-prompts', 'none') && once(args, '--max-turns')
   && !args.some((a) => OPENERS.has(a));
 
-/* How a question reaches the copy: on its standard input, which print mode reads, never among its arguments. */
-const questionTo = (child, question) => { child.stdin.on('error', () => {}); child.stdin.end(question); };
-
 /**
- * One run of `claude` with `args`, refused before it starts unless they are walled for `session` and do not hold the
- * question: `o` = { claude, args, session, question, cwd, env, settings?, children? }. Past `runMs` it is sent SIGINT,
- * then SIGTERM after `stopGraceMs`; past `outputBytes` the same. → { code, out, err, timedOut, overflow } or { refused }.
+ * One run of `claude` with `args` and `input` on its standard input, no shell, started by `spawn` (node's own unless
+ * given): `o` = { claude, args, input, cwd, env, runMs, stopGraceMs, outputBytes, children?, spawn? }. Past `runMs` it is
+ * sent SIGINT, then SIGTERM after `stopGraceMs`; past `outputBytes` the same. → { code, out, err, timedOut, overflow },
+ * or { refused } when it did not start.
  */
-export function runCopy({ claude, args, session, question, cwd, env, settings = {}, children }) {
-  const S = { ...DOOR_SETTINGS, ...settings };
-  if (!walled(args, session) || args.includes(question)) return Promise.resolve({ refused: DOOR_SAYS.failed });
+export function runClaude({ claude, args, input, cwd, env, runMs, stopGraceMs, outputBytes, children, spawn = nodeSpawn }) {
   return new Promise((resolve) => {
-    let out = '', err = '', bytes = 0, timedOut = false, overflow = false, grace = null, done = false;
-    const child = spawn(claude, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], shell: false });
+    let out = '', err = '', bytes = 0, timedOut = false, overflow = false, grace = null, done = false, child;
+    try { child = spawn(claude, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], shell: false }); } catch { resolve({ refused: DOOR_SAYS.failed }); return; }
     children?.add(child);
-    const stop = () => { child.kill('SIGINT'); grace ??= setTimeout(() => child.kill('SIGTERM'), S.stopGraceMs); };
-    const timer = setTimeout(() => { timedOut = true; stop(); }, S.runMs);
+    const stop = () => { child.kill('SIGINT'); grace ??= setTimeout(() => child.kill('SIGTERM'), stopGraceMs); };
+    const timer = setTimeout(() => { timedOut = true; stop(); }, runMs);
     const end = (r) => { if (done) return; done = true; clearTimeout(timer); clearTimeout(grace); children?.delete(child); resolve(r); };
     const take = (toOut) => (d) => {
       bytes += d.length;
-      if (bytes > S.outputBytes) { if (!overflow) { overflow = true; stop(); } return; }
+      if (bytes > outputBytes) { if (!overflow) { overflow = true; stop(); } return; }
       if (toOut) out += d; else err += d;
     };
     child.stdout.setEncoding('utf8').on('data', take(true));
     child.stderr.setEncoding('utf8').on('data', take(false));
     child.on('error', () => end({ refused: DOOR_SAYS.failed }));
     child.on('close', (code) => end({ code, out, err, timedOut, overflow }));
-    questionTo(child, question);
+    child.stdin.on('error', () => {});
+    child.stdin.end(input);
   });
+}
+
+/**
+ * One run of a copy, refused before it starts unless its arguments are walled for `session` and do not hold the
+ * question, which reaches it on its standard input alone (runClaude): `o` = { claude, args, session, question, cwd, env,
+ * settings?, children? }. → runClaude's answer, or { refused }.
+ */
+export function runCopy({ claude, args, session, question, cwd, env, settings = {}, children }) {
+  const S = { ...DOOR_SETTINGS, ...settings };
+  if (!walled(args, session) || args.includes(question)) return Promise.resolve({ refused: DOOR_SAYS.failed });
+  return runClaude({ claude, args, input: question, cwd, env, runMs: S.runMs, stopGraceMs: S.stopGraceMs, outputBytes: S.outputBytes, children });
 }
 
 /* What Claude Code says when it does not answer, by its documented words, each as one sentence of the door's. */
@@ -260,6 +271,8 @@ const FAILURES = [
   [/This session was started with[^\n]*/, (said) => DOOR_SAYS.otherAccount(hideSecrets(said).text)],
 ];
 const RAN_OUT = new Set(['error_max_turns', 'error_max_budget_usd']);
+/* What Claude Code said, in its documented words, as one sentence of the door's, or null when it said none of them. */
+export const claudeFailure = (words) => { for (const [shape, say] of FAILURES) { const m = shape.exec(words); if (m) return say(m[0]); } return null; };
 
 /* A run read: the session id it reported (or null), and its answer or the sentence it is refused with. */
 function outcomeOf(r) {
@@ -270,9 +283,8 @@ function outcomeOf(r) {
   if (r.overflow) return { sid, refused: DOOR_SAYS.failed };
   if (json && json.is_error === false && r.code === 0 && typeof json.result === 'string') return { sid, answer: json.result };
   if (RAN_OUT.has(json?.subtype)) return { sid, refused: CHATS_SAYS.ranOut };
-  const words = `${typeof json?.result === 'string' ? json.result : ''}\n${r.err}`;
-  for (const [shape, say] of FAILURES) { const m = shape.exec(words); if (m) return { sid, refused: say(m[0]) }; }
-  return { sid, refused: DOOR_SAYS.failed };
+  const said = claudeFailure(`${typeof json?.result === 'string' ? json.result : ''}\n${r.err}`);
+  return { sid, refused: said ?? DOOR_SAYS.failed };
 }
 
 /* The chats' ids and the project folders there are now, before a copy runs. */
@@ -302,18 +314,35 @@ function claudeOnPath(env) {
   return null;
 }
 
-/* Claude Code's version, the first three numbers `claude --version` prints: → [major, minor, patch] or null. */
-const versionOf = (claude, env, ms) => new Promise((resolve) => {
-  execFile(claude, ['--version'], { env, cwd: os.tmpdir(), timeout: ms, shell: false }, (e, out) => {
-    const m = e ? null : VERSION.exec(String(out));
-    resolve(m ? m.slice(1).map(Number) : null);
-  });
-});
+/* Claude Code's version, the first three numbers `claude --version` prints, asked by runClaude within `S.versionMs`:
+ * → [major, minor, patch] or null. */
+async function versionOf(claude, env, S, spawn) {
+  const r = await runClaude({ claude, args: ['--version'], input: '', cwd: os.tmpdir(), env, runMs: S.versionMs, stopGraceMs: S.stopGraceMs, outputBytes: S.outputBytes, spawn });
+  const m = r.code === 0 && !r.timedOut && !r.overflow ? VERSION.exec(r.out) : null;
+  return m ? m.slice(1).map(Number) : null;
+}
 const olderThan = (v, floor) => {
   const f = VERSION.exec(floor).slice(1).map(Number);
   for (let i = 0; i < f.length; i++) if (v[i] !== f[i]) return v[i] < f[i];
   return false;
 };
+
+/**
+ * Claude Code on this machine, found once on PATH (`env`) and asked its version until it answers well, started by
+ * `spawn` (runClaude): → a function that answers { file }, or { refused } in the contract's words for Claude Code missing
+ * or older than `S.floor`.
+ */
+export function claudeFinder(env, S, spawn) {
+  let found = null;
+  return async () => {
+    if (found) return found;
+    const file = claudeOnPath(env);
+    const version = file && await versionOf(file, env, S, spawn);
+    if (!version) return { refused: CHATS_SAYS.noClaude };
+    if (olderThan(version, S.floor)) return { refused: CHATS_SAYS.oldClaude(S.floor) };
+    return (found = { file });
+  };
+}
 
 /**
  * The door for one run of the line: `o` = { root, ctx: { system, home }, env, agent() (the agent's name), within() (the
@@ -327,17 +356,9 @@ const olderThan = (v, floor) => {
 export function chatsDoor(o) {
   const S = { ...DOOR_SETTINGS, ...o.settings }, now = o.now ?? Date.now;
   const cache = new Map(), children = new Set(), runs = new Set(), askTimes = [];
-  let busy = false, claude = null;
+  let busy = false;
   const listed = () => chatsOf(o.root, o.ctx, S, cache, o.within?.() ?? []);
-
-  async function claudeHere() {
-    if (claude) return claude;
-    const file = claudeOnPath(o.env);
-    const version = file && await versionOf(file, o.env, S.versionMs);
-    if (!version) return { refused: CHATS_SAYS.noClaude };
-    if (olderThan(version, S.floor)) return { refused: CHATS_SAYS.oldClaude(S.floor) };
-    return (claude = { file });
-  }
+  const claudeHere = claudeFinder(o.env, S);
 
   async function asked(session, question, sizes) {
     if (typeof session !== 'string' || !CHAT_SESSION_ID.test(session)) return { refused: CHATS_SAYS.notListed };
@@ -370,8 +391,7 @@ export function chatsDoor(o) {
       } else if (out.answer !== undefined) return { refused: CHATS_SAYS.noCopy, project };
       if (out.refused) return { refused: out.refused, project };
       if (!listed().some((x) => x.id === session)) return { refused: CHATS_SAYS.notListed, project };
-      const { text, hidden } = hideSecrets(out.answer);
-      return { answer: cut(readable(text), sizes.answerChars), hidden, project };
+      return { ...leaving(out.answer, sizes.answerChars), project };
     } finally {
       fs.rmSync(run, { recursive: true, force: true });
       runs.delete(run);
