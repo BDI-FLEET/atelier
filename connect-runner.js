@@ -166,7 +166,13 @@ export const commandsOffered = (wall) => wall?.holds === true;
  * environment, ending by itself with 0 within `startMs`. `o` = { system, home, own, spawn, killGroup, version, settings }.
  * → { holds: true } or { holds: false, why }.
  */
-export async function wallStarts(o) {
+export const wallStarts = (o) => startsUnder(o, false);
+
+/* Whether the wall that gives a command the network holds on this machine now, asked as wallStarts asks it: the same
+ * system and version, and the same start check under the wall as built with the network given. */
+export const networkWallStarts = (o) => startsUnder(o, true);
+
+async function startsUnder(o, network) {
   const S = { ...RUNNER_SETTINGS, ...o.settings }, spawn = o.spawn ?? nodeSpawn, endGroup = o.killGroup ?? killGroup;
   if (o.system !== 'darwin') return { holds: false, why: 'the wall is built for macOS alone' };
   const version = (o.version ?? systemVersion)();
@@ -174,7 +180,7 @@ export async function wallStarts(o) {
   const t = throwaway();
   try {
     let profile;
-    try { profile = wallProfile({ read: [t.here], write: [], cwd: t.here, temp: t.at, home: o.home, own: o.own }); } catch (e) { return { holds: false, why: e.message }; }
+    try { profile = wallProfile({ read: [t.here], write: [], cwd: t.here, temp: t.at, home: o.home, own: o.own, network }); } catch (e) { return { holds: false, why: e.message }; }
     return await new Promise((resolve) => {
       const child = spawn(SANDBOX, ['-p', profile, START_CHECK], { cwd: t.here, env: commandEnv(t.at), stdio: ['ignore', 'ignore', 'ignore'], detached: true, shell: false });
       const timer = setTimeout(() => { endGroup(child.pid, 'SIGKILL'); resolve({ holds: false, why: 'the start check did not end in time' }); }, S.startMs);
