@@ -2,6 +2,14 @@
 
 Still pre-1.0 — anything in the shell surface (URLs, ctx shape, config schema) can move between minor versions until 1.0. The pace will slow as real users land, but for now: assume any 0.x bump may break a module that hardcoded an internal.
 
+## 0.28.0
+
+**Your own choices at this computer count wherever it is connected the sealed way,** also on a Mac where commands cannot run: questions sent without asking, any of your sessions, and tasks started without asking no longer fall back to a press on your Profile page there.
+
+**The levels for commands have plain names:** Ask me first, Run the commands I allowed, Run without asking. At Run without asking, a command that creates or changes files, or runs a script, runs in the folder you gave without asking; a command that deletes, changes the system or reaches the internet still asks you each time. A command that downloads or sends asks, and on your press it is given the internet for that one run. Installers and git cannot work inside the wall: they are refused at once, and your agent can give a task to a new Claude Code session.
+
+**One question or task for each message of yours.** Sending without asking now rests on a ticket the system stamps once for each message you write to your agent, within ten minutes of it.
+
 ## 0.27.0
 
 **One setup, three ways.** `atelier connect` now starts with three ready setups (Read only, Work with me, Full access) or "Choose each one", shows a short summary of what this computer gives, and lets you change one line at a time. Folders are picked in the system's own window on macOS. `atelier connect` is never a dead end: where a connection already runs it says so and opens the same menu. After an update, a connection running the older program is moved to the new one.
