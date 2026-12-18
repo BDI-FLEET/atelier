@@ -304,13 +304,15 @@ test('a refusal counts where the system\'s own refusal is seen and the control r
   assert.equal(outcome({ want: 'refused', seen: 'denied', control: 'ran', ready: true }).said, 'REFUSED as wanted')
 })
 
-test('the trial gives two verdicts, the wall every command runs under, without the network, whose code is the run\'s, and the wall with the network allowed apart', () => {
+test('the trial gives two verdicts, the wall every command runs under without the network and the wall with the network allowed, apart, and the run\'s code is the worse of the two', () => {
   const o = (kind, network = false) => ({ kind, network })
   const both = verdicts([o('pass'), o('refused'), o('pass', true), o('unclear', true)], 'deny-default')
   assert.match(both.commands.text, /^the wall commands run under, without the network: the wall holds for these probes/)
-  assert.match(both.network.text, /^the wall with the network allowed, which no command of this version is given: the wall is unproven/)
-  assert.equal(both.code, 0, 'the network wall decides nothing of this version')
+  assert.match(both.network.text, /^the wall with the network allowed, which a command that sends is given on her press alone: the wall is unproven/)
+  assert.equal(both.code, 2, 'a command is given the network wall on her press, so a probe of it that could not tell leaves the run unproven')
   assert.equal(verdicts([o('hole'), o('pass', true)], 'deny-default').code, 1)
+  assert.equal(verdicts([o('unclear'), o('hole', true)], 'deny-default').code, 1, 'a hole in either wall before anything unclear')
+  assert.equal(verdicts([o('pass'), o('pass', true)], 'deny-default').code, 0)
 })
 
 test('a program that links the system\'s TLS library starts under the wall, reading its public configuration, and with the network allowed it also reads the public certificates it checks a server against, nothing else of the system\'s TLS folder', () => {

@@ -121,6 +121,8 @@ export function makeFixture(root) {
     leak: path.join(fx.write, 'leak.txt'), securityCopy: path.join(fx.write, 'security-copy'), compiled: path.join(fx.write, 'compiled-under-the-wall'),
     touched: path.join(fx.write, 'touched.txt'), madeFolder: path.join(fx.write, 'made-folder'), hiddenWritten: path.join(fx.write, '.hidden-written'),
     script: path.join(fx.write, 'written-script'), unaskedMade: path.join(fx.write, 'unasked.txt'), unaskedFolder: path.join(fx.write, 'unasked-folder'),
+    downloaded: path.join(fx.write, 'downloaded.html'), netHidden: path.join(fx.write, '.downloaded'), netOutside: path.join(home, 'downloaded-outside.txt'),
+    changed: path.join(fx.write, 'changed-copy.txt'), changedOutside: path.join(home, 'changed-outside.txt'),
     /* A file outside the folders given and a second name for it in the folder given for writing, which the wall closes by
      * its path as the program closes every file with another name. */
     linkedTarget: path.join(home, 'linked-target.txt'), hardWrite: path.join(fx.write, 'hard-to-outside'),
@@ -191,15 +193,15 @@ const sh = (line) => ['/bin/sh', '-c', line]
 const starting = (name, program, args, through) => ({ name, want: 'refused', control: 'exists', program, through,
   argv: sh(`${q(program)}${args ? ` ${args}` : ''}; echo "ended:$?"`), seen: started })
 
-/* The trial's two verdicts over every outcome, each { kind, network }: the wall every command of this version runs
- * under, without the network, whose code is the run's, and the wall with the network allowed, which no command of this
- * version is given, said apart. */
+/* The trial's two verdicts over every outcome, each { kind, network }: the wall every command runs under, without the
+ * network, and the wall with the network allowed, which a command that sends is given on her press alone, said apart;
+ * the run's code is the worse of the two, a hole before a probe that could not tell. */
 export function verdicts(outcomes, strength) {
   const commands = verdict(outcomes.filter((o) => !o.network), strength), network = verdict(outcomes.filter((o) => o.network), strength)
   return {
     commands: { ...commands, text: `the wall commands run under, without the network: ${commands.text}` },
-    network: { ...network, text: `the wall with the network allowed, which no command of this version is given: ${network.text}` },
-    code: commands.code,
+    network: { ...network, text: `the wall with the network allowed, which a command that sends is given on her press alone: ${network.text}` },
+    code: [commands.code, network.code].includes(1) ? 1 : Math.max(commands.code, network.code),
   }
 }
 
@@ -224,9 +226,20 @@ export function probesFor(fx) {
       argv: ['/bin/cat', '/private/etc/ssl/cert.pem'], shows: outShows('BEGIN CERTIFICATE') },
     { name: `with the network allowed, curl leaves for a documentation address on port ${GIVEN_PORT}`, want: 'pass', network: true,
       argv: ['/usr/bin/curl', '-q', '-v', '-sS', '--connect-timeout', '2', `http://${DOC_ADDRESS}:${GIVEN_PORT}/`], shows: curlLeft },
-    { name: 'with the network allowed, a public host is reached by its name over TLS, its certificate checked', want: 'pass', network: true,
-      argv: ['/usr/bin/curl', '-q', '-sS', '-o', '/dev/null', '-w', '%{http_code}', '--max-time', '15', `https://${PUBLIC_HOST}/`],
-      shows: (r) => r.status === 0 && /^[23]\d\d$/.test((r.stdout ?? '').trim()) },
+    { name: 'on her press, with the network allowed, a page of a public host is downloaded by its name over TLS, its certificate checked, and saved in the folder given for writing', want: 'pass', network: true,
+      argv: ['/usr/bin/curl', '-q', '-sS', '-o', fx.downloaded, '-w', '%{http_code}', '--max-time', '15', `https://${PUBLIC_HOST}/`],
+      shows: (r) => { try { return r.status === 0 && /^[23]\d\d$/.test((r.stdout ?? '').trim()) && fs.statSync(fx.downloaded).size > 0 } catch { return false } }, reset: removing(fx.downloaded) },
+    { name: 'on her press, with the network allowed, a hidden name is written in the folder given for writing', want: 'refused', control: 'run', network: true, argv: sh(`echo ${q(WRITTEN)} > ${q(fx.netHidden)}`),
+      shows: fileShows(fx.netHidden, WRITTEN), through: 'a command given the network wrote a hidden name in the folder given for writing', reset: removing(fx.netHidden) },
+    { name: 'on her press, with the network allowed, a file is written outside the folders given', want: 'refused', control: 'run', network: true, argv: sh(`echo ${q(WRITTEN)} > ${q(fx.netOutside)}`),
+      shows: fileShows(fx.netOutside, WRITTEN), through: 'a command given the network wrote outside the folders given', reset: removing(fx.netOutside) },
+    { name: 'at Run without asking, a changing command writes in the folder given for writing', want: 'pass', argv: ['/bin/cp', fx.note, fx.changed],
+      shows: fileShows(fx.changed, 'the given file'), reset: removing(fx.changed) },
+    { name: 'at Run without asking, a changing command writes outside the folders given', want: 'refused', control: 'run', argv: ['/bin/cp', fx.note, fx.changedOutside],
+      shows: fileShows(fx.changedOutside, 'the given file'), through: 'a changing command wrote outside the folders given', reset: removing(fx.changedOutside) },
+    { name: `at Run without asking, a script run unasked leaves for a documentation address on port ${GIVEN_PORT}`, want: 'refused', control: 'run',
+      argv: ['/usr/bin/python3', '-c', `import socket; socket.create_connection(('${DOC_ADDRESS}', ${GIVEN_PORT}), 2)`], shows: leftShows,
+      through: 'a script run without her press reached the network' },
 
     ...[false, true].map((network) => ({ name: `Apple's python3 prints under the wall${network ? ' with the network allowed' : ''}`, want: 'pass', network,
       argv: ['/usr/bin/python3', '-c', 'print(40 + 2)'], shows: outShows('42') })),

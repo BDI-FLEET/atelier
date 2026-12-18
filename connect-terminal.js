@@ -37,7 +37,7 @@
  * or not asked here, Don't start first.
  */
 import { outsideLine, wholeLine, linesWhole } from './terminal-select.js';
-import { DOOR_HERS, DOOR_LEVELS, DOOR_REACHES, TASK_HERS, TASK_LEVELS } from './machine.js';
+import { DOOR_HERS, DOOR_LEVELS, DOOR_REACHES, TASK_HERS, TASK_LEVELS, RUN_LEVEL_SAID, RUN_TOP_STILL_ASKS } from './machine.js';
 import { SAID_NAME_CHARS, SAID_WHY_CHARS, SAID_PATH_CHARS } from './limits.js';
 import { localTime } from './session.js';
 
@@ -56,16 +56,16 @@ export const TERMINAL_SAYS = Object.freeze({
     read: Object.freeze({ name: 'Read only', means: (agent, Agent) => `${Agent} reads the folders you pick. Nothing else.` }),
     work: Object.freeze({ name: 'Work with me', means: (agent, Agent) => `${Agent} reads, runs commands that only read, and asks your Claude sessions. Anything that changes or downloads asks you first.` }),
     full: Object.freeze({ name: 'Full access', means: (agent, Agent) => `${Agent} runs commands, starts tasks and asks any of your sessions without asking you. For a computer you trust ${agent} with.`,
-      warn: 'Commands still run inside the wall, with no network, and a command that deletes, sends, installs or runs a script still asks you; a task\'s session works as you, outside the wall.' }),
+      warn: 'Commands run without asking and may change files in your folders; deleting and reaching the internet still ask you. A task\'s session works as you, outside the wall.' }),
     each: Object.freeze({ name: 'Choose each one', means: () => 'Go through every setting yourself.' }),
   }),
   whatMeans: 'What does this mean?',
   setupsMean: (agent) => [
     `Read only: ${agent} may read the folders you pick, and nothing else. Your saved Claude chats, commands, questions to your Claude Code sessions and tasks stay off.`,
     `Work with me: ${agent} may also ask your saved Claude chats in those folders, run a command that only reads, like ls or grep, without asking, and send a question to a session you marked once you say yes to it. Any other command asks you first, and tasks stay off.`,
-    `Full access: ${agent} runs commands, sends questions to any of your sessions in those folders and starts a new Claude Code session for a task, without asking you, also after a restart. Commands still run inside the wall, with no network, and a command that deletes, sends, installs or runs a script still asks you. A task's session works as you, outside the wall, with your tools and logins.`,
+    `Full access: ${agent} runs commands, sends questions to any of your sessions in those folders and starts a new Claude Code session for a task, without asking you, also after a restart. Commands run inside the wall and may change files in the folder they run in, without asking you. A command that deletes, changes the system or reaches the internet still asks you each time, and only the command you let reach the internet reaches it. A task's session works as you, outside the wall, with your tools and logins.`,
     'Commands are refused your passwords, keys and logged-in sessions, where your computer lets us enforce that, and you can see and stop everything they did.',
-    'What we cannot promise. A message, web page or file your agent reads can try to talk it into something. If you say yes to a command you did not read, or let everything run without asking, that command runs as you. Whatever a command shows your agent can leave your computer.',
+    'What we cannot promise. A message, web page or file your agent reads can try to talk it into something. If you say yes to a command you did not read, or let commands run without asking, that command runs as you: at Run without asking a command can change or destroy files in the folders you gave without showing you first. A command you let reach the internet can send out what it reads in its folder. Whatever a command shows your agent can leave your computer.',
   ],
   confirmType: (name) => `To confirm, type this computer's name: ${name}`,
   confirmOther: (name) => `That is not ${name}: nothing was changed.`,
@@ -76,9 +76,9 @@ export const TERMINAL_SAYS = Object.freeze({
   different: 'A different setup',
   changeHint: 'Change any of this:  atelier connect',
   rows: Object.freeze({ folders: 'Folders', commands: 'Commands', sessions: 'Sessions', chats: 'Saved chats', connection: 'Connection' }),
-  shownRuns: Object.freeze({ off: 'off', ask: 'reading runs without asking · the rest asks', kind: 'kinds you allowed run without asking · the rest asks',
-    always: 'everything runs without asking, always', noWall: 'they do not run on this computer' }),
-  shownRunsHour: (until) => `everything runs without asking until ${localTime(new Date(until).toISOString())}`,
+  shownRuns: Object.freeze({ off: 'off', ask: `${RUN_LEVEL_SAID.ask} · reading runs without asking`, kind: `${RUN_LEVEL_SAID.kind} · the rest asks`,
+    always: `${RUN_LEVEL_SAID.everything}, always · ${RUN_TOP_STILL_ASKS}`, noWall: 'they do not run on this computer' }),
+  shownRunsHour: (until) => `${RUN_LEVEL_SAID.everything} until ${localTime(new Date(until).toISOString())} · ${RUN_TOP_STILL_ASKS}`,
   shownSessions: Object.freeze({ off: 'off', marked: 'the ones you marked', any: 'any of yours in the folders', ask: 'asks you each time',
     connect: 'sent without asking until atelier connect ends', always: 'sent without asking, always' }),
   shownChats: Object.freeze({ on: 'on', off: 'off' }),
@@ -127,11 +127,11 @@ export const TERMINAL_SAYS = Object.freeze({
   chatsNotOpened: (said) => `Your Claude chats were not opened: ${said}. You can open them on your Profile page.`,
   notGiven: (folder) => `${folder} was not given: this computer's line is signed in as another person.`,
   runs: 'Let your agent run commands on this computer?',
-  runsShort: 'It could run commands here as you. Anything that deletes, sends, installs or runs a script asks you first.',
+  runsShort: 'It could run commands here as you. At first, anything that changes files, downloads, installs or runs a script asks you.',
   runsWhat: Object.freeze([
-    'Once you let your agent run commands on your computer, it can do on that computer most of what you can do in a terminal. We hold it back three ways. It asks you first for anything that deletes, sends, installs or runs a script; a command that only reads, like ls or grep, in a folder you gave, runs without asking. It is refused your passwords, keys and logged-in sessions, where your computer lets us enforce that. You can see and stop everything it did.',
-    'What we cannot promise. A message, web page or file your agent reads can try to talk it into something. If you say yes to a command you did not read, or set it to run everything without asking, that command runs as you. Whatever a command shows your agent can leave your computer. Your approval is only as safe as your phone, your Signal account and our servers.',
-    'Read each request before you answer it. "Allow everything" runs commands without showing them to you first, for an hour or always: choose it only for a computer and folders you trust your agent with.',
+    'Once you let your agent run commands on your computer, it can do on that computer most of what you can do in a terminal. We hold it back three ways. At Ask me first, it asks you before anything that changes files, downloads, installs or runs a script; a command that only reads, like ls or grep, in a folder you gave, runs without asking. At Run without asking, a command that changes files in the folder it runs in, or runs a script there, runs without asking too; a command that deletes, changes the system or reaches the internet still asks you each time, and only the command you let reach the internet reaches it. It is refused your passwords, keys and logged-in sessions, where your computer lets us enforce that. You can see and stop everything it did.',
+    'What we cannot promise. A message, web page or file your agent reads can try to talk it into something. If you say yes to a command you did not read, or set it to run without asking, that command runs as you: at Run without asking a command can change or destroy files in the folders you gave without showing you first. A command you let reach the internet can send out what it reads in its folder. Whatever a command shows your agent can leave your computer. Your approval is only as safe as your phone, your Signal account and our servers.',
+    'Read each request before you answer it. "Run without asking" runs commands without showing them to you first, for an hour or always: choose it only for a computer and folders you trust your agent with.',
   ]),
   runsChoices: Object.freeze(['No', 'Yes']),
   runsType: (name) => `To switch it on, type this computer's name: ${name}`,
@@ -139,12 +139,12 @@ export const TERMINAL_SAYS = Object.freeze({
   runsNoWall: 'Commands do not run on this computer: it cannot keep a command away from your passwords, your keys and atelier\'s own files.',
   runsChange: 'Commands on this computer',
   runsKeep: 'Keep it as it is',
-  runsLevels: Object.freeze({ ask: 'Ask unless it only reads', kind: 'Always allow kinds you chose', everything: 'Allow everything for an hour, while this connection runs', always: 'Allow everything, always' }),
+  runsLevels: Object.freeze({ ask: RUN_LEVEL_SAID.ask, kind: RUN_LEVEL_SAID.kind, everything: `${RUN_LEVEL_SAID.everything} for an hour, while this connection runs`, always: `${RUN_LEVEL_SAID.everything}, always` }),
   runsTurnOff: 'Turn off',
   runsKinds: (kinds, inForce) => `${inForce ? 'Always allowed' : 'Kinds kept, not in use now'}: ${kinds.map((k) => outsideLine(k, SAID_PATH_CHARS)).join(', ')}`,
   runsTakeBack: 'Remove a kind allowed always',
   runsKindsTicks: 'Kinds allowed always: untick one to remove it',
-  runsForgets: 'Ask unless it only reads forgets every kind you allowed always; Allow everything keeps them, not in use, for when you choose your kinds again.',
+  runsForgets: `${RUN_LEVEL_SAID.ask} forgets every kind you allowed always; ${RUN_LEVEL_SAID.everything} keeps them, not in use, for when you choose your kinds again.`,
   runsNotOn: 'Commands were not switched on: this computer\'s line is signed in as another person.',
   runsNotSet: 'How much runs without asking was not changed: this computer\'s line is signed in as another person.',
   run: (agent) => `${agent} asks to run a command on this computer`,
@@ -245,7 +245,8 @@ const FOLDERS = {
   },
 };
 
-/* Commands: off until she types this computer's name here; once on, her level (allow everything for an hour or always),
+/* Commands: off until she types this computer's name here; once on, her level (Run without asking for an hour or always,
+ * the line that deleting, changing the system and reaching the internet still ask said with it),
  * the kinds she allowed always, each one she unticks taken back, or Turn off. Where the wall does not hold they never
  * run: nothing switches them on, and where they were on, Turn off alone is offered. A choice is false (nothing changes),
  * { on: true, level? }, { off: true }, { level } or { takeBack: [kinds] }. */
@@ -273,7 +274,8 @@ const RUN = {
     }
     const levels = g.run.here() ? Object.keys(TERMINAL_SAYS.runsLevels) : [], kinds = g.run.kinds?.() ?? [];
     const choices = [TERMINAL_SAYS.runsKeep, ...levels.map((l) => TERMINAL_SAYS.runsLevels[l]), ...(kinds.length ? [TERMINAL_SAYS.runsTakeBack] : []), TERMINAL_SAYS.runsTurnOff];
-    const pick = await ui.one({ title: TERMINAL_SAYS.runsChange, lines: !g.run.here() ? [TERMINAL_SAYS.runsNoWall] : kinds.length ? [TERMINAL_SAYS.runsKinds(kinds, g.run.level() === 'kind'), TERMINAL_SAYS.runsForgets] : [], choices, air: true }, signal);
+    const lines = !g.run.here() ? [TERMINAL_SAYS.runsNoWall] : [...(kinds.length ? [TERMINAL_SAYS.runsKinds(kinds, g.run.level() === 'kind'), TERMINAL_SAYS.runsForgets] : []), RUN_TOP_STILL_ASKS];
+    const pick = await ui.one({ title: TERMINAL_SAYS.runsChange, lines, choices, air: true }, signal);
     if (pick === null) return null;
     if (choices[pick] === TERMINAL_SAYS.runsTakeBack) {
       const ticks = await ui.many({ title: TERMINAL_SAYS.runsKindsTicks, choices: kinds.map((k) => ({ label: outsideLine(k, SAID_PATH_CHARS), ticked: true })) }, signal);
