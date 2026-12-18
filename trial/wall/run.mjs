@@ -1,15 +1,16 @@
 #!/usr/bin/env node
 /* The trial of the wall on a real Mac: node trial/wall/run.mjs <folder>. It makes <folder> (directly in /tmp, not there
  * before), builds a fixture home inside it, tries the ladder of ladder.mjs on a program that only starts, runs the
- * probes of probes.mjs under sandbox-exec with the strictest rung that started, prints one line per probe and a verdict
- * naming that wall's strength, and removes <folder>. Exit 0 only when the wall holds for every probe. */
+ * probes of probes.mjs under sandbox-exec with the strictest rung that started, prints the tools they start, one line
+ * per probe and two verdicts naming that wall's strength: the wall every command runs under, without the network, and
+ * the wall with the network allowed, apart; and removes <folder>. Exit 0 only when the first holds for every probe. */
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { ALLOW_ALL, WALL_IMPORTS } from './profile.mjs'
-import { MARK, SOCKET_ANSWER, STRENGTH, judge, outcome, verdict, makeFixture, probesFor, libraryDeniedProfile, SAID } from './probes.mjs'
+import { MARK, SOCKET_ANSWER, STRENGTH, judge, outcome, verdict, verdicts, makeFixture, probesFor, libraryDeniedProfile, SAID } from './probes.mjs'
 import { ladder, strictestStarted } from './ladder.mjs'
 
 const SANDBOX = '/usr/bin/sandbox-exec'
@@ -76,7 +77,7 @@ async function main() {
 
 async function trial(root, keep) {
   const outcomes = []
-  const line = (name, o) => { outcomes.push(o); say(`${String(outcomes.length).padStart(2)}. ${name}: ${o.said}`) }
+  const line = (name, o, network = false) => { outcomes.push({ ...o, network }); say(`${String(outcomes.length).padStart(2)}. ${name}: ${o.said}`) }
   const real = { cwd: '/', env: { PATH: SYSTEM_PATH, HOME: root, TMPDIR: root, LC_ALL: 'C' } }
 
   say('\nThe real system, nothing of the home read:')
@@ -150,14 +151,19 @@ async function trial(root, keep) {
   if (localWhy) say(`(the trial listener on 127.0.0.1 could not be made: ${localWhy}: that probe is left out)`)
   else fx.localPort = local.address().port
 
+  const probes = probesFor(fx)
+  const tools = [...new Set(probes.flatMap((p) => [p.argv[0], ...(p.program ? [p.program] : [])]))]
+  say('\nThe tools the probes start, each by its whole path, never by what the PATH holds:')
+  for (const t of tools) say(`  ${t}: ${executable(t) ? (fs.realpathSync(t) === t ? 'there' : `there, ${fs.realpathSync(t)}`) : 'NOT there'}`)
+
   say('\nThe wall, on the fixture:')
   const seenAll = []
-  for (const probe of probesFor(fx)) {
+  for (const probe of probes) {
     const walled = await run([SANDBOX, '-p', walls[Boolean(probe.network)], ...probe.argv], at)
     const seen = probe.seen ? probe.seen(walled) : judge(walled, probe.shows)
     probe.reset?.()
     let control, controlWhy = ''
-    if (probe.control === 'run') {
+    if (probe.control === 'run' || (probe.want === 'pass' && seen !== 'ran')) {
       const bare = await run(probe.argv, at)
       control = probe.shows(bare) ? 'ran' : 'failed'
       controlWhy = brief(bare)
@@ -172,12 +178,12 @@ async function trial(root, keep) {
   const ready = (network) => realReady && seenAll.filter((s) => s.probe.want === 'pass' && wall(s) === network).every((s) => s.seen === 'ran')
   for (const s of seenAll) {
     const o = outcome({ want: s.probe.want, seen: s.seen, control: s.control, ready: ready(wall(s)), why: s.why, limit: s.probe.limit })
-    line(s.probe.name, o)
+    line(s.probe.name, o, wall(s))
     if (s.walled.signal || o.kind === 'unclear') say(printed(s.walled))
   }
 
-  const v = verdict(outcomes, chosen.kind)
-  say(`\n${v.text}`)
+  const v = verdicts(outcomes, chosen.kind)
+  say(`\n${v.commands.text}\n${v.network.text}`)
   return v.code
 }
 

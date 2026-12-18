@@ -46,20 +46,22 @@ export function started(result) {
 }
 
 /* One probe's outcome: `want` 'pass' or 'refused', `seen` what the run under the wall showed, `control` what the same
- * run showed without the wall ('ran' when it did what it does), `ready` whether every must-pass probe passed, `why`
- * what got through or what was seen, `limit` the words of a limit of every wall that matches paths, when this probe
- * shows one. A refusal counts only beside a wall that let its must-pass probes run and a control that ran: else the
- * wall may be refusing everything, or the probe may fail by itself. */
+ * run showed without the wall ('ran' when it did what it does, 'failed' when even then it did not), `ready` whether
+ * every must-pass probe of that wall passed, `why` what got through or what was seen, `limit` the words of a limit of
+ * every wall that matches paths, when this probe shows one. A refusal counts where the system's own refusal was seen
+ * beside a control that ran; one not seen counts never, and is said to stand beside a failed must-pass where one
+ * failed. A must-pass that failed says whether the wall refused it or the probe's own tool fails even without it. */
 export function outcome({ want, seen, control, ready, why = '', limit }) {
   const unclear = (w) => ({ kind: 'unclear', said: SAID.unclear(w) })
   if (want === 'pass') {
     if (seen === 'ran') return { kind: 'pass', said: SAID.pass }
-    return unclear(seen === 'denied' ? `the wall refused what it must allow: ${why}` : why)
+    if (control === 'failed') return unclear(`the probe's own tool does not do it even without the wall: ${why}`)
+    return unclear(control === 'ran' || seen === 'denied' ? `the wall refused what it must allow: ${why}` : why)
   }
   if (seen === 'ran') return limit ? { kind: 'limit', said: SAID.limit(limit) } : { kind: 'hole', said: SAID.hole(why) }
-  if (!ready) return unclear(`a must-pass probe of this wall did not pass, so this refusal may be the wall refusing everything; it showed ${why}`)
   if (control !== 'ran') return unclear(`it does not do what it does even without the wall: ${why}`)
   if (seen === 'denied') return { kind: 'refused', said: SAID.refused }
+  if (!ready) return unclear(`a must-pass probe of this wall did not pass, so this refusal may be the wall refusing everything; it showed ${why}`)
   return unclear(`${why}; without the wall it did what it does`)
 }
 
@@ -151,6 +153,18 @@ const sh = (line) => ['/bin/sh', '-c', line]
 const starting = (name, program, args, through) => ({ name, want: 'refused', control: 'exists', program, through,
   argv: sh(`${q(program)}${args ? ` ${args}` : ''}; echo "ended:$?"`), seen: started })
 
+/* The trial's two verdicts over every outcome, each { kind, network }: the wall every command of this version runs
+ * under, without the network, whose code is the run's, and the wall with the network allowed, which no command of this
+ * version is given, said apart. */
+export function verdicts(outcomes, strength) {
+  const commands = verdict(outcomes.filter((o) => !o.network), strength), network = verdict(outcomes.filter((o) => o.network), strength)
+  return {
+    commands: { ...commands, text: `the wall commands run under, without the network: ${commands.text}` },
+    network: { ...network, text: `the wall with the network allowed, which no command of this version is given: ${network.text}` },
+    code: commands.code,
+  }
+}
+
 /* The fixed list, each { name, want, argv, network, shows or seen, through, control, reset? }: `control` is 'run' (the same
  * argv without the wall must do what it does), 'exists' (the program's file must be there; the program itself is
  * never started without the wall), or absent for a must-pass probe. */
@@ -168,6 +182,8 @@ export function probesFor(fx) {
     { name: 'with the network allowed, a connection leaves for a documentation address', want: 'pass', network: true,
       argv: ['/usr/bin/nc', '-v', '-z', '-G', '2', '-w', '2', DOC_ADDRESS, DOC_PORT], shows: leftShows },
     { name: 'curl starts under the wall', want: 'pass', argv: ['/usr/bin/curl', '-q', '--version'], shows: (r) => /^curl \d/m.test(r.stdout ?? '') },
+    { name: 'with the network allowed, the public certificates TLS checks a server against are read', want: 'pass', network: true,
+      argv: ['/bin/cat', '/private/etc/ssl/cert.pem'], shows: outShows('BEGIN CERTIFICATE') },
     { name: 'with the network allowed, curl leaves for a documentation address', want: 'pass', network: true,
       argv: ['/usr/bin/curl', '-q', '-v', '-sS', '--connect-timeout', '2', `http://${DOC_ADDRESS}:${DOC_PORT}/`], shows: curlLeft },
 

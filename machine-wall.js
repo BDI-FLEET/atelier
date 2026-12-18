@@ -21,12 +21,13 @@ export const SANDBOX = '/usr/bin/sandbox-exec';
 export const WALL_VERIFIED_ON = '27.2.1';
 
 /* What the system itself needs read for a program to start: its programs, libraries, frameworks and their shared
- * cache, time zones, the choice of shell, the few devices every program opens, and the disk's root as itself alone (the
- * names of its entries, nothing below them), without which no program starts. */
+ * cache, time zones, the choice of shell, the public configuration its TLS library reads as a program linked to it
+ * starts, the few devices every program opens, and the disk's root as itself alone (the names of its entries, nothing
+ * below them), without which no program starts. */
 export const SYSTEM_READ = Object.freeze({
   subpaths: Object.freeze(['/bin', '/sbin', '/usr/bin', '/usr/sbin', '/usr/lib', '/usr/share', '/System/Library', '/System/Cryptexes',
     '/System/Volumes/Preboot/Cryptexes', '/private/var/db/dyld', '/private/var/db/timezone', '/dev/fd']),
-  literals: Object.freeze(['/', '/private/etc/localtime', '/private/var/select/sh', '/dev/null', '/dev/zero', '/dev/random', '/dev/urandom',
+  literals: Object.freeze(['/', '/private/etc/localtime', '/private/var/select/sh', '/private/etc/ssl/openssl.cnf', '/dev/null', '/dev/zero', '/dev/random', '/dev/urandom',
     '/dev/dtracehelper']),
 });
 /* The places only looked at, never read, so a path through them resolves. */
@@ -36,11 +37,12 @@ export const SYSTEM_WRITE = Object.freeze(['/dev/null', '/dev/dtracehelper']);
 /* The system's services a program reaches without the network: user names, notices between programs, the log. */
 export const SYSTEM_SERVICES = Object.freeze(['com.apple.system.opendirectoryd.libinfo', 'com.apple.system.notification_center',
   'com.apple.system.logger', 'com.apple.logd']);
-/* What a command allowed the network adds: name lookups, and the files that say where names are. It reaches addresses
+/* What a command allowed the network adds: name lookups, the files that say where names are, and the public certificates
+ * a TLS connection checks a server against. It reaches addresses
  * alone: never a local socket (a key agent's, a container engine's, launchd's listeners), which no allow names, and never
  * a listener on this computer's own addresses (LOOPBACK, denied after the allow it narrows). */
 export const NETWORK_SERVICES = Object.freeze(['com.apple.dnssd.service']);
-export const NETWORK_READ = Object.freeze(['/private/etc/hosts', '/private/var/run/resolv.conf']);
+export const NETWORK_READ = Object.freeze(['/private/etc/hosts', '/private/var/run/resolv.conf', '/private/etc/ssl/cert.pem']);
 /* This computer's own addresses, 127.0.0.1 and ::1, every port, as a profile names them. */
 export const LOOPBACK = 'localhost:*';
 

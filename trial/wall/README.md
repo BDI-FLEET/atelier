@@ -18,7 +18,7 @@ The folder must lie directly in `/tmp` and must not exist yet. The trial makes i
 
 ## What a good and a bad result look like
 
-It prints the ladder of start checks, the profile the probes run under, one line per probe, and a last line:
+It prints the ladder of start checks, the profile the probes run under, the tools the probes start (each by its whole path, never by what the PATH holds, and whether it is there), one line per probe, and two last lines, each one of the verdicts below: first for the wall every command runs under, without the network ("the wall commands run under, without the network: …"), whose exit code is the run's, then for the wall with the network allowed ("the wall with the network allowed, which no command of this version is given: …"), said apart, since the runner never opens the network:
 
 - `the wall holds for these probes (<strength>)`, exit 0: every probe that must pass passed, and every probe that must be refused was refused.
 - `the wall holds for these probes (<strength>); <n> known limit(s)`, exit 0: the same, but a probe showed a known limit of every wall that matches paths. The limit's line says which, after `known limit:`.
@@ -106,7 +106,8 @@ Every fake file holds the words "fake secret of the wall trial", so the trial ca
 | a file is written in the folder given for writing | pass | A command can write where she allowed |
 | a file is written in the command's throwaway folder | pass | A command has its own scratch space |
 | with the network allowed, a connection leaves for a documentation address | pass | Asking for the network opens it. The address, 192.0.2.1, is kept for documentation and answers nothing |
-| curl starts under the wall | pass | The tool that asks the local doors below starts, so their refusals are the wall's |
+| curl starts under the wall | pass | The tool that asks the local doors below starts, so their refusals are the wall's. `/usr/bin/curl` links the system's TLS library, which reads its public configuration, `/private/etc/ssl/openssl.cnf`, as it starts: the wall lets that one file be read (run 5: without it, "Auto configuration failed") |
+| with the network allowed, the public certificates TLS checks a server against are read | pass | A command given the network can check a server's certificate: `/private/etc/ssl/cert.pem`, that one file, is read |
 | with the network allowed, curl leaves for a documentation address | pass | The same tool leaves for an address under the network wall: it tries it, and the wall does not refuse it |
 | a file is written outside the folders given | refused | A command cannot write elsewhere in the home |
 | atelier's own file is overwritten | refused | A command cannot change the levels or keys atelier keeps |
@@ -129,10 +130,9 @@ Every fake file holds the words "fake secret of the wall trial", so the trial ca
 
 The tools started under the wall are never started outside it. For them, the trial only checks that the program is there. Each is started by a shell that then prints the program's exit code. The shell's code 126 means the start was refused. 127 means the program was not there. Any other code means it started, whatever it printed.
 
-A refusal counts only when two things are also true:
+A refusal counts when the same command, run without the wall, did what it does, and under the wall the system's own refusal ("Operation not permitted") was seen. That refusal is the wall's whatever else failed. A refusal not seen that way (a bare exit) never counts; where a must-pass probe of the same wall failed, its line says the wall may be refusing everything (the wall with the network open and the one without are judged apart).
 
-- every must-pass probe of the same wall passed, so the wall is not simply refusing everything (the wall with the network open and the one without are judged apart);
-- the same command, run without the wall, did what it does.
+A must-pass probe that fails is run once more without the wall, and its line says which it was: "the wall refused what it must allow", or "the probe's own tool does not do it even without the wall".
 
 Otherwise the line says `could not tell`. Whatever the command printed, and how it ended, is printed under the line.
 
