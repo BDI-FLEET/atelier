@@ -4,6 +4,7 @@ Still pre-1.0 — anything in the shell surface (URLs, ctx shape, config schema)
 
 ## 0.25.1
 
+- A folder with hundreds of thousands of files is given to commands: this computer looks through it once as you give it, keeps that look true as the folder changes, and a command there starts without a wait. While the first look runs, a command there is told to ask again in a moment.
 - An update keeps what this computer kept: the seal of a connection made by 0.24.0 still checks, so `atelier connect` no longer says the system's key changed after an update. A connection made or updated with 0.25.0 is confirmed once more with `atelier connect again`.
 
 ## 0.25.0
