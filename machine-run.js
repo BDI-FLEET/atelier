@@ -2,7 +2,8 @@
  *
  * The CLI cannot import the core, so this file carries its copy of the core's contract/machine-run.ts: the programs
  * never run and those always asked, by system; the programs asked by what they are told; the shell a command runs in;
- * the program's own places; how a command is classed (runClass); the sentences said of a refusal, an ask and a run; and
+ * the program's own places; the programs that only read (READS); how a command is classed (runClass) and whether it only
+ * reads (readsOnly); the sentences said of a refusal, an ask and a run; and
  * the digest her press names (runDigest). The function is a help, not a wall: a text check cannot see every way a shell
  * reads a line, and only the system's own wall around a command (machine-wall.js) holds one that slipped through it.
  * test/machine-run.test.js holds each copy to the contract's values, and the core's contract/machine-atelier.test.ts to
@@ -56,6 +57,15 @@ export const ASKED_BY_WORD = Object.freeze({
     git: Object.freeze({ words: Object.freeze({ sends: Object.freeze(['push', 'fetch', 'pull', 'clone', 'ls-remote', 'send-email', 'request-pull', 'submodule', 'remote']) }),
       reads: Object.freeze(['status', 'log', 'diff', 'show', 'blame', 'ls-files', 'describe', 'shortlog', 'rev-parse']), otherwise: 'changes' }),
   }),
+});
+/* The programs that only read and print, by system, matched as a plain kind's program, case folded: a plain kind of one,
+ * in a working folder she gave, runs without asking at every level (readsOnly). Admitted only where it is the system's
+ * own program, not a script nor a stand-in for a developer tool, and none of its options or words writes a file, starts
+ * another program, reaches the network or changes a setting, or every one that does is a word of its own that
+ * ASKED_BY_WORD asks by. A program in doubt is left out, and so asks. */
+export const READS = Object.freeze({
+  darwin: Object.freeze(['ls', 'cat', 'head', 'tail', 'wc', 'stat', 'du', 'df', 'pwd', 'whoami', 'basename', 'dirname', 'realpath', 'readlink', 'cut', 'tr', 'nl', 'column', 'cmp',
+    'grep', 'egrep', 'fgrep', 'find', 'which', 'uname', 'sw_vers', 'md5', 'hexdump']),
 });
 /* The shell a command's line is run in, by system, the line as its last word: one that reads none of her own startup files. */
 export const RUN_SHELL = Object.freeze({ darwin: Object.freeze(['/bin/sh', '-c']) });
@@ -157,6 +167,10 @@ export function runClass(command, at) {
   if (!rest.every(isGiven)) return { asks: 'notGiven' };
   return { kind: rest.length ? `${program} ${rest[0]}` : program };
 }
+
+/* Whether a classed command only reads: a plain kind whose program is in READS for the machine's system, run in a
+ * working folder she gave (never the machine's own empty folder). */
+export const readsOnly = (c, at) => !!c && typeof c.kind === 'string' && at.folder !== null && (tableOf(READS, at.system) ?? []).includes(c.kind.split(' ')[0]);
 
 /* The sentence the agent is told where a command is refused before any ask, which it passes on to her; for a refused program, its name. */
 export const RUN_REFUSED_SAYS = Object.freeze({

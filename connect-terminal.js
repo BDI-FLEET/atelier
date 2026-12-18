@@ -12,8 +12,8 @@
  * holding the line and takes it over once this window is closed, so nothing changes under her eyes.
  *
  * Commands are a row of their own (RUN): switched on only here, by her typing this computer's name, never by a flag, a
- * variable or a file; once on, her level is chosen here, above Ask every time only where the wall holds, and Turn off
- * is here too.
+ * variable or a file; once on, her level is chosen here, above the start only where the wall holds, allow everything
+ * for an hour or always, and Turn off is here too.
  *
  * The door to her running Claude Code sessions is a row of its own after her chats, only where her computer offered it
  * at its last joining, opened only here, on her own entry, and closed here by her No. Once she opens it, where that
@@ -78,20 +78,20 @@ export const TERMINAL_SAYS = Object.freeze({
   notGiven: (folder) => `${folder} was not given: this computer's line is signed in as another person.`,
   runs: 'Let your agent run commands on this computer?',
   runsWhat: Object.freeze([
-    'Once you let your agent run commands on your computer, it can do on that computer most of what you can do in a terminal. We hold it back three ways. It asks you first for anything that deletes, sends, installs or runs a script. It is refused your passwords, keys and logged-in sessions, where your computer lets us enforce that. You can see and stop everything it did.',
+    'Once you let your agent run commands on your computer, it can do on that computer most of what you can do in a terminal. We hold it back three ways. It asks you first for anything that deletes, sends, installs or runs a script; a command that only reads, like ls or grep, in a folder you gave, runs without asking. It is refused your passwords, keys and logged-in sessions, where your computer lets us enforce that. You can see and stop everything it did.',
     'What we cannot promise. A message, web page or file your agent reads can try to talk it into something. If you say yes to a command you did not read, or set it to run everything without asking, that command runs as you. Whatever a command shows your agent can leave your computer. Your approval is only as safe as your phone, your Signal account and our servers.',
     'Read each request before you answer it. Keep "Allow everything" for moments you are watching.',
   ]),
   runsChoices: Object.freeze(['No', 'Yes']),
   runsType: (name) => `To switch it on, type this computer's name: ${name}`,
   runsOtherWord: (name) => `That is not ${name}: commands stay off.`,
-  runsOn: 'Your agent can run commands here as you. Each one is asked unless you allowed it.',
+  runsOn: 'Your agent can run commands here as you. A command that only reads runs at once; any other is asked unless you allowed it.',
   runsOff: 'Commands: off.',
-  runsLevel: (level, until) => `Commands: on · ${level === 'everything' ? `Allow everything until ${localTime(new Date(until).toISOString())}` : level === 'kind' ? 'Always allow kinds you chose' : 'Ask every time'}`,
+  runsLevel: (level, until) => `Commands: on · ${level === 'everything' ? (until === null ? 'Allow everything, always' : `Allow everything until ${localTime(new Date(until).toISOString())}`) : level === 'kind' ? 'Always allow kinds you chose' : 'Ask unless it only reads'}`,
   runsNoWall: 'Commands do not run on this computer: it cannot keep a command away from your passwords, your keys and atelier\'s own files.',
   runsChange: 'Commands on this computer',
   runsKeep: 'Keep it as it is',
-  runsLevels: Object.freeze({ ask: 'Ask every time', kind: 'Always allow kinds you chose', everything: 'Allow everything for an hour, while this connection runs' }),
+  runsLevels: Object.freeze({ ask: 'Ask unless it only reads', kind: 'Always allow kinds you chose', everything: 'Allow everything for an hour, while this connection runs', always: 'Allow everything, always' }),
   runsTurnOff: 'Turn off',
   runsNotOn: 'Commands were not switched on: this computer\'s line is signed in as another person.',
   run: (agent) => `${agent} asks to run a command on this computer`,
@@ -165,7 +165,8 @@ const CHATS = {
   },
 };
 
-/* Commands: off until she types this computer's name here; once on, her level or Turn off. Where the wall does not hold
+/* Commands: off until she types this computer's name here; once on, her level (allow everything for an hour or always)
+ * or Turn off. Where the wall does not hold
  * they never run: nothing switches them on, and where they were on, Turn off alone is offered. */
 const RUN = {
   gives: (g) => !!g.run?.here() && g.run.on(),

@@ -8,8 +8,9 @@
  * (Turn off, a lower level, Don't run, a stop) is obeyed.
  *
  * An ask (MachineRun) is classed first (runClass, with the folders she gave now): refused, with the contract's sentence;
- * else run at once where her level lets it and this machine's own word counts (`here`: the wall holds and her computer
- * takes the machine's word); else held, one at a time with her chats' questions, and asked at the terminal where one is
+ * else run at once where her level lets it, or where it only reads (readsOnly) and her computer said it knows that
+ * (`unasked`), and this machine's own word counts (`here`: the wall holds and her computer takes the machine's word); a
+ * read run so is logged and reported as one her level let run. Else held, one at a time with her chats' questions, and asked at the terminal where one is
  * attached and on her Profile page (the report's runAsk), over after its wait. Her press (MachineRunWord) is obeyed only
  * once checkRun passed; Don't run, a lower level and Turn off are obeyed as they come, since they only close. Her answer
  * at the terminal counts only where this machine's own word counts, and goes up as its own word (RunHere). A kind is kept
@@ -21,7 +22,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  RUN_ASK_ID, RUN_SAYS, MACHINE_CANNOTS, MACHINE_CANNOT_SAYS, RUN_ASKS_SAID, PAGE_RUN_LEVELS, RUN_LEVELS, WORD_SAYS, runClass, runDigest, runRefusedSaid, checkRun, argsOf, folderPath,
+  RUN_ASK_ID, RUN_SAYS, MACHINE_CANNOTS, MACHINE_CANNOT_SAYS, RUN_ASKS_SAID, PAGE_RUN_LEVELS, RUN_LEVELS, WORD_SAYS, runClass, readsOnly, runDigest, runRefusedSaid, checkRun, argsOf, folderPath,
 } from './machine.js';
 import { wallRefused } from './machine-wall.js';
 import { runCommand, commandsOffered, RUNNER_SETTINGS } from './connect-runner.js';
@@ -68,7 +69,7 @@ export const COMMAND_SAYS = Object.freeze({
   declined: (command) => `You did not run ${command}.`,
   unanswered: (command) => `No answer came, so ${command} did not run.`,
   off: 'Commands on this computer are off: nothing runs, and a request waiting was dropped. You switch them on again at a terminal here, as atelier connect starts.',
-  lowered: (level) => `Your Profile page lowered how much runs without asking on this computer: ${level === 'ask' ? 'Ask every time' : 'Only kinds you allowed'}.`,
+  lowered: (level, reads) => `Your Profile page lowered how much runs without asking on this computer: ${level !== 'ask' ? 'Only kinds you allowed' : reads ? 'Ask unless it only reads' : 'Ask every time'}.`,
   resultUnsent: (command) => `What ${command} printed was not sent: the connection it was asked on ended. How it ended is in this computer's log, under atelier connect status.`,
   notKept: 'this computer could not keep that it obeyed this press, so the command did not run: press again once it can',
   closed: (n) => `${n} ${n === 1 ? 'file has' : 'files have'} another name elsewhere on this computer, so this command cannot open ${n === 1 ? 'it' : 'them'}.`,
@@ -81,7 +82,8 @@ const rank = (level) => RUN_LEVELS.indexOf(level);
 
 /**
  * The commands of one run of the line: `o` = { host, person, machine, ctx: { system, home }, token (this run's), wall:
- * { holds }, here() (her computer takes this machine's own word on the joining now), allowed() (the folders given now,
+ * { holds }, here() (her computer takes this machine's own word on the joining now), unasked() (her computer said on the
+ * joining now that it knows a read runs unasked and allow everything may be kept always), allowed() (the folders given now,
  * each in its one form), own (atelier's own folders, whole paths), spawn?, killGroup?, settings?, now, agent(), busy()
  * (a question to her chats running), notice(text), report(), queue(id) and unqueue(id) (the terminal's asks), sendHere(run)
  * (her answer here up the line as the machine's own word, on the joining it was asked on alone), joining() (the joining now, so a result made after it ended
@@ -98,15 +100,18 @@ export function commandsDoor(o) {
   const later = (ms, fn) => { const t = setTimeout(() => { timers.delete(t); fn(); }, ms); timers.add(t); return t; };
   const state = () => runAt(host, person);
   const here = () => commandsOffered(o.wall) && o.here() === true;
-  /* Her level in force: ask where this machine's own word does not count; allow everything only until its time and only
-   * while the run that set it holds the line; else as kept. */
+  /* Whether a command that only reads runs unasked now: where this machine's own word counts and her computer knows it. */
+  const reads = () => here() && o.unasked?.() === true;
+  /* Her level in force: ask where this machine's own word does not count; allow everything kept always only where her
+   * computer knows it, for an hour only until its time and only while the run that set it holds the line; else as kept. */
   const levelNow = () => {
     const r = state();
     if (!here() || !r.on) return 'ask';
-    if (r.level === 'everything') return r.until > now() && r.lasts === o.token ? 'everything' : 'ask';
+    if (r.level === 'everything') return (r.always ? reads() : r.until > now() && r.lasts === o.token) ? 'everything' : 'ask';
     return r.level;
   };
-  const classOf = (command, folder) => runClass(command, { system: ctx.system, home, given: o.allowed(), folder, own, most: S.commandChars });
+  const atOf = (folder) => ({ system: ctx.system, home, given: o.allowed(), folder, own, most: S.commandChars });
+  const classOf = (command, folder) => runClass(command, atOf(folder));
   const record = (line) => runLine(host, line, iso(now()));
   const agent = () => outsideLine(o.agent(), SAID_NAME_CHARS) || '?';
 
@@ -222,7 +227,8 @@ export function commandsDoor(o) {
     }
     if (p.refused) { act = null; record({ did: 'run-refused', folder, command: r.command, why: p.refused }); return { refused: p.refused }; }
     const level = levelNow(), kept = state().kinds;
-    if (c.kind !== undefined && here() && (level === 'everything' || (level === 'kind' && kept.includes(c.kind)))) return go({ id: r.id, command: r.command, folder }, 'level');
+    if (c.kind !== undefined && here() && (level === 'everything' || (level === 'kind' && kept.includes(c.kind)) || (reads() && readsOnly(c, atOf(r.folder)))))
+      return go({ id: r.id, command: r.command, folder }, 'level');
     act = null;
     const ask = { id: r.id, command: r.command, folder, why, agent: agent(), at: iso(now()), kind: c.kind ?? null, asks: c.asks ?? null, closed: p.closed.length, left: p.left };
     ask.timer = later(S.askWaitMs, () => { if (act?.ask?.id === ask.id) { drop('run-unanswered'); o.notice(COMMAND_SAYS.unanswered(ask.command)); } });
@@ -257,7 +263,7 @@ export function commandsDoor(o) {
       if (!PAGE_RUN_LEVELS.includes(args.level)) return { refused: WORD_SAYS.notARun };
       if (rank(args.level) > rank(levelNow())) return { refused: RUN_SAYS.raise };
       if (rank(args.level) < rank(state().level) && changeAs(host, person, { gives: false }, (e) => runChanged(e, person, { level: args.level, until: null, lasts: null }, iso(now()))))
-        o.notice(COMMAND_SAYS.lowered(args.level));
+        o.notice(COMMAND_SAYS.lowered(args.level, reads()));
       void o.report();
       return { ok: true };
     }
@@ -330,10 +336,10 @@ export function commandsDoor(o) {
     busy: () => act !== null,
     bounds(theirs) { S = { ...S, ...Object.fromEntries(BOUNDS.map((k) => [k, lower({ ...RUN_SETTINGS, ...o.settings }[k], isObject(theirs) ? theirs[k] : undefined)])) }; },
     reportOf() {
-      if (!walled()) { const r = state(); return { run: { on: r.on, here: false, level: 'ask', until: null, at: r.at ?? null } }; }
+      if (!walled()) { const r = state(); return { run: { on: r.on, here: false, level: 'ask', until: null, at: r.at ?? null, reads: false } }; }
       const r = state(), level = levelNow(), ask = act?.ask;
       return {
-        run: { on: r.on, here: here(), level, until: level === 'everything' ? iso(r.until) : null, at: r.at },
+        run: { on: r.on, here: here(), level, until: level === 'everything' && !r.always ? iso(r.until) : null, at: r.at, reads: reads() },
         ...(ask ? { runAsk: { id: ask.id, command: ask.command, folder: ask.folder, why: ask.why, agent: ask.agent, at: ask.at, kind: ask.kind, asks: ask.asks } } : {}),
       };
     },
@@ -369,8 +375,9 @@ export function commandsDoor(o) {
 /**
  * Her commands as the setup at a terminal here changes them (connect-terminal.js, the commands' row), for `person` at
  * `host`: `name` this computer's name, which she types to switch them on; `wall` whether the wall holds here, without
- * which her level stays at Ask every time; `token` the run that holds the line now, whose end ends allow everything.
- * Switched on only through `switchOn`, which only that row calls once she typed the name; `did(what)` a line of the log.
+ * which her level stays at the start; `token` the run that holds the line now, whose end ends allow everything for an
+ * hour. Switched on only through `switchOn`, which only that row calls once she typed the name; `setLevel` takes a level,
+ * or `always` for allow everything kept always, never bound to a run; `did(what)` a line of the log.
  */
 export function runGiving({ host, person, name, wall, token, now = Date.now, everythingMs = RUN_EVERYTHING_MS, did }) {
   const at = () => iso(now());
@@ -381,7 +388,7 @@ export function runGiving({ host, person, name, wall, token, now = Date.now, eve
     level() {
       const r = runAt(host, person);
       if (!r.on || !commandsOffered(wall)) return 'ask';
-      return r.level === 'everything' && !(r.until > now() && r.lasts === token()) ? 'ask' : r.level;
+      return r.level === 'everything' && !r.always && !(r.until > now() && r.lasts === token()) ? 'ask' : r.level;
     },
     until: () => runAt(host, person).until,
     switchOn() {
@@ -390,7 +397,8 @@ export function runGiving({ host, person, name, wall, token, now = Date.now, eve
       return true;
     },
     setLevel: (level) => changeAs(host, person, { gives: true }, (e) => runChanged(e, person,
-      level === 'everything' ? { level, until: now() + everythingMs, lasts: token() } : { level, until: null, lasts: null }, at())) === true,
+      level === 'always' ? { level: 'everything', until: null, lasts: null, always: true }
+        : level === 'everything' ? { level, until: now() + everythingMs, lasts: token() } : { level, until: null, lasts: null }, at())) === true,
     off() { if (changeAs(host, person, { gives: false }, (e) => runSwitchedOff(e, person, at()))) did('run-off'); },
   };
 }

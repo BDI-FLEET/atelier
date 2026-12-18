@@ -155,6 +155,40 @@ test('an edit of the kept file never turns commands on nor raises their level: a
   } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
+test('allow everything kept always is never given by a hand edit, and a record sealed before it was known still checks', () => {
+  const w = world()
+  process.env.XDG_CONFIG_HOME = w.config
+  const host = 'http://127.0.0.1:9', at = new Date(AT).toISOString()
+  try {
+    changeEntry(host, (e) => { e.machine = MACHINE; e.person = PERSON })
+    switchedOn(host)
+    const giving = runGiving({ host, person: PERSON, name: NAME, wall: { holds: true }, token: () => 'tok', now: () => AT, did: () => {} })
+    assert.ok(giving.setLevel('everything'))
+    changeEntry(host, (e) => { e.run.always = true })
+    assert.equal(runAt(host, PERSON).on, false, 'always added by hand to allow everything for an hour')
+    switchedOn(host)
+    assert.ok(giving.setLevel('everything'))
+    changeEntry(host, (e) => { e.run.until = null; e.run.lasts = null; e.run.always = true })
+    assert.equal(runAt(host, PERSON).on, false, 'the hour made always by hand')
+    switchedOn(host)
+    changeEntry(host, (e) => { e.run = { ...e.run, level: 'everything', until: null, lasts: null, always: true } })
+    assert.equal(runAt(host, PERSON).on, false, 'the start made always by hand')
+    switchedOn(host)
+    assert.ok(changeAs(host, PERSON, { gives: true }, (e) => runChanged(e, PERSON, { level: 'everything', until: null, lasts: null }, at)))
+    changeEntry(host, (e) => { e.run.always = true })
+    assert.equal(runAt(host, PERSON).on, false, 'always added by hand to a sealed record it alone would make whole')
+    switchedOn(host)
+    assert.ok(giving.setLevel('always'))
+    assert.deepEqual([runAt(host, PERSON).level, runAt(host, PERSON).until, runAt(host, PERSON).always], ['everything', null, true], 'set at the terminal, it holds')
+    changeEntry(host, (e) => { delete e.run.always })
+    assert.equal(runAt(host, PERSON).on, false, 'always taken out by hand breaks the seal too')
+    const key = fs.readFileSync(sealKeyPath()), older = { on: true, level: 'kind', kinds: ['df -h'], until: null, lasts: null, at }
+    const seal = crypto.createHmac('sha256', key).update(JSON.stringify([PERSON, MACHINE, older.on, older.level, older.kinds, older.until, older.lasts, older.at])).digest('hex')
+    changeEntry(host, (e) => { e.run = { ...older, seal } })
+    assert.deepEqual([runAt(host, PERSON).on, runAt(host, PERSON).level, runAt(host, PERSON).always], [true, 'kind', false], 'a record an older version sealed reads as it was')
+  } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
 test('the kernel\'s key, her computer, the door, the orders seen and her commands are kept sealed together: one of them changed by hand reads as none of them and as broken, and an entry kept before any seal is taken as it is and sealed at its next write', () => {
   const w = world()
   process.env.XDG_CONFIG_HOME = w.config
@@ -210,6 +244,69 @@ test('the hello says it can run and that its own word counts on a sealed joining
     assert.deepEqual([r.on, r.here, r.level, r.until], [true, true, 'ask', null])
     assert.deepEqual(s.door.reports.at(-1).lately[0], { at: s.door.reports.at(-1).lately[0].at, did: 'run-refused', command: 'sudo ls' }, 'a refused line names no folder and no exit')
   } finally { await cleanup(s, w) }
+})
+
+test('a command that only reads runs without asking at the start where her computer says it knows this, logged and reported as her level, and one outside the list, with a sign or in the empty folder asks', async () => {
+  const w = world(), s = await sealed(w, { before: switchedOn })
+  const decline = (n, id, command, folder = 'Documents/invoices') => word(s, n, orderOf({ args: { verb: 'machine-run', machine: MACHINE, ask: id, answer: 'declined', commandDigest: runDigest(id, folder, command) },
+    person: PERSON, privateKey: OURS, at: new Date(s.clock.at).toISOString() }))
+  try {
+    await joined(s, { unasked: true })
+    assert.equal((await runAsk(s, 2, { command: 'ls -la' })).ran?.by, 'level', 'a read in a folder she gave runs at the start')
+    assert.deepEqual(s.fake.calls[0].args.slice(2), ['/bin/sh', '-c', 'ls -la'])
+    await waitFor('the read reported', () => s.door.reports.at(-1)?.lately?.some((l) => l.did === 'ran'))
+    const r = s.door.reports.at(-1)
+    assert.deepEqual([r.run.level, r.run.reads, r.lately.find((l) => l.did === 'ran').by], ['ask', true, 'level'])
+    assert.deepEqual(logLines().filter((l) => l.did === 'ran').map((l) => [l.command, l.by]), [['ls -la', 'level']])
+    let n = 3
+    for (const [command, folder, asked] of [['sort -o out.txt notes.txt', 'Documents/invoices', { kind: 'sort -o', asks: null }], ['find . -delete', 'Documents/invoices', { kind: null, asks: 'deletes' }],
+      ['find . -execdir ls', 'Documents/invoices', { kind: null, asks: 'runsAnother' }], ['ls | sh', 'Documents/invoices', { kind: null, asks: 'signs' }], ['cat ../x', 'Documents/invoices', { kind: null, asks: 'notGiven' }],
+      ['ls', null, { kind: 'ls', asks: null }]]) {
+      const id = `ra-${String(n).padStart(2, '0').repeat(16)}`
+      assert.deepEqual(await runAsk(s, n, { id, command, folder }), { n, asked: { id, ...asked } }, command)
+      assert.deepEqual(await decline(n + 100, id, command, folder), { n: n + 100, ok: true })
+      n++
+    }
+    assert.deepEqual(await runAsk(s, n, { id: ASK2, folder: 'Downloads' }), { n, refused: RUN_REFUSED_SAYS.folder(), why: 'folder' }, 'a read outside the folders she gave is refused')
+    assert.equal(s.fake.calls.length, 1, 'only the read ran')
+  } finally { await cleanup(s, w) }
+  for (const more of [{}, { here: undefined, unasked: true }]) {
+    const w2 = world(), s2 = await sealed(w2, { before: switchedOn })
+    try {
+      await joined(s2, more)
+      assert.ok('asked' in await runAsk(s2, 2), `a computer that does not say it knows this, or does not take this machine's word, has the read asked: ${JSON.stringify(more)}`)
+      await waitFor('reported', () => s2.door.reports.at(-1)?.runAsk)
+      assert.equal(s2.door.reports.at(-1).run.reads, false)
+      assert.equal(s2.fake.calls.length, 0)
+    } finally { await cleanup(s2, w2) }
+  }
+})
+
+test('allow everything kept always is set at the terminal, holds across runs with no end only where her computer knows it, a command always asked still asks, and her page lowers it and never raises it', async () => {
+  const always = (url) => { switchedOn(url); assert.ok(runGiving({ host: url, person: PERSON, name: NAME, wall: { holds: true }, token: () => 'an-earlier-run', did: () => {} }).setLevel('always')) }
+  const lvl = (s, level) => orderOf({ args: { verb: 'machine-run-level', machine: MACHINE, level }, person: PERSON, privateKey: OURS, at: new Date(s.clock.at).toISOString() })
+  const w = world(), s = await sealed(w, { before: always, clock: { at: AT + 3 * 3_600_000 } })
+  try {
+    await joined(s, { unasked: true })
+    assert.equal((await runAsk(s, 2, { command: 'df -h' })).ran?.by, 'level', 'a plain command runs unasked, set by an earlier run, past the hour')
+    await waitFor('reported', () => s.door.reports.at(-1)?.lately?.some((l) => l.did === 'ran'))
+    assert.deepEqual([s.door.reports.at(-1).run.level, s.door.reports.at(-1).run.until], ['everything', null])
+    assert.deepEqual(await runAsk(s, 3, { id: ASK2, command: 'rm notes.txt' }), { n: 3, asked: { id: ASK2, kind: null, asks: 'deletes' } })
+    assert.deepEqual(await word(s, 4, orderOf({ args: { verb: 'machine-run', machine: MACHINE, ask: ASK2, answer: 'declined', commandDigest: runDigest(ASK2, 'Documents/invoices', 'rm notes.txt') }, person: PERSON, privateKey: OURS, at: new Date(s.clock.at).toISOString() })), { n: 4, ok: true })
+    assert.deepEqual(await word(s, 5, lvl(s, 'everything')), { n: 5, refused: WORD_SAYS.notARun }, 'her page never sets allow everything')
+    assert.deepEqual(await word(s, 6, lvl(s, 'kind')), { n: 6, ok: true })
+    assert.deepEqual([runAt(s.url, PERSON).level, runAt(s.url, PERSON).always], ['kind', false], 'lowered, and no longer always')
+    assert.deepEqual(await word(s, 7, lvl(s, 'kind')), { n: 7, ok: true })
+    assert.deepEqual(await word(s, 8, lvl(s, 'ask')), { n: 8, ok: true })
+    assert.deepEqual(await word(s, 9, lvl(s, 'kind')), { n: 9, refused: RUN_SAYS.raise }, 'and never raised again from her page')
+  } finally { await cleanup(s, w) }
+  const w2 = world(), s2 = await sealed(w2, { before: always })
+  try {
+    await joined(s2)
+    assert.ok('asked' in await runAsk(s2, 2, { command: 'df -h' }), 'where her computer does not say it knows this, always is held as the start')
+    await waitFor('reported', () => s2.door.reports.at(-1)?.runAsk)
+    assert.deepEqual([s2.door.reports.at(-1).run.level, s2.door.reports.at(-1).run.until], ['ask', null])
+  } finally { await cleanup(s2, w2) }
 })
 
 test('a command refused is answered with the contract\'s sentence and why, nothing run, and its line kept; one asked waits as one act, a second refused as busy', async () => {

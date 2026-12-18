@@ -343,7 +343,7 @@ export async function holdLine(o) {
   let questionOn = false;
   const oneAct = { take: () => (questionOn || runs?.busy() ? false : (questionOn = true)), free: () => { questionOn = false; } };
   const runs = o.run && sealedAt && RUN_SYSTEMS.includes(system) ? commandsDoor({ host, person, machine, ctx, token: runDoor.token, wall,
-    here: () => here && !!joining, allowed: () => allowed().map((a) => a.folder), own: ownPlaces(credentialsDir()), spawn: o.run.spawn, killGroup: o.run.killGroup,
+    here: () => here && !!joining, unasked: () => here && readsUnasked && !!joining, allowed: () => allowed().map((a) => a.folder), own: ownPlaces(credentialsDir()), spawn: o.run.spawn, killGroup: o.run.killGroup,
     settings: o.run.settings, now, agent: () => agent ?? '?', busy: () => questionOn, key: () => key, notice: (text) => notice(null, text), report: () => report(),
     queue: (id) => { if (o.asker) { queued.push(id); void askNext(); } else { const v = runs.askOf(id); if (v) notice(null, COMMAND_SAYS.asked(v.agent, v.command)); } },
     unqueue: (id) => unasked(id), sendHere: (run, via) => { if (here && joining && joining === via) joining.send({ here: { run } }); }, joining: () => joining }) : null;
@@ -470,7 +470,7 @@ export async function holdLine(o) {
 
   /* The joining whose ssh runs now on the sealed line, whether her computer said it takes her own word on it, and her
    * chats as that word last said them. */
-  let joining = null, here = false, saidChats = null, joinings = 0;
+  let joining = null, here = false, readsUnasked = false, saidChats = null, joinings = 0;
   /* An answer up the joining it was asked on, or the older road's: → whether it went. */
   const up = async (n, body, via) => {
     if (sealedAt) { if (!via || via !== joining) return false; via.send({ n, ...body }); return true; }
@@ -926,7 +926,7 @@ export async function holdLine(o) {
   function endJoining() {
     const j = joining;
     joining = null;
-    here = false;
+    here = readsUnasked = false;
     doorReads = false;
     vouched = null;
     if (j) { j.end(); running({ joined: false }); runs?.apart(); }
@@ -970,14 +970,14 @@ export async function holdLine(o) {
     void (async () => {
       for await (const f of j.frames) {
         if (joining !== j) break;
-        if (isObject(f.joined)) { here = f.joined.here === true; saidChats = chatsOpen(); }
+        if (isObject(f.joined)) { here = f.joined.here === true; readsUnasked = here && f.joined.unasked === true; saidChats = chatsOpen(); }
         void onFrame(f, j);
       }
     })();
     j.ended.then(({ code, said }) => {
       if (joining !== j) return;
       joining = null;
-      here = false;
+      here = readsUnasked = false;
       running({ joined: false });
       runs?.apart();
       if (code !== 0 && !stop.signal.aborted) notice('ssh ended', SSH_SAYS.ended(said));
