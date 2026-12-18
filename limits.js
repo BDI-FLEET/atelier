@@ -374,6 +374,24 @@ export const DOOR_HELPER_MAX_TURNS = 4;
 /* The bytes of randomness in the name of the folder a run of the door is in (the name Claude Code lists that run by) and in the marks around the text a question carries. */
 export const DOOR_MARK_BYTES = 8;
 
+/* The longest task the machine takes, whatever her computer asks for. */
+export const TASK_CHARS = 2000;
+
+/* The longest answer of a task's session that leaves the machine, its secrets hidden first, whatever her computer asks for: past it the answer is cut and said cut. */
+export const TASK_ANSWER_CHARS = 4000;
+
+/* How long her press on one task is waited for at the machine, from when it was taken, whatever her computer asks for: with no press of Start nothing starts. */
+export const TASK_PRESS_WAIT_MS = 5 * 60_000;
+
+/* The longest the session started for one task runs before the machine ends it by its pid, whatever her computer asks for. */
+export const TASK_RUN_MS = 15 * 60_000;
+
+/* The oldest a message of hers may be, by this clock, for her standing word to start a task resting on it without asking her, whatever her computer asks for: an older one shows her the card. */
+export const TASK_WARRANT_MS = 30 * 60_000;
+
+/* The turns the session started for one task is bound to: a guard against a session that never ends by itself, well above what a task of a few steps takes; untried with the real program. */
+export const TASK_MAX_TURNS = 40;
+
 /* The most bytes the log of a machine that stays connected holds before it is moved aside and a new one starts. */
 export const STAY_LOG_BYTES = 1_000_000;
 
