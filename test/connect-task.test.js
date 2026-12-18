@@ -15,6 +15,7 @@ import path from 'node:path'
 import * as M from '../machine.js'
 import * as L from '../limits.js'
 import { holdLine } from '../connect-line.js'
+import { tasksGiving } from '../connect-task.js'
 import { FIXTURE_HOME } from '../connect-home.js'
 import { keepLineSignin } from '../connect-signin.js'
 import { machineKey } from '../connect-key.js'
@@ -469,4 +470,26 @@ test('in the background a task is asked in the system\'s dialog where this compu
   }
   assert.equal(sessions(w).length, 1, 'nothing more started')
   clean(w)
+})
+
+test('a stop from a terminal while another run holds the line ends that one task by its pid as her page\'s Stop does, tasks left on, and a stop naming another task ends nothing', async () => {
+  const w = world()
+  calendar(w)
+  fakeClaude(w, { slow: true })
+  const l = await taskLine(w, { settings: { task: { stopGraceMs: 50 } } })
+  try {
+    await givenOf(l)
+    assert.equal((await l.host.send({ taskWord: pressOn(l) })).ok, true)
+    await until(() => sessions(w).length === 1, 'the session started')
+    const terminal = tasksGiving({ host: l.host.url, person: PERSON, name: NAME, token: () => null, did: () => {} })
+    await until(() => terminal.running()?.id === ID, 'the task running said to the terminal')
+    assert.equal(terminal.stopRunning(`tq-${'f'.repeat(32)}`), false, 'not the task running: nothing asked')
+    await pause(100)
+    assert.deepEqual(signals(w), [], 'nothing ended')
+    assert.equal(terminal.stopRunning(ID), true)
+    assert.deepEqual(await overOf(l), { id: ID, outcome: 'stopped', project: 'code/calendar', by: 'press' })
+    assert.deepEqual(signals(w), ['SIGINT', 'SIGTERM'])
+    assert.equal(state.tasksAt(l.host.url, PERSON).on, true, 'tasks still on')
+    await until(() => terminal.running() === null, 'no task running said')
+  } finally { await l.stop(); clean(w) }
 })

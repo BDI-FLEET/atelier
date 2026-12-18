@@ -707,6 +707,8 @@ export async function holdLine(o) {
   };
   function tasksTold(what, t) {
     const [didIt, words] = TASKS_TOLD[what];
+    if (what === 'starting') running({ task: { id: t.id, since: iso(now()) } });
+    else if (t.over) running({ task: undefined, taskStop: undefined });
     if (didIt) did(didIt, t.folder);
     if (what === 'starting' && t.by === 'level') did('task-run', null, 'started without asking, by her standing word');
     notice(null, (what === 'starting' && t.by === 'level' ? LINE_SAYS.taskStartingUnasked : words)(agent ?? '?', named(t.folder)));
@@ -1223,11 +1225,14 @@ export async function holdLine(o) {
     return 'dropped';
   }
 
-  /* Another terminal's word, read from the file: an off for this run ends it; a folder forgotten is reported. */
+  /* Another terminal's word, read from the file: an off for this run ends it; a folder forgotten is reported; a stop of
+   * the task this run runs, named by its id, ends that task as her page's Stop does. */
   watched = () => {
     const e = readState()[host];
     if (e?.running?.off === runDoor.token) end({ code: 0 });
     else {
+      const stopping = e?.running?.token === runDoor.token ? e.running.taskStop : undefined;
+      if (typeof stopping === 'string') { running({ taskStop: undefined }); if (e.running.task?.id === stopping) toTasks?.stop(stopping); }
       if (!sessionsOpen()) toSessions?.off();
       if (!tasksOn()) toTasks?.off();
       void report(); hereChats(); runs?.watch();
