@@ -41,7 +41,7 @@ import {
 import { wallRefused } from './machine-wall.js';
 import { runCommand, commandsOffered, RUNNER_SETTINGS } from './connect-runner.js';
 import { keptLooks, LOOK_SETTINGS } from './connect-look.js';
-import { reach, onDisk, diskPath } from './connect-folders.js';
+import { reach, onDisk, diskPath, FOLDER_SAYS } from './connect-folders.js';
 import { runAt, runOf, runChanged, runSwitchedOn, runSwitchedOff, runLine, logLine, changeAs, readState, OTHER_PERSON } from './connect-state.js';
 import { outsideLine } from './terminal-select.js';
 import { RUN_ASK_WAIT_MS, RUN_COMMAND_CHARS, RUN_EVERYTHING_MS, MACHINE_CLOCK_MARGIN_MS, SAID_WHY_CHARS, SAID_NAME_CHARS, SAID_PATH_CHARS } from './limits.js';
@@ -145,11 +145,13 @@ export function commandsDoor(o) {
   const state = () => runAt(host, person);
   const here = () => commandsOffered(o.wall) && o.here() === true;
   /* Whether her computer said on the joining now that it knows the level `unwalled` (RunBounds `unwalled`). */
-  let saidUnwalled = false;
+  let saidUnwalled = false, saidWhole = false;
   /* Whether the level `unwalled` may be in force on the joining now: this machine's own word counts and her computer knows it. */
   const unwalledOffered = () => saidUnwalled && o.ownWord?.() === true;
   /* Whether this machine's own word counts for a run now: where the wall holds, or at the level `unwalled` in force. */
   const counts = () => here() || levelNow() === 'unwalled';
+  /* Whether her whole computer is given now: she set it in the Atelier app, `unwalled` is in force and her computer knows it. */
+  const wholeNow = () => saidWhole && levelNow() === 'unwalled' && state().whole === true;
   /* Whether a command that only reads runs unasked now: where this machine's own word counts and her computer knows it. */
   const reads = () => here() && o.unasked?.() === true;
   /* Whether her computer on the joining now knows the highest level runs a command that changes files and a command that
@@ -159,7 +161,7 @@ export function commandsDoor(o) {
   /* Whether the wall given the network held as this run connected. */
   const netHolds = () => o.wall?.network?.holds === true;
   /* What a classed command is given here now (runGiven): `pressed` on her press for that very command. */
-  const givenOf = (c, folder, pressed) => runGiven(c, atOf(folder), { pressed, level: levelNow(), kinds: kindsNow(), reads: reads(), writes: writes(), network: netHolds() });
+  const givenOf = (c, folder, pressed) => runGiven(c, atOf(folder), { pressed, level: levelNow(), kinds: kindsNow(), reads: reads(), writes: writes(), network: netHolds(), whole: wholeNow() });
   /* Her level in force: ask where this machine's own word does not count; Run without asking kept always only where her
    * computer knows it, for an hour only until its time and only while the run that set it holds the line; else as kept. */
   const levelNow = () => {
@@ -172,7 +174,7 @@ export function commandsDoor(o) {
   };
   /* The kinds she allowed always in force or kept now: none where her level in force is the start. */
   const kindsNow = () => (levelNow() === RUN_LEVEL_START ? [] : keptKinds(state()));
-  const atOf = (folder) => ({ system: ctx.system, home, given: o.allowed(), folder, own, most: S.commandChars, ...(levelNow() === 'unwalled' ? { unwalled: true } : {}) });
+  const atOf = (folder) => ({ system: ctx.system, home, given: o.allowed(), folder, own, most: S.commandChars, ...(levelNow() === 'unwalled' ? { unwalled: true } : {}), ...(wholeNow() ? { whole: true } : {}) });
   const classOf = (command, folder) => runClass(command, atOf(folder));
   const record = (line) => runLine(host, line, iso(now()));
   const agent = () => outsideLine(o.agent(), SAID_NAME_CHARS) || '?';
@@ -225,6 +227,12 @@ export function commandsDoor(o) {
    * or null for the throwaway folder's own empty one: → { cwd } or { refused }. No look is awaited: no wall closes a file. */
   function reached(folder) {
     if (folder === null) return { cwd: null };
+    if (wholeNow()) {
+      const form = folderPath(folder), at = form === null ? null : onDisk(diskPath(form, ctx.home), ctx.system).real;
+      let is = false;
+      try { is = !!at && fs.statSync(at).isDirectory(); } catch {}
+      return is ? { cwd: at } : { refused: FOLDER_SAYS.notThere(form ?? String(folder)) };
+    }
     const r = reach(folder, o.allowed(), ctx);
     return r.refused ? { refused: r.refused } : { cwd: r.real };
   }
@@ -431,6 +439,8 @@ export function commandsDoor(o) {
     can: () => (walled() ? ['run', 'run-here'] : []),
     /* Whether the hello says `run-unwalled`, after `own-word` as the contract orders them: while her level in force is `unwalled`. */
     canUnwalled: () => levelNow() === 'unwalled',
+    /* Whether the hello says `run-whole` beside it. */
+    canWhole: () => wholeNow(),
     cannot: () => (walled() ? [] : [...MACHINE_CANNOTS]),
     on: () => (walled() || unwalledOffered()) && state().on,
     busy: () => act !== null,
@@ -438,6 +448,7 @@ export function commandsDoor(o) {
       S = { ...S, ...Object.fromEntries(BOUNDS.map((k) => [k, lower({ ...RUN_SETTINGS, ...o.settings }[k], isObject(theirs) ? theirs[k] : undefined)])) };
       saidWrites = isObject(theirs) && theirs.unaskedWrites === true;
       saidUnwalled = isObject(theirs) && theirs.unwalled === true;
+      saidWhole = saidUnwalled && theirs.whole === true;
     },
     reportOf() {
       if (!runsNow()) { const r = state(); return { run: { on: r.on, here: false, level: 'ask', until: null, at: r.at ?? null, reads: false } }; }
@@ -502,6 +513,8 @@ export function runGiving({ host, person, name, wall, token, now = Date.now, eve
       return r.level === 'everything' && !r.always && !(r.until > now() && r.lasts === token()) ? 'ask' : r.level;
     },
     until: () => runAt(host, person).until,
+    /* Whether her whole computer is given, as the Atelier app's Connect sets it (setLevel('whole')). */
+    whole: () => { const r = runAt(host, person); return r.on && r.level === 'unwalled' && r.whole === true; },
     kinds() { return this.level() === RUN_LEVEL_START ? [] : keptKinds(runAt(host, person)); },
     takeBack: (kind) => kindTakenBack(host, person, runKindDigest(kind), at()) !== null,
     switchOn() {
@@ -510,7 +523,8 @@ export function runGiving({ host, person, name, wall, token, now = Date.now, eve
       return true;
     },
     setLevel: (level) => changeAs(host, person, { gives: true }, (e) => runChanged(e, person,
-      level === 'always' ? { level: 'everything', until: null, lasts: null, always: true }
+      level === 'whole' ? { level: 'unwalled', until: null, lasts: null, whole: true }
+        : level === 'always' ? { level: 'everything', until: null, lasts: null, always: true }
         : level === 'everything' ? { level, until: now() + everythingMs, lasts: token() } : levelSet(level), at())) === true,
     off() { if (changeAs(host, person, { gives: false }, (e) => runSwitchedOff(e, person, at()))) did('run-off'); },
   };

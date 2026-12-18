@@ -243,19 +243,22 @@ function sealKey({ make = false } = {}) {
   return k;
 }
 const sealOf = (key, entry, r) => crypto.createHmac('sha256', key)
-  .update(JSON.stringify([entry.person, entry.machine ?? null, r.on, r.level, r.kinds, r.until, r.lasts, r.at, ...(r.always === true ? [['always', true]] : [])])).digest('hex');
+  .update(JSON.stringify([entry.person, entry.machine ?? null, r.on, r.level, r.kinds, r.until, r.lasts, r.at, ...(r.always === true ? [['always', true]] : []),
+    ...(r.whole === true ? [['whole', true]] : [])])).digest('hex');
 const sealed = (key, entry, r) => typeof r.seal === 'string' && r.seal.length === 64 && crypto.timingSafeEqual(Buffer.from(sealOf(key, entry, r)), Buffer.from(r.seal));
 const isRecord = (r) => r.on === true && RUN_LEVELS.includes(r.level) && Array.isArray(r.kinds) && r.kinds.every((k) => typeof k === 'string')
   && (r.until === null || Number.isFinite(r.until)) && (r.lasts === null || typeof r.lasts === 'string') && typeof r.at === 'string'
-  && (r.always === undefined || (r.always === true && r.level === 'everything' && r.until === null && r.lasts === null));
+  && (r.always === undefined || (r.always === true && r.level === 'everything' && r.until === null && r.lasts === null))
+  && (r.whole === undefined || (r.whole === true && r.level === 'unwalled'));
 
-/* Her commands at a host for `person` as kept in `entry`: { on, level, kinds, until, lasts, always, at }, read as off for
+/* Her commands at a host for `person` as kept in `entry`: { on, level, kinds, until, lasts, always, whole, at } (`whole`,
+ * beside the level `unwalled` alone: the whole computer, nothing asked, as the Atelier app's Connect sets it), read as off for
  * anyone else, where nothing is kept, and wherever the record does not check against seal.key. */
 export function runOf(entry, person) {
-  const r = entry?.run, off = { on: false, level: RUN_LEVEL_START, kinds: [], until: null, lasts: null, always: false, at: typeof r?.at === 'string' ? r.at : null };
+  const r = entry?.run, off = { on: false, level: RUN_LEVEL_START, kinds: [], until: null, lasts: null, always: false, whole: false, at: typeof r?.at === 'string' ? r.at : null };
   if (!entry || entry.person !== person || !r || typeof r !== 'object' || !isRecord(r)) return off;
   const key = sealKey();
-  return key && sealed(key, entry, r) ? { on: true, level: r.level, kinds: [...r.kinds], until: r.until, lasts: r.lasts, always: r.always === true, at: r.at } : off;
+  return key && sealed(key, entry, r) ? { on: true, level: r.level, kinds: [...r.kinds], until: r.until, lasts: r.lasts, always: r.always === true, whole: r.whole === true, at: r.at } : off;
 }
 export const runAt = (host, person) => runOf(readState()[host], person);
 
@@ -271,8 +274,8 @@ export function runSwitchedOn(entry, at) {
 export function runChanged(entry, person, change, at) {
   const now = runOf(entry, person), key = sealKey();
   if (!now.on || !key) return false;
-  const { always: kept, ...rest } = change, always = 'level' in change ? kept === true : now.always;
-  const r = { on: true, level: now.level, kinds: now.kinds, until: now.until, lasts: now.lasts, ...rest, at, ...(always ? { always: true } : {}) };
+  const { always: kept, whole: wide, ...rest } = change, always = 'level' in change ? kept === true : now.always, whole = 'level' in change ? wide === true : now.whole;
+  const r = { on: true, level: now.level, kinds: now.kinds, until: now.until, lasts: now.lasts, ...rest, at, ...(always ? { always: true } : {}), ...(whole ? { whole: true } : {}) };
   entry.run = { ...r, seal: sealOf(key, entry, r) };
   return true;
 }

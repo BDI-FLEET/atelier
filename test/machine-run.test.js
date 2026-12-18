@@ -6,7 +6,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import {
-  runClass, readsOnly, runDigest, runKindDigest, isRunKind, RUN_KINDS_MOST, RUN_KIND_CHARS, runRefusedSaid, checkRun, REFUSED, ALWAYS_ASKS, ASKED_BY_WORD, WALL_CANNOT, READS, RUN_SHELL, RUN_OWN_PLACES, RUN_SAYS, RUN_ASKS_SAID, RUN_REFUSED_SAYS, WORD_SAYS,
+  runClass, runGiven, readsOnly, runDigest, runKindDigest, isRunKind, RUN_KINDS_MOST, RUN_KIND_CHARS, runRefusedSaid, checkRun, REFUSED, ALWAYS_ASKS, ASKED_BY_WORD, WALL_CANNOT, READS, RUN_SHELL, RUN_OWN_PLACES, RUN_SAYS, RUN_ASKS_SAID, RUN_REFUSED_SAYS, WORD_SAYS,
   RUN_ASK_ID, RUN_LEVELS, RUN_LEVEL_START, PAGE_RUN_LEVELS, RUN_ANSWERS, RUN_BY, RUN_ASKS_WHYS, RUN_CANS, RUN_DIDS, MACHINE_CANS, MACHINE_CANNOTS, MACHINE_CANNOT_SAYS, MACHINE_DIDS, cutToLine,
 } from '../machine.js'
 import { orderOf } from './connect-host.js'
@@ -21,7 +21,7 @@ test('the run\'s ids, levels, answers, who let it run, why it asks, the abilitie
   assert.equal(RUN_ASK_ID.source, '^ra-[0-9a-f]{8}(?:[0-9a-f]{24})?$')
   assert.deepEqual([[...RUN_LEVELS], RUN_LEVEL_START, [...PAGE_RUN_LEVELS], [...RUN_ANSWERS], [...RUN_BY]], [['ask', 'kind', 'everything', 'unwalled'], 'ask', ['ask', 'kind'], ['once', 'kind', 'declined'], ['press', 'level', 'here']])
   assert.deepEqual([...RUN_ASKS_WHYS], ['deletes', 'writes', 'sends', 'installs', 'script', 'claude', 'runsAnother', 'changes', 'notGiven', 'signs', 'env', 'path'])
-  assert.deepEqual([[...MACHINE_CANS], [...RUN_CANS], [...MACHINE_CANNOTS]], [['chats', 'run', 'run-here', 'door', 'task', 'one-ask', 'own-word', 'run-unwalled'], ['run', 'run-here'], ['run']], 'the order the contract and this copy meet in')
+  assert.deepEqual([[...MACHINE_CANS], [...RUN_CANS], [...MACHINE_CANNOTS]], [['chats', 'run', 'run-here', 'door', 'task', 'one-ask', 'own-word', 'run-unwalled', 'run-whole'], ['run', 'run-here'], ['run']], 'the order the contract and this copy meet in')
   assert.deepEqual([...RUN_DIDS], ['run-asked', 'ran', 'run-declined', 'run-unanswered', 'run-refused', 'run-stopped'])
   const runFrom = MACHINE_DIDS.indexOf(RUN_DIDS[0])
   assert.deepEqual(MACHINE_DIDS.slice(runFrom, runFrom + RUN_DIDS.length), [...RUN_DIDS])
@@ -117,4 +117,23 @@ test('her press on a run is obeyed only once every check the contract lists pass
   assert.equal(checkRun(good, ctxOf({ here: false })).why, undefined, 'once is obeyed where its own word does not count: her signed press is the wall')
   assert.equal(checkRun(pressOf({ privateKey: other.privateKey, args: { machine: `mc-${'0'.repeat(32)}` } }), ctxOf()).why, WORD_SAYS.unsigned, 'the signature first')
   assert.equal(checkRun(pressOf({ args: { commandDigest: 'e'.repeat(64) } }), ctxOf({ now: passed.until })).why, RUN_SAYS.otherCommand, 'the digest before the time')
+})
+
+test("her whole computer given lifts the folder list and the asking at the no-wall level alone, and a refused program and atelier's own places stay refused", () => {
+  const at = { system: 'darwin', home: '/Users/ana', given: ['Documents/invoices'], folder: 'Projects/site', own: ['/Users/ana/.config/atelier'], most: 1000, unwalled: true }
+  const whole = { ...at, whole: true }
+  assert.deepEqual(runClass('ls', at), { refused: 'folder' })
+  assert.deepEqual(runClass('cat .env', { ...at, folder: 'Documents/invoices' }), { refused: 'hidden' })
+  assert.equal('refused' in runClass('ls', whole), false)
+  assert.equal('refused' in runClass('cat .env', whole), false)
+  assert.equal('refused' in runClass('git commit -m "a word"', whole), false)
+  assert.equal(runClass('security find-generic-password', whole).refused !== undefined, true)
+  assert.deepEqual(runClass('cat /Users/ana/.config/atelier/connect.json', whole), { refused: 'own' })
+  const ground = { pressed: false, level: 'unwalled', kinds: [], reads: true, writes: true, network: false }
+  const deletes = runClass('rm notes.txt', whole)
+  assert.deepEqual(deletes, { asks: 'deletes' })
+  assert.equal(runGiven(deletes, whole, ground), null)
+  assert.deepEqual(runGiven(deletes, whole, { ...ground, whole: true }), { write: true, network: true, unwalled: true })
+  for (const level of ['ask', 'kind', 'everything']) assert.equal(runGiven(deletes, whole, { ...ground, level, whole: true }), null, level)
+  assert.equal(runGiven(runClass('security find-generic-password', whole), whole, { ...ground, whole: true }), null)
 })

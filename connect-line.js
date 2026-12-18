@@ -1062,7 +1062,7 @@ export async function holdLine(o) {
         running({ agent });
         if (!saidConnected) { saidConnected = true; o.say(LINE_SAYS.connected(agent, allowed().map((a) => ({ ...a, folder: named(a.folder) })))); }
         const can = [...(door ? ['chats'] : []), ...(runs ? runs.can() : []), ...(sessionsHanded ? ['door'] : []), ...(tasksHanded ? ['task'] : []), ...(sessionsHanded || tasksHanded ? ['one-ask'] : []),
-          ...(via && ownWordTaken ? ['own-word'] : []), ...(via && runs?.canUnwalled() ? ['run-unwalled'] : [])];
+          ...(via && ownWordTaken ? ['own-word'] : []), ...(via && runs?.canUnwalled() ? ['run-unwalled'] : []), ...(via && runs?.canWhole() ? ['run-whole'] : [])];
         const on = [...(door && chatsOpen() ? ['chats'] : []), ...(runs?.on() ? ['run'] : []), ...(sessionsHanded && sessionsOpen() ? ['door'] : []), ...(tasksHanded && tasksOn() ? ['task'] : [])];
         const cannot = runs ? runs.cannot() : [];
         answer = { hello: { name: o.name, system, ...(can.length ? { can, on } : {}), ...(cannot.length ? { cannot } : {}) } };

@@ -129,7 +129,9 @@ const within = (names, place, fold) =>
 /**
  * How a command is classed on her machine, before anything runs, as the contract's runClass: refused ({ refused, word? }),
  * always asked ({ asks }) or a plain kind ({ kind }). `at` = { system, home?, given, folder, own?, most, unwalled? }:
- * `unwalled`, that it would run at the level `unwalled`, where WALL_CANNOT is not read.
+ * `unwalled`, that it would run at the level `unwalled`, where WALL_CANNOT is not read; `whole`, that her whole computer
+ * is given at that level: its working folder is any folder there, and a hidden name or a place never allowed is no
+ * refusal. A refused program and atelier's own places stay refused.
  */
 export function runClass(command, at) {
   const refused = tableOf(REFUSED, at.system), asks = tableOf(ALWAYS_ASKS, at.system), byWord = tableOf(ASKED_BY_WORD, at.system), ownPlaces = tableOf(RUN_OWN_PLACES, at.system);
@@ -141,7 +143,8 @@ export function runClass(command, at) {
   if (UNSEEN.test(command)) return { refused: 'unseen' };
   const given = at.given.map((g) => wholeOf(g, home)).filter((g) => g !== null);
   const cwd = at.folder === null ? null : folderPath(at.folder), cwdNames = cwd === null ? null : wholeOf(cwd, home);
-  if (at.folder !== null && (cwd === null || cwdNames === null || neverAllowed(cwd, system, home) || !given.some((g) => within(cwdNames, g, false)))) return { refused: 'folder' };
+  const whole = at.whole === true;
+  if (at.folder !== null && (cwd === null || cwdNames === null || (!whole && (neverAllowed(cwd, system, home) || !given.some((g) => within(cwdNames, g, false)))))) return { refused: 'folder' };
 
   const words = command.replace(/['"\\]/g, '').split(CUT_AT).filter(Boolean);
   for (const word of words)
@@ -154,6 +157,7 @@ export function runClass(command, at) {
   for (const word of words) {
     const names = walked(word, cwdNames, homeNames);
     if (names && own.some((o) => within(names, o, true))) return { refused: 'own' };
+    if (whole) continue;
     if (word.split('/').some((n) => n.startsWith('.') && n !== '.' && n !== '..')) return { refused: 'hidden' };
     const never = names === null ? null : neverAllowed(pathOf(names), system, home);
     if (never) return { refused: never };
@@ -165,7 +169,7 @@ export function runClass(command, at) {
   if (first.includes('=')) return { asks: 'env' };
   if (first.includes('/') || !PROGRAM.test(first)) return { asks: 'path' };
   const program = first.toLowerCase(), named = namesOfProgram(program);
-  const walled = at.unwalled === true ? undefined : named.find((n) => hasOwn(cannot, n) && (cannot[n] === null || cannot[n].includes(rest[0])));
+  const walled = at.unwalled === true || whole ? undefined : named.find((n) => hasOwn(cannot, n) && (cannot[n] === null || cannot[n].includes(rest[0])));
   if (walled !== undefined) return { refused: 'walled', word: walled };
   for (const [why, list] of Object.entries(asks)) if (named.some((n) => list.includes(n))) return { asks: laterAsks(why, rest, asks, byWord) };
   const ruled = named.find((n) => hasOwn(byWord, n));
@@ -212,12 +216,12 @@ export const readsOnly = (c, at) => !!c && typeof c.kind === 'string' && at.fold
  * her computer knows it, at `kind` a kind she allowed always, and at every level a read where her computer knows it.
  * Nothing is given the network without her press, but at `unwalled`: there alone a command runs outside every wall
  * ({ write, network, unwalled: true }, the one place that says so), on her press, and without it any but one of
- * UNWALLED_ASKS.
+ * UNWALLED_ASKS, or, where her whole computer is given (`g.whole`), every command.
  */
 export function runGiven(c, at, g) {
   if (!c || typeof c.refused === 'string') return null;
   const write = at.folder !== null, kind = typeof c.kind === 'string';
-  if (g.level === 'unwalled') return g.pressed || kind || !UNWALLED_ASKS.includes(c.asks) ? { write, network: true, unwalled: true } : null;
+  if (g.level === 'unwalled') return g.whole === true || g.pressed || kind || !UNWALLED_ASKS.includes(c.asks) ? { write, network: true, unwalled: true } : null;
   if (g.pressed) return { write, network: c.asks === 'sends' && g.writes === true && g.network === true };
   if (g.level === 'everything' && kind) return { write: false, network: false };
   if (g.level === 'everything' && typeof c.asks === 'string' && g.writes === true && EVERYTHING_RUNS.includes(c.asks)) return { write, network: false };

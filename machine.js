@@ -49,8 +49,10 @@ export const MACHINE_DIDS = Object.freeze(['asked', 'allowed', 'declined', 'remo
  * said where the door's or a task's bounds were handed; and say that its own word counts for the door and tasks, on a
  * sealed joining whose computer said here and ownWord, whether or not its wall holds, since neither runs inside it; and
  * run a command at the level `unwalled`, outside every wall, as her, while that level is in force on such a joining whose
- * computer also said it knows it, whether or not its wall holds. */
-export const MACHINE_CANS = Object.freeze(['chats', 'run', 'run-here', 'door', 'task', 'one-ask', 'own-word', 'run-unwalled']);
+ * computer also said it knows it, whether or not its wall holds; and, beside that word alone, run every command there
+ * unasked in any folder of this machine (`run-whole`), while she set that in the Atelier app and her computer said it
+ * knows it. */
+export const MACHINE_CANS = Object.freeze(['chats', 'run', 'run-here', 'door', 'task', 'one-ask', 'own-word', 'run-unwalled', 'run-whole']);
 /* The abilities of a run, which a program older than them does not say. MACHINE_CANS is said in its order, the contract's. */
 export const RUN_CANS = Object.freeze(['run', 'run-here']);
 /* What this program knows but cannot do on this machine, said in the hello in place of what it can: commands, where the
