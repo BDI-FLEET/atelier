@@ -60,7 +60,7 @@ import { stayOn, stayOff, stayState, stayStart, stayRestart, movedTo, moveStarts
 import { dialogAsker, folderPicker } from './connect-dialog.js';
 import { terminalUi, outsideLine } from './terminal-select.js';
 import { claudeRoot, CHATS_SYSTEMS } from './connect-chats.js';
-import { ownForm, givenFolder } from './connect-folders.js';
+import { ownForm } from './connect-folders.js';
 import { homeOf, wallSpawnOf } from './connect-home.js';
 import { atTerminal } from './value-in.js';
 import { readState, changeEntry, changeAs, isOwn, allowedNow, allowedOut, chatsAt, chatsClosed, sessionsClosed, lately, logLine, liveAt, machineAt, runAt, runSwitchedOff, tasksAt, tasksSwitchedOff } from './connect-state.js';
@@ -325,8 +325,8 @@ if (sub === 'background') {
 }
 
 /* The run the Atelier app starts (connect-app.js): this computer's own sign-in asked through the app where none is
- * kept, her word on Connect asked once, which gives her agent this computer as her (her home folder, commands at Run as
- * me, with no wall), then the line held as the background holds it, its dialogs the system's own. Pause switches
+ * kept, her word on Connect asked once, which gives her agent this computer as her (commands at Run as me, with no
+ * wall), then the line held as the background holds it, its dialogs the system's own. Pause switches
  * commands off and Resume on again, each her press in the app; the app's end, or its word, ends the line. */
 async function app() {
   const ended_ = (why) => { wire.emit({ state: 'ended', ...(why ? { why } : {}) }); process.exit(0); };
@@ -351,11 +351,8 @@ async function app() {
   const token = () => readState()[host]?.running?.token ?? null;
   const run = RUN_SYSTEMS.includes(process.platform) ? runGiving({ host, person, name: line.name, wall: await wallHere(), token,
     did: (what) => logLine(host, what, null, new Date().toISOString()) }) : null;
-  const giving = givingAt({ host, person, ctx: here, run, token });
-  const whole = givenFolder(home, here);
-  const gives = () => !!run && run.on() && run.level() === 'unwalled' && !whole.refused && giving.folders().some((a) => a.folder === whole.folder && a.kind === 'always');
-  const give = () => (whole.refused || giving.folders().some((a) => a.folder === whole.folder && a.kind === 'always') || giving.give(whole.folder))
-    && (run.on() || run.switchOn()) && run.setLevel('unwalled');
+  const gives = () => !!run && run.on() && run.level() === 'unwalled';
+  const give = () => (run.on() || run.switchOn()) && run.setLevel('unwalled');
   const holds = () => wire.emit({ state: 'holds', paused: !gives(), name: line.name });
   if (!gives()) {
     wire.emit({ state: 'asks', name: line.name });
