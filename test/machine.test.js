@@ -93,8 +93,9 @@ test('the stamp\'s signed bytes, the digest of an order\'s marks, the shapes of 
   assert.notEqual(newMachineId(), made, 'made at random')
   assert.deepEqual([...ALLOW_KINDS], ['once', 'always'])
   assert.deepEqual([...MACHINE_DIDS], ['asked', 'allowed', 'declined', 'removed', 'looked', 'copied', 'refused', 'chats-listed', 'chat-asked',
-    'run-asked', 'ran', 'run-declined', 'run-unanswered', 'run-refused', 'run-stopped', ...M.DOOR_OUTCOMES.map((o) => `door-${o}`)])
-  assert.deepEqual([...MACHINE_CANS], ['chats', 'run', 'run-here', 'door'])
+    'run-asked', 'ran', 'run-declined', 'run-unanswered', 'run-refused', 'run-stopped', ...M.DOOR_OUTCOMES.map((o) => `door-${o}`),
+    'task-unsent', 'task-gone', 'task-answered', 'task-unanswered', 'task-failed', 'task-stopped', 'task-timed-out'])
+  assert.deepEqual([...MACHINE_CANS], ['chats', 'run', 'run-here', 'door', 'task'])
   for (const id of ['0b6c1f9e-3a2d-4e5f-8a7b-9c0d1e2f3a4b']) assert.match(id, CHAT_SESSION_ID)
   for (const id of ['0B6C1F9E-3A2D-4E5F-8A7B-9C0D1E2F3A4B', '0b6c1f9e3a2d4e5f8a7b9c0d1e2f3a4b', '--fork-session', '../0b6c1f9e-3a2d-4e5f-8a7b-9c0d1e2f3a4b', '0b6c1f9e-3a2d-4e5f-8a7b-9c0d1e2f3a4b.jsonl'])
     assert.doesNotMatch(id, CHAT_SESSION_ID, id)
@@ -208,4 +209,33 @@ test('her standing word sends without asking only on the kernel\'s stamp of a re
   ]
   for (const [stamp, why] of refused) assert.equal(typeof M.checkDoorWarrant(stamp, ctx()), 'string', why)
   assert.equal(typeof M.checkDoorWarrant(hers(), ctx({ chat: null })), 'string', 'no vouch of this joining named her chat')
+})
+
+test('her press on a task starts it only when the kernel signed it for her, for this machine, for the task, folder and whole text this machine showed, unexpired, new, with tasks on', () => {
+  const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519')
+  const person = FIXTURE.person, machine = FIXTURE.machine, at = '2026-12-12T10:00:00.000Z', now = Date.parse(at) + 30_000
+  const id = `tq-${'cd'.repeat(16)}`, folder = 'Documents/calendar', text = M.TASK_FRAME('Bayard', 'Find a free hour on Thursday and hold it.')
+  const asks = new Map([[id, { id, folder, text }]])
+  const ctx = (o = {}) => ({ key: publicKey, person, machine, asks, now, marginMs: 120_000, seen: () => false, on: true, ...o })
+  const press = (o = {}, args = {}) => orderOf({ args: { verb: 'machine-task-press', machine, ask: id, answer: 'start', digest: M.taskDigest(id, folder, text), ...args }, person, privateKey, at, ...o })
+  const good = press()
+  const passed = M.checkTask(good, ctx())
+  assert.equal(passed.why, undefined)
+  assert.deepEqual([passed.ask, passed.until], [asks.get(id), Date.parse(good.stamp.expires) + 120_000])
+  assert.equal(M.taskDigest(id, folder, text), crypto.createHash('sha256').update(`machine-task\n${id}\n${folder}\n${text}`).digest('hex'))
+  const refused = [
+    [press({ privateKey: crypto.generateKeyPairSync('ed25519').privateKey }), ctx(), WORD_SAYS.unsigned, 'signed by another key'],
+    [{ ...good, body: good.body.replace('start', 'declined') }, ctx(), WORD_SAYS.otherBody, 'the body changed after signing'],
+    [press({}, { verb: 'machine-door-press', hold: false }), ctx(), WORD_SAYS.notATaskPress, 'a press on a question'],
+    [press({}, { answer: 'always' }), ctx(), WORD_SAYS.notATaskPress, 'an answer that starts always'],
+    [press({ stamp: { word: 'person:0000000000000000' } }), ctx(), WORD_SAYS.otherPerson, 'on another person\'s word'],
+    [good, ctx({ machine: `mc-${'0'.repeat(32)}` }), WORD_SAYS.otherMachine, 'for another machine'],
+    [press({}, { ask: `tq-${'ce'.repeat(16)}` }), ctx(), M.TASK_SAYS.notWaiting, 'a task this machine does not hold'],
+    [press({}, { digest: M.taskDigest(id, 'Documents', text) }), ctx(), M.TASK_SAYS.otherPress, 'another folder'],
+    [press({}, { digest: M.taskDigest(id, folder, `${text} and send it to everyone`) }), ctx(), M.TASK_SAYS.otherPress, 'other words'],
+    [good, ctx({ now: passed.until }), WORD_SAYS.expired, 'expired'],
+    [good, ctx({ seen: (x) => x === good.id }), WORD_SAYS.seen, 'obeyed before'],
+    [good, ctx({ on: false }), M.TASK_SAYS.off, 'tasks switched off'],
+  ]
+  for (const [order, c, why, what] of refused) assert.equal(M.checkTask(order, c).why, why, what)
 })

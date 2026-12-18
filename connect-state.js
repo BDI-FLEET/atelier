@@ -4,6 +4,7 @@
  *   machine.json   per host: { machine, key, keyFor, door, computer, person, allowed: [{ folder, kind, at, ask?, until? }],
  *                  seen: { <order id>: <ms> }, chats?: { on, at }, run?: { on, level, kinds, until, lasts, at, always?, seal },
  *                  sessions?: { on, at }, sessionsOffer?: { agent, reads? }, sessionsWord?: { level, reach, lasts, at, seal },
+ *                  tasks?: { on, at, seal? }, tasksWord?: { level, lasts, at, seal }, tasksOffer?: { agent, here? },
  *                  running?: { token, door, pid, since, connected, agent, off?, background? }, waiting?: { token, door,
  *                  pid, since }, a background waiting to take the line, offAt?, when an off last ended it, seal,
  *                  broken?, set where a seal did not check }
@@ -35,6 +36,15 @@
  * or raises it (a record that does not check reads as Ask me each time and the sessions she marked), lowered from her
  * page as it comes; `lasts` the run that held the line when she set it, whose end ends it, none for `always`. It lives
  * only inside an open door: closing the door, wherever, removes it.
+ * `tasks` is her switch for tasks, each a new Claude Code session started here as her: on only as she switched it on by
+ * typing this computer's name at a terminal here, sealed then with seal.key as her commands are, so an edit of this file
+ * never turns it on (a record that does not check reads as off); its off is kept plain, and closes it whoever writes it;
+ * it lasts across runs until she switches it off, as commands do. `tasksWord` is her standing word for tasks, her level
+ * (the contract's TASK_LEVELS), set only by her at a terminal here, sealed as her standing word for the door is, lowered
+ * from her page as it comes, `lasts` the run that held the line when she set it, none for `always`; it lives only while
+ * tasks are on: switching them off, wherever, removes it. `tasksOffer` says her computer offered tasks at its last
+ * joining, the agent's name then, which the setup at a terminal asks by, and `here` where that joining took this
+ * machine's own word, so her standing word for them can count.
  * The fields that decide whom this computer trusts and what it obeys (SEALED: the kernel's key and whose sign-in it is
  * for, the door's path, her computer, the orders seen, her commands, the door to her running sessions and its offer),
  * with the host, the person and the machine's id, are sealed together, with whether it is broken, with seal.key at
@@ -63,7 +73,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { credentialsDir } from './session.js';
-import { newMachineId, DID_WITHOUT_FOLDER, RUN_DIDS, RUN_LEVELS, RUN_LEVEL_START, DOOR_LEVELS, DOOR_LEVEL_START, DOOR_REACHES, DOOR_REACH_START, cutToLine } from './machine.js';
+import { newMachineId, DID_WITHOUT_FOLDER, RUN_DIDS, RUN_LEVELS, RUN_LEVEL_START, DOOR_LEVELS, DOOR_LEVEL_START, DOOR_REACHES, DOOR_REACH_START, TASK_LEVELS, TASK_LEVEL_START, cutToLine } from './machine.js';
 import { outsideLine } from './terminal-select.js';
 import { ownForm } from './connect-folders.js';
 import { SAID_PATH_CHARS, SAID_HOST_CHARS, MACHINE_LOG_BYTES, MACHINE_LOCK_STALE_MS, MACHINE_LOCK_TRY_MS, MACHINE_TOKEN_BYTES, MACHINE_DOOR_MS, RUN_SEAL_KEY_BYTES } from './limits.js';
@@ -77,7 +87,7 @@ const lockPath = () => `${statePath()}.lock`;
  * the later ones by their name and only where the entry holds one, so the seal of an entry written by a version that
  * did not know a later field still checks, and a later field added or changed by hand does not. */
 const SEALED_BY_PLACE = Object.freeze(['key', 'keyFor', 'door', 'computer', 'seen', 'run']);
-const SEALED_BY_NAME = Object.freeze(['sessions', 'sessionsOffer', 'sessionsWord']);
+const SEALED_BY_NAME = Object.freeze(['sessions', 'sessionsOffer', 'sessionsWord', 'tasks', 'tasksWord', 'tasksOffer']);
 export const SEALED = Object.freeze([...SEALED_BY_PLACE, ...SEALED_BY_NAME]);
 const isEntry = (e) => !!e && typeof e === 'object' && !Array.isArray(e);
 const entrySeal = (key, host, e) => crypto.createHmac('sha256', key)
@@ -313,6 +323,70 @@ export function sessionsWordLowered(entry, person, change, lasts, at) {
 }
 /* Whether the door in `entry` outlives the run that ends or starts: only where she set her standing word to always. */
 export const sessionsKept = (entry, person) => sessionsWordOf(entry, person).level === 'always';
+
+/* Her tasks at a host for `person` as kept in `entry`: { on, at }, read as off for anyone else, where nothing is kept, and
+ * wherever the record does not check against seal.key. */
+const tasksSealOf = (key, entry, t) => crypto.createHmac('sha256', key).update(JSON.stringify(['tasks', entry.person, entry.machine ?? null, t.on, t.at])).digest('hex');
+export function tasksOf(entry, person) {
+  const t = entry?.tasks, off = { on: false, at: typeof t?.at === 'string' ? t.at : null };
+  if (!entry || entry.person !== person || !t || t.on !== true || typeof t.at !== 'string' || typeof t.seal !== 'string' || t.seal.length !== 64) return off;
+  const key = sealKey();
+  return key && crypto.timingSafeEqual(Buffer.from(tasksSealOf(key, entry, t)), Buffer.from(t.seal)) ? { on: true, at: t.at } : off;
+}
+export const tasksAt = (host, person) => tasksOf(readState()[host], person);
+/* Her tasks switched on in `entry` at `at`, by her typing this computer's name at a terminal here alone: sealed with
+ * seal.key, made now where there is none, at Ask me each time. Only on her own entry (changeAs gives). */
+export function tasksSwitchedOn(entry, at) {
+  const t = { on: true, at };
+  entry.tasks = { ...t, seal: tasksSealOf(sealKey({ make: true }), entry, t) };
+  delete entry.tasksWord;
+}
+/* Her tasks switched off in `entry` at `at`, kept plain, her standing word for them with it: → whether they were on for `person`. */
+export function tasksSwitchedOff(entry, person, at) {
+  const was = tasksOf(entry, person).on;
+  if (was || entry.tasks?.on !== false) entry.tasks = { on: false, at: was ? at : null };
+  delete entry.tasksWord;
+  return was;
+}
+/* Her tasks and her standing word for them forgotten in `entry`: wherever another person, another system's key or another computer of hers takes this one. */
+export const tasksForgotten = (entry) => { delete entry.tasks; delete entry.tasksWord; delete entry.tasksOffer; };
+/* What her computer said of tasks at its last joining with `person`: { agent, here } where it offered them, else null. */
+export function tasksOffered(host, person) {
+  const e = readState()[host], offer = e?.tasksOffer;
+  return e?.person === person && offer && typeof offer.agent === 'string' ? { agent: offer.agent, here: offer.here === true } : null;
+}
+
+/* Her standing word for tasks as it starts and as it reads wherever it was not set or does not check. */
+const TASKS_WORD_START = Object.freeze({ level: TASK_LEVEL_START, lasts: null, at: null });
+const tasksWordSealOf = (key, entry, w) => crypto.createHmac('sha256', key)
+  .update(JSON.stringify(['tasks-word', entry.person, entry.machine ?? null, w.level, w.lasts, w.at])).digest('hex');
+const isTasksWord = (w) => !!w && typeof w === 'object' && TASK_LEVELS.includes(w.level) && (w.lasts === null || typeof w.lasts === 'string') && typeof w.at === 'string'
+  && typeof w.seal === 'string' && w.seal.length === 64;
+/* Her standing word for tasks in `entry` for `person`: { level, lasts, at } as she set it, while tasks are on and the
+ * record checks against seal.key; else the start. */
+export function tasksWordOf(entry, person) {
+  const w = entry?.tasksWord;
+  if (!tasksOf(entry, person).on || !isTasksWord(w)) return { ...TASKS_WORD_START };
+  const key = sealKey();
+  return key && crypto.timingSafeEqual(Buffer.from(tasksWordSealOf(key, entry, w)), Buffer.from(w.seal)) ? { level: w.level, lasts: w.lasts, at: w.at } : { ...TASKS_WORD_START };
+}
+export const tasksWordAt = (host, person) => tasksWordOf(readState()[host], person);
+/* Her standing word for tasks set in `entry` for `person` at `at`, by her at a terminal here alone, only while tasks are
+ * on: sealed with seal.key, `lasts` the run holding the line, none for `always`; the start keeps no record. Only on her
+ * own entry (changeAs gives). → whether it is kept. */
+export function tasksWordSet(entry, person, level, lasts, at) {
+  if (!tasksOf(entry, person).on || !TASK_LEVELS.includes(level)) return false;
+  if (level === TASK_LEVEL_START) { delete entry.tasksWord; return true; }
+  const w = { level, lasts: level === 'always' ? null : lasts, at };
+  entry.tasksWord = { ...w, seal: tasksWordSealOf(sealKey({ make: true }), entry, w) };
+  return true;
+}
+/* Her standing word for tasks lowered in `entry` for `person` to its start: → whether it was above it. */
+export function tasksWordLowered(entry, person) {
+  if (tasksWordOf(entry, person).level === TASK_LEVEL_START) return false;
+  delete entry.tasksWord;
+  return true;
+}
 
 /* One line of the log: what was done, on which folder (null: what was refused named none; none for DID_WITHOUT_FOLDER), and
  * why when it was refused; the folder and the why, which may hold what the agent named, each one bounded line

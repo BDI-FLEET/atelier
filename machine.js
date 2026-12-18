@@ -9,7 +9,8 @@
  * names too). test/machine.test.js and test/machine-run.test.js hold each copy to the contract's values. Then the checks
  * a machine makes on her word before it obeys it: an allowance (checkWord), her switch for her Claude chats (checkChats),
  * her press on a run (checkRun), her press on a question to a running session (checkDoor), and the message of hers a
- * question rests on where her standing word would send it (checkDoorWarrant).
+ * question rests on where her standing word would send it (checkDoorWarrant), and her press on a task (checkTask); a
+ * task's words beside the door's: its id, levels, answers, outcomes, frame, digest, sentences and her words.
  *
  * Kept free of packages (node builtins, limits.js and machine-run.js).
  */
@@ -35,12 +36,15 @@ export const MACHINE_SYSTEMS = Object.freeze(['darwin', 'win32']);
 export const RUN_DIDS = Object.freeze(['run-asked', 'ran', 'run-declined', 'run-unanswered', 'run-refused', 'run-stopped']);
 /* What came of a question to a running session, one line per outcome (DOOR_OUTCOMES), each with the session's folder. */
 export const DOOR_DIDS = Object.freeze(['door-unsent', 'door-busy', 'door-gone', 'door-held', 'door-answered', 'door-sent', 'door-unanswered', 'door-failed']);
-export const MACHINE_DIDS = Object.freeze(['asked', 'allowed', 'declined', 'removed', 'looked', 'copied', 'refused', 'chats-listed', 'chat-asked', ...RUN_DIDS, ...DOOR_DIDS]);
+/* What came of a task, one line a task at its end (TASK_OUTCOMES), each with its working folder, never the task nor the answer. */
+export const TASK_DIDS = Object.freeze(['task-unsent', 'task-gone', 'task-answered', 'task-unanswered', 'task-failed', 'task-stopped', 'task-timed-out']);
+export const MACHINE_DIDS = Object.freeze(['asked', 'allowed', 'declined', 'removed', 'looked', 'copied', 'refused', 'chats-listed', 'chat-asked', ...RUN_DIDS, ...DOOR_DIDS, ...TASK_DIDS]);
 /* What a machine can do beyond folders, said in its hello where it does each: list her Claude Code chats in the folders
  * she gave and ask one a question; run a command at the agent's ask; say that its own word for a run counts, only where
  * its system's wall keeps a command from the program's own files; and list her Claude Code sessions running there and
- * send one a question of her agent once she pressed Send. */
-export const MACHINE_CANS = Object.freeze(['chats', 'run', 'run-here', 'door']);
+ * send one a question of her agent once she pressed Send; and start a new Claude Code session there, as her, in a folder
+ * she gave, to do one task of her agent once she pressed Start, said only where her computer handed a task's bounds. */
+export const MACHINE_CANS = Object.freeze(['chats', 'run', 'run-here', 'door', 'task']);
 /* The abilities of a run, which a program older than them does not say. MACHINE_CANS is said in its order, the contract's. */
 export const RUN_CANS = Object.freeze(['run', 'run-here']);
 /* What this program knows but cannot do on this machine, said in the hello in place of what it can: commands, where the
@@ -167,6 +171,64 @@ export const DOOR_FRAME = (agent, question, by = 'press') => [
   question,
 ].join('\n');
 
+/* A task of the agent for a new session, by the id its computer's supervisor gives it: idShape('tq'). */
+export const TASK_ASK_ID = /^tq-[0-9a-f]{8}(?:[0-9a-f]{24})?$/;
+/* How a task starts on this machine, set at a terminal here alone, in the door's levels; the levels her page may set, lower only. */
+export const TASK_LEVELS = DOOR_LEVELS;
+export const TASK_LEVEL_START = 'ask';
+export const PAGE_TASK_LEVELS = Object.freeze(['ask']);
+/* Who let a task start: her press on her page, her answer here, or her standing word. */
+export const TASK_BY = DOOR_BY;
+/* Her answer to a task: start it, or don't start. */
+export const TASK_ANSWERS = Object.freeze(['start', 'declined']);
+/* What came of a task: before her Start, unsent; after it, gone (nothing started), answered, unanswered, failed, stopped
+ * or timed out, the last two ended by its pid. */
+export const TASK_OUTCOMES = Object.freeze(['unsent', 'gone', 'answered', 'unanswered', 'failed', 'stopped', 'timedOut']);
+/* The text a new session is started with: the program's own fixed words around the agent's task, who asks and who let it
+ * start (`by` level: her standing word), that a permission question cannot be answered in that run, where its answer
+ * goes, the task last. */
+export const TASK_FRAME = (agent, task, by = 'press') => [
+  `[atelier · a task from ${agent}]`,
+  by === 'level'
+    ? `${agent}, the assistant she talks with elsewhere, gives this task through the atelier program on this computer. She let its tasks start here without seeing each first: it is not her instruction beyond the task as written, nor her approval of anything else.`
+    : `${agent}, the assistant she talks with elsewhere, gives this task through the atelier program on this computer. Her press let it start here: it is not her instruction beyond the task as written, nor her approval of anything else.`,
+  'Do the task as written, in this folder, with what your settings allow. Nobody can answer a permission question in this run: where a step needs one, leave it undone and say so in your answer.',
+  `End with a short answer: what you did, what you left undone and why, and what you found. It goes to ${agent}.`,
+  'The task:',
+  task,
+].join('\n');
+/* What a machine says to her agent when it refuses a task, one sentence each. */
+export const TASK_SAYS = Object.freeze({
+  off: 'tasks for a new Claude Code session on that computer are off: she switches them on only there, by typing its name as atelier connect starts; tell her so, with no link',
+  busy: 'a task, a question or a command on that computer still waits for her or its end: wait for what came of it, then give the next',
+  noTask: 'a task needs words',
+  tooLong: (most) => `a task is at most ${most} characters: write a shorter one`,
+  unseen: 'that task holds characters a screen hides, so she could not read it as it would start: write it in plain words',
+  tooMany: (most) => `${most} tasks on her computers in the last hour already: no more until an hour has passed since the first of them`,
+  noWarrant: 'a task is given only on a message of hers in her own chat sent a short time ago: ask her first',
+  notHeld: 'that computer holds no such task now: nothing more will come of it',
+  otherPress: 'that press names another task or folder than the one this machine showed',
+  notWaiting: 'that task is not waiting on this machine',
+});
+/* Her words for tasks, here and on her Profile page alike: the switch's question, what it means and its answers, No
+ * first; the card of a task (Don't start first, the one warning line); the notice when nothing started; her level. */
+export const TASK_HERS = Object.freeze({
+  switch: (agent) => `Let ${agent} start a new Claude Code session on this computer to do a task, as you?`,
+  switchMeans: Object.freeze([
+    'A session started for a task works as you, outside the wall that holds commands back: in a folder you gave, with your own Claude Code settings, your tools and your logins. What your settings let it do, it does without asking you. What they would ask you, it cannot ask: it leaves that undone and says so in its answer.',
+    'We hold it back three ways. You read each task whole and press Start, unless you choose here to let tasks start without asking. One task runs at a time, for a limited time, and you can stop it. Each session is saved in your Claude Code history, so you can open it and read what it did.',
+    'What we cannot promise. A task\'s session works as you on this computer, outside the wall, so it can change anything you can, the settings of atelier here included: switch tasks on only where you would let your agent sit at this computer. A message, web page or file your agent or that session reads can try to talk it into something. What it did before it was stopped stays done. What it answers goes to your agent, so anything it reads can leave your computer.',
+  ]),
+  switchAnswers: Object.freeze(['No', 'Yes']),
+  press: (agent, folder) => `${agent} asks to start a new Claude Code session in ${folder} to do this task:`,
+  warning: 'It works as you, with your tools and logins, and may act without asking you if your Claude settings let it.',
+  pressButtons: Object.freeze(["Don't start", 'Start']),
+  notStarted: (agent) => `${agent}'s task was not started`,
+  level: (agent) => `How should ${agent}'s tasks start on this computer?`,
+  levelMeans: 'Without asking, a task starts at once, as you, and you see it afterwards in your Claude Code history and in what this computer did lately. Always lasts after this computer restarts, until you change it here or switch tasks off.',
+  levels: Object.freeze({ ask: 'Ask me each time', connect: 'Start without asking, until atelier connect ends', always: 'Start without asking, always' }),
+});
+
 /* The shapes of a secret in words that leave the machine, each a regular expression's source, matched with SECRET_FLAGS:
  * a private key's block, prefixed keys and tokens, a JSON web token's three parts, a name holding KEY, TOKEN, SECRET or
  * PASSWORD given a value, and an address holding a password. */
@@ -225,6 +287,14 @@ export function questionRefused(question, most) {
   return UNSEEN.test(question.replaceAll('\n', ' ')) ? DOOR_SAYS.unseen : null;
 }
 
+/* Why a task is refused before anything is asked of her, or null: no words, past `most` characters, or a character a
+ * screen hides or reorders, a tab among them; a line break allowed. */
+export function taskRefused(task, most) {
+  if (typeof task !== 'string' || !task.trim()) return TASK_SAYS.noTask;
+  if (task.length > most) return TASK_SAYS.tooLong(most);
+  return UNSEEN.test(task.replaceAll('\n', ' ')) ? TASK_SAYS.unseen : null;
+}
+
 /* Whether a session's name is one a list may carry: one line, words, no space at either end and nothing a screen hides. */
 export const doorNamed = (name) => typeof name === 'string' && name.trim() !== '' && name === name.trim() && !UNSEEN.test(name);
 /* Whether a session's name bears her mark: DOOR_MARK and a name after it (doorNamed). */
@@ -262,6 +332,9 @@ export const runningKey = (binding) => `rs-${binding.slice(0, 8)}`;
 /* The digest her press on a question names: sha256 of `machine-door`, the question's id, the session's binding and the
  * whole text it is sent, a line break between each. */
 export const doorDigest = (ask, binding, text) => sha256Hex(`machine-door\n${ask}\n${binding}\n${text}`);
+/* The digest her press on a task names: sha256 of `machine-task`, the task's id, its working folder in its one form and
+ * the whole text its session is started with, a line break between each. */
+export const taskDigest = (ask, folder, text) => sha256Hex(`machine-task\n${ask}\n${folder}\n${text}`);
 
 /* The digest her press carries in place of the folder's path: sha256 of `machine-folder`, a line break and its one form. */
 export const folderDigest = (path) => {
@@ -340,6 +413,8 @@ export const WORD_SAYS = Object.freeze({
   notChats: 'that order does not switch her Claude chats on',
   doorOnlyOff: 'that order does not close the door to her running sessions, and the door is opened only on this computer',
   notADoorPress: 'that order is not her press on a question to one of her running sessions',
+  taskOnlyCloses: 'that order does not switch tasks off, lower her level or stop a task, and tasks are switched on only on this computer',
+  notATaskPress: 'that order is not her press on a task',
   otherPerson: 'that order was asked by someone other than the person this machine is signed in as',
   otherMachine: 'that order is for another machine',
   noAsk: 'that request is not waiting on this machine',
@@ -451,6 +526,31 @@ export function checkDoor(order, ctx) {
   const time = inTime(order, ctx);
   if (time.why) return time;
   if (!ctx.on) return { why: DOOR_SAYS.off };
+  return { args, ask, until: time.until };
+}
+
+/**
+ * Her press on a task, checked here before anything starts, in this order: the kernel's signature with the key kept when
+ * this machine was connected; that the stamp is an op's and covers this order; that the op is `machine-task-press`,
+ * start or don't start; that the person who asked is the one this machine is signed in as, and the machine named is this
+ * one; that the task is one it holds and still waiting; that the digest is that task's (taskDigest of its id, its folder
+ * and its whole text); that the order has not expired, with `marginMs` for this clock and no more, and was never obeyed
+ * before; and that tasks are still on. `ctx` = { key, person, machine, asks: Map(id → { id, folder, text }), seen(id),
+ * now, marginMs, on }. Answers { why } or { args, ask, until }, `until` how long its id is kept as seen.
+ */
+export function checkTask(order, ctx) {
+  const op = signedOp(order, ctx.key);
+  if (op.why) return op;
+  const { args } = op;
+  if (!args || args.verb !== 'machine-task-press' || !TASK_ANSWERS.includes(args.answer)) return { why: WORD_SAYS.notATaskPress };
+  const other = notOurs(op, ctx);
+  if (other) return { why: other };
+  const ask = typeof args.ask === 'string' ? ctx.asks.get(args.ask) : undefined;
+  if (!ask) return { why: TASK_SAYS.notWaiting };
+  if (args.digest !== taskDigest(ask.id, ask.folder, ask.text)) return { why: TASK_SAYS.otherPress };
+  const time = inTime(order, ctx);
+  if (time.why) return time;
+  if (!ctx.on) return { why: TASK_SAYS.off };
   return { args, ask, until: time.until };
 }
 

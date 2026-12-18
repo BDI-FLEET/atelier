@@ -47,6 +47,8 @@
     "connect-chats.js",
     "connect-door.js",
     "connect-door-claude.js",
+    "connect-task.js",
+    "connect-task-claude.js",
     "connect-folders.js",
     "connect-state.js",
     "connect-terminal.js",
