@@ -8,7 +8,7 @@
 // kernel and the computer would answer, says { code, line? }.
 import http from 'node:http'
 import crypto from 'node:crypto'
-import { stampBytes, marksOf } from '../machine.js'
+import { stampBytes, marksOf, askSentDigest, onceBody } from '../machine.js'
 import { LINE_REPLACED as REPLACED } from '../connect-line.js'
 
 export const SESSION = 'sess_test_4d2a9c7e1b5f3a8d6c0e2f4a6b8c0d1e'
@@ -112,6 +112,14 @@ export async function machineHost({ key }) {
 export function messageStampOf({ privateKey, person, chat, computer, at = '2026-12-12T10:00:00.000Z', kind = 'text', id = `m-${crypto.randomBytes(16).toString('hex')}`, stamp = {} }) {
   const fields = { who: person, from: 'service:messengers', in: chat, as: 'persona:bayard', word: person, target: computer, at,
     expires: new Date(Date.parse(at) + 300_000).toISOString(), kind, id, parent: null, body: crypto.createHash('sha256').update('What did we decide?').digest('hex'), ...stamp }
+  return { ...fields, sig: crypto.sign(null, stampBytes(fields), privateKey).toString('base64') }
+}
+
+/* The kernel's ticket for one ask of `kind` on the message `warrant`: who and word her, from and target her computer, in her
+ * chat, its parent the message, its body the ask's id and digest as sent, `lifeMs` long from `at`; `stamp` over its fields. */
+export function ticketStampOf({ privateKey, person, chat, computer, kind, warrant, ask, to, words, at = warrant.at, lifeMs = 60_000, id = `ow-${crypto.randomBytes(16).toString('hex')}`, stamp = {} }) {
+  const fields = { who: person, from: computer, in: chat, as: 'persona:bayard', word: person, target: computer, at, expires: new Date(Date.parse(at) + lifeMs).toISOString(),
+    kind, id, parent: warrant.id, body: crypto.createHash('sha256').update(onceBody(ask, askSentDigest(kind, ask, to, words))).digest('hex'), ...stamp }
   return { ...fields, sig: crypto.sign(null, stampBytes(fields), privateKey).toString('base64') }
 }
 

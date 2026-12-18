@@ -21,7 +21,7 @@ import { machineKey } from '../connect-key.js'
 import { lineKeyOf, MACHINES_DOOR_PATH } from '../machine-line.js'
 import { changeEntry, changeAs, allowIn, readState, statePath, sealKeyPath } from '../connect-state.js'
 import * as state from '../connect-state.js'
-import { orderOf, within, messageStampOf } from './connect-host.js'
+import { orderOf, within, messageStampOf, ticketStampOf } from './connect-host.js'
 import { PERSON, MACHINE, OURS, OURS_PEM, CHAT_BOUNDS, AT, world, fixtureEnv } from './connect-world.js'
 import { fakeKeygen, publicLine } from './fake-ssh-keygen.js'
 import { machinesDoor, fakeSsh, vouchOf, LINE_SESSION } from './machine-door.js'
@@ -135,6 +135,9 @@ const givenOf = async (l) => { const a = await giving(l); await l.host.reportWhe
 const overOf = async (l) => (await l.host.send({ taskWait: ID })).taskOver
 /* The kernel's stamp on a message of hers in her own chat, a minute before the line's clock, `o` over it. */
 const hersAt = (l, o = {}) => messageStampOf({ privateKey: OURS, person: PERSON, chat: HER_CHAT, computer: COMPUTER, at: new Date(l.clock.at - 60_000).toISOString(), ...o })
+/* The kernel's ticket for the task `a` on its warrant, stamped a moment before the line's clock, `o` over it. */
+const ticketFor = (l, a, o = {}) => ticketStampOf({ privateKey: OURS, person: PERSON, chat: HER_CHAT, computer: COMPUTER, kind: M.TASK_WORD, warrant: a.warrant, ask: a.id, to: a.folder, words: a.task,
+  at: new Date(l.clock.at - 1_000).toISOString(), ...o })
 /* Her standing word for tasks set as her setup at a terminal sets it, lasting while the run that holds the line holds it. */
 const standing = (l, level) => changeAs(l.host.url, PERSON, { gives: true }, (e) => state.tasksWordSet(e, PERSON, level, e.running?.token ?? null, new Date(l.clock.at).toISOString()))
 /* The folder a task runs in, made in the home of `w`. */
@@ -316,7 +319,7 @@ test('a folder she did not give, a hidden one or one outside her folders is refu
   } finally { await l.stop(); clean(w) }
 })
 
-test('without a press only a warrant that checks starts a task: none, a room\'s message, another person\'s, an old one or one signed by another key shows her the card and starts nothing', async () => {
+test('without a press only a warrant and a ticket that check start a task: none, a room\'s message, another person\'s, an old one, one signed by another key, no ticket, or one for another task, kind or message shows her the card and starts nothing', async () => {
   const w = world()
   calendar(w)
   fakeClaude(w)
@@ -324,19 +327,24 @@ test('without a press only a warrant that checks starts a task: none, a room\'s 
   try {
     standing(l, 'connect')
     const other = crypto.generateKeyPairSync('ed25519').privateKey
-    const refused = [undefined, hersAt(l, { chat: 'chat:9a9a9a' }), hersAt(l, { stamp: { who: 'person:0000000000000000', word: 'person:0000000000000000' } }),
-      hersAt(l, { at: new Date(l.clock.at - 3_600_000).toISOString() }), messageStampOf({ privateKey: other, person: PERSON, chat: HER_CHAT, computer: COMPUTER, at: new Date(l.clock.at - 60_000).toISOString() })]
-    for (const [i, warrant] of refused.entries()) {
-      const id = `tq-${String(i).repeat(32)}`
-      const a = await l.host.send({ taskAsk: { id, folder: 'code/calendar', task: TASK, ...(warrant ? { warrant } : {}) } })
+    const ticketed = (warrant) => (id) => ticketFor(l, { id, folder: 'code/calendar', task: TASK, warrant })
+    const refused = [[undefined, () => undefined], ...[hersAt(l, { chat: 'chat:9a9a9a' }), hersAt(l, { stamp: { who: 'person:0000000000000000', word: 'person:0000000000000000' } }),
+      hersAt(l, { at: new Date(l.clock.at - 3_600_000).toISOString() }), messageStampOf({ privateKey: other, person: PERSON, chat: HER_CHAT, computer: COMPUTER, at: new Date(l.clock.at - 60_000).toISOString() })].map((w) => [w, ticketed(w)]),
+      ...((w) => [[w, () => undefined], [w, () => ticketFor(l, { id: ID, folder: 'code/calendar', task: TASK, warrant: w })], [w, (id) => ticketFor(l, { id, folder: 'code/calendar', task: 'Delete my calendar.', warrant: w })],
+        [w, (id) => ticketFor(l, { id, folder: 'code/calendar', task: TASK, warrant: w }, { kind: M.DOOR_WORD })], [w, (id) => ticketFor(l, { id, folder: 'code/calendar', task: TASK, warrant: hersAt(l) })]])(hersAt(l))]
+    for (const [i, [warrant, ticketOf]] of refused.entries()) {
+      const id = `tq-${i.toString(16).repeat(32)}`, ticket = ticketOf(id)
+      const a = await l.host.send({ taskAsk: { id, folder: 'code/calendar', task: TASK, ...(warrant ? { warrant } : {}), ...(ticket ? { ticket } : {}) } })
       assert.deepEqual([a.ok, a.by], [true, undefined], `${i}: taken, waiting for her press`)
       assert.equal(l.host.lastReport().taskAsk?.id ?? (await l.host.reportWhere((x) => x.taskAsk?.id === id)).taskAsk.id, id)
       assert.equal((await l.host.send({ word: wordOf(l, { stop: id }) })).ok, true)
       assert.equal((await l.host.send({ taskWait: id })).taskOver.outcome, 'unsent')
     }
     assert.deepEqual(sessions(w), [], 'nothing started')
-    const a = await l.host.send({ taskAsk: { id: ID, folder: 'code/calendar', task: TASK, warrant: hersAt(l) } })
+    const warrant = hersAt(l), ticket = ticketFor(l, { id: ID, folder: 'code/calendar', task: TASK, warrant })
+    const a = await l.host.send({ taskAsk: { id: ID, folder: 'code/calendar', task: TASK, warrant, ticket } })
     assert.deepEqual([a.ok, a.by], [true, 'level'])
+    assert.ok((readState()[l.host.url]?.seen?.[ticket.id] ?? 0) > l.clock.at, 'the ticket\'s id kept as seen')
     const over = await overOf(l)
     assert.deepEqual([over.outcome, over.by], ['answered', 'level'])
     assert.ok(sessions(w)[0].stdin.includes('without seeing each first'), 'framed as started by her standing word')

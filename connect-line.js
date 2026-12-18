@@ -28,16 +28,17 @@
  * `atelier connect off` and logout, at a sign-in crossed out (Disconnect on her Profile page), and where another person,
  * another key of the system's or another computer of hers takes this one; her word lowers her level and her reach as it
  * comes. Her standing word counts only where this machine's own word counts and her computer said it reads the door's
- * later words (`doorReads`), and only for a question resting on a message of hers in her own 1:1, checked against the
- * chat the joining's vouch names (machine.js checkDoorWarrant); a question to a session is asked of her where she is by
+ * later words (`doorReads`), and only for a question resting on a message of hers in her own 1:1 and the kernel's ticket
+ * for that one question on it, checked against the chat and the computer the joining's vouch names, the ticket's id kept
+ * as seen (machine.js checkStandingWord); a question to a session is asked of her where she is by
  * the same asker as a folder's request, one act at a time with her chats and her commands, and what came of it goes up
  * only to a wait for it on the joining it was asked on, checked again as it leaves. Tasks for a new Claude Code session
  * here (connect-task.js) only on a sealed joining, only where her computer handed a task's bounds, and only while she
  * switched them on by typing this computer's name at a terminal here: switched off by her word `machine-task` with `on`
  * false, at a terminal, and with this computer's entry where another person, another key of the system's or another
  * computer of hers takes it; her word lowers her level and stops a task as it comes; her standing word for them counts
- * only where this machine's own word counts, and only for a task resting on a message of hers in her own 1:1 (machine.js
- * checkDoorWarrant). Her answers, the agent's reads and every refusal are lines of the machine's own log, and a notice
+ * only where this machine's own word counts, and only for a task resting on a message of hers in her own 1:1 and the
+ * kernel's ticket for that one task on it (machine.js checkStandingWord). Her answers, the agent's reads and every refusal are lines of the machine's own log, and a notice
  * where she can see it.
  *
  * At a terminal (connect-terminal.js) she gives before the line opens: a folder given there is allowed always, as her
@@ -55,7 +56,7 @@ import { askHost, hostAnswered, MACHINES_PATH, localTime } from './session.js';
 import { lineTyped } from './value-in.js';
 import {
   FOLDER_ASK_ID, RUN_ASK_ID, checkWord, checkChats, argsOf, folderDigest, folderPath, folderRefused, MACHINE_SYSTEMS, WORD_SAYS, CHATS_SAYS, DID_WITHOUT_FOLDER,
-  RUN_REFUSED_SAYS, DOOR_SAYS, DOOR_HERS, PAGE_DOOR_LEVELS, PAGE_DOOR_REACHES, checkDoorWarrant, TASK_SAYS, TASK_HERS, PAGE_TASK_LEVELS, TASK_DIDS,
+  RUN_REFUSED_SAYS, DOOR_SAYS, DOOR_HERS, PAGE_DOOR_LEVELS, PAGE_DOOR_REACHES, checkStandingWord, DOOR_WORD, TASK_WORD, TASK_SAYS, TASK_HERS, PAGE_TASK_LEVELS, TASK_DIDS,
 } from './machine.js';
 import { commandsDoor, runGiving, ownPlaces, RUN_SYSTEMS, COMMAND_SAYS } from './connect-run.js';
 import { credentialsDir } from './session.js';
@@ -380,16 +381,14 @@ export async function holdLine(o) {
     within: () => allowed().map((a) => a.folder), on: () => sessionsOpen(), agent: () => agent ?? '?', offered: () => sessionsHanded,
     here: () => ownWord(), press: (...a) => askedHere('session', ...a), release: (...a) => askedHere('release', ...a),
     reads: () => doorReads && !!joining, standing: () => standingNow(),
-    warrant: (stamp) => checkDoorWarrant(stamp, { key, person, chat: vouched?.chat ?? null, computer: vouched?.computer ?? null, now: now(), marginMs: S.clockMarginMs,
-      withinMs: lower(S.door.warrantMs, sessionsHanded?.warrantMs) }),
+    standingWord: (ask) => standingWordOf(DOOR_WORD, ask, lower(S.door.warrantMs, sessionsHanded?.warrantMs)),
     gate: oneAct, line: () => joining, told: (what, q) => doorTold(what, q), report: () => report(), shut: () => doorShut(), log: (why) => logLine(host, 'door-run', null, iso(now()), why),
     word: { key: () => key, person, machine, seen: (id) => (readState()[host]?.seen?.[id] ?? 0) > now(), keep: (id, until) => keptSeen(id, until) },
     settings: S.door, now }) : null;
   const toTasks = door && sealedAt ? tasksDoor({ env: o.chats.env, spawn: o.chats.spawn, shell: o.chats.shell, ctx,
     reach: (folder) => taskFolder(folder), on: () => tasksOn(), agent: () => agent ?? '?', offered: () => tasksHanded, here: () => ownWord(),
     press: (...a) => askedHere('task', ...a), standing: () => tasksLevelNow(),
-    warrant: (stamp) => checkDoorWarrant(stamp, { key, person, chat: vouched?.chat ?? null, computer: vouched?.computer ?? null, now: now(), marginMs: S.clockMarginMs,
-      withinMs: lower(S.task.warrantMs ?? TASKS_SETTINGS.warrantMs, tasksHanded?.warrantMs) }),
+    standingWord: (ask) => standingWordOf(TASK_WORD, ask, lower(S.task.warrantMs ?? TASKS_SETTINGS.warrantMs, tasksHanded?.warrantMs)),
     gate: oneAct, line: () => joining, told: (what, t) => tasksTold(what, t), report: () => report(), log: (why) => logLine(host, 'task-run', null, iso(now()), why),
     word: { key: () => key, person, machine, seen: (id) => (readState()[host]?.seen?.[id] ?? 0) > now(), keep: (id, until) => keptSeen(id, until) },
     settings: S.task, now }) : null;
@@ -612,6 +611,13 @@ export async function holdLine(o) {
     void askNext();
   }
   const askedHere = (way, ask, until, signal) => (o.asker ? new Promise((done) => { queued.push({ press: { way, ask, until, signal }, done }); void askNext(); }) : Promise.resolve(null));
+  /* What her standing word rests on beside an ask of `kind` (machine.js checkStandingWord), its ticket's id kept as seen as
+   * her press's is: null where both check and it was kept, else why not. */
+  const standingWordOf = (kind, ask, withinMs) => {
+    const c = checkStandingWord(kind, ask, { key, person, chat: vouched?.chat ?? null, computer: vouched?.computer ?? null, now: now(), marginMs: S.clockMarginMs, withinMs,
+      seen: (id) => (readState()[host]?.seen?.[id] ?? 0) > now() });
+    return c.why ?? (keptSeen(c.id, c.until) ? null : 'this computer could not keep its ticket as seen');
+  };
   /* Her press's id kept as seen until `until`, on the file every run reads, and read back: whether it was kept. */
   const keptSeen = (id, until) => {
     const at = now();
@@ -998,7 +1004,7 @@ export async function holdLine(o) {
         });
         running({ agent });
         if (!saidConnected) { saidConnected = true; o.say(LINE_SAYS.connected(agent, allowed().map((a) => ({ ...a, folder: named(a.folder) })))); }
-        const can = [...(door ? ['chats'] : []), ...(runs ? runs.can() : []), ...(sessionsHanded ? ['door'] : []), ...(tasksHanded ? ['task'] : [])];
+        const can = [...(door ? ['chats'] : []), ...(runs ? runs.can() : []), ...(sessionsHanded ? ['door'] : []), ...(tasksHanded ? ['task'] : []), ...(sessionsHanded || tasksHanded ? ['one-ask'] : [])];
         const on = [...(door && chatsOpen() ? ['chats'] : []), ...(runs?.on() ? ['run'] : []), ...(sessionsHanded && sessionsOpen() ? ['door'] : []), ...(tasksHanded && tasksOn() ? ['task'] : [])];
         const cannot = runs ? runs.cannot() : [];
         answer = { hello: { name: o.name, system, ...(can.length ? { can, on } : {}), ...(cannot.length ? { cannot } : {}) } };

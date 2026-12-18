@@ -9,7 +9,7 @@
  * names too). test/machine.test.js and test/machine-run.test.js hold each copy to the contract's values. Then the checks
  * a machine makes on her word before it obeys it: an allowance (checkWord), her switch for her Claude chats (checkChats),
  * her press on a run (checkRun), her press on a question to a running session (checkDoor), and the message of hers a
- * question rests on where her standing word would send it (checkDoorWarrant), and her press on a task (checkTask); a
+ * question or a task rests on where her standing word would send or start it (checkStandingWord), and her press on a task (checkTask); a
  * task's words beside the door's: its id, levels, answers, outcomes, frame, digest, sentences and her words.
  *
  * Kept free of packages (node builtins, limits.js and machine-run.js).
@@ -43,8 +43,10 @@ export const MACHINE_DIDS = Object.freeze(['asked', 'allowed', 'declined', 'remo
  * she gave and ask one a question; run a command at the agent's ask; say that its own word for a run counts, only where
  * its system's wall keeps a command from the program's own files; and list her Claude Code sessions running there and
  * send one a question of her agent once she pressed Send; and start a new Claude Code session there, as her, in a folder
- * she gave, to do one task of her agent once she pressed Start, said only where her computer handed a task's bounds. */
-export const MACHINE_CANS = Object.freeze(['chats', 'run', 'run-here', 'door', 'task']);
+ * she gave, to do one task of her agent once she pressed Start, said only where her computer handed a task's bounds; and
+ * send a question or start a task by her standing word only on the kernel's ticket for that one ask (checkStandingWord),
+ * said where the door's or a task's bounds were handed. */
+export const MACHINE_CANS = Object.freeze(['chats', 'run', 'run-here', 'door', 'task', 'one-ask']);
 /* The abilities of a run, which a program older than them does not say. MACHINE_CANS is said in its order, the contract's. */
 export const RUN_CANS = Object.freeze(['run', 'run-here']);
 /* What this program knows but cannot do on this machine, said in the hello in place of what it can: commands, where the
@@ -164,7 +166,7 @@ export const DOOR_HERS = Object.freeze({
   notSent: (agent, name) => `${agent}'s question to ${name} was not sent`,
   failed: (agent) => `The run that carried ${agent}'s question did not do as told: nothing of it was passed on, a message it sent may have reached a session, and questions to your sessions are off until you switch them on here.`,
   level: (agent) => `How should ${agent}'s questions reach your sessions on this computer?`,
-  levelMeans: 'Without asking, a question goes to the session at once, and you see it afterwards in that session and in what this computer did lately. Always lasts after this computer restarts, until you change it here or close questions to your sessions.',
+  levelMeans: 'Without asking, a question goes to the session at once, and you see it afterwards in that session and in what this computer did lately. Each message of yours in your own chat lets one question through this way, and only within ten minutes of sending it. Always lasts after this computer restarts, until you change it here or close questions to your sessions.',
   levels: Object.freeze({ ask: 'Ask me each time', connect: 'Send without asking, until atelier connect ends', always: 'Send without asking, always' }),
   reach: (agent) => `Which of your sessions may ${agent} send questions to?`,
   anyMeans: "Any session running in those folders could then be asked, and atelier cannot see a session's permission mode: one that works without asking you may act on a question without asking you.",
@@ -239,7 +241,7 @@ export const TASK_HERS = Object.freeze({
   pressButtons: Object.freeze(["Don't start", 'Start']),
   notStarted: (agent) => `${agent}'s task was not started`,
   level: (agent) => `How should ${agent}'s tasks start on this computer?`,
-  levelMeans: 'Without asking, a task starts at once, as you, and you see it afterwards in your Claude Code history and in what this computer did lately. Always lasts after this computer restarts, until you change it here or switch tasks off.',
+  levelMeans: 'Without asking, a task starts at once, as you, and you see it afterwards in your Claude Code history and in what this computer did lately. Each message of yours in your own chat starts one task this way, and only within ten minutes of sending it. Always lasts after this computer restarts, until you change it here or switch tasks off.',
   levels: Object.freeze({ ask: 'Ask me each time', connect: 'Start without asking, until atelier connect ends', always: 'Start without asking, always' }),
 });
 
@@ -343,6 +345,14 @@ export function sessionBinding(sessionId, pid, startedAt) {
 }
 /* A running session's key: `rs-` and the first 8 hex of its binding. */
 export const runningKey = (binding) => `rs-${binding.slice(0, 8)}`;
+/* The kinds of the kernel's ticket for one ask on one message of hers: a question to a running session, a task. */
+export const DOOR_WORD = 'door-word';
+export const TASK_WORD = 'task-word';
+/* The digest of an ask as her computer sent it: sha256 of its kind, its id, where it goes (a session's key, a folder as
+ * named) and its words, a line break between each. */
+export const askSentDigest = (kind, ask, to, words) => sha256Hex(`${kind}\n${ask}\n${to}\n${words}`);
+/* The body of the kernel's ticket for one ask: its id, a line break, its digest. */
+export const onceBody = (ask, digest) => `${ask}\n${digest}`;
 /* The digest her press on a question names: sha256 of `machine-door`, the question's id, the session's binding and the
  * whole text it is sent, a line break between each. */
 export const doorDigest = (ask, binding, text) => sha256Hex(`machine-door\n${ask}\n${binding}\n${text}`);
@@ -572,23 +582,38 @@ export function checkTask(order, ctx) {
 const WORD_KINDS = Object.freeze(['text', 'voice', 'file', 'edit']);
 
 /**
- * The message of hers a question to a running session rests on, where her standing word would send it without asking
- * her: the kernel's stamp on it, handed down beside the question by her computer only where that message started its
- * agent's turn in hand. Checked here, in this order: the kernel's signature with the key kept when this machine was
- * connected; that she wrote it (`who` and `word` the person this machine is signed in as); that it is in her own 1:1 (`in`
- * the chat the kernel's vouch of this joining names) and went to her computer (`target` the computer that vouch is from);
- * that it is a message of her own words by its kind; and that it was sent no longer than `withinMs` ago by this clock,
- * with `marginMs` and no more. `ctx` = { key, person, chat, computer, now, withinMs, marginMs }. → null where it checks,
- * else why not, for the log; a question whose warrant does not check is asked of her as at Ask me each time.
+ * What her standing word rests on, where it would send a question to a running session or start a task without asking
+ * her: the kernel's stamp on her message (`warrant`) and the kernel's ticket for this one ask on it (`ticket`), handed down
+ * beside the ask by her computer only where that message started its agent's turn in hand. One checker for the door and
+ * tasks, in this order: the warrant, the kernel's signature with the key kept when this machine was connected; that she
+ * wrote it (`who` and `word` the person this machine is signed in as); that it is in her own 1:1 (`in` the chat the
+ * kernel's vouch of this joining names) and went to her computer (`target` the computer that vouch is from); that it is a
+ * message of her own words by its kind; that it was sent no longer than `withinMs` ago by this clock, with `marginMs` and no
+ * more; then the ticket, the kernel's signature; its kind the ask's (`kind`, DOOR_WORD or TASK_WORD); its parent the
+ * warrant's id; hers, in her own 1:1, for her computer; its body this ask's (onceBody of its id and askSentDigest of the
+ * kind, its id, where it goes and its words as they came); not expired by this clock, with `marginMs`; its id never seen
+ * before. The kernel stamps one ticket of each kind on one message of hers. That the message started the turn the ask
+ * came from is her computer's word alone. `ask` = { id, to, words, warrant, ticket }; `ctx` = { key, person, chat,
+ * computer, now, withinMs, marginMs, seen(id) }. → { why } for the log, the ask then asked of her as at Ask me each time,
+ * or { id, until }: the ticket's id, to be kept as seen until `until`.
  */
-export function checkDoorWarrant(stamp, ctx) {
-  if (!isObject(stamp) || typeof stamp.sig !== 'string' || !signedByKernel(stamp, ctx.key)) return 'no stamp of the kernel on the message it rests on';
-  if (stamp.who !== ctx.person || stamp.word !== ctx.person) return 'the message it rests on is not hers';
-  if (!ctx.chat || stamp.in !== ctx.chat || !ctx.computer || stamp.target !== ctx.computer) return 'the message it rests on is not in her own chat';
-  if (!WORD_KINDS.includes(stamp.kind)) return 'what it rests on is not a message of her words';
-  const at = Date.parse(stamp.at);
-  if (!(at <= ctx.now + ctx.marginMs) || ctx.now - at > ctx.withinMs + ctx.marginMs) return 'the message it rests on is not recent';
-  return null;
+export function checkStandingWord(kind, ask, ctx) {
+  const w = ask.warrant, t = ask.ticket;
+  if (!isObject(w) || typeof w.sig !== 'string' || !signedByKernel(w, ctx.key)) return { why: 'no stamp of the kernel on the message it rests on' };
+  if (w.who !== ctx.person || w.word !== ctx.person) return { why: 'the message it rests on is not hers' };
+  if (!ctx.chat || w.in !== ctx.chat || !ctx.computer || w.target !== ctx.computer) return { why: 'the message it rests on is not in her own chat' };
+  if (!WORD_KINDS.includes(w.kind)) return { why: 'what it rests on is not a message of her words' };
+  const at = Date.parse(w.at);
+  if (!(at <= ctx.now + ctx.marginMs) || ctx.now - at > ctx.withinMs + ctx.marginMs) return { why: 'the message it rests on is not recent' };
+  if (!isObject(t) || typeof t.sig !== 'string' || !signedByKernel(t, ctx.key)) return { why: 'no ticket of the kernel for this one ask' };
+  if (t.kind !== kind) return { why: 'the ticket is for another kind of ask' };
+  if (typeof w.id !== 'string' || t.parent !== w.id) return { why: 'the ticket rests on another message' };
+  if (t.who !== ctx.person || t.word !== ctx.person || t.in !== ctx.chat || t.target !== ctx.computer) return { why: 'the ticket is not hers for this computer' };
+  if (t.body !== sha256Hex(onceBody(ask.id, askSentDigest(kind, ask.id, ask.to, ask.words)))) return { why: 'the ticket is for another ask' };
+  const until = Date.parse(t.expires) + ctx.marginMs;
+  if (!(until > ctx.now)) return { why: 'the ticket has expired' };
+  if (typeof t.id !== 'string' || !t.id || ctx.seen(t.id)) return { why: 'the ticket was used already' };
+  return { id: t.id, until };
 }
 
 /**
