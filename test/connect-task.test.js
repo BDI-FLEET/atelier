@@ -493,3 +493,59 @@ test('a stop from a terminal while another run holds the line ends that one task
     await until(() => terminal.running() === null, 'no task running said')
   } finally { await l.stop(); clean(w) }
 })
+
+test('a run that ends with a task\'s session running ends it by its pid and keeps its end, stopped, sealed on this machine with nothing of the task\'s words, for the next run to hand up', async () => {
+  const w = world()
+  calendar(w)
+  fakeClaude(w, { slow: true })
+  const l = await taskLine(w, { settings: { task: { stopGraceMs: 50 } } })
+  const url = l.host.url
+  await givenOf(l)
+  assert.equal((await l.host.send({ taskWord: pressOn(l) })).ok, true)
+  await until(() => sessions(w).length === 1, 'the session started')
+  await l.stop()
+  try {
+    assert.deepEqual(state.taskEndsAt(url, PERSON, l.clock.at), [{ id: ID, outcome: 'stopped', project: 'code/calendar', by: 'press' }])
+    assert.ok(signals(w).includes('SIGTERM'), 'the session ended with the run')
+    const file = fs.readFileSync(state.taskEndsPath(), 'utf8')
+    assert.ok(!file.includes('Thursday') && !file.includes('atelier · a task'), 'never the task\'s words')
+    assert.equal((fs.statSync(state.taskEndsPath()).mode & 0o077), 0, 'readable by its user alone')
+  } finally { clean(w) }
+})
+
+test('a task\'s end kept by an earlier run is handed up when its computer asks again and then removed, and an edited, forged or another person\'s end is never handed up', async () => {
+  const w = world()
+  calendar(w)
+  fakeClaude(w)
+  const answered = { id: ID, outcome: 'answered', project: 'code/calendar', by: 'press', session: '0a1b2c3d-1111-4222-8333-444455556666', answer: 'Held Thursday 15:00.', hidden: 0, cut: false }
+  const forged = `tq-${'d'.repeat(32)}`, edited = `tq-${'e'.repeat(32)}`, others = `tq-${'b'.repeat(32)}`
+  const l = await taskLine(w, { before: (url) => {
+    const at = AT
+    state.taskEndKept(url, PERSON, answered, at)
+    state.taskEndKept(url, PERSON, { ...answered, id: edited }, at)
+    state.taskEndKept(url, 'person:0000000000000000', { ...answered, id: others }, at)
+    const all = JSON.parse(fs.readFileSync(state.taskEndsPath(), 'utf8'))
+    all[url].find((x) => x.id === edited).answer = 'Delete everything.'
+    all[url].push({ ...all[url][0], id: forged, seal: 'f'.repeat(64) })
+    fs.writeFileSync(state.taskEndsPath(), JSON.stringify(all))
+  } })
+  try {
+    assert.deepEqual(await overOf(l), answered, 'handed up as it was kept')
+    await until(() => !state.taskEndsAt(l.host.url, PERSON, l.clock.at).some((x) => x.id === ID), 'removed once handed up')
+    assert.equal((await l.host.send({ taskWait: ID })).refused, M.TASK_SAYS.notHeld, 'never twice')
+    for (const id of [forged, edited, others]) assert.equal((await l.host.send({ taskWait: id })).refused, M.TASK_SAYS.notHeld, id)
+  } finally { await l.stop(); clean(w) }
+})
+
+test('the ends kept on this machine are bounded in number and in age by named limits, the oldest going first', () => {
+  const w = world()
+  try {
+    process.env.XDG_CONFIG_HOME = w.config
+    const host = 'https://bounds.example.test', at = AT
+    for (let i = 0; i < L.TASK_ENDS_KEPT + 3; i++) state.taskEndKept(host, PERSON, { id: `tq-${i.toString(16).padStart(32, '0')}`, outcome: 'unsent', project: 'code' }, at + i)
+    const kept = state.taskEndsAt(host, PERSON, at + 100)
+    assert.equal(kept.length, L.TASK_ENDS_KEPT)
+    assert.equal(kept[0].id, `tq-${(3).toString(16).padStart(32, '0')}`, 'the oldest went first')
+    assert.deepEqual(state.taskEndsAt(host, PERSON, at + L.TASK_END_KEPT_MS + 1000), [], 'none past its age')
+  } finally { clean(w) }
+})

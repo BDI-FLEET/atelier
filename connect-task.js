@@ -24,6 +24,11 @@
  * (`timedOut`), at her Stop from her page or tasks switched off (`stopped`), or as the line's run ends. Its answer leaves
  * with its secrets hidden, cut to `answerChars` and said cut; nothing it printed but that is kept, and nothing of the task
  * nor the answer is written in the log.
+ *
+ * What came of a task is kept beside its memory on this machine (`kept`, connect-state.js task-ends.json), sealed, never
+ * the task's words, until a wait for it was answered on the joining it was asked on: a run that ends, or is moved to a
+ * new copy, with a session running ends it by its pid and keeps it `stopped` (one not started yet, `gone`), so the next
+ * run answers the wait its computer asks again.
  */
 import { spawn as nodeSpawn } from 'node:child_process';
 import os from 'node:os';
@@ -59,7 +64,8 @@ const iso = (ms) => new Date(ms).toISOString();
 /**
  * Tasks for one run of the line: `o` = { env, spawn?, ctx, reach(folder) → { form, real } or { refused }, the one gate,
  * on() whether tasks are on, agent() the agent's name, offered() the bounds her computer handed or null, here() whether
- * this machine's own word counts, press(card, until, signal) her press where she is ('start', 'no' or null), gate {
+ * this machine's own word counts, kept { put(end), get(id), take(id) } where what came of a task is kept past this run,
+ * press(card, until, signal) her press where she is ('start', 'no' or null), gate {
  * take(), free() } the one act at a time with her chats, her commands and the door, line() the joining now, told(what, t)
  * said to her and her log, report() her report asked again, log(why) a line of its log naming no folder, word { key(),
  * person, machine, seen(id), keep(id, until) }, standing() her level in force now, standingWord({ id, to, words, warrant,
@@ -92,6 +98,7 @@ export function tasksDoor(o) {
     clearTimeout(t.pressTimer);
     t.stop.abort();
     t.over = { id: t.id, outcome, project: t.folder, ...(outcome !== 'unsent' && t.by ? { by: t.by } : {}), ...more };
+    try { o.kept?.put(t.over); } catch (e) { o.log(`its end not kept on this machine: ${e.message}`); }
     o.told(outcome, t);
     o.gate.free();
     void o.report();
@@ -247,7 +254,11 @@ export function tasksDoor(o) {
     /* What came of a task, to a wait on the joining it was asked on. */
     async wait(id, line) {
       const t = typeof id === 'string' ? tasks.get(id) : undefined;
-      if (!t) return { refused: TASK_SAYS.notHeld };
+      if (!t) {
+        const k = typeof id === 'string' ? o.kept?.get(id) : undefined;
+        if (!k) return { refused: TASK_SAYS.notHeld };
+        return line === o.line() ? { taskOver: k } : UNANSWERED;
+      }
       if (!t.over) await new Promise((done) => t.waiters.push(done));
       if (line !== o.line() || tasks.get(id) !== t || !t.over) return UNANSWERED;
       return { taskOver: t.over };
@@ -256,11 +267,13 @@ export function tasksDoor(o) {
     taken(id) {
       const t = tasks.get(id);
       if (t?.over) { clearTimeout(t.timer); tasks.delete(id); }
+      try { o.kept?.take(id); } catch (e) { o.log(`its end not removed on this machine: ${e.message}`); }
     },
 
     off,
 
     end() {
+      for (const t of tasks.values()) if (!t.over && t.pressed) over(t, t.child ? 'stopped' : 'gone');
       off();
       for (const t of tasks.values()) t.child?.kill('SIGTERM');
       for (const t of timers) clearTimeout(t);

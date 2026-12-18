@@ -72,7 +72,7 @@ import { tasksDoor, tasksGiving, TASKS_SETTINGS } from './connect-task.js';
 import {
   changeEntry, changeAs, OTHER_PERSON, openDoor, claim, machineAt, allowedNow, allowIn, allowedOut, chatsAt, chatsOpened, chatsClosed, sessionsAt, sessionsOpened,
   sessionsClosed, sessionsOffered, sessionsWordAt, sessionsWordSet, sessionsWordLowered, sessionsWordLapsed, logLine, lately, readState, statePath,
-  tasksAt, tasksSwitchedOn, tasksSwitchedOff, tasksForgotten, tasksWordAt, tasksWordSet, tasksWordLowered,
+  tasksAt, tasksSwitchedOn, tasksSwitchedOff, tasksForgotten, tasksWordAt, tasksWordSet, tasksWordLowered, taskEndKept, taskEndsAt, taskEndTaken,
 } from './connect-state.js';
 import { opDone } from './ops.js';
 import { outsideLine } from './terminal-select.js';
@@ -445,6 +445,7 @@ export async function holdLine(o) {
     press: (...a) => askedHere('task', ...a), standing: () => tasksLevelNow(),
     standingWord: (ask) => standingWordOf(TASK_WORD, ask, lower(S.task.warrantMs ?? TASKS_SETTINGS.warrantMs, tasksHanded?.warrantMs)),
     gate: oneAct, line: () => joining, told: (what, t) => tasksTold(what, t), report: () => report(), log: (why) => logLine(host, 'task-run', null, iso(now()), why),
+    kept: { put: (x) => taskEndKept(host, person, x, now()), get: (id) => taskEndsAt(host, person, now()).find((x) => x.id === id), take: (id) => taskEndTaken(host, id) },
     word: { key: () => key, person, machine, seen: (id) => (readState()[host]?.seen?.[id] ?? 0) > now(), keep: (id, until) => keptSeen(id, until) },
     settings: S.task, now }) : null;
   const claimed = await claim(host, 'running', { token: runDoor.token, door: runDoor.door, pid: process.pid, since: iso(now()), connected: false, agent: null,
