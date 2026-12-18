@@ -467,3 +467,9 @@ export const NETWORK_CHECK_SECONDS = 2;
 
 /* The random bytes of the key a connected machine seals her commands' switch, level and kinds with, so an edit of its file never turns them on or raises them. */
 export const RUN_SEAL_KEY_BYTES = 32;
+
+/* The most kinds she allowed always a connected machine keeps and reports, the contract's own number: a press or an answer that would keep one more is refused before anything runs. */
+export const RUN_KINDS_MOST = 50;
+
+/* The longest kind she allowed always, in characters, a connected machine keeps and reports, the contract's own number: a press or an answer that would keep a longer one is refused before anything runs. */
+export const RUN_KIND_CHARS = 200;

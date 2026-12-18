@@ -6,7 +6,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import {
-  runClass, readsOnly, runDigest, runRefusedSaid, checkRun, REFUSED, ALWAYS_ASKS, ASKED_BY_WORD, READS, RUN_SHELL, RUN_OWN_PLACES, RUN_SAYS, RUN_ASKS_SAID, RUN_REFUSED_SAYS, WORD_SAYS,
+  runClass, readsOnly, runDigest, runKindDigest, isRunKind, RUN_KINDS_MOST, RUN_KIND_CHARS, runRefusedSaid, checkRun, REFUSED, ALWAYS_ASKS, ASKED_BY_WORD, READS, RUN_SHELL, RUN_OWN_PLACES, RUN_SAYS, RUN_ASKS_SAID, RUN_REFUSED_SAYS, WORD_SAYS,
   RUN_ASK_ID, RUN_LEVELS, RUN_LEVEL_START, PAGE_RUN_LEVELS, RUN_ANSWERS, RUN_BY, RUN_ASKS_WHYS, RUN_CANS, RUN_DIDS, MACHINE_CANS, MACHINE_CANNOTS, MACHINE_CANNOT_SAYS, MACHINE_DIDS, cutToLine,
 } from '../machine.js'
 import { orderOf } from './connect-host.js'
@@ -70,6 +70,12 @@ test('the digest her press names is the contract\'s, pinned, and every sentence 
   assert.equal(runRefusedSaid({ refused: 'admin', word: 'sudo' }), "sudo is never run there: it acts as the computer's administrator")
   assert.deepEqual(Object.keys(RUN_SAYS), ['off', 'onlyPrimary', 'noWarrant', 'busy', 'tooMany', 'asked', 'unanswered', 'declined', 'stopped', 'timeout', 'cut', 'alwaysAsks', 'noWall', 'raise', 'otherCommand', 'notWaiting', 'notHere'])
   for (const said of [...Object.values(RUN_SAYS), ...Object.values(RUN_ASKS_SAID), ...Object.values(RUN_REFUSED_SAYS).map((f) => f('osascript'))]) assert.equal(cutToLine(said), said)
+})
+
+test('the digest of a kind her page takes back, the shape of a kind and the bounds of the kinds kept are the contract\'s, pinned', () => {
+  assert.deepEqual(['ls', 'cat notes.txt'].map(runKindDigest), ['c28fb8d319f82279dc2c45fcd5555e7bb2fdfe06f1f9d7d5df050f741905c91e', '49df40c7b4471892e554007ea771fdadd3307156ca38e88b51c4f3158c241896'])
+  assert.deepEqual([RUN_KINDS_MOST, RUN_KIND_CHARS], [50, 200])
+  assert.deepEqual(['ls', 'wc -l', 'cat notes.txt', 'LS', 'ls  -la', 'ls -la x', 'ls|sh', '', `cat ${'x'.repeat(RUN_KIND_CHARS)}`, 7].map(isRunKind), [true, true, true, false, false, false, false, false, false, false])
 })
 
 /* Her press on the run ask `ask`, as the kernel signs it with `privateKey`. */

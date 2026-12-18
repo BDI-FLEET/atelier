@@ -14,7 +14,7 @@ import { holdLine, givingAt } from '../connect-line.js'
 import { keepLineSignin } from '../connect-signin.js'
 import { machineKey } from '../connect-key.js'
 import { lineKeyOf, MACHINES_DOOR_PATH } from '../machine-line.js'
-import { runDigest, RUN_SAYS, RUN_REFUSED_SAYS, MACHINE_CANNOT_SAYS, WORD_SAYS } from '../machine.js'
+import { runDigest, runKindDigest, RUN_SAYS, RUN_REFUSED_SAYS, RUN_KINDS_MOST, RUN_KIND_CHARS, MACHINE_CANNOT_SAYS, WORD_SAYS } from '../machine.js'
 import { runAt, runChanged, runSwitchedOn, runSwitchedOff, changeAs, changeEntry, readState, logPath, sealKeyPath } from '../connect-state.js'
 import { runGiving, COMMAND_SAYS, RUN_OFF_SAYS } from '../connect-run.js'
 import { commandsOffered } from '../connect-runner.js'
@@ -373,6 +373,64 @@ test('with the wall a kind she pressed is kept and runs the next time by her lev
     assert.deepEqual(s.fake.calls[1].args.slice(2), ['/bin/sh', '-c', 'ls'])
     assert.deepEqual(await runAsk(s, 5, { id: `ra-${'aa'.repeat(16)}`, command: 'rm notes.txt' }), { n: 5, asked: { id: `ra-${'aa'.repeat(16)}`, kind: null, asks: 'deletes' } })
   } finally { await cleanup(s, w) }
+})
+
+test('her page takes back one kind by its digest as it comes, her level as it was, the same command then asks, and an order naming no kind kept, the kind itself, a raise, both or neither adds nothing', async () => {
+  const keeps = (url) => { switchedOn(url); changeAs(url, PERSON, { gives: true }, (e) => runChanged(e, PERSON, { level: 'kind', kinds: ['sort notes.txt', 'date'] }, new Date(AT).toISOString())) }
+  const lvl = (s, args) => orderOf({ args: { verb: 'machine-run-level', machine: MACHINE, ...args }, person: PERSON, privateKey: OURS, at: new Date(s.clock.at).toISOString() })
+  const w = world(), s = await sealed(w, { before: keeps })
+  try {
+    await joined(s)
+    assert.equal((await runAsk(s, 2, { command: 'sort notes.txt' })).ran?.by, 'level', 'a kind kept runs unasked')
+    await waitFor('the kinds reported', () => s.door.reports.at(-1)?.lately?.some((l) => l.did === 'ran'))
+    assert.deepEqual(s.door.reports.at(-1).run.kinds, ['sort notes.txt', 'date'])
+    const kept = () => [runAt(s.url, PERSON).on, runAt(s.url, PERSON).level, runAt(s.url, PERSON).kinds]
+    let n = 3
+    for (const args of [{ kindDigest: runKindDigest('rm notes.txt') }, { kindDigest: runKindDigest('sort notes.txt'), level: 'kind' }, { kindDigest: runKindDigest('sort notes.txt'), level: 'ask' },
+      { level: 'everything' }, {}, { kind: 'curl x' }, { kinds: ['curl x'] }]) {
+      const said = await word(s, n++, lvl(s, args))
+      assert.ok(said.ok === true || said.refused === WORD_SAYS.notARun, JSON.stringify(said))
+      assert.deepEqual(kept(), [true, 'kind', ['sort notes.txt', 'date']], `nothing added, nothing taken: ${JSON.stringify(args)}`)
+    }
+    const order = lvl(s, { kindDigest: runKindDigest('sort notes.txt') })
+    assert.deepEqual(await word(s, n, { ...order, stamp: { ...order.stamp, sig: 'x' } }), { n, ok: true }, 'it only closes, so it needs no proof')
+    n++
+    assert.deepEqual(kept(), [true, 'kind', ['date']], 'that one kind taken back, sealed, her level as it was')
+    assert.ok(s.said.includes(COMMAND_SAYS.kindTakenBack('sort notes.txt')), 'said at the terminal')
+    assert.deepEqual(await runAsk(s, n, { id: ASK2, command: 'sort notes.txt' }), { n, asked: { id: ASK2, kind: 'sort notes.txt', asks: null } }, 'and the same command asks again at once')
+    await waitFor('the kind gone from the report', () => s.door.reports.at(-1)?.runAsk)
+    assert.deepEqual(s.door.reports.at(-1).run.kinds, ['date'])
+    assert.equal(s.fake.calls.length, 1, 'only the first ran')
+  } finally { await cleanup(s, w) }
+  const w2 = world(), s2 = await sealed(w2, { before: keeps })
+  try {
+    await joined(s2, { here: undefined })
+    assert.ok('asked' in await runAsk(s2, 2, { command: 'sort notes.txt' }), 'where this machine\'s own word does not count a kind is not in force')
+    await waitFor('reported', () => s2.door.reports.at(-1)?.runAsk)
+    assert.ok(!('kinds' in s2.door.reports.at(-1).run), 'nor said')
+  } finally { await cleanup(s2, w2) }
+})
+
+test('a kind past its bounds is never kept: her press that would keep one more than the most, or one too long to list, is refused, nothing runs, and the kinds stay as they were', async () => {
+  const most = Array.from({ length: RUN_KINDS_MOST }, (_, i) => `cat n${i}.txt`)
+  const full = (url) => { switchedOn(url); changeAs(url, PERSON, { gives: true }, (e) => runChanged(e, PERSON, { level: 'kind', kinds: most }, new Date(AT).toISOString())) }
+  const w = world(), s = await sealed(w, { before: full })
+  try {
+    await joined(s)
+    await runAsk(s, 2, { command: 'sort notes.txt' })
+    const digest = runDigest(ASK, 'Documents/invoices', 'sort notes.txt')
+    assert.deepEqual(await word(s, 3, press(s, { answer: 'kind', commandDigest: digest })), { n: 3, refused: COMMAND_SAYS.kindNotKept })
+    assert.deepEqual([runAt(s.url, PERSON).kinds, s.fake.calls.length], [most, 0])
+    assert.equal((await word(s, 4, press(s, { commandDigest: digest }))).ran?.by, 'press', 'once still runs it, the ask still waiting')
+  } finally { await cleanup(s, w) }
+  const w2 = world(), s2 = await sealed(w2, { before: switchedOn })
+  try {
+    await joined(s2)
+    const long = `sort ${'x'.repeat(RUN_KIND_CHARS)}`
+    await runAsk(s2, 2, { command: long })
+    assert.deepEqual(await word(s2, 3, press(s2, { answer: 'kind', commandDigest: runDigest(ASK, 'Documents/invoices', long) })), { n: 3, refused: COMMAND_SAYS.kindNotKept })
+    assert.deepEqual([runAt(s2.url, PERSON).kinds, s2.fake.calls.length], [[], 0])
+  } finally { await cleanup(s2, w2) }
 })
 
 test('a file given another name after the folder was looked through, a name inside for a file outside or a name outside for a file inside, is denied by its path in the next command\'s profile', async () => {
