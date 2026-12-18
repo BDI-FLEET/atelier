@@ -153,9 +153,11 @@ test('where her computer hands no task bounds nothing of tasks is said, given or
   const w = world()
   calendar(w)
   fakeClaude(w)
-  const l = await taskLine(w, { bounds: null })
+  const l = await taskLine(w, { bounds: null, before: (url) => state.logLine(url, 'task-answered', 'code/calendar', new Date(AT).toISOString()) })
   try {
     assert.equal(l.joined.hello.can?.includes('task') ?? false, false)
+    assert.ok(state.lately(l.host.url, 50).some((x) => x.did === 'task-answered'), 'a task\'s line kept from a computer that handed tasks before')
+    assert.equal(l.host.lastReport().lately.some((x) => x.did.startsWith('task-')), false, 'never reported to a computer that does not read tasks')
     assert.equal('task' in (await l.host.send({ given: {} })).gives, false)
     assert.equal((await giving(l)).refused, M.TASK_SAYS.off)
     assert.equal((await l.host.send({ taskWord: pressOn(l) })).refused, M.TASK_SAYS.off)

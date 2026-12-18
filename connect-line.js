@@ -55,7 +55,7 @@ import { askHost, hostAnswered, MACHINES_PATH, localTime } from './session.js';
 import { lineTyped } from './value-in.js';
 import {
   FOLDER_ASK_ID, RUN_ASK_ID, checkWord, checkChats, argsOf, folderDigest, folderPath, folderRefused, MACHINE_SYSTEMS, WORD_SAYS, CHATS_SAYS, DID_WITHOUT_FOLDER,
-  RUN_REFUSED_SAYS, DOOR_SAYS, DOOR_HERS, PAGE_DOOR_LEVELS, PAGE_DOOR_REACHES, checkDoorWarrant, TASK_SAYS, TASK_HERS, PAGE_TASK_LEVELS,
+  RUN_REFUSED_SAYS, DOOR_SAYS, DOOR_HERS, PAGE_DOOR_LEVELS, PAGE_DOOR_REACHES, checkDoorWarrant, TASK_SAYS, TASK_HERS, PAGE_TASK_LEVELS, TASK_DIDS,
 } from './machine.js';
 import { commandsDoor, runGiving, ownPlaces, RUN_SYSTEMS, COMMAND_SAYS } from './connect-run.js';
 import { credentialsDir } from './session.js';
@@ -503,7 +503,7 @@ export async function holdLine(o) {
       machine, name: o.name, system,
       allowed: allowed().map(({ folder, kind, at }) => ({ folder, kind, at })),
       asks: [...asks.values()].map(({ id, folder, agent: by, why, at }) => ({ id, folder, agent: by, why, at })),
-      lately: lately(host, S.lately),
+      lately: lately(host, S.lately).filter((l) => tasksHanded || !TASK_DIDS.includes(l.did)),
       ...(door ? { chats: chatsAt(host, person) } : {}),
       ...(runs ? runs.reportOf() : {}),
       ...(sessionsHanded ? doorReport() : {}),
