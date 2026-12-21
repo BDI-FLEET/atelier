@@ -101,8 +101,8 @@ export const kindTakenBack = (host, person, digest, at) => changeAs(host, person
  * recorded shell, for a command run as her), notice(text), report(), queue(id) and unqueue(id) (the terminal's asks),
  * sendHere(run) (her answer here up the line as the machine's own word, on the joining it was asked on alone), joining()
  * (the joining now, so a result made after it ended is said here and kept in the log alone), changed() (told the moment
- * her commands closed here, so what holds to them, the session road, looks again at once) }. → { can, on, reportOf,
- * bounds, onRun, onWord, onStop, onOver, askOf, answeredHere, watch, end }.
+ * her commands closed here, so what holds to them, the session road and the hello, looks again at once) }. → { can, on,
+ * reportOf, busy, bounds, onRun, onWord, onStop, onOver, askOf, answeredHere, watch, end }.
  */
 export function commandsDoor(o) {
   let S = { ...RUN_SETTINGS, ...o.settings };
@@ -336,6 +336,8 @@ export function commandsDoor(o) {
     /* The bounds a command runs within on the joining now: the lower of this machine's and her computer's. */
     boundsNow: () => ({ runMs: S.runMs, outputChars: S.outputChars, outputBytes: S.outputBytes, secretBytes: S.secretBytes, stopGraceMs: S.stopGraceMs, commandChars: S.commandChars, whyChars: S.whyChars }),
     on: () => state().on,
+    /* Whether an ask is held or a command runs now. */
+    busy: () => act !== null,
     bounds(theirs) {
       S = { ...S, ...Object.fromEntries(BOUNDS.map((k) => [k, lower({ ...RUN_SETTINGS, ...o.settings }[k], isObject(theirs) ? theirs[k] : undefined)])) };
       saidUnwalled = isObject(theirs) && theirs.unwalled === true;

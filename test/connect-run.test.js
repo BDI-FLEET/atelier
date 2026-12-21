@@ -21,7 +21,7 @@ import { runGiving, COMMAND_SAYS, RUN_OFF_SAYS } from '../connect-run.js'
 import { setupAt, terminalAsker, TERMINAL_SAYS } from '../connect-terminal.js'
 import { SECRET_HIDDEN } from '../machine.js'
 import { atelierSync, homeEnv, world, PERSON, MACHINE, AT, OURS } from './connect-world.js'
-import { within, orderOf } from './connect-host.js'
+import { within, orderOf, WAIT_MS } from './connect-host.js'
 import { fakeKeygen, publicLine } from './fake-ssh-keygen.js'
 import { machinesDoor, fakeSsh, vouchOf, LINE_SESSION } from './machine-door.js'
 import { OURS_PEM } from './connect-world.js'
@@ -572,6 +572,45 @@ const KNOWS_WHOLE = { run: { unwalled: true, whole: true } }
 const computerEnd = () => ({ key: lineKeyOf(publicLine(crypto.randomBytes(32))), chunkBytes: MACHINE_STREAM_CHUNK_BYTES, windowBytes: MACHINE_STREAM_WINDOW_BYTES, streams: MACHINE_STREAMS })
 const portOpen = (port) => new Promise((done) => { const c = net.connect(port, '127.0.0.1'); c.once('connect', () => { c.destroy(); done(true) }); c.once('error', () => done(false)) })
 const SKIP_SSHD = process.platform === 'darwin' && fs.existsSync(SSHD) && fs.existsSync('/usr/bin/ssh-keygen') ? false : "macOS's own sshd and ssh-keygen alone"
+
+/* Her press on Connect in the Atelier app, done as connect.js does it: commands switched on and her whole computer given. */
+const connectPressed = (url) => { const r = runGiving({ host: url, person: PERSON, name: NAME, token: () => null, did: () => {} }); assert.ok((r.on() || r.switchOn()) && r.setLevel('whole')) }
+
+test('her press on Connect on a Mac never connected before, made before the line has its machine id, still gives her whole computer in the first hello', async () => {
+  const w = world(), s = await sealed(w, { before: (url) => { changeEntry(url, (e) => { delete e.machine }); connectPressed(url) }, held: asHerHeld() })
+  try {
+    assert.deepEqual((await joined(s, KNOWS_WHOLE)).hello, { name: NAME, system: 'darwin', can: ['run', 'run-unwalled', 'run-whole'], on: ['run'] })
+  } finally { await cleanup(s, w) }
+})
+
+test('her press on Connect while a joining stands is said at once in a new hello on a new joining, Pause in a further one, and a change that alters nothing makes no new joining', async () => {
+  let look = null
+  const w = world(), s = await sealed(w, { held: { ...asHerHeld(), looks: (l) => { look = l }, settings: { retryFirstMs: 600_000, retryMaxMs: 600_000, watchMs: 20 } } })
+  const giving = runGiving({ host: s.url, person: PERSON, name: NAME, token: () => null, did: () => {} })
+  const joinedAgain = async (bells) => {
+    await within((async () => { for (const until = Date.now() + WAIT_MS; s.door.bells.length < bells && Date.now() < until;) await new Promise((r) => setTimeout(r, 5)) })(), `bell ${bells}`)
+    assert.equal(s.door.bells.length, bells, `bell ${bells} rung`)
+    const end = await s.door.joined(vouchOf({ privateKey: OURS, person: PERSON, computer: COMPUTER, hostKey, at: new Date(s.clock.at).toISOString() })).dialled()
+    end.hostKey(hostKey)
+    end.send({ n: 1, joined: { agent: 'Bayard', pageEntries: 50, folderEntries: 1000, here: true, ...KNOWS_WHOLE } })
+    return { end, hello: (await end.next()).hello }
+  }
+  try {
+    assert.deepEqual((await joined(s, KNOWS_WHOLE)).hello, { name: NAME, system: 'darwin', can: ['run'], on: [] }, 'her commands not on yet')
+    connectPressed(s.url)
+    look()
+    const second = await joinedAgain(2)
+    assert.deepEqual(second.hello, { name: NAME, system: 'darwin', can: ['run', 'run-unwalled', 'run-whole'], on: ['run'] }, 'her whole computer said without the retry wait')
+    assert.ok(giving.setLevel('whole'))
+    look()
+    second.end.send({ n: 2, given: {} })
+    assert.equal((await second.end.next()).n, 2, 'the joining still stands after a change that alters nothing')
+    giving.off()
+    look()
+    assert.deepEqual((await joinedAgain(3)).hello, { name: NAME, system: 'darwin', can: ['run'], on: [] }, 'Pause said in a further hello')
+    assert.equal(s.door.bells.length, 3, 'one new joining for each change that alters what is given')
+  } finally { await cleanup(s, w) }
+})
 
 test('a computer that carries no key of its own for the session road, or one where her whole computer is not given, hears no run-ssh and nothing of the road, and this Mac starts no sshd', async () => {
   for (const [before, more] of [[wholeGiven, KNOWS_WHOLE], [asMe, { ...KNOWS_UNWALLED, ssh: computerEnd() }], [wholeGiven, { run: { unwalled: true }, ssh: computerEnd() }]]) {

@@ -218,8 +218,11 @@ export function runOf(entry, person) {
 export const runAt = (host, person) => runOf(readState()[host], person);
 
 /* Her commands switched on in `entry` at `at`, by her typing this computer's name at a terminal here alone: at Ask every
- * time, no kind kept, sealed with seal.key, made now where there is none. Only on her own entry (changeAs gives). */
+ * time, no kind kept, sealed with seal.key, made now where there is none. The seal holds this machine's id, so the id is
+ * made first where the entry has none yet, the one machineAt then keeps, so a line started later reads the record as
+ * sealed. Only on her own entry (changeAs gives). */
 export function runSwitchedOn(entry, at) {
+  entry.machine ??= newMachineId();
   const r = { on: true, level: RUN_LEVEL_START, kinds: [], until: null, lasts: null, at };
   entry.run = { ...r, seal: sealOf(sealKey({ make: true }), entry, r) };
 }
