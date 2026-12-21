@@ -52,3 +52,14 @@ export function appWire(input, output, now = Date.now) {
     closed,
   };
 }
+
+/* Her word on Connect, asked through the wire unless this computer already gives her agent the whole of it (`gives()`):
+ * `give()` is called only once the app said `connect: true`, the value true itself, and never where it said anything
+ * else, said nothing, or closed. → true (given, now or before), false (she did not press Connect), or null where
+ * `give()` could not give. */
+export async function connectWord({ wire, name, gives, give }) {
+  if (gives()) return true;
+  wire.emit({ state: 'asks', name });
+  if (await Promise.race([wire.heard('connect'), wire.closed]) !== true) return false;
+  return give() === true ? true : null;
+}

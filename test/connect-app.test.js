@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { PassThrough } from 'node:stream'
-import { appWire, APP_IN } from '../connect-app.js'
+import { appWire, connectWord, APP_IN } from '../connect-app.js'
 import { APP_LINE_BYTES } from '../limits.js'
 
 const tick = () => new Promise((done) => setImmediate(done))
@@ -29,4 +29,25 @@ test("a word the run waits for is handed once to that wait, and the wire's end i
   assert.deepEqual(JSON.parse(output.read().toString()), { at: '1970-01-01T00:00:00.000Z', state: 'asks', name: 'mac' })
   input.end()
   await wire.closed
+})
+
+test("this computer is given to her agent only once the app said connect true itself, never on another value, another word, silence or the app's end", async () => {
+  const asked = async (lines, end = false) => {
+    const input = new PassThrough(), output = new PassThrough()
+    const wire = appWire(input, output, () => 0)
+    let given = 0
+    const word = connectWord({ wire, name: 'mac', gives: () => false, give: () => { given += 1; return true } })
+    for (const l of lines) input.write(`${l}\n`)
+    if (end) input.end()
+    return { word: await Promise.race([word, tick().then(tick).then(() => 'waits')]), given, said: JSON.parse(output.read().toString().split('\n')[0]).state }
+  }
+  for (const lines of [['{"connect":false}'], ['{"connect":"true"}'], ['{"connect":1}'], ['{"connect":null}'], ['{"connect":{"yes":true}}']])
+    assert.deepEqual(await asked(lines), { word: false, given: 0, said: 'asks' }, lines[0])
+  for (const lines of [[], ['{"resume":true}'], ['{"takeOver":true}'], ['connect'], ['{"level":"whole"}']])
+    assert.deepEqual(await asked(lines), { word: 'waits', given: 0, said: 'asks' }, lines[0] ?? 'silence')
+  assert.deepEqual(await asked([], true), { word: false, given: 0, said: 'asks' })
+  assert.deepEqual(await asked(['{"connect":true}']), { word: true, given: 1, said: 'asks' })
+  const input = new PassThrough(), output = new PassThrough()
+  assert.equal(await connectWord({ wire: appWire(input, output), name: 'mac', gives: () => true, give: () => assert.fail('given before') }), true)
+  assert.equal(output.read(), null)
 })

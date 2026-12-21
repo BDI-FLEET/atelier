@@ -68,7 +68,7 @@ import { tasksGiving } from './connect-task.js';
 import { runGiving, ownPlaces, RUN_SYSTEMS, RUN_OFF_SAYS } from './connect-run.js';
 import { wallStarts, networkWallStarts } from './connect-runner.js';
 import { backgroundRun, windowRun, movedToThisCopy } from './connect-window.js';
-import { appWire, APP_SAYS, APP_LATELY_MOST } from './connect-app.js';
+import { appWire, connectWord, APP_SAYS, APP_LATELY_MOST } from './connect-app.js';
 import { folderPath, notAFolder } from './machine.js';
 import { MACHINE_STATUS_LINES, MACHINE_OFF_WAIT_MS, MACHINE_WATCH_MS, MACHINE_RETRY_FIRST_MS, MACHINE_RETRY_MAX_MS, SAID_LINE_CHARS, SAID_NAME_CHARS, SAID_PATH_CHARS } from './limits.js';
 
@@ -351,14 +351,12 @@ async function app() {
   const token = () => readState()[host]?.running?.token ?? null;
   const run = RUN_SYSTEMS.includes(process.platform) ? runGiving({ host, person, name: line.name, wall: await wallHere(), token,
     did: (what) => logLine(host, what, null, new Date().toISOString()) }) : null;
-  const gives = () => !!run && run.whole();
-  const give = () => (run.on() || run.switchOn()) && run.setLevel('whole');
+  const gives = () => !!run && run.whole() === true;
+  const give = () => (run.on() || run.switchOn()) === true && run.setLevel('whole') === true;
   const holds = () => wire.emit({ state: 'holds', paused: !gives(), name: line.name, agent: nameOf(readState()[host]?.running?.agent ?? '') });
-  if (!gives()) {
-    wire.emit({ state: 'asks', name: line.name });
-    if (await Promise.race([wire.heard('connect'), wire.closed]) !== true) ended_(APP_SAYS.declined);
-    if (!run || !give()) ended_(APP_SAYS.otherPerson);
-  }
+  if (!run) ended_(APP_SAYS.otherPerson);
+  const word = await connectWord({ wire, name: line.name, gives, give });
+  if (word !== true) ended_(word === false ? APP_SAYS.declined : APP_SAYS.otherPerson);
   const held = await runningHere();
   if (held) {
     if (!isOwn(readState()[host], person)) ended_(APP_SAYS.otherPerson);
