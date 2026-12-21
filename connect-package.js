@@ -1,5 +1,5 @@
 /* atelier · the connect-only package: what a person's own computer needs to be connected, and nothing of the app's own
- * tools. It holds cli.js, every file of ours `atelier login`, `whoami`, `logout` and `connect` with its sub-verbs reach
+ * tools. It holds cli.js, every file of ours `atelier login`, `whoami`, `logout`, `connect` with its sub-verbs, `ask` and `tell` reach
  * through their imports, followed at each pack so a file a verb comes to import is carried with it, a package.json of its
  * own, the licence, and ws, the one package those files import beside node's own modules, carried inside it under
  * node_modules by a list of its files the pack checks against its folder: a computer installs it by unpacking it, beside
@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { CLI_CONNECT_FILE } from './cli-package.js';
 
 /** The verbs the package carries, each its own file named by it, as cli.js maps it. */
-export const CONNECT_VERBS = Object.freeze(['login', 'whoami', 'logout', 'connect']);
+export const CONNECT_VERBS = Object.freeze(['login', 'whoami', 'logout', 'connect', 'ask', 'tell']);
 /** The one package the verbs import beside node's own modules. */
 const CARRIED = 'ws';
 /** Every file of its folder, by its path there, as the package carries it (what node loads of it, its licence, its

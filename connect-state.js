@@ -7,7 +7,7 @@
  *                  pid, since }, a background waiting to take the line, offAt?, when an off last ended it, seal,
  *                  broken?, set where a seal did not check }
  *   seal.key       the key the entries and her commands' switch are sealed with, made the first time one is sealed
- *   connect.log    one JSON line for each thing done: { at, host, did, folder, why? }, a line whose folder is null left
+ *   connect.log    one JSON line for each thing done: { at, host, did, folder, why?, chars? }, a line whose folder is null left
  *                  out of what is reported; a command's line (runLine) { at, host, did, folder, command, by?, exit?,
  *                  ended?, ms?, why? }, never what it printed; past MACHINE_LOG_BYTES it is moved to connect.log.1 and a
  *                  new one starts; only the lines of a did the contract knows (MACHINE_DIDS) are reported
@@ -243,13 +243,13 @@ export function runSwitchedOff(entry, person, at) {
 
 /* One line of the log: what was done, on which folder (null: what was refused named none), and
  * why when it was refused; the folder and the why, which may hold what the agent named, each one bounded line
- * (terminal-select.js outsideLine). */
-export function logLine(host, did, folder, at, why) {
+ * (terminal-select.js outsideLine); `chars`, how many characters a program's words held (connect-says.js), never the words. */
+export function logLine(host, did, folder, at, why, chars) {
   const file = logPath();
   fs.mkdirSync(credentialsDir(), { recursive: true, mode: 0o700 });
   try { if (fs.statSync(file).size > MACHINE_LOG_BYTES) fs.renameSync(file, `${file}.1`); } catch {}
   const place = typeof folder === 'string' ? outsideLine(folder, SAID_PATH_CHARS) : folder;
-  fs.appendFileSync(file, JSON.stringify({ at, host, did, folder: place, ...(why ? { why: outsideLine(why, SAID_HOST_CHARS) } : {}) }) + '\n', { mode: 0o600 });
+  fs.appendFileSync(file, JSON.stringify({ at, host, did, folder: place, ...(why ? { why: outsideLine(why, SAID_HOST_CHARS) } : {}), ...(Number.isSafeInteger(chars) ? { chars } : {}) }) + '\n', { mode: 0o600 });
 }
 
 /* One line of the log for a command: what was done (RUN_DIDS), its working folder in its one form or null for the

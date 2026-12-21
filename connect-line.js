@@ -43,6 +43,7 @@ import { SIGNIN_SAYS } from './connect-signin.js';
 import { askedFolder, givenFolder, reach, look, copyList, pieceOf, privacyRefused, FOLDER_SAYS } from './connect-folders.js';
 import { changeEntry, changeAs, OTHER_PERSON, openDoor, claim, machineAt, allowedNow, allowIn, allowedOut, logLine, lately, readState, statePath } from './connect-state.js';
 import { opDone } from './ops.js';
+import { saysAt, SAYS_CAN } from './connect-says.js';
 import { outsideLine } from './terminal-select.js';
 import {
   PIECE, MACHINE_PRESS_MS, MACHINE_ONCE_MS, MACHINE_ASKS_PER_HOUR, MACHINE_ASKS_WINDOW_MS, MACHINE_ASK_WAIT_MS, MACHINE_CLOCK_MARGIN_MS, MACHINE_PAGE_ENTRIES,
@@ -298,12 +299,16 @@ export async function holdLine(o) {
     settings: o.run.settings, now, agent: () => agent ?? '?', key: () => key, notice: (text) => notice(null, text), report: () => report(),
     queue: (id) => { if (o.asker) { queued.push(id); void askNext(); } else { const v = runs.askOf(id); if (v) notice(null, COMMAND_SAYS.asked(v.agent, v.command)); } },
     unqueue: (id) => unasked(id), sendHere: (run, via) => { if (here && joining && joining === via) joining.send({ here: { run } }); }, joining: () => joining }) : null;
+  /* A program's words up the line to her agent (connect-says.js), only while her agent is given this computer on a sealed joining. */
+  const says = runs ? saysAt({ settings: o.settings?.says, agent: () => agent ?? '?', given: () => here && !!joining && runs.canUnwalled(),
+    send: (f) => { if (!here || !joining) return false; joining.send(f); return true; }, did: (what, chars, why) => logLine(host, what, null, iso(now()), why, chars) }) : null;
   const claimed = await claim(host, 'running', { token: runDoor.token, door: runDoor.door, pid: process.pid, since: iso(now()), connected: false, agent: null,
     ...(o.background ? { background: true } : {}), ...(sealedAt ? { sealed: true } : {}), ...(o.program ? { program: o.program } : {}) }, (e) => {
     if (e.person !== person) { e.person = person; e.allowed = []; e.seen = {}; servedForgotten(e); }
     e.allowed = (e.allowed ?? []).filter((a) => a.kind === 'always');
   });
   if (!claimed) { if (ownDoor) runDoor.close(); return { code: 1, why: LINE_SAYS.runsAlready(host), held: true }; }
+  says?.start();
   const stop = new AbortController();
   o.signal?.addEventListener('abort', () => stop.abort(), { once: true });
   let ended = null, watched = null, wait = S.retryFirstMs, replaced = 0;
@@ -623,6 +628,7 @@ export async function holdLine(o) {
         running({ agent });
         if (!saidConnected) { saidConnected = true; o.say(LINE_SAYS.connected(agent, allowed().map((a) => ({ ...a, folder: named(a.folder) })))); }
         const can = [...(runs ? runs.can() : []), ...(via && runs?.canUnwalled() ? ['run-unwalled'] : []), ...(via && runs?.canWhole() ? ['run-whole'] : [])];
+        if (says?.joined(f.joined, !!via)) can.push(SAYS_CAN);
         const on = runs?.on() ? ['run'] : [];
         answer = { hello: { name: o.name, system, ...(can.length ? { can, on } : {}) } };
       } else if ('given' in f) {
@@ -637,6 +643,7 @@ export async function holdLine(o) {
       else if ('over' in f) answer = onOver(f.over);
       else if ('look' in f) answer = onLook(f);
       else if ('copy' in f) answer = await onCopy(f);
+      else if ('heard' in f) answer = says && via ? says.onHeard(f.heard) : { refused: LINE_SAYS.unknown };
       else answer = { refused: LINE_SAYS.unknown };
     } catch (e) {
       const which = folderPath(f.look ?? f.copy ?? f.ask?.folder ?? '') ?? 'that folder';
@@ -661,6 +668,7 @@ export async function holdLine(o) {
     joining = null;
     here = false;
     if (j) { j.end(); running({ joined: false }); runs?.apart(); }
+    says?.apart();
   }
 
   /* Computers of hers this run said it would not join without her act, so each is said once; her act on each, asked once. */
@@ -710,6 +718,7 @@ export async function holdLine(o) {
       here = false;
       running({ joined: false });
       runs?.apart();
+      says?.apart();
       if (code !== 0 && !stop.signal.aborted) notice('ssh ended', SSH_SAYS.ended(said));
     });
   }
@@ -780,7 +789,7 @@ export async function holdLine(o) {
   fs.watchFile(statePath(), { interval: S.watchMs }, watched);
 
   /* Whether nothing is in hand: her setup over, no ask waiting for her or asked where she is, no command or copy running. */
-  const quiet = () => setupDone && asks.size === 0 && queued.length === 0 && !asking && !runs?.busy() && copies.size === 0;
+  const quiet = () => setupDone && asks.size === 0 && queued.length === 0 && !asking && !runs?.busy() && !says?.busy() && copies.size === 0;
   /* `yieldsWhen()`, looked at every yieldLookMs while the line is quiet, ends the run { code: 0, yielded: true } once it
    * says yes and the line is still quiet. */
   if (o.yieldsWhen) {
@@ -812,6 +821,7 @@ export async function holdLine(o) {
     queued.splice(0);
     asking?.stop.abort();
     runs?.end();
+    says?.end();
     changeEntry(host, (e) => {
       if (e.running && e.running.token !== runDoor.token) return;
       e.allowed = (e.allowed ?? []).filter((a) => a.kind === 'always');

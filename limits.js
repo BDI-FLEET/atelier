@@ -207,6 +207,27 @@ export const MACHINE_LOG_BYTES = 1_000_000;
 /* How often a running atelier connect looks at its file for a folder forgotten or an off from another terminal. */
 export const MACHINE_WATCH_MS = 1000;
 
+/* The longest words a program here sends her agent with atelier ask or atelier tell, the lower of this and what her computer says taken: longer words are refused whole, never cut. */
+export const MACHINE_SAYS_CHARS = 2000;
+
+/* The longest answer of her agent a program here is handed, the lower of this and what her computer says. */
+export const MACHINE_SAYS_ANSWER_CHARS = 8000;
+
+/* How long a question waits for her agent's answer at most, the lower of this and what her computer says. */
+export const MACHINE_SAYS_WAIT_MS = 300_000;
+
+/* What a question waits beside that for its answer to travel, before the run tells its caller none came. */
+export const MACHINE_SAYS_MARGIN_MS = 15_000;
+
+/* How often the run that holds the line looks for a program's words handed to it, and the program for what came of them. */
+export const MACHINE_SAYS_LOOK_MS = 200;
+
+/* How long a program waits for the run to take its words before it says no run holds the line for it. */
+export const MACHINE_SAYS_TAKE_MS = 5000;
+
+/* How long a file of a program's words, or of what came of them, stays in its folder unread before the run removes it. */
+export const MACHINE_SAYS_KEPT_MS = 900_000;
+
 /* The random bytes of the token a running atelier connect answers at its door, so another run can tell it still runs: 24 hex, short enough for a socket's path. */
 export const MACHINE_TOKEN_BYTES = 12;
 
