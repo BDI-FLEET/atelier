@@ -9,7 +9,10 @@ enum Says {
     static let notConnected = "Not connected"
     static let connecting = "Connecting…"
     static let connected = "Connected"
-    static let paused = "Paused: your agent cannot run anything here"
+    static func connectedTo(_ agent: String) -> String { "Connected to \(agent)" }
+    static let pausedHead = "Paused"
+    static let pausedUnder = "Your agent cannot run anything here"
+    static let noProgram = "The app's own program was not found: install the app again."
     static let open = "Open Atelier…"
     static let lately = "What your agent did…"
     static let pause = "Pause"
@@ -18,10 +21,11 @@ enum Says {
     static let connectAgain = "Connect"
     static let quit = "Quit Atelier"
     static let signinTitle = "Sign in to connect this Mac"
-    static let signinBody = "Your browser opened the sign-in page. Sign in there and approve this Mac. Check that the page shows this code and these two keys before you approve."
+    static let signinBody = "Your browser opened the sign-in page. Sign in there and approve this Mac. Before you approve, check that the page shows this code and these two keys."
     static let signinOpen = "Open the sign-in page again"
     static func asksTitle(_ mac: String) -> String { "Connect \(mac) to your agent?" }
-    static let asksBody = "Your agent will be able to run any command on this Mac, as you, and reach everything you can reach here: your files, your apps, your keys and your logins. Nothing asks you first. You see what it did in this app, and you can pause or disconnect at any time.\n\nA message, web page or file your agent reads can try to talk it into something. Connect only a Mac you would let your agent sit at."
+    static let asksBody = "Your agent will be able to run any command on this Mac, as you, and reach everything you can reach here: your files, your apps, your keys and your logins. Nothing asks you first."
+    static let asksNote = "You see what it did in this app, and you can pause or disconnect at any time. A message, web page or file your agent reads can try to talk it into something: connect only a Mac you would let your agent sit at."
     static let connect = "Connect this Mac"
     static let notNow = "Not now"
     static let heldTitle = "This Mac is already connected by the older atelier program"
@@ -30,7 +34,6 @@ enum Says {
     static let leave = "Leave it"
     static let endedTitle = "Not connected"
     static let latelyTitle = "What your agent did on this Mac"
-    static let latelyNone = "Nothing yet."
     static let code = "Code", thisKey = "This Mac's key", systemKey = "The system's key"
 }
 
@@ -89,16 +92,178 @@ final class Run {
     }
 }
 
+/// How the app looks, in one place: its marks, its sizes and its colours, each the system's own so it follows light and dark.
+enum Look {
+    static let width: CGFloat = 460
+    static let inset = NSEdgeInsets(top: 48, left: 32, bottom: 24, right: 32)
+    static let markSize: CGFloat = 44
+    /// How wide a fact's value is drawn before it goes on to a next line: a key is shown whole, never cut.
+    static let factWidth: CGFloat = 250
+    static func mark(_ name: String, _ size: CGFloat, _ weight: NSFont.Weight = .regular) -> NSImage? {
+        NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: size, weight: weight))
+    }
+    static let connected = "link.circle.fill", away = "link.circle", paused = "pause.circle", working = "circle.dotted"
+    static let title = NSFont.systemFont(ofSize: 20, weight: .semibold)
+    static let body = NSFont.systemFont(ofSize: 13)
+    static let small = NSFont.systemFont(ofSize: 12)
+    static let mono = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
+}
+
+/// A quiet rounded panel behind a few lines: the note under Connect, the code and the keys of a sign-in.
+final class Panel: NSView {
+    init(_ inner: NSView) {
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.cornerRadius = 10
+        inner.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(inner)
+        NSLayoutConstraint.activate([
+            inner.topAnchor.constraint(equalTo: topAnchor, constant: 12), inner.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -12),
+            inner.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14), inner.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
+        ])
+    }
+    required init?(coder: NSCoder) { nil }
+    override func updateLayer() { layer?.backgroundColor = NSColor.quaternaryLabelColor.withAlphaComponent(0.12).cgColor }
+}
+
+/// One page of the app's window: a mark, a title, what it says, a quiet panel where it has one, and its buttons.
+struct Page {
+    var mark: String, tint: NSColor = .controlAccentColor
+    var title: String, body: String
+    var note: String? = nil
+    var facts: [(String, String)] = []
+    var buttons: [(String, Selector)]
+
+    func view(target: AnyObject) -> NSView {
+        let icon = NSImageView()
+        icon.image = Look.mark(mark, Look.markSize, .light)
+        icon.contentTintColor = tint
+        let head = NSTextField(wrappingLabelWithString: title)
+        head.font = Look.title
+        let text = NSTextField(wrappingLabelWithString: body)
+        text.font = Look.body
+        text.textColor = .secondaryLabelColor
+        var views: [NSView] = [icon, head, text]
+        if !facts.isEmpty {
+            let grid = NSGridView(views: facts.map { fact in
+                let name = NSTextField(labelWithString: fact.0), value = NSTextField(wrappingLabelWithString: fact.1)
+                name.font = Look.small; name.textColor = .secondaryLabelColor
+                name.setContentCompressionResistancePriority(.required, for: .horizontal)
+                value.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+                value.font = Look.mono; value.isSelectable = true; value.lineBreakMode = .byCharWrapping; value.preferredMaxLayoutWidth = Look.factWidth
+                return [name, value]
+            })
+            grid.rowSpacing = 6; grid.columnSpacing = 14
+            views.append(Panel(grid))
+        }
+        if let note {
+            let quiet = NSTextField(wrappingLabelWithString: note)
+            quiet.font = Look.small
+            quiet.textColor = .secondaryLabelColor
+            views.append(Panel(quiet))
+        }
+        let row = NSStackView(views: [NSView()] + buttons.enumerated().map { i, b in
+            let button = NSButton(title: b.0, target: target, action: b.1)
+            button.controlSize = .large
+            if i == buttons.count - 1 { button.keyEquivalent = "\r" }
+            return button
+        })
+        row.orientation = .horizontal
+        row.spacing = 10
+        views.append(row)
+        let stack = NSStackView(views: views)
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 14
+        stack.setCustomSpacing(18, after: icon)
+        stack.setCustomSpacing(8, after: head)
+        stack.setCustomSpacing(22, after: views[views.count - 2])
+        stack.edgeInsets = Look.inset
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        let content = NSView()
+        content.addSubview(stack)
+        let inner = Look.width - Look.inset.left - Look.inset.right
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: content.topAnchor), stack.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+            stack.leadingAnchor.constraint(equalTo: content.leadingAnchor), stack.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            content.widthAnchor.constraint(equalToConstant: Look.width),
+            row.widthAnchor.constraint(equalToConstant: inner),
+        ] + views.dropFirst().dropLast().map { $0.widthAnchor.constraint(equalToConstant: inner) })
+        return content
+    }
+}
+
+/// The list of what the agent did, as a table: when, what, and the command or the folder.
+final class Lately: NSObject, NSTableViewDataSource, NSTableViewDelegate {
+    struct Row { let when: String, what: String, about: String, off: Bool }
+    private(set) var rows: [Row] = []
+    private static let did: [String: String] = [
+        "ran": "Ran", "run-asked": "Asked to run", "run-declined": "You said no", "run-unanswered": "Not answered",
+        "run-refused": "Refused", "run-stopped": "Stopped",
+        "looked": "Looked into", "copied": "Copied", "allowed": "You gave", "removed": "You took back", "asked": "Asked for",
+        "declined": "You said no", "refused": "Refused", "chats-listed": "Listed saved chats", "chat-asked": "Asked a saved chat",
+    ]
+    private static let off: Set<String> = ["run-refused", "refused", "run-declined", "declined", "run-unanswered", "run-stopped"]
+    private static let stamp: ISO8601DateFormatter = { let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]; return f }()
+    private static let shown: DateFormatter = { let f = DateFormatter(); f.dateFormat = "d MMM  HH:mm"; return f }()
+
+    init(_ lines: [[String: Any]]) {
+        rows = lines.map { l in
+            let word = l["did"] as? String ?? "", exit = l["exit"] as? Int
+            let when = (l["at"] as? String).flatMap { Lately.stamp.date(from: $0) }.map { Lately.shown.string(from: $0) } ?? ""
+            var what = Lately.did[word] ?? word.replacingOccurrences(of: "-", with: " ").capitalized
+            if word == "ran", let exit, exit != 0 { what += " · exit \(exit)" }
+            let command = l["command"] as? String, folder = l["folder"] as? String
+            let about = [command, command != nil ? folder.map { "in \($0)" } : folder].compactMap { $0 }.joined(separator: "   ")
+            return Row(when: when, what: what, about: about, off: Lately.off.contains(word) || (word == "ran" && (exit ?? 0) != 0))
+        }
+    }
+
+    func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
+
+    func tableView(_ tableView: NSTableView, viewFor column: NSTableColumn?, row: Int) -> NSView? {
+        let r = rows[row], id = column?.identifier.rawValue ?? ""
+        let text = NSTextField(labelWithString: id == "when" ? r.when : id == "what" ? r.what : r.about)
+        text.font = id == "about" ? Look.mono : id == "what" ? .systemFont(ofSize: 12, weight: .medium) : Look.small
+        text.textColor = id == "when" ? .secondaryLabelColor : r.off && id == "what" ? .systemOrange : .labelColor
+        text.lineBreakMode = .byTruncatingMiddle
+        text.toolTip = id == "about" ? r.about : nil
+        let cell = NSTableCellView()
+        text.translatesAutoresizingMaskIntoConstraints = false
+        cell.addSubview(text)
+        NSLayoutConstraint.activate([text.leadingAnchor.constraint(equalTo: cell.leadingAnchor), text.trailingAnchor.constraint(equalTo: cell.trailingAnchor), text.centerYAnchor.constraint(equalTo: cell.centerYAnchor)])
+        return cell
+    }
+
+    func view() -> NSView {
+        let table = NSTableView()
+        for (id, title, width) in [("when", "When", 110.0), ("what", "What", 150.0), ("about", "Command or folder", 420.0)] {
+            let c = NSTableColumn(identifier: .init(id))
+            c.title = title; c.width = width
+            table.addTableColumn(c)
+        }
+        table.dataSource = self; table.delegate = self
+        table.usesAlternatingRowBackgroundColors = true
+        table.rowHeight = 24
+        table.style = .inset
+        table.allowsEmptySelection = true
+        let scroll = NSScrollView()
+        scroll.documentView = table
+        scroll.hasVerticalScroller = true
+        return scroll
+    }
+}
+
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var item: NSStatusItem!
     private var run: Run?
     private var window: NSWindow?
     private var latelyWindow: NSWindow?
-    private var state = "none", paused = false, person = "", why = ""
+    private var latelyRows: Lately?
+    private var state = "none", paused = false, person = "", agent = "", why = ""
 
     func applicationDidFinishLaunching(_ note: Notification) {
-        item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        item.button?.title = Says.name
+        item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         menu()
         connect()
     }
@@ -112,7 +277,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let r = Run()
         r.said = { [weak self] o in self?.heard(o) }
         r.over = { [weak self] in self?.run = nil; if self?.state != "ended" { self?.state = "none" }; self?.menu() }
-        guard r.start() else { state = "ended"; why = "The app's own program was not found: install the app again."; show(); menu(); return }
+        guard r.start() else { state = "ended"; why = Says.noProgram; show(); menu(); return }
         run = r
         state = "connecting"
         menu()
@@ -125,7 +290,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case "approved": person = o["person"] as? String ?? ""
         case "asks": state = s; show(asks: o["name"] as? String ?? Host.current().localizedName ?? "this Mac")
         case "held": state = s; show()
-        case "holds": state = "holds"; paused = o["paused"] as? Bool ?? false; window?.close(); window = nil
+        case "holds":
+            state = "holds"; paused = o["paused"] as? Bool ?? false
+            if let a = o["agent"] as? String, !a.isEmpty { agent = a }
+            window?.close(); window = nil
         case "did": show(lately: o["lines"] as? [[String: Any]] ?? [])
         case "ended": state = s; why = o["why"] as? String ?? ""; if !why.isEmpty { show() }
         default: break
@@ -137,32 +305,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func menu() {
         let m = NSMenu()
-        let head: String
+        let head: String, under: String, mark: String
         switch state {
-        case "holds": head = paused ? Says.paused : (person.isEmpty ? Says.connected : "\(Says.connected) · \(person)")
-        case "none", "ended": head = Says.notConnected
-        default: head = Says.connecting
+        case "holds" where paused: head = Says.pausedHead; under = Says.pausedUnder; mark = Look.paused
+        case "holds": head = agent.isEmpty ? Says.connected : Says.connectedTo(agent); under = person; mark = Look.connected
+        case "none", "ended": head = Says.notConnected; under = ""; mark = Look.away
+        default: head = Says.connecting; under = ""; mark = Look.working
         }
-        m.addItem(withTitle: head, action: nil, keyEquivalent: "")
+        let top = m.addItem(withTitle: head, action: nil, keyEquivalent: "")
+        top.image = Look.mark(mark, 15)
+        if #available(macOS 14.4, *), !under.isEmpty { top.subtitle = under }
         m.addItem(.separator())
         if state == "holds" {
-            add(m, Says.lately, #selector(lately))
-            add(m, paused ? Says.resume : Says.pause, #selector(pauseOrResume))
-            add(m, Says.disconnect, #selector(disconnect))
+            add(m, Says.lately, #selector(lately), "list.bullet")
+            add(m, paused ? Says.resume : Says.pause, #selector(pauseOrResume), paused ? "play" : "pause")
+            add(m, Says.disconnect, #selector(disconnect), "xmark.circle")
         } else if run == nil {
-            add(m, Says.connectAgain, #selector(connect))
+            add(m, Says.connectAgain, #selector(connect), "link")
         } else if window != nil {
-            add(m, Says.open, #selector(front))
+            add(m, Says.open, #selector(front), "macwindow")
         }
         m.addItem(.separator())
         m.addItem(withTitle: Says.quit, action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         item.menu = m
-        item.button?.title = state == "holds" && !paused ? "\(Says.name) ●" : "\(Says.name) ○"
+        let image = Look.mark(mark, 16, .medium)
+        image?.isTemplate = true
+        item.button?.image = image
+        item.button?.toolTip = head
     }
 
-    private func add(_ m: NSMenu, _ title: String, _ action: Selector) {
+    private func add(_ m: NSMenu, _ title: String, _ action: Selector, _ mark: String) {
         let i = m.addItem(withTitle: title, action: action, keyEquivalent: "")
         i.target = self
+        i.image = Look.mark(mark, 13)
     }
 
     @objc private func lately() { run?.say("lately") }
@@ -174,104 +349,106 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private var signinLink: URL?
 
+    static func signinPage(_ o: [String: Any]) -> Page {
+        Page(mark: "person.badge.key", title: Says.signinTitle, body: Says.signinBody,
+             facts: [(Says.code, o["code"] as? String ?? ""), (Says.thisKey, o["thisKey"] as? String ?? ""), (Says.systemKey, o["systemKey"] as? String ?? "")],
+             buttons: [(Says.signinOpen, #selector(openSignin))])
+    }
+    static func asksPage(_ mac: String) -> Page {
+        Page(mark: "laptopcomputer.and.arrow.down", title: Says.asksTitle(mac), body: Says.asksBody, note: Says.asksNote,
+             buttons: [(Says.notNow, #selector(declined)), (Says.connect, #selector(agreed))])
+    }
+    static func heldPage() -> Page {
+        Page(mark: "arrow.triangle.2.circlepath", title: Says.heldTitle, body: Says.heldBody, buttons: [(Says.leave, #selector(left)), (Says.takeOver, #selector(taken))])
+    }
+    static func endedPage(_ why: String) -> Page {
+        Page(mark: "exclamationmark.circle", tint: .systemOrange, title: Says.endedTitle, body: why, buttons: [(Says.connectAgain, #selector(connectFromWindow))])
+    }
+
     private func show(signin o: [String: Any]) {
         signinLink = (o["link"] as? String).flatMap(URL.init(string:))
-        let facts = [(Says.code, o["code"]), (Says.thisKey, o["thisKey"]), (Says.systemKey, o["systemKey"])]
-            .map { "\($0.0): \($0.1 as? String ?? "")" }.joined(separator: "\n")
-        page(Says.signinTitle, "\(Says.signinBody)\n\n\(facts)", [(Says.signinOpen, #selector(openSignin))], mono: true)
+        page(AppDelegate.signinPage(o))
     }
+    private func show(asks mac: String) { page(AppDelegate.asksPage(mac)) }
+    private func show() { page(state == "held" ? AppDelegate.heldPage() : AppDelegate.endedPage(why)) }
 
-    private func show(asks mac: String) {
-        page(Says.asksTitle(mac), Says.asksBody, [(Says.notNow, #selector(declined)), (Says.connect, #selector(agreed))])
-    }
+    @objc func openSignin() { if let l = signinLink { NSWorkspace.shared.open(l) } }
+    @objc func agreed() { run?.say("connect", true); state = "connecting"; window?.close(); window = nil; menu() }
+    @objc func declined() { run?.say("connect", false); window?.close(); window = nil }
+    @objc func taken() { run?.say("takeOver", true); state = "connecting"; window?.close(); window = nil; menu() }
+    @objc func left() { run?.say("takeOver", false); window?.close(); window = nil }
+    @objc func connectFromWindow() { window?.close(); window = nil; connect() }
 
-    private func show() {
-        if state == "held" { page(Says.heldTitle, Says.heldBody, [(Says.leave, #selector(left)), (Says.takeOver, #selector(taken))]) }
-        else { page(Says.endedTitle, why, [(Says.connectAgain, #selector(connectFromWindow))]) }
-    }
-
-    @objc private func openSignin() { if let l = signinLink { NSWorkspace.shared.open(l) } }
-    @objc private func agreed() { run?.say("connect", true); state = "connecting"; window?.close(); window = nil; menu() }
-    @objc private func declined() { run?.say("connect", false); window?.close(); window = nil }
-    @objc private func taken() { run?.say("takeOver", true); state = "connecting"; window?.close(); window = nil; menu() }
-    @objc private func left() { run?.say("takeOver", false); window?.close(); window = nil }
-    @objc private func connectFromWindow() { window?.close(); window = nil; connect() }
-
-    private func page(_ title: String, _ body: String, _ buttons: [(String, Selector)], mono: Bool = false) {
-        window?.close()
-        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 10), styleMask: [.titled, .closable], backing: .buffered, defer: false)
-        w.title = Says.name
+    static func window(_ content: NSView, title: String, resizable: Bool = false) -> NSWindow {
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: Look.width, height: 10), styleMask: resizable ? [.titled, .closable, .resizable, .fullSizeContentView] : [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
+        w.title = title
+        w.titlebarAppearsTransparent = !resizable
+        w.titleVisibility = resizable ? .visible : .hidden
+        w.isMovableByWindowBackground = true
         w.isReleasedWhenClosed = false
-        let head = NSTextField(wrappingLabelWithString: title)
-        head.font = .systemFont(ofSize: 17, weight: .semibold)
-        let text = NSTextField(wrappingLabelWithString: body)
-        text.font = .systemFont(ofSize: 13)
-        text.isSelectable = true
-        let row = NSStackView(views: buttons.enumerated().map { i, b in
-            let button = NSButton(title: b.0, target: self, action: b.1)
-            if i == buttons.count - 1 { button.keyEquivalent = "\r" }
-            return button
-        })
-        row.orientation = .horizontal
-        let stack = NSStackView(views: [head, text, row])
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 14
-        stack.edgeInsets = NSEdgeInsets(top: 22, left: 24, bottom: 20, right: 24)
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        let content = NSView()
-        content.addSubview(stack)
-        NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: content.topAnchor), stack.bottomAnchor.constraint(equalTo: content.bottomAnchor),
-            stack.leadingAnchor.constraint(equalTo: content.leadingAnchor), stack.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-            content.widthAnchor.constraint(equalToConstant: 520),
-        ])
         w.contentView = content
+        return w
+    }
+
+    private func page(_ p: Page) {
+        window?.close()
+        let w = AppDelegate.window(p.view(target: self), title: Says.name)
         w.center()
         window = w
         front()
     }
 
+    static func latelyWindow(_ rows: Lately) -> NSWindow {
+        let w = window(rows.view(), title: Says.latelyTitle, resizable: true)
+        w.setContentSize(NSSize(width: 720, height: 440))
+        return w
+    }
+
     private func show(lately lines: [[String: Any]]) {
         latelyWindow?.close()
-        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 420), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
-        w.title = Says.latelyTitle
-        w.isReleasedWhenClosed = false
-        let scroll = NSTextView.scrollableTextView()
-        if let view = scroll.documentView as? NSTextView {
-            view.isEditable = false
-            view.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
-            view.textContainerInset = NSSize(width: 12, height: 12)
-            view.string = lines.isEmpty ? Says.latelyNone : lines.map(Self.line).joined(separator: "\n")
-        }
-        w.contentView = scroll
+        let rows = Lately(lines)
+        latelyRows = rows
+        let w = AppDelegate.latelyWindow(rows)
         w.center()
         latelyWindow = w
         NSApp.activate(ignoringOtherApps: true)
         w.makeKeyAndOrderFront(nil)
     }
+}
 
-    /// What each thing done is called in the list, by the program's word for it.
-    private static let did: [String: String] = [
-        "ran": "Ran", "run-asked": "Asked to run", "run-declined": "You said no to", "run-unanswered": "Not answered, not run",
-        "run-refused": "Refused", "run-stopped": "Stopped",
-        "looked": "Looked into", "copied": "Copied", "allowed": "You gave", "removed": "You took back", "asked": "Asked for",
-        "declined": "You said no to", "refused": "Refused", "chats-listed": "Listed your saved chats", "chat-asked": "Asked a saved chat in",
+/// Pictures of the app's pages, drawn off screen into a folder and nothing shown: for looking at the app's design.
+func snapshots(into folder: String) {
+    let d = AppDelegate()
+    let sample: [[String: Any]] = [
+        ["at": "2026-12-18T20:02:11.000Z", "did": "ran", "command": "git status", "folder": "bdi/atelier-cloud/core", "exit": 0],
+        ["at": "2026-12-18T20:01:40.000Z", "did": "ran", "command": "git status", "folder": "bdi", "exit": 128],
+        ["at": "2026-12-18T14:18:24.000Z", "did": "ran", "command": "touch test.txt", "folder": "bdi", "exit": 0],
+        ["at": "2026-12-18T11:25:43.000Z", "did": "run-refused", "command": "ls -la"],
+        ["at": "2026-12-18T11:23:03.000Z", "did": "looked", "folder": "bdi/todo"],
+        ["at": "2026-12-17T23:22:39.000Z", "did": "copied", "folder": "bdi/studio/tts-signal"],
     ]
-    private static let stamp: ISO8601DateFormatter = { let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]; return f }()
-    private static let shown: DateFormatter = { let f = DateFormatter(); f.dateFormat = "d MMM  HH:mm"; return f }()
-
-    /// One thing done, as a line: its time on this Mac's clock, what it was in plain words, and the command or the folder.
-    private static func line(_ l: [String: Any]) -> String {
-        let at = (l["at"] as? String).flatMap { stamp.date(from: $0) }.map { shown.string(from: $0) } ?? ""
-        let word = l["did"] as? String ?? ""
-        let what = did[word] ?? word.replacingOccurrences(of: "-", with: " ")
-        let about = (l["command"] as? String) ?? (l["folder"] as? String) ?? ""
-        return about.isEmpty ? "\(at)   \(what)" : "\(at)   \(what):  \(about)"
+    let rows = Lately(sample)
+    let pages: [(String, NSWindow)] = [
+        ("signin", AppDelegate.window(AppDelegate.signinPage(["code": "KQ7M-2XPD", "thisKey": "SHA256:Yb3kQ0m1vT8dWZ2hN5cE7uR9aLxPq4sJf6GtHo1iUk", "systemKey": "SHA256:9fC2xVn7Bq0LrT5mKp3Zs8WdYh1Ja6EoUg4IiNcRt"]).view(target: d), title: Says.name)),
+        ("connect", AppDelegate.window(AppDelegate.asksPage("Claudias-MacBook-Pro").view(target: d), title: Says.name)),
+        ("held", AppDelegate.window(AppDelegate.heldPage().view(target: d), title: Says.name)),
+        ("ended", AppDelegate.window(AppDelegate.endedPage("The host does not answer now: this computer asks it again by itself.").view(target: d), title: Says.name)),
+        ("lately", AppDelegate.latelyWindow(rows)),
+    ]
+    for look in [NSAppearance.Name.aqua, .darkAqua] {
+        for (name, w) in pages {
+            w.appearance = NSAppearance(named: look)
+            w.layoutIfNeeded(); w.displayIfNeeded()
+            guard let frame = w.contentView?.superview ?? w.contentView, let rep = frame.bitmapImageRepForCachingDisplay(in: frame.bounds) else { continue }
+            frame.cacheDisplay(in: frame.bounds, to: rep)
+            let file = "\(folder)/\(name)-\(look == .aqua ? "light" : "dark").png"
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: file))
+        }
     }
 }
 
 let app = NSApplication.shared
+if let folder = ProcessInfo.processInfo.environment["ATELIER_APP_PICTURES"] { snapshots(into: folder); exit(0) }
 let delegate = AppDelegate()
 app.delegate = delegate
 app.setActivationPolicy(.accessory)

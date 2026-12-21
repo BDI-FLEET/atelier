@@ -353,7 +353,7 @@ async function app() {
     did: (what) => logLine(host, what, null, new Date().toISOString()) }) : null;
   const gives = () => !!run && run.whole();
   const give = () => (run.on() || run.switchOn()) && run.setLevel('whole');
-  const holds = () => wire.emit({ state: 'holds', paused: !gives(), name: line.name });
+  const holds = () => wire.emit({ state: 'holds', paused: !gives(), name: line.name, agent: nameOf(readState()[host]?.running?.agent ?? '') });
   if (!gives()) {
     wire.emit({ state: 'asks', name: line.name });
     if (await Promise.race([wire.heard('connect'), wire.closed]) !== true) ended_(APP_SAYS.declined);
@@ -371,7 +371,7 @@ async function app() {
   wire.on('lately', () => wire.emit({ state: 'did', lines: lately(host, APP_LATELY_MOST) }));
   holds();
   const dialog = dialogAsker({ system: process.platform, env: process.env });
-  const result = forgetEnded(await backgroundRun({ host, say, signal: ac.signal, pause, moved: async () => false, hold: (door) => holdLine({ ...line, ...signedAs('door', entry),
+  const result = forgetEnded(await backgroundRun({ host, say: (text) => { say(text); holds(); }, signal: ac.signal, pause, moved: async () => false, hold: (door) => holdLine({ ...line, ...signedAs('door', entry),
     door, asker: { ...dialog, run: dialog.command }, background: true }) }));
   ended_(backgroundEnd(result).why);
 }

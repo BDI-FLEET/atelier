@@ -7,7 +7,7 @@
  * Out, each with `at`: { state: 'signin', link, code, thisKey, systemKey } (her approval asked on the Activate page, the
  * code and both keys by their fingerprints, as that page shows them), { state: 'approved', person }, { state: 'asks',
  * name } (her word on Connect asked), { state: 'held' } (another atelier connect holds this computer's line: her word
- * asked to take it), { state: 'holds', paused } (what this computer gives now), { state: 'line', text } (a line the run
+ * asked to take it), { state: 'holds', paused, name, agent } (what this computer gives now, and her agent's name once the line said it), { state: 'line', text } (a line the run
  * says), { state: 'did', lines } (the last things done), { state: 'ended', why }.
  * In: { connect: true | false }, { takeOver: true | false }, { pause: true }, { resume: true }, { lately: true },
  * { end: true }. A line that is no JSON object, or says none of these, is dropped.
