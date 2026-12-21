@@ -220,7 +220,7 @@ final class Lately: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         "ran": "Ran", "run-asked": "Asked to run", "run-declined": "You said no", "run-unanswered": "Not answered",
         "run-refused": "Refused", "run-stopped": "Stopped",
         "looked": "Looked into", "copied": "Copied", "allowed": "You gave", "removed": "You took back", "asked": "Asked for",
-        "declined": "You said no", "refused": "Refused", "chats-listed": "Listed saved chats", "chat-asked": "Asked a saved chat",
+        "declined": "You said no", "refused": "Refused",
     ]
     private static let off: Set<String> = ["run-refused", "refused", "run-declined", "declined", "run-unanswered", "run-stopped"]
     private static let stamp: ISO8601DateFormatter = { let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]; return f }()

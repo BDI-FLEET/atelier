@@ -1,8 +1,7 @@
 /* atelier connect · what runs as her starts through her own login shell, non-interactive (`<shell> -l -c 'exec "$0"
  * "$@"' <program> <its arguments>`), so the startup files of her shell are read and her PATH, her tools and her logins
- * are hers, as in a terminal she opens: a task's Claude Code session (connect-task.js) and a command at the level
- * `unwalled` (connect-runner.js). A command inside the wall never starts through it: its shell reads none of her files on
- * purpose. Her shell is the one the system records for her (its user database, never a variable), and only one whose
+ * are hers, as in a terminal she opens: a command at the level `unwalled` (connect-runner.js). A command inside the wall
+ * never starts through it: its shell reads none of her files on purpose. Her shell is the one the system records for her (its user database, never a variable), and only one whose
  * login startup is known here; any other, or none, and the program is started directly. `exec` makes the shell become
  * the program, so the pid started is the program's own, and the program's arguments never travel among the shell's.
  *

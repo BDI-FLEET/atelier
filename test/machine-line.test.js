@@ -10,7 +10,7 @@ import {
   LINE_HOST_WORDS, lineHostWords, hostKeyVouched, VOUCH, HOST_CHANGES, LINE_USER, MACHINE_SSH, SEALED_ONLY, NOT_SEALED, MACHINES_DOOR_SAYS, checkVouch, VOUCH_SAYS,
   kernelKeyFingerprint, ed25519Line,
 } from '../machine-line.js'
-import { checkWord, checkChats, WORD_SAYS } from '../machine.js'
+import { checkWord, WORD_SAYS } from '../machine.js'
 import { MACHINE_CLOCK_MARGIN_MS } from '../limits.js'
 import { publicLine } from './fake-ssh-keygen.js'
 import { vouchOf } from './machine-door.js'
@@ -35,7 +35,7 @@ test("the door's path, its routes, the joining's header and id, the line sign-in
   assert.deepEqual([LINE_KEY_TYPE, LINE_HOST_WORDS, VOUCH, LINE_USER], ['ssh-ed25519', 'machine-line-host', 'vouch', 'machine'])
   assert.deepEqual([...HOST_CHANGES], ['same', 'other'])
   assert.deepEqual(MACHINE_SSH, { aliveS: 15, aliveCount: 3, connectS: 30 })
-  assert.deepEqual([...SEALED_ONLY], ['here', 'run', 'runWord', 'runStop', 'running', 'doorAsk', 'doorWord', 'doorWait', 'taskAsk', 'taskWord', 'taskWait'], "her word, the commands' frames, the door's and a task's, her presses among them, each the contract's")
+  assert.deepEqual([...SEALED_ONLY], ['here', 'run', 'runWord', 'runStop'], "her word and the commands' frames, her presses among them, each the contract's")
   assert.equal(NOT_SEALED("Ana's MacBook"), "Ana's MacBook is connected the older way and cannot run commands: ask her to update atelier there (Profile, Connect this computer, step 1 again)")
   assert.equal(MACHINES_DOOR_SAYS.replaced, 'another line of this sign-in opened')
 })
@@ -85,10 +85,9 @@ test('each check of the vouch refuses for its own reason, in its own sentence', 
   for (const said of Object.values(VOUCH_SAYS)) assert.ok(!said.includes('\n') && said.length <= 160, said)
 })
 
-test('a vouch never passes as a press, nor as her switch for her chats: the machine obeys an order whose kind is an op\'s alone', () => {
+test('a vouch never passes as a press: the machine obeys an order whose kind is an op\'s alone', () => {
   const v = good()
   assert.equal(checkWord(v, { key: kernel.publicKey, person: PERSON, machine: 'mc-1', asks: new Map(), seen: () => false, now: AT, marginMs: 0, system: 'darwin', home: '/Users/x' }).why, WORD_SAYS.otherBody)
-  assert.equal(checkChats(v, { key: kernel.publicKey, person: PERSON, machine: 'mc-1', seen: () => false, now: AT, marginMs: 0 }).why, WORD_SAYS.otherBody)
 })
 
 /* The public key of RFC 8032's first Ed25519 test vector as the kernel's key is handed (PEM, spki), and its fingerprint as the contract pins it. */

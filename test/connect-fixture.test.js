@@ -72,14 +72,14 @@ test('in a fixture the wall\'s start check starts nothing and says the wall does
 
 test('atelier connect run in a fixture names no path in the home of the person running the tests but its own program\'s, and never starts sandbox-exec, its line held at a door and ended', { skip: process.platform !== 'darwin' }, async () => {
   const w = world(), door = await machinesDoor({ key: OURS_PEM }), record = path.join(w.top, 'record.jsonl')
-  const env = { ...homeEnv(w), PATH: '/usr/bin:/bin', TMPDIR: os.tmpdir(), ATELIER_HOST: '', CLAUDE_CONFIG_DIR: w.root, ATELIER_TEST_RECORD: record }
+  const env = { ...homeEnv(w), PATH: '/usr/bin:/bin', TMPDIR: os.tmpdir(), ATELIER_HOST: '', ATELIER_TEST_RECORD: record }
   const node = ['--import', RECORDER]
   process.env.XDG_CONFIG_HOME = w.config
   keepLineSignin(door.url, { session: LINE_SESSION, expires: '2027-01-11T10:00:00.000Z', person: { id: PERSON, name: 'Ana' } })
   const held = atelierSpawn(['connect', 'background', '--host', door.url], env, { node, cwd: w.top })
   const ended = new Promise((r) => held.on('exit', (code) => r(code)))
   try {
-    for (const args of [['status'], ['chats', 'off'], ['forget', 'Documents/invoices'], ['key']])
+    for (const args of [['status'], ['run', 'off'], ['forget', 'Documents/invoices'], ['key']])
       assert.equal(atelierSync(['connect', ...args, '--host', door.url], env, { node, cwd: w.top }).status, 0, args.join(' '))
     await door.open()
     assert.equal(atelierSync(['connect', 'off', '--host', door.url], env, { node, cwd: w.top }).status, 0)

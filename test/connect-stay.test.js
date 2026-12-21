@@ -41,7 +41,7 @@ function runner(codes = () => 0) {
 const unloads = (cmd, args) => (args[0] === 'print' ? 113 : 0)
 
 const mac = (w, o = {}) => ({ system: 'darwin', host: HOST, home: w.home, uid: 501, node: w.node, cli: w.cli, stateDir: w.state,
-  env: { PATH: '/opt/node/bin:/usr/bin', XDG_CONFIG_HOME: path.join(w.home, '.config'), CLAUDE_CONFIG_DIR: 'relative/claude', ATELIER_HOST: 'https://elsewhere.example.com', SOME_TOKEN: 'never carried' }, ...o })
+  env: { PATH: '/opt/node/bin:/usr/bin', XDG_CONFIG_HOME: path.join(w.home, '.config'), ATELIER_HOST: 'https://elsewhere.example.com', SOME_TOKEN: 'never carried' }, ...o })
 const win = (w, o = {}) => ({ system: 'win32', host: HOST, home: 'C:\\Users\\ana', node: WIN_NODE, cli: WIN_CLI, stateDir: w.state, env: WIN_ENV, ...o })
 const filesUnder = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir, { recursive: true }).map((f) => path.join(dir, f)).filter((f) => fs.statSync(f).isFile()).sort() : [])
 

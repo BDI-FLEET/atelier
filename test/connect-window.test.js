@@ -14,7 +14,7 @@ import { setupAt, terminalAsker, TERMINAL_SAYS } from '../connect-terminal.js'
 import { liveAt } from '../connect-state.js'
 import { terminalUi } from '../terminal-select.js'
 import { machineHost, SESSION, within } from './connect-host.js'
-import { PERSON, MACHINE, OURS_PEM, FOLDER, ASK, CHAT_BOUNDS, world, asked } from './connect-world.js'
+import { PERSON, MACHINE, OURS_PEM, FOLDER, ASK, world, asked } from './connect-world.js'
 import { fakeTerminal, KEYS } from './terminal-screen.js'
 
 const { down, space, enter, ctrlC } = KEYS
@@ -38,7 +38,7 @@ async function bench({ on = false, refuse = () => false } = {}) {
   const win = new AbortController(), bg = new AbortController(), said = { window: [], background: [] }
   const ui = terminalUi(t.input, t.screen, { env: {}, settleMs: 0, interrupted: () => win.abort() })
   const lineOf = (o) => ({ host: host.url, session: SESSION, expires: '2027-01-11T10:00:00.000Z', person: PERSON, name: 'Ana\'s MacBook', system: 'darwin', home: w.home,
-    settings: QUICK, chats: { root: w.root, env: { PATH: w.bin } }, ...o })
+    settings: QUICK, ...o })
   const stay = {
     on, well: true, starts: 0, run: null,
     async start() {
@@ -123,7 +123,7 @@ test('a window that holds the line where this computer stays connected, because 
   } finally { await b.end(run) }
 })
 
-test('her chats and a folder given in the setup that hands the line over are open and given on the background\'s line, as she chose them', async () => {
+test('a folder given in the setup that hands the line over is given on the background\'s line, as she chose it', async () => {
   const b = await bench()
   const run = b.window()
   try {
@@ -131,7 +131,6 @@ test('her chats and a folder given in the setup that hands the line over are ope
     assert.deepEqual((await within(run, 'the window\'s end')).said, LINE_SAYS.staysConnected)
     const r = await within(b.host.reportWhere((x) => x.allowed.length === 1), 'the background\'s report')
     assert.deepEqual(r.allowed.map((a) => a.folder), ['Documents/invoices'])
-    assert.equal(r.chats.on, true, 'her chats stay open across the hand-over')
   } finally { await b.end(run) }
 })
 
@@ -159,7 +158,7 @@ test('after an update the background lets its line go only with nothing in hand,
   try {
     await within(b.host.open(), 'the background\'s line')
     b.host.join()
-    await b.host.send({ joined: { agent: 'Bayard', pageEntries: 50, folderEntries: 1000, chats: CHAT_BOUNDS } })
+    await b.host.send({ joined: { agent: 'Bayard', pageEntries: 50, folderEntries: 1000 } })
     await asked(b.host, FOLDER, ASK)
     replaced = true
     await sleep(300)

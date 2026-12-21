@@ -54,7 +54,7 @@ async function sealed(w, { wall = { holds: true }, script, held = {}, before = (
   const fake = fakeSpawn(script), said = [], ac = new AbortController()
   const done = holdLine({ host: door.url, sealedAt: MACHINES_DOOR_PATH, session: LINE_SESSION, expires: EXPIRES, person: PERSON, name: NAME, system: 'darwin', home: w.home,
     say: (t) => said.push(t), signal: ac.signal, now: () => clock.at, env: { PATH: bin, [FIXTURE_HOME]: w.home }, settings: { retryFirstMs: 10, retryMaxMs: 40, watchMs: 20 },
-    chats: { root: w.root, env: { PATH: w.bin, FAKE_CLAUDE_PLAN: w.plan } }, run: { spawn: fake.spawn, killGroup: fake.killGroup, starts: async () => wall }, ...held })
+    ...held, run: { spawn: fake.spawn, killGroup: fake.killGroup, starts: async () => wall, ...held.run } })
   await door.open()
   const j = door.joined(vouchOf({ privateKey: OURS, person: PERSON, computer: COMPUTER, hostKey, at: new Date(clock.at).toISOString() }))
   const end = await j.dialled()
@@ -68,13 +68,12 @@ const word = (s, n, order) => { s.end.send({ n, runWord: order }); return s.end.
 const logLines = () => fs.readFileSync(logPath(), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))
 const cleanup = async (s, w) => { await s.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
 
-test('commands are offered only where the wall holds: without it the hello says run among what it cannot, also with no chats door, and with it run and run-here, and atelier connect run off needs no line', async () => {
+test('commands are offered only where the wall holds: without it the hello says run among what it cannot, and with it run and run-here, and atelier connect run off needs no line', async () => {
   assert.deepEqual([commandsOffered({ holds: true }), commandsOffered({ holds: false }), commandsOffered({}), commandsOffered(null)], [true, false, false, false])
-  for (const [wall, chats, hello] of [
-    [{ holds: false, why: 'the start check failed' }, undefined, { name: NAME, system: 'darwin', can: ['chats'], on: [], cannot: ['run'] }],
-    [{ holds: false, why: 'no sandbox-exec' }, null, { name: NAME, system: 'darwin', cannot: ['run'] }],
-    [{ holds: true }, undefined, { name: NAME, system: 'darwin', can: ['chats', 'run', 'run-here'], on: ['run'] }]]) {
-    const w = world(), s = await sealed(w, { wall, before: switchedOn, held: chats === null ? { chats: null } : {} })
+  for (const [wall, hello] of [
+    [{ holds: false, why: 'the start check failed' }, { name: NAME, system: 'darwin', cannot: ['run'] }],
+    [{ holds: true }, { name: NAME, system: 'darwin', can: ['run', 'run-here'], on: ['run'] }]]) {
+    const w = world(), s = await sealed(w, { wall, before: switchedOn })
     try {
       const said = (await joined(s)).hello
       assert.deepEqual(said, hello, JSON.stringify(wall))
@@ -243,7 +242,7 @@ test('no flag and no variable switches commands on: atelier connect run takes of
 test('the hello says it can run and that its own word counts on a sealed joining where the wall holds, and the report says commands, their level at ask to start', async () => {
   const w = world(), s = await sealed(w, { before: switchedOn })
   try {
-    assert.deepEqual((await joined(s)).hello, { name: NAME, system: 'darwin', can: ['chats', 'run', 'run-here'], on: ['run'] })
+    assert.deepEqual((await joined(s)).hello, { name: NAME, system: 'darwin', can: ['run', 'run-here'], on: ['run'] })
     assert.deepEqual(await runAsk(s, 2, { command: 'sudo ls' }), { n: 2, refused: RUN_REFUSED_SAYS.admin('sudo'), why: 'admin' })
     await waitFor('the report after it', () => s.door.reports.at(-1)?.lately?.some((l) => l.did === 'run-refused'))
     const r = s.door.reports.at(-1).run
@@ -333,7 +332,7 @@ test('a command refused is answered with the contract\'s sentence and why, nothi
 test('without the wall nothing of a command is offered or run: the hello says run among what it cannot, each report says no wall, a run frame and her signed press refused, Turn off still obeyed', async () => {
   const w = world(), s = await sealed(w, { wall: { holds: false }, before: switchedOn })
   try {
-    assert.deepEqual((await joined(s)).hello, { name: NAME, system: 'darwin', can: ['chats'], on: [], cannot: ['run'] })
+    assert.deepEqual((await joined(s)).hello, { name: NAME, system: 'darwin', cannot: ['run'] })
     assert.deepEqual(await runAsk(s, 2), { n: 2, refused: MACHINE_CANNOT_SAYS.run })
     assert.deepEqual(await word(s, 3, press(s)), { n: 3, refused: MACHINE_CANNOT_SAYS.run })
     assert.deepEqual(await word(s, 4, press(s, { answer: 'kind' })), { n: 4, refused: MACHINE_CANNOT_SAYS.run })
@@ -795,7 +794,7 @@ test('on a joining that is not sealed nothing of a run is offered, and a run fra
   const w = world()
   const h = await line(w, { held: { run: { spawn: fakeSpawn().spawn, killGroup: () => {}, starts: async () => ({ holds: true }) } } })
   try {
-    assert.deepEqual(h.joined.hello.can, ['chats'])
+    assert.equal(h.joined.hello.can, undefined, 'nothing it can beside its folders')
     const r = await h.host.send({ run: { id: ASK, command: 'ls', folder: null, why: 'x' } })
     assert.ok(r.refused)
   } finally { await h.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
@@ -804,9 +803,9 @@ test('on a joining that is not sealed nothing of a run is offered, and a run fra
 /* Her level set to Run as me, with no wall, as her typing this computer's name for it at a terminal does it. */
 const asMe = (url) => { switchedOn(url); assert.ok(runGiving({ host: url, person: PERSON, name: NAME, wall: { holds: true }, token: () => 'an-earlier-run', did: () => {} }).setLevel('unwalled')) }
 /* Her computer on the joining now knows the level and takes this machine's own word. */
-const KNOWS_UNWALLED = { unasked: true, ownWord: true, run: { unaskedWrites: true, unwalled: true } }
+const KNOWS_UNWALLED = { unasked: true, run: { unaskedWrites: true, unwalled: true } }
 const HER_SHELL = '/bin/zsh', HER_ENV = { PATH: '/opt/homebrew/bin:/usr/bin:/bin', HOME: '/Users/ana' }
-const asHerHeld = (w) => ({ chats: { root: w.root, env: HER_ENV, shell: () => HER_SHELL } })
+const asHerHeld = () => ({ run: { env: HER_ENV, shell: () => HER_SHELL } })
 const idOf = (n) => `ra-${String(n).padStart(2, '0').repeat(16)}`
 
 test('Run as me, with no wall is set only by this computer\'s name typed at its terminal, by Full access or alone, never by another word, a hand edit, a frame or her page, and an older seal still reads', async () => {
@@ -908,8 +907,8 @@ test('at Run as me, with no wall a command that deletes, changes the system or h
   }
 })
 
-test('a computer that does not say it knows Run as me, with no wall, or takes not this machine\'s own word, has it held as the start: no run-unwalled in the hello and nothing run outside the wall', async () => {
-  for (const [holds, more] of [[true, { unasked: true, ownWord: true, run: { unaskedWrites: true } }], [true, { unasked: true, run: { unaskedWrites: true, unwalled: true } }], [false, { unasked: true, ownWord: true }]]) {
+test('a computer that does not say it knows Run as me, with no wall, has it held as the start: no run-unwalled in the hello and nothing run outside the wall', async () => {
+  for (const [holds, more] of [[true, { unasked: true, run: { unaskedWrites: true } }], [false, { unasked: true }]]) {
     const w = world(), s = await sealed(w, { wall: { holds }, before: asMe, held: asHerHeld(w) })
     try {
       const hello = (await joined(s, more)).hello

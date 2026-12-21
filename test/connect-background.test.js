@@ -98,7 +98,7 @@ function signedIn(w, url) {
   fs.mkdirSync(path.join(w.config, 'atelier'), { recursive: true })
   fs.writeFileSync(path.join(w.config, 'atelier', 'credentials'), JSON.stringify({ [url]: { session: SESSION, expires: '2027-01-11T10:00:00.000Z', person: { id: PERSON, name: 'Ana' } } }), { mode: 0o600 })
 }
-const envOf = (w) => ({ ...process.env, ...homeEnv(w), ATELIER_HOST: '', CLAUDE_CONFIG_DIR: w.root, PATH: w.bin })
+const envOf = (w) => ({ ...process.env, ...homeEnv(w), ATELIER_HOST: '', PATH: w.bin })
 const heldBy = (w, url, running) => changeEntry(url, (e) => { e.machine = MACHINE; e.person = PERSON; e.running = running })
 /* A run's door as the test makes one: a local socket that answers `token` and ends, the record kept for it in the file. */
 async function doorOf(token) {
@@ -236,18 +236,17 @@ test('two starts at once cannot both take the line: one holds it and the other e
   } finally { ac.abort(); await Promise.all(both); await host.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
-test('a run that lost the line ends without touching what the run holding it now has: its record, her chats it opened and its folders allowed once stay', async () => {
+test('a run that lost the line ends without touching what the run holding it now has: its record and its folders allowed once stay', async () => {
   const w = world()
   const l = await line(w, { key: OURS_PEM })
   const at = new Date().toISOString()
   const winner = { token: 'f00d'.repeat(6), door: path.join(w.top, 'no-door.sock'), pid: 1, since: at, connected: true, agent: 'Bayard' }
   const once = { folder: FOLDER, kind: 'once', at, ask: idOf('9'), until: Date.now() + 3_600_000 }
   try {
-    changeEntry(l.host.url, (e) => { e.running = winner; e.chats = { on: true, at }; e.allowed = [once] })
+    changeEntry(l.host.url, (e) => { e.running = winner; e.allowed = [once] })
     await l.stop()
     const kept = keptAt(w, l.host.url)
     assert.deepEqual(kept.running, winner, 'the record of the run holding the line')
-    assert.deepEqual(kept.chats, { on: true, at }, 'her chats it opened')
     assert.deepEqual(kept.allowed, [once], 'its folder allowed once')
   } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
 })
