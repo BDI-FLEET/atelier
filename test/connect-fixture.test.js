@@ -1,5 +1,5 @@
-// A test never reaches the home of the person running it nor starts the wall: atelier connect takes its home, the
-// system's tools and the wall's start through one place (connect-home.js), which a test names its fixture in, and every
+// A test never reaches the home of the person running it: atelier connect takes its home and the system's tools through
+// one place (connect-home.js), which a test names its fixture in, and every
 // test starts atelier through connect-world.js alone, which refuses an environment without that fixture.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -7,9 +7,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { FIXTURE_HOME, HOME_SAYS, fixtureOf, homeOf, toolOn, wallSpawnOf } from '../connect-home.js'
-import { wallStarts } from '../connect-runner.js'
-import { SANDBOX } from '../machine-wall.js'
+import { FIXTURE_HOME, HOME_SAYS, fixtureOf, homeOf, toolOn } from '../connect-home.js'
 import { keepLineSignin } from '../connect-signin.js'
 import { atelierSpawn, atelierSync, fixtureEnv, homeEnv, world, PERSON, OURS_PEM } from './connect-world.js'
 import { within } from './connect-host.js'
@@ -59,18 +57,7 @@ test('on a Mac ssh and ssh-keygen are /usr/bin\'s alone, whatever comes first on
   } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
-test('in a fixture the wall\'s start check starts nothing and says the wall does not hold', async () => {
-  const w = world(), started = []
-  try {
-    const spawn = (...a) => { started.push(a); throw new Error('started') }
-    assert.equal(wallSpawnOf({}, spawn), spawn)
-    const r = await wallStarts({ system: 'darwin', home: w.home, own: [w.config], version: () => '27.2.1', spawn: wallSpawnOf({ [FIXTURE_HOME]: w.home }, spawn) })
-    assert.deepEqual(r, { holds: false, why: HOME_SAYS.fixtureWall })
-    assert.deepEqual(started, [])
-  } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
-})
-
-test('atelier connect run in a fixture names no path in the home of the person running the tests but its own program\'s, and never starts sandbox-exec, its line held at a door and ended', { skip: process.platform !== 'darwin' }, async () => {
+test('atelier connect run in a fixture names no path in the home of the person running the tests but its own program\'s, its line held at a door and ended', { skip: process.platform !== 'darwin' }, async () => {
   const w = world(), door = await machinesDoor({ key: OURS_PEM }), record = path.join(w.top, 'record.jsonl')
   const env = { ...homeEnv(w), PATH: '/usr/bin:/bin', TMPDIR: os.tmpdir(), ATELIER_HOST: '', ATELIER_TEST_RECORD: record }
   const node = ['--import', RECORDER]
@@ -89,7 +76,6 @@ test('atelier connect run in a fixture names no path in the home of the person r
     const named = seen.map((x) => ({ ...x, at: path.resolve(w.top, x.what) }))
     assert.ok(named.some((x) => inside(w.top, x.at)), 'the record holds the fixture\'s own paths')
     assert.deepEqual(named.filter((x) => homes.some((h) => inside(h, x.at)) && !inside(own, x.at) && !inside(ROOT, x.at)).map((x) => x.what), [])
-    assert.deepEqual(named.filter((x) => x.kind === 'start' && x.what === SANDBOX), [], 'sandbox-exec never started')
   } finally { if (held.exitCode === null) held.kill(); await door.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 

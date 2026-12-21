@@ -635,7 +635,7 @@ test('atelier connect again compares the system\'s key before anything else and 
       changeEntry(url, (e) => Object.assign(e, readState()[first.host.url]))
       const g = givingAt({ host: url, person: PERSON, ctx: { system: 'darwin', home: w.home } })
       g.give(FOLDER)
-      const run = runGiving({ host: url, person: PERSON, name: 'Ana\'s MacBook', wall: { holds: true }, token: () => 'a-run', did: () => {} })
+      const run = runGiving({ host: url, person: PERSON, name: 'Ana\'s MacBook', token: () => 'a-run', did: () => {} })
       assert.ok(run.switchOn() && run.setLevel('always'))
     }
     const kept = fs.readFileSync(statePath(), 'utf8')

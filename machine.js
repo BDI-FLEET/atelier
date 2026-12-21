@@ -15,8 +15,8 @@ import { MACHINE_ID_BYTES, MACHINE_SAID_CHARS, RUN_KINDS_MOST, RUN_KIND_CHARS } 
 import { RUN_SAYS, runDigest, runRefusedSaid } from './machine-run.js';
 
 export {
-  REFUSED_GROUPS, RUN_REFUSED_WHYS, REFUSED, ALWAYS_ASKS, EVERYTHING_RUNS, ASKED_BY_WORD, WALL_CANNOT, READS, RUN_SHELL, RUN_OWN_PLACES, runClass, readsOnly, runGiven, RUN_REFUSED_SAYS, runRefusedSaid,
-  RUN_ASKS_SAID, RUN_SAYS, runDigest, runKindDigest, RUN_MAY_CHANGE, RUN_MAY_SEND, RUN_NO_NETWORK, RUN_LEVEL_SAID, RUN_TOP_STILL_ASKS, RUN_ENDS, MACHINE_CANNOT_SAYS,
+  REFUSED_GROUPS, RUN_REFUSED_WHYS, REFUSED, ALWAYS_ASKS, EVERYTHING_RUNS, ASKED_BY_WORD, RUN_SHELL, RUN_OWN_PLACES, runClass, runGiven, RUN_REFUSED_SAYS, runRefusedSaid,
+  RUN_ASKS_SAID, RUN_SAYS, runDigest, runKindDigest, RUN_LEVEL_SAID, RUN_TOP_STILL_ASKS, RUN_ENDS,
   UNWALLED_ASKS, RUN_UNWALLED_STILL_ASKS, RUN_UNWALLED_MEANS, RUN_AS_HER,
 } from './machine-run.js';
 
@@ -34,24 +34,18 @@ export const RUN_DIDS = Object.freeze(['run-asked', 'ran', 'run-declined', 'run-
 /* What a machine did, as its row lists it: an ask came, she allowed, she declined, she removed a folder, the agent looked,
  * the agent copied, the machine refused; then what a run did. */
 export const MACHINE_DIDS = Object.freeze(['asked', 'allowed', 'declined', 'removed', 'looked', 'copied', 'refused', ...RUN_DIDS]);
-/* What a machine can do beyond folders, said in its hello where it does each: run a command at the agent's ask; say that
- * its own word for a run counts, only where its system's wall keeps a command from the program's own files; run a
- * command at the level `unwalled`, outside every wall, as her, while that level is in force on a sealed joining whose
- * computer said `here` and that it knows the level, whether or not its wall holds; and, beside that word alone, run every
- * command there unasked in any folder of this machine (`run-whole`), while she set that in the Atelier app and her
- * computer said it knows it. */
-export const MACHINE_CANS = Object.freeze(['run', 'run-here', 'run-unwalled', 'run-whole']);
-/* The abilities of a run, which a program older than them does not say. MACHINE_CANS is said in its order, the contract's. */
-export const RUN_CANS = Object.freeze(['run', 'run-here']);
-/* What this program knows but cannot do on this machine, said in the hello in place of what it can: commands, where the
- * wall around a command does not hold here. */
-export const MACHINE_CANNOTS = Object.freeze(['run']);
+/* What a machine can do beyond folders, said in its hello where it does each, in the contract's order: know commands run
+ * at the agent's ask (`run`, on a system whose shell and lists this program knows); run a command at the level
+ * `unwalled`, as her, while that level is in force on a sealed joining whose computer said `here` and that it knows the
+ * level; and, beside that word alone, run every command there unasked in any folder of this machine (`run-whole`), while
+ * she set that in the Atelier app and her computer said it knows it. Only a machine that says `run-unwalled` is asked a
+ * command. */
+export const MACHINE_CANS = Object.freeze(['run', 'run-unwalled', 'run-whole']);
 /* A run ask by the id its computer's supervisor gives it: idShape('ra'). */
 export const RUN_ASK_ID = /^ra-[0-9a-f]{8}(?:[0-9a-f]{24})?$/;
-/* How much runs on her machine without her answer each time, lowest first, said in RUN_LEVEL_SAID: every command asked
- * but a read (the start), a kind she allowed always unasked, a plain kind and a command of EVERYTHING_RUNS unasked, for
- * a set time or always, and at the highest every command run as her outside every wall, unasked but one of
- * UNWALLED_ASKS, kept always (runGiven). */
+/* How much runs on her machine without her answer each time, lowest first, said in RUN_LEVEL_SAID: a command runs only at
+ * the highest, `unwalled`, as her, unasked but one of UNWALLED_ASKS, kept always (runGiven); the levels below it are what
+ * an earlier version kept, at which nothing runs. */
 export const RUN_LEVELS = Object.freeze(['ask', 'kind', 'everything', 'unwalled']);
 export const RUN_LEVEL_START = 'ask';
 /* The levels her page may set, lower only; beside them it may take back one kind she allowed always, never add one. */

@@ -34,8 +34,8 @@
  * outside the seal: an edit of them only closes, or, for `sealed`, sends this computer to the door alone. What the seal protects
  * against: a rewrite of this file by something that does not also make the seal, a hand edit, another program's
  * careless write, a file put back from elsewhere. What it does not: any program running as this user, which can read
- * seal.key as atelier does and seal what it likes. What keeps a command away from both files is the wall, which
- * denies atelier's own folders (machine-wall.js).
+ * seal.key as atelier does and seal what it likes, a command run as her among them: runClass refuses a command that
+ * names atelier's own places, a help, not a wall.
  * machine.json is written whole through a temp file renamed into place, under a lock every writer takes, so a folder
  * forgotten in one terminal is never lost to a write in another.
  *
