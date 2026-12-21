@@ -784,8 +784,8 @@ export async function holdLine(o) {
   };
   fs.watchFile(statePath(), { interval: S.watchMs }, watched);
 
-  /* Whether nothing is in hand: her setup over, no ask waiting for her or asked where she is, no command or copy running. */
-  const quiet = () => setupDone && asks.size === 0 && queued.length === 0 && !asking && !runs?.busy() && copies.size === 0;
+  /* Whether nothing is in hand: her setup over, no ask waiting for her or asked where she is, no command, session or copy running. */
+  const quiet = () => setupDone && asks.size === 0 && queued.length === 0 && !asking && !runs?.busy() && !road?.busy() && copies.size === 0;
   /* `yieldsWhen()`, looked at every yieldLookMs while the line is quiet, ends the run { code: 0, yielded: true } once it
    * says yes and the line is still quiet. */
   if (o.yieldsWhen) {

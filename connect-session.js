@@ -23,6 +23,8 @@ import { credentialsDir } from './session.js';
 import { outsideLine } from './terminal-select.js';
 
 const NOT_GIVEN = Object.freeze({ refused: RUN_SAYS.notGiven });
+/* The start of what sshd says of the session in the environment it gives (SSH_ORIGINAL_COMMAND, SSH_CLIENT, SSH_CONNECTION): none of it reaches her command. */
+const SSH_WORDS = 'SSH_';
 
 /* Its start's record (connect-sshd.js startSshd), or null where there is none whole. */
 export function sessionRecord(file) {
@@ -44,7 +46,7 @@ async function notGiven(rec) {
 
 /**
  * One command of the session road: `runFile` its start's record, `word` what her computer asked, `env` the environment
- * sshd gave it, `input` the session's input, `shell()` her shell as the system records it, `spawn` and `killGroup` (a
+ * sshd gave it, which her command starts from with sshd's own words of the session left out, `input` the session's input, `shell()` her shell as the system records it, `spawn` and `killGroup` (a
  * test's stand-ins). → its answer, the run frame's own.
  */
 export async function sessionRun({ runFile, word, env, input, shell = recordedShell, spawn, killGroup, now = Date.now }) {
@@ -63,7 +65,7 @@ export async function sessionRun({ runFile, word, env, input, shell = recordedSh
   if (c.refused) { record({ did: 'run-refused', folder: null, command: asked.command, why: runRefusedSaid(c) }); return { refused: runRefusedSaid(c), why: c.refused }; }
   const p = folder === null ? { cwd: null } : wholeFolder(folder, ctx);
   if (p.refused) { record({ did: 'run-refused', folder, command: asked.command, why: p.refused }); return { refused: p.refused }; }
-  const { SSH_ORIGINAL_COMMAND: _asked, ...hers } = env;
+  const hers = Object.fromEntries(Object.entries(env).filter(([k]) => !k.startsWith(SSH_WORDS)));
   const run = runCommand({ command: asked.command, cwd: p.cwd, env: hers, shell, spawn, killGroup, settings: S, now });
   const stop = () => run.stop();
   input.once('end', stop);
@@ -78,8 +80,8 @@ export async function sessionRun({ runFile, word, env, input, shell = recordedSh
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === fs.realpathSync(process.argv[1])) {
-  const rec = sessionRecord(process.argv[2] ?? '');
+  const given = { ...process.env }, rec = sessionRecord(process.argv[2] ?? '');
   if (rec) process.env.XDG_CONFIG_HOME = rec.config;
-  const answer = await sessionRun({ runFile: process.argv[2] ?? '', word: process.env.SSH_ORIGINAL_COMMAND, env: process.env, input: process.stdin }).catch(() => ({ refused: COMMAND_SAYS.failed }));
+  const answer = await sessionRun({ runFile: process.argv[2] ?? '', word: given.SSH_ORIGINAL_COMMAND, env: given, input: process.stdin }).catch(() => ({ refused: COMMAND_SAYS.failed }));
   process.stdout.write(`${JSON.stringify(answer)}\n`, () => process.exit(0));
 }

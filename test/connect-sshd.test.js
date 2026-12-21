@@ -10,11 +10,15 @@ import fs from 'node:fs'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { startSshd, sessionRoad, sessionPlace, SSHD } from '../connect-sshd.js'
 import { lineKeyOf } from '../machine-line.js'
 import { RUN_COMMAND_MS, RUN_OUTPUT_CHARS, RUN_COMMAND_CHARS, SAID_WHY_CHARS, MACHINE_STREAM_CHUNK_BYTES, MACHINE_STREAM_WINDOW_BYTES, MACHINE_STREAMS } from '../limits.js'
 import { within } from './connect-host.js'
+import { sessionWord } from '../machine-session.js'
+import { RUN_SAYS, RUN_REFUSED_SAYS } from '../machine.js'
+import { changeAs, changeEntry, runSwitchedOn, openDoor } from '../connect-state.js'
+import { runGiving } from '../connect-run.js'
 
 const READY = process.platform === 'darwin' && [SSHD, '/usr/bin/ssh', '/usr/bin/ssh-keygen'].every((p) => fs.existsSync(p))
 const SKIP = READY ? false : "macOS's own sshd, ssh and ssh-keygen alone"
@@ -29,14 +33,24 @@ function keyPair(dir, name) {
   assert.equal(spawnSync('/usr/bin/ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-C', '', '-f', file]).status, 0)
   return { file, pub: lineKeyOf(fs.readFileSync(`${file}.pub`, 'utf8')) }
 }
-/* The system's ssh to the loopback port with `key`, holding the host key shown alone, no config file, no agent. */
-function sshTo({ port, key, hostKey, dir, word, more = [] }) {
+/* The system's ssh's arguments to the loopback port with `key`, holding the host key shown alone, no config file, no agent. */
+function sshArgs({ port, key, hostKey, dir, word, more = [] }) {
   const known = path.join(dir, `known-${port}`)
   fs.writeFileSync(known, `atelier-session ${hostKey}\n`)
-  return spawnSync('/usr/bin/ssh', ['-F', '/dev/null', '-i', key, '-o', 'IdentitiesOnly=yes', '-o', 'IdentityAgent=none', '-o', 'BatchMode=yes', '-o', `UserKnownHostsFile=${known}`,
+  return ['-F', '/dev/null', '-i', key, '-o', 'IdentitiesOnly=yes', '-o', 'IdentityAgent=none', '-o', 'BatchMode=yes', '-o', `UserKnownHostsFile=${known}`,
     '-o', 'GlobalKnownHostsFile=/dev/null', '-o', 'HostKeyAlias=atelier-session', '-o', 'StrictHostKeyChecking=yes', '-o', 'UpdateHostKeys=no', '-o', 'ConnectTimeout=10', '-p', String(port), ...more,
-    `${os.userInfo().username}@127.0.0.1`, word], { encoding: 'utf8', timeout: 20_000, env: { PATH: '/usr/bin:/bin' } })
+    `${os.userInfo().username}@127.0.0.1`, word]
 }
+const sshTo = (o) => spawnSync('/usr/bin/ssh', sshArgs(o), { encoding: 'utf8', timeout: 20_000, env: { PATH: '/usr/bin:/bin' } })
+/* The same, the test's own process left free meanwhile, so a door of its own answers: → { stdout, stderr }. */
+const sshToFree = (o) => new Promise((done) => {
+  const c = spawn('/usr/bin/ssh', sshArgs(o), { env: { PATH: '/usr/bin:/bin' }, stdio: ['ignore', 'pipe', 'pipe'] })
+  let stdout = '', stderr = ''
+  c.stdout.on('data', (d) => { stdout += d })
+  c.stderr.on('data', (d) => { stderr += d })
+  const t = setTimeout(() => c.kill(), 20_000)
+  c.once('close', () => { clearTimeout(t); done({ stdout, stderr }) })
+})
 const portOpen = (port) => new Promise((done) => {
   const s = net.connect(port, '127.0.0.1')
   s.once('connect', () => { s.destroy(); done(true) })
@@ -116,6 +130,39 @@ test("this Mac's own sshd listens only while a joining whose computer carried it
   } finally {
     await road.end()
     assert.ok(await allClosed(), 'no port of it left open')
+    fs.rmSync(top, { recursive: true, force: true })
+  }
+})
+
+test("under this Mac's own sshd the program's own wrapper answers in the run frame's words, running nothing while her whole computer is not given, nor a command naming the program's own places", { skip: SKIP }, async () => {
+  const top = tempTop(), config = path.join(top, 'config'), home = path.join(top, 'home')
+  fs.mkdirSync(home)
+  process.env.XDG_CONFIG_HOME = config
+  changeEntry(HOST, (e) => { e.machine = `mc-${'ab'.repeat(16)}`; e.person = PERSON })
+  const door = await openDoor()
+  changeEntry(HOST, (e) => { e.running = { token: door.token, door: door.door, pid: process.pid, joined: true } })
+  let sshd = null
+  try {
+    const computer = keyPair(top, 'computer')
+    sshd = await startSshd({ key: computer.pub, run: { host: HOST, person: PERSON, token: door.token, home, system: 'darwin', bounds: BOUNDS } })
+    assert.equal(sshd.why, undefined, sshd.why)
+    const hostKey = lineKeyOf(fs.readFileSync(`${sessionPlace().hostKey}.pub`, 'utf8'))
+    const asked = async (command) => {
+      const r = await sshToFree({ port: sshd.port, key: computer.file, hostKey, dir: top, word: sessionWord({ id: `ra-${'cd'.repeat(16)}`, command, folder: null, why: 'to see' }) })
+      try { return JSON.parse(r.stdout) } catch { return r }
+    }
+    assert.deepEqual(await asked('ls'), { refused: RUN_SAYS.off }, 'commands off: nothing runs')
+    changeAs(HOST, PERSON, { gives: true }, (e) => runSwitchedOn(e, new Date().toISOString()))
+    assert.deepEqual(await asked('ls'), { refused: RUN_SAYS.notGiven }, 'on, but her whole computer not given: nothing runs')
+    assert.ok(runGiving({ host: HOST, person: PERSON, name: 'Studio laptop', token: () => door.token, did: () => {} }).setLevel('whole'))
+    assert.deepEqual(await asked(`cat ${path.join(config, 'atelier', 'machine.json')}`), { refused: RUN_REFUSED_SAYS.own(''), why: 'own' }, "the program's own places are refused before anything runs")
+    changeEntry(HOST, (e) => { e.running.joined = false })
+    assert.deepEqual(await asked('ls'), { refused: RUN_SAYS.notGiven }, 'given, but its joining apart: nothing runs')
+  } finally {
+    const port = sshd?.port
+    await sshd?.stop()
+    door.close()
+    if (port) assert.equal(await portOpen(port), false)
     fs.rmSync(top, { recursive: true, force: true })
   }
 })

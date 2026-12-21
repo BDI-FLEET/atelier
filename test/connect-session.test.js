@@ -67,12 +67,13 @@ test("given, a command runs as her through her login shell and is answered as th
   const w = world(), fake = fakeSpawn((child) => { child.stdout.write('notes.txt\n'); child.end(0) })
   const { runFile, door } = await lineAt(w)
   try {
-    const answer = await ask(runFile, fake, w, { word: word('ls -la', 'Documents/invoices') })
+    const answer = await ask(runFile, fake, w, { word: word('ls -la', 'Documents/invoices'), env: { PATH: '/usr/bin:/bin', HOME: w.home, SSH_ORIGINAL_COMMAND: 'x', SSH_CLIENT: '127.0.0.1 1 2', SSH_CONNECTION: '127.0.0.1 1 127.0.0.1 2' } })
     assert.deepEqual({ ...answer.ran, ms: 0 }, { exit: 0, ended: 'exit', output: 'notes.txt\n', hidden: 0, cut: false, ms: 0, by: 'level' })
     const [call] = fake.calls
     assert.deepEqual([call.file, ...call.args], [HER_SHELL, '-l', '-c', AS_HER, '/bin/sh', '-c', 'ls -la'])
     assert.equal(call.options.cwd, fs.realpathSync(path.join(w.home, 'Documents', 'invoices')))
     assert.equal(call.options.detached, true, 'in a process group of its own')
+    assert.deepEqual(call.options.env, { PATH: '/usr/bin:/bin', HOME: w.home }, "sshd's environment, none of its words of the session")
     assert.deepEqual(logLines().filter((l) => l.did === 'ran').map((l) => [l.command, l.by, l.exit]), [['ls -la', 'level', 0]])
     const own = await ask(runFile, fake, w, { word: word(`cat ${path.join(w.config, 'atelier', 'machine.json')}`) })
     assert.deepEqual(own, { refused: RUN_REFUSED_SAYS.own(''), why: 'own' })

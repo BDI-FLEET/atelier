@@ -222,11 +222,12 @@ const isEnd = (end) => !!end && typeof end === 'object' && typeof end.key === 's
  * session as, its bounds) or null, heard(frame, joining), watch(), apart(joining?),
  * end(), port() }. `joined` opens the road on a joining whose computer carried a whole end of its own, her whole computer
  * given, once its sshd listens; nothing else opens it. `watch` and `apart` hold sshd to that: running while the joining
- * stands and her whole computer is given, ended otherwise, every stream closed with it.
+ * stands and her whole computer is given, ended otherwise, every stream closed with it; one that ended by itself is started
+ * again, at most MACHINE_SSHD_PORT_TRIES times a joining. `busy()` says whether a session is open on it now.
  */
 export function sessionRoad({ host, person, token, system, home, env, runs, report = () => {}, log, sshd: sshdPath }) {
   const say = log ?? ((why) => logLine(host, 'session', null, new Date().toISOString(), why));
-  let joining = null, peer = null, streams = null, server = null, ended = false, chain = Promise.resolve();
+  let joining = null, peer = null, streams = null, server = null, ended = false, chain = Promise.resolve(), restarts = 0;
   const wanted = () => !ended && joining !== null && runs.canWhole();
   const refusal = () => (!runAt(host, person).on ? RUN_SAYS.off : wanted() && server ? null : RUN_SAYS.notGiven);
 
@@ -238,7 +239,13 @@ export function sessionRoad({ host, person, token, system, home, env, runs, repo
         if (s.why) { say(s.why); return; }
         if (!wanted()) { await s.stop(); return; }
         server = s;
-        void s.ended.then(() => { if (server === s) { server = null; streams?.closeAll(); say(SSHD_SAYS.stopped); } });
+        void s.ended.then(() => {
+          if (server !== s) return;
+          server = null;
+          streams?.closeAll();
+          say(SSHD_SAYS.stopped);
+          if (restarts++ < MACHINE_SSHD_PORT_TRIES) void hold();
+        });
       } else if (!wanted() && server) {
         const s = server;
         server = null;
@@ -258,6 +265,8 @@ export function sessionRoad({ host, person, token, system, home, env, runs, repo
   }
   return {
     port: () => server?.port ?? null,
+    /* Whether a session is open on it now. */
+    busy: () => (streams?.size() ?? 0) > 0,
     async joined(j, theirs) {
       await apart();
       if (ended || system !== 'darwin' || !isEnd(theirs) || !runs.canWhole()) return null;
@@ -265,6 +274,7 @@ export function sessionRoad({ host, person, token, system, home, env, runs, repo
       if (made.why) { say(made.why); return null; }
       joining = j;
       peer = theirs;
+      restarts = 0;
       streams = streamsOf({ send: (f) => { if (joining === j) j.send(f); }, connect: () => (server ? net.connect(server.port, '127.0.0.1') : null),
         own: OWN_END, peer: theirs, may: refusal, log: say, closed: () => void report() });
       await hold();
