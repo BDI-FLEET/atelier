@@ -283,7 +283,7 @@ const isEnd = (end) => !!end && typeof end === 'object' && typeof end.key === 's
 export function sessionRoad({ host, person, token, system, home, env, runs, report = () => {}, log, sshd: sshdPath }) {
   const say = log ?? ((why) => logLine(host, 'session', null, new Date().toISOString(), why));
   let joining = null, peer = null, streams = null, server = null, ended = false, chain = Promise.resolve(), restarts = 0;
-  const wanted = () => !ended && joining !== null && runs.canWhole();
+  const wanted = () => !ended && joining !== null && peer !== null && runs.canWhole();
   const refusal = () => (!runAt(host, person).on ? RUN_SAYS.off : wanted() && server ? null : RUN_SAYS.notGiven);
 
   /* sshd held to whether it is wanted now, one change at a time. */
@@ -323,11 +323,15 @@ export function sessionRoad({ host, person, token, system, home, env, runs, repo
     /* Whether a session is open on it now. */
     busy: () => (streams?.size() ?? 0) > 0,
     async joined(j, theirs) {
-      await apart();
+      const before = apart();
       if (ended || system !== 'darwin' || !isEnd(theirs) || !runs.canWhole()) return null;
-      const made = await sessionHostKey({ env, system });
-      if (made.why) { say(made.why); return null; }
+      // the joining stands from here, with no computer's key yet, so nothing starts for it until its checks passed and an apart meanwhile ends it
       joining = j;
+      await before;
+      if (joining !== j) return null;
+      const made = await sessionHostKey({ env, system });
+      if (joining !== j) return null;
+      if (made.why) { say(made.why); joining = null; return null; }
       peer = theirs;
       restarts = 0;
       streams = streamsOf({ send: (f) => { if (joining === j) j.send(f); }, connect: () => (server ? net.connect(server.port, '127.0.0.1') : null),
