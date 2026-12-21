@@ -38,12 +38,12 @@ if [ -n "${ZIP_FOR:-}" ]; then
 fi
 fi
 if [ -n "${NODE_LICENSE:-}" ]; then cp "$NODE_LICENSE" "$RES/node-LICENSE"; fi
-# The app's icon, from its one drawing, in every size the system asks for.
+# The app's icon in every size the system asks for, from icon.png, the picture of its one drawing (icon.svg) at 1024
+# points, kept beside it so a build needs no program that draws.
 ICONS="$(mktemp -d)/Atelier.iconset"; mkdir -p "$ICONS"
-qlmanage -t -s 1024 -o "$(dirname "$ICONS")" "$HERE/icon.svg" >/dev/null 2>&1
 for size in 16 32 128 256 512; do
-  sips -z $size $size "$(dirname "$ICONS")/icon.svg.png" --out "$ICONS/icon_${size}x${size}.png" >/dev/null
-  sips -z $((size * 2)) $((size * 2)) "$(dirname "$ICONS")/icon.svg.png" --out "$ICONS/icon_${size}x${size}@2x.png" >/dev/null
+  sips -z $size $size "$HERE/icon.png" --out "$ICONS/icon_${size}x${size}.png" >/dev/null
+  sips -z $((size * 2)) $((size * 2)) "$HERE/icon.png" --out "$ICONS/icon_${size}x${size}@2x.png" >/dev/null
 done
 iconutil -c icns -o "$RES/Atelier.icns" "$ICONS"
 rm -rf "$(dirname "$ICONS")"
