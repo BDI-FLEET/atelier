@@ -66,6 +66,15 @@ async function sealed(w, { script, held = {}, before = () => {}, clock = { at: A
   return { door, end, said, fake, clock, url: door.url, stop: async () => { ac.abort(); const r = await within(done, 'the line ended'); await door.close(); return r } }
 }
 const joined = (s, more = {}) => { s.end.send({ n: 1, joined: { agent: 'Bayard', pageEntries: 50, folderEntries: 1000, here: true, ...more } }); return s.end.next() }
+/* The next joining once this Mac rang its bell again (`bells` rung in all), its first frame sent: → the line `s` on that joining, and its hello. */
+async function rejoined(s, bells, more = {}) {
+  await within((async () => { for (const until = Date.now() + WAIT_MS; s.door.bells.length < bells && Date.now() < until;) await new Promise((r) => setTimeout(r, 5)) })(), `bell ${bells}`)
+  assert.equal(s.door.bells.length, bells, `bell ${bells} rung`)
+  const end = await s.door.joined(vouchOf({ privateKey: OURS, person: PERSON, computer: COMPUTER, hostKey, at: new Date(s.clock.at).toISOString() })).dialled()
+  end.hostKey(hostKey)
+  const again = { ...s, end }
+  return { s: again, hello: (await joined(again, more)).hello }
+}
 const runAsk = (s, n, { id = ASK, command = ASKED, folder = 'Documents/invoices', why = 'to see your invoices' } = {}) => { s.end.send({ n, run: { id, command, folder, why } }); return s.end.next() }
 const press = (s, o = {}) => orderOf({ args: { verb: 'machine-run', machine: MACHINE, ask: ASK, answer: 'once', commandDigest: runDigest(ASK, 'Documents/invoices', ASKED), ...o }, person: PERSON, privateKey: OURS, at: new Date(s.clock.at).toISOString() })
 const word = (s, n, order) => { s.end.send({ n, runWord: order }); return s.end.next() }
@@ -322,8 +331,10 @@ test('Turn off is obeyed as it comes: the ask waiting dropped, commands off and 
     const off = orderOf({ args: { verb: 'machine-run-off', machine: MACHINE }, person: PERSON, privateKey: OURS, at: new Date(s.clock.at).toISOString() })
     assert.deepEqual(await word(s, 4, { ...off, stamp: { ...off.stamp, sig: 'x' } }), { n: 4, ok: true }, 'it only closes, so it needs no proof')
     assert.equal(runAt(s.url, PERSON).on, false)
-    assert.deepEqual(await word(s, 5, press(s)), { n: 5, refused: RUN_SAYS.off }, 'a press after off is refused as commands off')
-    assert.deepEqual(await runAsk(s, 6, { id: ASK2 }), { n: 6, refused: RUN_SAYS.off })
+    const again = await rejoined(s, 2, KNOWS_UNWALLED)
+    assert.deepEqual(again.hello.on, [], 'off said in the next hello')
+    assert.deepEqual(await word(again.s, 2, press(s)), { n: 2, refused: RUN_SAYS.off }, 'a press after off is refused as commands off')
+    assert.deepEqual(await runAsk(again.s, 3, { id: ASK2 }), { n: 3, refused: RUN_SAYS.off })
     assert.equal(s.fake.calls.length, 0)
   } finally { await cleanup(s, w) }
 })
@@ -538,7 +549,9 @@ test('at Run as me, with no wall a command that deletes, changes the system or h
     assert.ok(s.fake.calls.length === 3 && s.fake.calls.every((c) => c.file === HER_SHELL), 'only those three ran, each as her')
     const lowered = orderOf({ args: { verb: 'machine-run-level', machine: MACHINE, level: 'ask' }, person: PERSON, privateKey: OURS, at: new Date(s.clock.at).toISOString() })
     assert.deepEqual(await word(s, n++, lowered), { n: n - 1, ok: true })
-    assert.deepEqual(await runAsk(s, n, { id: idOf(n), command: 'ls -la' }), { n, refused: RUN_SAYS.notGiven }, 'lowered, nothing runs')
+    const again = await rejoined(s, 2, KNOWS_UNWALLED)
+    assert.deepEqual(again.hello.can, ['run'], 'the lowered level said in the next hello')
+    assert.deepEqual(await runAsk(again.s, 2, { id: idOf(n), command: 'ls -la' }), { n: 2, refused: RUN_SAYS.notGiven }, 'lowered, nothing runs')
     assert.equal(s.fake.calls.length, 3)
   } finally { await cleanup(s, w) }
 })
@@ -587,14 +600,7 @@ test('her press on Connect while a joining stands is said at once in a new hello
   let look = null
   const w = world(), s = await sealed(w, { held: { ...asHerHeld(), looks: (l) => { look = l }, settings: { retryFirstMs: 600_000, retryMaxMs: 600_000, watchMs: 20 } } })
   const giving = runGiving({ host: s.url, person: PERSON, name: NAME, token: () => null, did: () => {} })
-  const joinedAgain = async (bells) => {
-    await within((async () => { for (const until = Date.now() + WAIT_MS; s.door.bells.length < bells && Date.now() < until;) await new Promise((r) => setTimeout(r, 5)) })(), `bell ${bells}`)
-    assert.equal(s.door.bells.length, bells, `bell ${bells} rung`)
-    const end = await s.door.joined(vouchOf({ privateKey: OURS, person: PERSON, computer: COMPUTER, hostKey, at: new Date(s.clock.at).toISOString() })).dialled()
-    end.hostKey(hostKey)
-    end.send({ n: 1, joined: { agent: 'Bayard', pageEntries: 50, folderEntries: 1000, here: true, ...KNOWS_WHOLE } })
-    return { end, hello: (await end.next()).hello }
-  }
+  const joinedAgain = (bells) => rejoined(s, bells, KNOWS_WHOLE).then((r) => ({ end: r.s.end, hello: r.hello }))
   try {
     assert.deepEqual((await joined(s, KNOWS_WHOLE)).hello, { name: NAME, system: 'darwin', can: ['run'], on: [] }, 'her commands not on yet')
     connectPressed(s.url)
