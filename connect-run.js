@@ -86,8 +86,8 @@ export const kindTakenBack = (host, person, digest, at) => changeAs(host, person
 
 /**
  * The commands of one run of the line: `o` = { host, person, machine, ctx: { system, home }, token (this run's), here()
- * (her computer takes this machine's own word on the joining now), unasked() (her computer said on the joining now that
- * it knows Run without asking may be kept always), allowed() (the folders given now, each in its one form), own
+ * (her computer takes this machine's own word on the joining now), allowed() (the folders given now, each in its one
+ * form), own
  * (atelier's own folders, whole paths), spawn?, killGroup?, settings?, now, agent(), env and shell() (her environment and
  * recorded shell, for a command run as her), notice(text), report(), queue(id) and unqueue(id) (the terminal's asks),
  * sendHere(run) (her answer here up the line as the machine's own word, on the joining it was asked on alone), joining()

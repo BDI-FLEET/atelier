@@ -551,3 +551,13 @@ test('a computer that does not say it knows Run as me, with no wall, has it held
   }
 })
 
+
+test('where her computer does not say it takes this machine\'s own word, Run as me, with no wall is held as the start: no run-unwalled in the hello, an ask refused, nothing run', async () => {
+  const w = world(), s = await asHerLine(w)
+  try {
+    const hello = (await joined(s, { here: false, run: { unwalled: true } })).hello
+    assert.ok(!(hello.can ?? []).includes('run-unwalled'), JSON.stringify(hello))
+    assert.deepEqual(await runAsk(s, 2, { id: idOf(2), command: 'ls -la' }), { n: 2, refused: RUN_SAYS.notGiven })
+    assert.equal(s.fake.calls.length, 0)
+  } finally { await cleanup(s, w) }
+})
