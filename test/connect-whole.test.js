@@ -14,11 +14,11 @@ import { FOLDER_SAYS } from '../connect-folders.js'
 import { keepLineSignin } from '../connect-signin.js'
 import { machineKey } from '../connect-key.js'
 import { lineKeyOf, MACHINES_DOOR_PATH } from '../machine-line.js'
-import { WHOLE_SAYS } from '../machine.js'
+import { WHOLE_SAYS, WORD_SAYS } from '../machine.js'
 import { runSwitchedOn, changeAs, changeEntry } from '../connect-state.js'
 import { runGiving } from '../connect-run.js'
 import { world, PERSON, MACHINE, AT, OURS, OURS_PEM } from './connect-world.js'
-import { within } from './connect-host.js'
+import { within, orderOf } from './connect-host.js'
 import { fakeKeygen, publicLine } from './fake-ssh-keygen.js'
 import { machinesDoor, fakeSsh, vouchOf, LINE_SESSION } from './machine-door.js'
 import { fakeSpawn } from './fake-spawn.js'
@@ -129,6 +129,8 @@ test('where her whole computer is given a look still never follows a link and st
     const many = await s.ask({ look: 'Many' })
     assert.deepEqual([many.entries.length, many.more], [3, true], 'no more names read than the bound')
     assert.deepEqual(await s.ask({ copy: 'Many', list: true }), { n: 6, refused: FOLDER_SAYS.tooMany('Many', 4) })
+    const other = path.join(w.top, 'OUTSIDE')
+    assert.deepEqual(await s.ask({ look: other }), { n: 7, refused: FOLDER_SAYS.otherSpelling(other, w.outside) }, 'another spelling of a folder outside the home folder, said as the disk writes it')
   } finally { await s.stop() }
 })
 
@@ -177,4 +179,13 @@ test('the walls of a look are lifted only by this Mac\'s own sealed record of he
       assert.equal((await s.ask({ ask: { id: FA(1), folder: 'Downloads', why: 'to find your report' } })).ok, true, `${what}: a folder ask taken as before`)
     } finally { await s.stop() }
   }
+  const w = wider(), s = await sealed(w, { before: asMe })
+  try {
+    await joined(s)
+    for (const args of [{ level: 'whole' }, { level: 'unwalled', whole: true }]) {
+      const press = orderOf({ args: { verb: 'machine-run-level', machine: MACHINE, ...args }, person: PERSON, privateKey: OURS, at: new Date(AT + 30_000).toISOString() })
+      assert.equal((await s.ask({ runWord: press })).refused, WORD_SAYS.notARun, `her page's press ${JSON.stringify(args)} refused`)
+    }
+    assert.equal((await s.ask({ look: 'Downloads' })).refused, FOLDER_SAYS.notAllowed('Downloads'), 'her page\'s press lifted nothing')
+  } finally { await s.stop() }
 })

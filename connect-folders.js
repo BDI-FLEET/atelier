@@ -231,7 +231,7 @@ export function reach(wanted, allowed, ctx, whole = null) {
   const real = onDisk(here, ctx.system).real;
   if (real && formed(real) !== formed(here)) {
     const written = insideOf(formed(root), formed(real)) ? path.relative(root, real).split(path.sep) : null;
-    const named = written?.length === rel.length ? folderPath([at, ...written].join('/')) : null;
+    const named = written?.length === rel.length ? folderPath([at === '/' ? '' : at, ...written].join('/')) : null;
     if (named !== null && !never(named)) return { refused: FOLDER_SAYS.otherSpelling(form, named) };
   }
   if (!real || formed(real) !== formed(here) || !insideOf(formed(root), formed(real))) return { refused: FOLDER_SAYS.outside(form) };
