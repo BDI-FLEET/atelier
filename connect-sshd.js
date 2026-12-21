@@ -128,8 +128,9 @@ export function notStrict(dir) {
 }
 
 /* sshd's settings, a setting a line, the only ones it runs with: 127.0.0.1 alone on `port`, its own host key, her user
- * alone by the one key in `authorized`, nothing but its forced command, its log on its error output, which nobody keeps. */
-export function sshdConfig({ hostKey, authorized, port, user }) {
+ * alone by the one key in `authorized`, nothing but `command`, forced here as on that key, at most MACHINE_STREAMS
+ * connections not yet signed in, its log on its error output, which nobody keeps. */
+export function sshdConfig({ hostKey, authorized, port, user, command }) {
   return ([
     ['ListenAddress', `127.0.0.1:${port}`],
     ['HostKey', `"${hostKey}"`],
@@ -159,6 +160,9 @@ export function sshdConfig({ hostKey, authorized, port, user }) {
     ['PermitUserRC', 'no'],
     ['PermitUserEnvironment', 'no'],
     ['MaxSessions', '1'],
+    ['MaxStartups', String(MACHINE_STREAMS)],
+    ['PerSourceMaxStartups', String(MACHINE_STREAMS)],
+    ['ForceCommand', command],
     ['LoginGraceTime', String(MACHINE_SSH.connectS)],
     ['StrictModes', 'yes'],
     ['UseDNS', 'no'],
@@ -241,10 +245,11 @@ export async function startSshd({ key, run, command, env = process.env, system =
   const gone = () => { for (const f of [at.authorized, at.run]) fs.rmSync(f, { force: true }); };
   const write = (file, text) => { fs.writeFileSync(file, text, { mode: 0o600 }); fs.chmodSync(file, 0o600); };
   write(at.run, JSON.stringify({ config: path.dirname(credentialsDir()), ...run }));
-  write(at.authorized, authorizedLine({ key, command: words.map((w) => `'${w}'`).join(' ') }));
+  const forced = words.map((w) => `'${w}'`).join(' ');
+  write(at.authorized, authorizedLine({ key, command: forced }));
   for (let i = 0; i < tries; i++) {
     const port = await freePort();
-    write(at.conf, sshdConfig({ hostKey: at.hostKey, authorized: at.authorized, port, user }));
+    write(at.conf, sshdConfig({ hostKey: at.hostKey, authorized: at.authorized, port, user, command: forced }));
     const child = await listening(sshd, at.conf, port, startMs, at.pid);
     if (!child) continue;
     const ended = new Promise((done) => { if (child.exitCode !== null || child.signalCode !== null) done(); else child.once('exit', () => done()); });
