@@ -4,7 +4,7 @@
  * before it starts: notStrict), listening on 127.0.0.1 alone on a port picked here, and only while a sealed joining stands
  * whose computer carried its key and she gives her whole computer on it (connect-run.js canWhole): it is ended at her
  * Pause, at Turn off, with the joining and with the line. Its one authorized key is that joining's computer's, `restrict`
- * and forced to this program's own wrapper (connect-session.js), which reads that start's record beside it:
+ * and forced to this program's own wrapper (connect-session-start.js), which reads that start's record beside it:
  *
  *   session/host, host.pub          its host key, made once by the system's ssh-keygen and kept, one for every host
  *   session/<host>/sshd.conf        its settings (sshdConfig), written at each start
@@ -41,7 +41,7 @@ import {
 /* macOS's own sshd. */
 export const SSHD = '/usr/sbin/sshd';
 /* The wrapper sshd forces on the computer's key. */
-export const WRAPPER = fileURLToPath(new URL('./connect-session.js', import.meta.url));
+export const WRAPPER = fileURLToPath(new URL('./connect-session-start.js', import.meta.url));
 /* This machine's end of the session road (SessionEnd), its key beside it once made. */
 export const OWN_END = Object.freeze({ chunkBytes: MACHINE_STREAM_CHUNK_BYTES, windowBytes: MACHINE_STREAM_WINDOW_BYTES, streams: MACHINE_STREAMS });
 

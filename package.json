@@ -64,6 +64,7 @@
     "connect-ssh.js",
     "connect-sshd.js",
     "connect-session.js",
+    "connect-session-start.js",
     "connect-streams.js",
     "connect-says.js",
     "ask.js",

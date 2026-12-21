@@ -1,7 +1,7 @@
 /* atelier connect · the wrapper this Mac's own sshd forces on her computer's key (connect-sshd.js): one command of the
  * session road (machine-session.js; the core's contract/machine-session.ts), started by sshd as
  *
- *   <node> connect-session.js <its start's record>      the command her computer asked in SSH_ORIGINAL_COMMAND
+ *   <node> connect-session-start.js <its start's record>      the command her computer asked in SSH_ORIGINAL_COMMAND
  *
  * It runs nothing while she does not give her whole computer on a joining that stands: commands off (RUN_SAYS.off),
  * another level, the run that started this sshd no longer holding the line, its joining apart, or its door not answering
@@ -9,13 +9,13 @@
  * (runOfSessionWord), classed again (runClass, `whole`), a refused one refused; its working folder any folder of this
  * computer; run as her through her login shell (connect-runner.js) within the run's bounds of that joining; its line in
  * the machine's log as every command's; the session's input closing (her computer ended its ssh) ends its process group
- * as a stop. Its answer, the run frame's own (RunRan `by` `level`, or a refusal), is written as one JSON line.
+ * as a stop. Its answer, the run frame's own (RunRan `by` `level`, or a refusal), is written as one JSON line by the
+ * program sshd starts (connect-session-start.js).
  */
 import fs from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { runOfSessionWord } from './machine-session.js';
 import { RUN_SAYS, runClass, runRefusedSaid, folderPath } from './machine.js';
-import { runAt, runLine, readState, answers } from './connect-state.js';
+import { runAt, runLine, logLine, readState, answers } from './connect-state.js';
 import { wholeFolder, ownPlaces, COMMAND_SAYS } from './connect-run.js';
 import { runCommand } from './connect-runner.js';
 import { recordedShell } from './login-shell.js';
@@ -79,9 +79,18 @@ export async function sessionRun({ runFile, word, env, input, shell = recordedSh
   return { ran: { ...r, by: 'level' } };
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === fs.realpathSync(process.argv[1])) {
-  const given = { ...process.env }, rec = sessionRecord(process.argv[2] ?? '');
+/* A command of the session road that failed past its refusals (`e`), its reason in the machine's log where its start's
+ * record names the host: → the refusal answered. */
+export function sessionFailed(runFile, e) {
+  const rec = sessionRecord(runFile);
+  if (rec) try { logLine(rec.host, 'session', null, new Date().toISOString(), e?.message ?? String(e)); } catch {}
+  return { refused: COMMAND_SAYS.failed };
+}
+
+/* The answer to the one command sshd started the wrapper for (connect-session-start.js): `runFile` its start's record,
+ * `env` sshd's environment, `input` the session's input; atelier's state folder the record's. */
+export async function sessionAnswer({ runFile, env, input }) {
+  const rec = sessionRecord(runFile);
   if (rec) process.env.XDG_CONFIG_HOME = rec.config;
-  const answer = await sessionRun({ runFile: process.argv[2] ?? '', word: given.SSH_ORIGINAL_COMMAND, env: given, input: process.stdin }).catch(() => ({ refused: COMMAND_SAYS.failed }));
-  process.stdout.write(`${JSON.stringify(answer)}\n`, () => process.exit(0));
+  return sessionRun({ runFile, word: env.SSH_ORIGINAL_COMMAND, env, input }).catch((e) => sessionFailed(runFile, e));
 }

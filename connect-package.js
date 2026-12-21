@@ -28,21 +28,23 @@ const LEFT_OUT = Object.freeze(['README.md', 'browser.js']);
 const ENTRY = 'cli.js';
 const LICENSE = 'LICENSE';
 const TOP = 'package';
-/* A relative import, static or dynamic, of a file beside the one that names it. */
-const IMPORTED = /(?:\bfrom\s*|\bimport\s*\(?\s*)['"](\.\/[^'"]+)['"]/g;
+/* A relative import, static or dynamic, of a file beside the one that names it, or a program it names beside itself to be
+ * started on its own (its URL made from import.meta.url), as sshd starts the session road's wrapper. */
+const IMPORTED = /(?:\bfrom\s*|\bimport\s*\(?\s*)['"](\.\/[^'"]+)['"]|\bnew URL\(\s*['"](\.\/[^'"]+\.js)['"]\s*,\s*import\.meta\.url\s*\)/g;
 
-/** Every file of ours in the package, by its name in `root`, sorted: cli.js, the verbs and every file they reach. */
+/** Every file of ours in the package, by its name in `root`, sorted: cli.js, the verbs and every file they reach; cli.js
+ * named by one of them is carried, never followed, since it names every verb of the app. */
 export function connectFiles(root) {
-  const seen = new Set();
+  const seen = new Set([ENTRY]);
   const follow = (file) => {
     if (seen.has(file)) return;
     const at = path.join(root, file);
     if (!fs.existsSync(at)) throw new Error(`${file} is imported by a verb atelier connect carries, and is not in ${root}`);
     seen.add(file);
-    for (const [, spec] of fs.readFileSync(at, 'utf8').matchAll(IMPORTED)) follow(path.posix.normalize(path.posix.join(path.posix.dirname(file), spec)));
+    for (const [, imported, started] of fs.readFileSync(at, 'utf8').matchAll(IMPORTED)) follow(path.posix.normalize(path.posix.join(path.posix.dirname(file), imported ?? started)));
   };
   CONNECT_VERBS.forEach((verb) => follow(`${verb}.js`));
-  return [ENTRY, ...seen].sort();
+  return [...seen].sort();
 }
 
 /* Every entry under `dir` but its folders, by its path from `dir` with forward slashes: a file as its path, anything else

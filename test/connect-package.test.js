@@ -13,6 +13,7 @@ import { build } from 'esbuild'
 import { ROOT, read } from './ours.js'
 import { CONNECT_VERBS, connectFiles, packConnect } from '../connect-package.js'
 import { CLI_CONNECT_FILE } from '../cli-package.js'
+import { WRAPPER } from '../connect-sshd.js'
 import { FIXTURE_HOME } from '../connect-home.js'
 import { atelierSync } from './connect-world.js'
 
@@ -22,11 +23,11 @@ after(() => fs.rmSync(SCRATCH, { recursive: true, force: true }))
 const OF_THE_APP = ['server.js', 'build.js', 'gate.js', 'module-serve.js', 'client.jsx', 'discovery.js']
 const NOT_CARRIED = ['esbuild', 'react', 'react-dom', 'tailwindcss', '@tailwindcss/node', '@tailwindcss/oxide']
 
-test('the connect-only package holds exactly the files esbuild reaches from login, whoami, logout and connect, and cli.js', async () => {
+test("the connect-only package holds exactly the files esbuild reaches from login, whoami, logout and connect, and from the session road's wrapper sshd starts, and cli.js", async () => {
   const verbs = [...read('cli.js').matchAll(/\['([a-z]+)', '\.\/([a-z-]+\.js)'\]/g)].filter(([, verb]) => CONNECT_VERBS.includes(verb))
   assert.deepEqual(verbs.map(([, verb, file]) => [verb, file]), CONNECT_VERBS.map((verb) => [verb, `${verb}.js`]), 'each verb is its own file in cli.js')
   const { metafile } = await build({
-    entryPoints: CONNECT_VERBS.map((verb) => `${verb}.js`), absWorkingDir: ROOT, bundle: true, platform: 'node', format: 'esm', packages: 'external',
+    entryPoints: [...CONNECT_VERBS.map((verb) => `${verb}.js`), path.basename(WRAPPER)], absWorkingDir: ROOT, bundle: true, platform: 'node', format: 'esm', packages: 'external',
     write: false, outdir: SCRATCH, metafile: true, logLevel: 'silent',
   })
   assert.deepEqual(connectFiles(ROOT), ['cli.js', ...Object.keys(metafile.inputs)].sort())
