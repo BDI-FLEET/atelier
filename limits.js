@@ -246,7 +246,7 @@ export const PIPE_HIGH_WATER_BYTES = 1024 * 1024;
 /* How often the relay looks whether its pipe drained once it stopped reading: the web socket of node's own client says how much it holds, never when it drained. */
 export const PIPE_DRAIN_MS = 20;
 
-/* How long a press made where she is (her answer at the terminal or in the dialog, her chats opened at a terminal) waits for its op to end: past it the machine stops waiting and leaves the request to her page. */
+/* How long a press made where she is (her answer at the terminal or in the dialog) waits for its op to end: past it the machine stops waiting and leaves the request to her page. */
 export const MACHINE_PRESS_MS = 60_000;
 
 /* How long a window hands the line to the background where this computer stays connected: the background started, then looked for until it holds the line, connected; past it the window holds the line itself. */
@@ -279,54 +279,6 @@ export const SAID_PATH_CHARS = 300;
 /* The most characters of one line atelier connect says where it runs or writes in its log: past them, cut with an ellipsis. */
 export const SAID_LINE_CHARS = 1000;
 
-/* The most of her Claude Code chats one page of the list gives, whatever her computer asks for: her computer asks for fewer. */
-export const CHATS_PAGE_ENTRIES = 50;
-
-/* The most chat files the list reads, newest first: past them the oldest are not listed. */
-export const CHATS_FILES = 5000;
-
-/* How much of a chat's file the list reads from its start, for its working folder and her first words: never the whole transcript. */
-export const CHATS_HEAD_BYTES = 64 * 1024;
-
-/* How much of a chat's file the list reads from its end, for the title Claude Code gives a chat renamed after it began. */
-export const CHATS_TAIL_BYTES = 64 * 1024;
-
-/* The longest title of a chat in the list, whatever her computer asks for: one line on her page and in the agent's list. */
-export const CHATS_TITLE_CHARS = 80;
-
-/* The longest question about a chat the machine takes, whatever her computer asks for. */
-export const CHATS_QUESTION_CHARS = 4000;
-
-/* The longest answer that leaves the machine, whatever her computer asks for: an answer is a few lines, never a transcript. */
-export const CHATS_ANSWER_CHARS = 12_000;
-
-/* How long a copy of a chat may take to answer before the machine stops it (SIGINT, then SIGTERM): under the wait of her computer for the answer. */
-export const CHATS_RUN_MS = 10 * 60_000;
-
-/* How long a copy stopped with SIGINT has to end before it is sent SIGTERM. */
-export const CHATS_STOP_GRACE_MS = 5000;
-
-/* The most turns a copy of a chat takes: with no tool, one answer is one turn. */
-export const CHATS_MAX_TURNS = 2;
-
-/* The most bytes a copy's output is read: past them the copy is stopped and its answer refused. */
-export const CHATS_OUTPUT_BYTES = 1024 * 1024;
-
-/* How long claude --version may take before the machine says Claude Code did not answer. */
-export const CHATS_VERSION_MS = 10_000;
-
-/* The largest chat a question is asked of, by its file's size, whatever her computer asks for: a larger one is refused before anything runs. Above the largest chat seen answering (1.77 GB, in seconds, its copy not saved); a guard against a runaway file, not a measure of what a resume loads. */
-export const CHATS_CHAT_BYTES = 5_000_000_000;
-
-/* The oldest Claude Code a copy is asked with: the version that has --permission-prompts none (2.1.259), after --system-prompt-snapshot (2.1.257). */
-export const CLAUDE_VERSION_FLOOR = '2.1.259';
-
-/* The most questions about her chats a connected machine takes in MACHINE_ASKS_WINDOW_MS: a second wall behind its computer's own count, each one her own Claude usage. */
-export const CHATS_ASKS_PER_HOUR = 60;
-
-/* Whether a copy is asked with --no-session-persistence, so it writes no file at all; a copy's file that appears all the same is removed by its id. */
-export const CHATS_NO_SESSION_PERSISTENCE = true;
-
 /* How long a request's dialog on a connected machine's screen waits for her press before it closes as not allowed: well within MACHINE_ASK_WAIT_MS, so her page can still answer after it. */
 export const DIALOG_WAIT_MS = 5 * 60_000;
 
@@ -341,74 +293,6 @@ export const PICK_WAIT_MS = 10 * 60_000;
 
 /* The most bytes of the folders chosen in the system's window read: past them the answer is read as none chosen. */
 export const PICK_ANSWER_BYTES = 64 * 1024;
-
-/* The most characters a dialog asking her press on a question to a running session shows: a question whose words would pass it is not asked in a dialog, and her Profile page holds it. Not measured against what macOS's or Windows's dialog draws whole: a longer question is read on her page. */
-export const DIALOG_SESSION_CHARS = 2600;
-
-/* The most characters a dialog asking her press on a task shows: a task whose words would pass it is not asked in a dialog, and her Profile page holds it, as DIALOG_SESSION_CHARS does a question. */
-export const DIALOG_TASK_CHARS = 2600;
-
-/* The most of her running Claude Code sessions one list gives, whatever her computer asks for: her computer asks for fewer. */
-export const DOOR_PAGE_ENTRIES = 50;
-
-/* The longest question to a running session the machine takes, whatever her computer asks for. */
-export const DOOR_QUESTION_CHARS = 4000;
-
-/* The longest answer of a running session that leaves the machine, its secrets hidden first, whatever her computer asks for. */
-export const DOOR_ANSWER_CHARS = 12_000;
-
-/* The longest name of a running session in a list, whatever her computer asks for: one line in the agent's list. */
-export const DOOR_NAME_CHARS = 80;
-
-/* How long her press on one question to a running session is waited for at the machine, from when it was taken, whatever her computer asks for: with no press of Send nothing is sent. */
-export const DOOR_PRESS_WAIT_MS = 15 * 60_000;
-
-/* How long a question she sent may take to be answered before the machine stops the run that carries it and says no answer came, whatever her computer asks for. */
-export const DOOR_RUN_MS = 15 * 60_000;
-
-/* How long the run that lists her running sessions may take before it is stopped: it takes no model turn, and was seen to end in tens of milliseconds. */
-export const DOOR_LIST_MS = 30_000;
-
-/* How long a question she sent, or her standing word sent, is held for a session read busy before it is given up, whatever her computer asks for: the one act at a time on this machine waits that long with it. */
-export const DOOR_IDLE_WAIT_MS = 30 * 60_000;
-
-/* How often the list is read again while a question waits for its session to be idle: each read is one run of the list, no model turn. */
-export const DOOR_IDLE_EVERY_MS = 15_000;
-
-/* The oldest a message of hers may be, by this clock, for her standing word to send a question resting on it without asking her, whatever her computer asks for: an older one shows her the card. */
-export const DOOR_WARRANT_MS = 30 * 60_000;
-
-
-/* The turns the run that carries a question is bound to, as seen working (it took one): a lower bound is untried with the real program. */
-export const DOOR_HELPER_MAX_TURNS = 4;
-
-
-/* The bytes of randomness in the name of the folder a run of the door is in (the name Claude Code lists that run by) and in the marks around the text a question carries. */
-export const DOOR_MARK_BYTES = 8;
-
-/* The longest task the machine takes, whatever her computer asks for. */
-export const TASK_CHARS = 8000;
-
-/* The longest answer of a task's session that leaves the machine, its secrets hidden first, whatever her computer asks for: past it the answer is cut and said cut. */
-export const TASK_ANSWER_CHARS = 16_000;
-
-/* How long her press on one task is waited for at the machine, from when it was taken, whatever her computer asks for: with no press of Start nothing starts. */
-export const TASK_PRESS_WAIT_MS = 15 * 60_000;
-
-/* The longest the session started for one task runs before the machine ends it by its pid, whatever her computer asks for. */
-export const TASK_RUN_MS = 60 * 60_000;
-
-/* The most ends of tasks kept on this machine for one host until each is handed up to its computer: the oldest goes first. */
-export const TASK_ENDS_KEPT = 16;
-
-/* How long the end of a task is kept on this machine for its computer to ask it again, past the run that held it, its sleep or a restart: older is removed unasked. */
-export const TASK_END_KEPT_MS = 7 * 24 * 60 * 60_000;
-
-/* The oldest a message of hers may be, by this clock, for her standing word to start a task resting on it without asking her, whatever her computer asks for: an older one shows her the card. */
-export const TASK_WARRANT_MS = 30 * 60_000;
-
-/* The turns the session started for one task is bound to: a guard against a session that never ends by itself, well above what a task of a few steps takes; untried with the real program. */
-export const TASK_MAX_TURNS = 150;
 
 /* The most bytes the log of a machine that stays connected holds before it is moved aside and a new one starts. */
 export const STAY_LOG_BYTES = 1_000_000;

@@ -47,7 +47,7 @@ async function sealed(w, { held = {}, clock = { at: AT + 30_000 }, door: doorOpt
   const said = [], ac = new AbortController()
   const done = holdLine({ host: door.url, sealedAt: MACHINES_DOOR_PATH, session: LINE_SESSION, expires: EXPIRES, person: PERSON, name: 'Ana\'s MacBook', system: 'darwin', home: w.home,
     say: (t) => said.push(t), signal: ac.signal, now: () => clock.at, env: { PATH: bin, [FIXTURE_HOME]: w.home, SSH_AUTH_SOCK: '/agent.sock', SSH_ASKPASS: '/askpass' },
-    settings: { retryFirstMs: 10, retryMaxMs: 40, watchMs: 20 }, chats: { root: w.root, env: { PATH: w.bin, FAKE_CLAUDE_PLAN: w.plan } }, ...held })
+    settings: { retryFirstMs: 10, retryMaxMs: 40, watchMs: 20 }, ...held })
   const runs = () => sshRuns(record)
   return { door, said, done, clock, runs, stop: async () => { ac.abort(); const r = await within(done, 'the line ended'); await door.close(); return r } }
 }
@@ -70,7 +70,7 @@ test("the bell rings on this computer's own sign-in, and a joining's ssh starts 
     assert.deepEqual(s.door.bells[0].body, { machine: MACHINE, name: 'Ana\'s MacBook' })
     const { joining, end } = await joinWith(s, goodVouch(s))
     end.send({ n: 1, joined: { agent: 'Bayard', pageEntries: 50, folderEntries: 1000, here: true } })
-    assert.deepEqual(await end.next(), { n: 1, hello: { name: 'Ana\'s MacBook', system: 'darwin', can: ['chats'], on: [] } })
+    assert.deepEqual(await end.next(), { n: 1, hello: { name: 'Ana\'s MacBook', system: 'darwin' } })
     const [run] = s.runs()
     const config = run.args[1]
     assert.deepEqual(run.args, ['-F', config, '-T', LINE_ALIAS, MACHINE], 'the machine names itself by its id, the one word after the host')
@@ -156,7 +156,7 @@ test('her answer here goes up the sealed line as her own word once done here, ne
       } else {
         await waitFor('not taken said', () => s.said.includes(LINE_SAYS.notTaken(LINE_SAYS.noHere)))
         end.send({ n: 3, given: {} })
-        assert.deepEqual(await end.next(), { n: 3, gives: { allowed: [], chats: false } }, 'nothing allowed, and nothing sent up before it')
+        assert.deepEqual(await end.next(), { n: 3, gives: { allowed: [] } }, 'nothing allowed, and nothing sent up before it')
       }
       assert.deepEqual(s.door.others.filter((c) => c.url !== '/api/machine/key'), [], 'no op asked')
     } finally { await s.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
@@ -265,7 +265,7 @@ const atelier = (args, env) => atelierRun(args, env)
 
 test('with a door and no sign-in of its own the background asks none and ends quietly saying so, a window asks its own with its key, and atelier connect logout signs out the line alone', { skip: process.platform !== 'darwin' }, async () => {
   const w = world(), door = await machinesDoor()
-  const env = { ...process.env, ...homeEnv(w), ATELIER_HOST: '', CLAUDE_CONFIG_DIR: path.join(w.top, 'claude'), PATH: path.join(w.top, 'no-tools') }
+  const env = { ...process.env, ...homeEnv(w), ATELIER_HOST: '', PATH: path.join(w.top, 'no-tools') }
   try {
     process.env.XDG_CONFIG_HOME = w.config
     keepSession(door.url, { session: 'sess_login_2b4d6f8a0c1e3a5c7e9b1d3f5a7c9e0b', expires: EXPIRES, person: { id: PERSON, name: 'Ana' } })
@@ -291,7 +291,7 @@ test("a computer that took the door never falls back: its sign-in refused and fo
     const server = http.createServer((req, res) => { calls.push({ method: req.method, url: req.url, authorization: req.headers.authorization ?? null }); res.writeHead(401, { 'content-type': 'text/plain' }); res.end('not signed in') })
     server.listen(0, '127.0.0.1', () => r({ url: `http://127.0.0.1:${server.address().port}`, close: () => new Promise((d) => { server.closeAllConnections(); server.close(d) }) }))
   })
-  const env = { ...process.env, ...homeEnv(w), ATELIER_HOST: '', CLAUDE_CONFIG_DIR: path.join(w.top, 'claude'), PATH: path.join(w.top, 'no-tools') }
+  const env = { ...process.env, ...homeEnv(w), ATELIER_HOST: '', PATH: path.join(w.top, 'no-tools') }
   try {
     process.env.XDG_CONFIG_HOME = w.config
     keepSession(older.url, { session: 'sess_login_2b4d6f8a0c1e3a5c7e9b1d3f5a7c9e0b', expires: EXPIRES, person: { id: PERSON, name: 'Ana' } })
@@ -327,7 +327,7 @@ test('the relay stops reading what ssh writes while the pipe holds more than its
 
 test("this computer's own sign-in refused at the door ends the background quietly with the line's sentence and is forgotten here, login's left as it was", { skip: process.platform !== 'darwin' }, async () => {
   const w = world(), door = await machinesDoor({ key: OURS_PEM, status: { code: 401, body: { refused: 'the session was revoked' } } })
-  const env = { ...process.env, ...homeEnv(w), ATELIER_HOST: '', CLAUDE_CONFIG_DIR: path.join(w.top, 'claude'), PATH: path.join(w.top, 'no-tools') }
+  const env = { ...process.env, ...homeEnv(w), ATELIER_HOST: '', PATH: path.join(w.top, 'no-tools') }
   try {
     process.env.XDG_CONFIG_HOME = w.config
     keepSession(door.url, { session: 'sess_login_2b4d6f8a0c1e3a5c7e9b1d3f5a7c9e0b', expires: EXPIRES, person: { id: PERSON, name: 'Ana' } })

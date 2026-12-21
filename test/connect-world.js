@@ -16,8 +16,6 @@ const CLI = path.resolve(HERE, '..', 'cli.js')
 export const FIXTURE = JSON.parse(fs.readFileSync(path.join(HERE, 'fixtures', 'connect-order.json'), 'utf8'))
 export const { person: PERSON, machine: MACHINE, ask: ASK, folder: FOLDER } = FIXTURE
 export const AT = Date.parse(FIXTURE.order.at)
-export const CHAT = '11111111-1111-4111-8111-111111111111'
-export const CHAT_BOUNDS = { pageEntries: 50, questionChars: 2000, answerChars: 4000, titleChars: 120, runMs: 180_000 }
 export const { privateKey: OURS, publicKey: OURS_PUBLIC } = crypto.generateKeyPairSync('ed25519')
 export const OURS_PEM = OURS_PUBLIC.export({ type: 'spki', format: 'pem' }).toString()
 
@@ -79,13 +77,9 @@ export function world() {
   fs.symlinkSync(outside, path.join(inv, 'link-out'))
   fs.symlinkSync(path.join(home, 'Library', 'Mail'), path.join(home, 'Documents', 'mail'))
   fs.symlinkSync(home, path.join(home, 'Documents', 'up'))
-  const root = path.join(top, 'claude-config'), chatDir = path.join(root, 'projects', '-home-code-halden-site'), bin = path.join(top, 'bin')
-  fs.mkdirSync(chatDir, { recursive: true })
+  const bin = path.join(top, 'bin')
   fs.mkdirSync(bin)
-  const chatFile = path.join(chatDir, `${CHAT}.jsonl`)
-  fs.writeFileSync(chatFile, JSON.stringify({ type: 'user', cwd: path.join(home, 'code', 'halden-site'), message: { role: 'user', content: 'Plan the launch of the Halden site' } }) + '\n')
-  return { top, home, inv, outside, config: path.join(top, 'config'), ctx: { system: 'darwin', home },
-    root, bin, chatFile, plan: path.join(top, 'plan.json'), record: path.join(top, 'record.jsonl'), signals: path.join(top, 'signals.txt') }
+  return { top, home, inv, outside, config: path.join(top, 'config'), ctx: { system: 'darwin', home }, bin }
 }
 
 /* One run of the line: `held` is handed to holdLine beside the run's own options (give, asks); `heard(text)` hears what
@@ -101,12 +95,11 @@ export async function line(w, { key = FIXTURE.publicKey, settings = {}, clock = 
   if (signedOut) host.signOut()
   const said = [], ac = new AbortController()
   const done = holdLine({ host: host.url, session: SESSION, expires, person, name: 'Ana\'s MacBook', system: 'darwin', home: w.home,
-    say: (t) => { said.push(t); heard(t) }, signal: ac.signal, now: () => clock.at, confirmKey, settings: { retryFirstMs: 10, retryMaxMs: 40, watchMs: 20, ...settings },
-    chats: { root: w.root, env: { PATH: w.bin, FAKE_CLAUDE_PLAN: w.plan } }, ...held })
+    say: (t) => { said.push(t); heard(t) }, signal: ac.signal, now: () => clock.at, confirmKey, settings: { retryFirstMs: 10, retryMaxMs: 40, watchMs: 20, ...settings }, ...held })
   if (signedOut || early) return { host, said, done, abort: () => ac.abort() }
   await host.open()
   host.join()
-  const joined = await host.send({ joined: { agent: 'Bayard', pageEntries: 50, folderEntries: 1000, chats: CHAT_BOUNDS } })
+  const joined = await host.send({ joined: { agent: 'Bayard', pageEntries: 50, folderEntries: 1000 } })
   return { host, said, done, joined, clock, stop: async () => { ac.abort(); const r = await done; await host.close(); return r } }
 }
 

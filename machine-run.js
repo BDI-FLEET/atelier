@@ -246,7 +246,7 @@ export const RUN_REFUSED_SAYS = Object.freeze({
   apps: () => 'the command names where apps keep sign-ins, browsers, mail, messages and passwords, which no command reaches',
   hidden: () => 'the command names a hidden place, a name beginning with a dot, where keys and sign-ins are kept, which no command reaches',
   own: () => "the command names the atelier program's own files, which no command reaches",
-  walled: (word) => `${word} cannot do its work inside the wall on her computer: a task for a new Claude Code session there can, where she switched tasks on; tell her so`,
+  walled: (word) => `${word} cannot do its work inside the wall on her computer: a command run as her, with no wall, can, where she chose that there; tell her so`,
 });
 /* The sentence of a refused command. */
 export const runRefusedSaid = (c) => RUN_REFUSED_SAYS[c.refused](c.word ?? '');

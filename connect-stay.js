@@ -11,7 +11,7 @@
  * session the system starts; on macOS, where atelier was started through a launcher that names itself in
  * LAUNCHER_VARIABLE and that launcherOf takes, `<launcher> connect background --host <host>` instead, so an update that
  * puts the program elsewhere and the launcher over the one before keeps it. On macOS the PATH she had, her own state
- * folder (XDG_CONFIG_HOME) and her Claude Code folder (CLAUDE_CONFIG_DIR) when they name whole paths, and the machine's
+ * folder (XDG_CONFIG_HOME) when it names a whole path, and the machine's
  * name when she set one, go with it; nothing else of her environment does. On Windows the task starts node and cli.js.
  *
  * A run started so keeps running the copy it started from after an update puts the launcher over another: movedTo reads
@@ -65,7 +65,7 @@ export const STAY_SAYS = Object.freeze({
 /* The words of the background run, after the program and its file. */
 const BACKGROUND = (host) => ['connect', 'background', '--host', host];
 /* What of her environment a LaunchAgent carries: each read only as a whole path where one is named. */
-const CARRIED = [['PATH', 'any'], ['XDG_CONFIG_HOME', 'whole'], ['CLAUDE_CONFIG_DIR', 'whole'], ['ATELIER_MACHINE', 'any']];
+const CARRIED = [['PATH', 'any'], ['XDG_CONFIG_HOME', 'whole'], ['ATELIER_MACHINE', 'any']];
 const LAUNCHCTL = '/bin/launchctl';
 const AGENTS = ['Library', 'LaunchAgents'];
 const LABEL_START = 'atelier.connect.';

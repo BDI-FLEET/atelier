@@ -53,9 +53,8 @@ const USAGE = `usage: atelier <verb> [args]
   atelier logout                sign out of a host
   atelier connect               this machine connected to your own 1:1's computer, on a sign-in of its own where the host has a machines' door: at a terminal it asks what it gives first; your agent may ask to read a folder, you answer there or on your Profile page
   atelier connect again         when the system's key changed: typed by you at a terminal, it asks you to confirm, then nothing is left allowed
-  atelier connect status|off    connected or not, what is allowed, whether your Claude chats are open, whether it stays connected, the last things done · off: the line ends
+  atelier connect status|off    connected or not, what is allowed, whether it stays connected, the last things done · off: the line ends
   atelier connect forget <folder>   a folder allowed here is allowed no more
-  atelier connect chats off     your Claude chats here closed to your agent at once; your Profile page's switch opens them
   atelier connect run off       commands here switched off at once, a command running ended
   atelier connect stay on|off|status   this computer connected without a window each time you log in (macOS, Windows), no longer, or whether it is
   atelier connect key [again]  this computer's own key and the system's key it took, by their fingerprints · again: a new one, typed by you at a terminal, and your computer asks you to approve this computer again

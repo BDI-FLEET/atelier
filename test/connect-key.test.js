@@ -238,7 +238,7 @@ const atelier = atelierRun
 test('atelier connect key again with no terminal makes nothing, atelier connect key shows the key kept, and atelier connect itself never runs ssh-keygen', { skip: !MACHINE_SYSTEMS.includes(process.platform) }, async () => {
   const p = place()
   const host = await machineHost({ key: FIXTURE.publicKey })
-  const env = { ...process.env, ...p.env, XDG_CONFIG_HOME: p.config, ATELIER_HOST: '', CLAUDE_CONFIG_DIR: path.join(p.top, 'claude') }
+  const env = { ...process.env, ...p.env, XDG_CONFIG_HOME: p.config, ATELIER_HOST: '' }
   fs.mkdirSync(path.join(p.config, 'atelier'), { recursive: true })
   fs.writeFileSync(path.join(p.config, 'atelier', 'credentials'), JSON.stringify({ [host.url]: { session: SESSION, expires: '2027-01-11T10:00:00.000Z', person: { id: PERSON, name: 'Ana' } } }), { mode: 0o600 })
   const run = atelierSpawn(['connect', '--host', host.url], env)

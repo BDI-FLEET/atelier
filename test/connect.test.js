@@ -7,14 +7,13 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { PassThrough } from 'node:stream'
-import { checkWord, folderDigest, neverAllowed, WORD_SAYS, NEVER_SAID, MACHINE_SYSTEMS, CHATS_SAYS } from '../machine.js'
+import { checkWord, folderDigest, neverAllowed, WORD_SAYS, NEVER_SAID, MACHINE_SYSTEMS } from '../machine.js'
 import { askedFolder, givenFolder, reach, look, copyList, pieceOf, insideOf, FOLDER_SAYS } from '../connect-folders.js'
 import { holdLine, keyConfirmedAt, keyAgainIs, givingAt, keptCompared, LINE_SAYS } from '../connect-line.js'
 import { runGiving } from '../connect-run.js'
 import { machineHost, orderOf, SESSION, within } from './connect-host.js'
-import { atelierSpawn, atelierSync, atelierRun, homeEnv, FIXTURE, PERSON, MACHINE, ASK, FOLDER, AT, CHAT, OURS, OURS_PUBLIC, OURS_PEM, world, line, asked, keptAt, touchedBy, OPENS } from './connect-world.js'
-import { fakeClaude } from './fake-claude.js'
-import { changeEntry, allowIn, allowedNow, readState, statePath, runAt, sessionsAt, sessionsWordAt } from '../connect-state.js'
+import { atelierSpawn, atelierSync, atelierRun, homeEnv, FIXTURE, PERSON, MACHINE, ASK, FOLDER, AT, OURS, OURS_PUBLIC, OURS_PEM, world, line, asked, keptAt, touchedBy, OPENS } from './connect-world.js'
+import { changeEntry, allowIn, allowedNow, readState, statePath, runAt, lately, logPath } from '../connect-state.js'
 
 const FIXTURE_KEY = crypto.createPublicKey(FIXTURE.publicKey)
 const MARGIN = 120_000
@@ -243,12 +242,12 @@ test('connected, the machine says once that it is connected and nothing is allow
   const w = world()
   const l = await line(w)
   try {
-    assert.deepEqual(l.joined, { n: 1, hello: { name: 'Ana\'s MacBook', system: 'darwin', can: ['chats'], on: [] } })
+    assert.deepEqual(l.joined, { n: 1, hello: { name: 'Ana\'s MacBook', system: 'darwin' } })
     const taken = LINE_SAYS.kernelKey(kernelPrint(FIXTURE.publicKey))
     assert.deepEqual(l.said, [taken, LINE_SAYS.waiting, 'Connected to Bayard. Nothing is allowed yet.'])
     assert.deepEqual(l.host.lines, [{ machine: MACHINE, name: 'Ana\'s MacBook' }], 'the line names the machine by its id and its own name, nothing more')
     const r = l.host.lastReport()
-    assert.deepEqual({ machine: r.machine, name: r.name, system: r.system, allowed: r.allowed, asks: r.asks, chats: r.chats }, { machine: MACHINE, name: 'Ana\'s MacBook', system: 'darwin', allowed: [], asks: [], chats: { on: false, at: null } })
+    assert.deepEqual({ machine: r.machine, name: r.name, system: r.system, allowed: r.allowed, asks: r.asks }, { machine: MACHINE, name: 'Ana\'s MacBook', system: 'darwin', allowed: [], asks: [] })
     l.host.drop()
     await l.host.open(1)
     assert.equal(l.host.opened(), 2, 'the line opened again')
@@ -534,6 +533,37 @@ test('a kept entry whose seal does not check never takes the host\'s key by itse
   } finally { await taken.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
+test('an entry an earlier version sealed with the door, its standing word and tasks still checks, keeps its key and her commands, and drops those fields at its next write', async () => {
+  const w = world()
+  const first = await line(w, { key: OURS_PEM })
+  await first.stop()
+  const url = first.host.url, file = path.join(w.config, 'atelier', 'machine.json'), key = fs.readFileSync(path.join(w.config, 'atelier', 'seal.key'))
+  const all = JSON.parse(fs.readFileSync(file, 'utf8')), e = all[url]
+  Object.assign(e, { sessions: { on: true, at: '2026-12-01T09:00:00.000Z' }, sessionsOffer: { agent: 'Bayard' }, tasks: { on: false, at: null } })
+  const SEALED = ['key', 'keyFor', 'door', 'computer', 'seen', 'run'], EARLIER = ['sessions', 'sessionsOffer', 'sessionsWord', 'tasks', 'tasksWord', 'tasksOffer']
+  e.seal = crypto.createHmac('sha256', key).update(JSON.stringify([url, e.person ?? null, e.machine ?? null, e.broken ?? null, ...SEALED.map((f) => e[f] ?? null),
+    ...EARLIER.filter((f) => (e[f] ?? null) !== null).map((f) => [f, e[f]])])).digest('hex')
+  fs.writeFileSync(file, JSON.stringify(all))
+  const read = readState()[url]
+  assert.equal(read.broken, undefined, 'its seal checks')
+  assert.equal(read.key, e.key, 'its key kept')
+  assert.deepEqual(['sessions', 'sessionsOffer', 'tasks'].filter((f) => f in read), [], 'the earlier fields are not read as anything')
+  changeEntry(url, () => {})
+  assert.deepEqual(['sessions', 'sessionsOffer', 'tasks'].filter((f) => f in JSON.parse(fs.readFileSync(file, 'utf8'))[url]), [], 'dropped at its next write')
+  assert.equal(readState()[url].broken, undefined, 'and sealed again without them')
+  fs.rmSync(w.top, { recursive: true, force: true })
+})
+
+test('what was done lately leaves out the lines of a did the contract no longer knows, so a log an earlier version wrote never makes her report one the door refuses', () => {
+  const w = world()
+  process.env.XDG_CONFIG_HOME = w.config
+  const host = 'http://127.0.0.1:9', at = new Date(AT).toISOString()
+  fs.mkdirSync(path.join(w.config, 'atelier'), { recursive: true })
+  fs.writeFileSync(logPath(), ['looked', 'chats-listed', 'chat-asked', 'door-answered', 'task-stopped'].map((did) => JSON.stringify({ at, host, did, folder: did === 'chats-listed' ? null : 'Documents/invoices' })).join('\n') + '\n')
+  assert.deepEqual(lately(host, 10).map((l) => l.did), ['looked'])
+  fs.rmSync(w.top, { recursive: true, force: true })
+})
+
 test('a key other than the one kept serves nothing and obeys no word until she confirms it at a terminal, which takes it and leaves no folder allowed', async () => {
   const w = world()
   const always = orderOf({ args: allow({ kind: 'always' }), person: PERSON, privateKey: OURS, at: FIXTURE.order.at })
@@ -602,74 +632,23 @@ test('atelier connect again compares the system\'s key before anything else and 
   const host = await machineHost({ key: OURS_PEM }), other = await machineHost({ key: crypto.generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'pem' }).toString() })
   try {
     for (const url of [host.url, other.url]) {
-      changeEntry(url, (e) => Object.assign(e, readState()[first.host.url], { sessionsOffer: { agent: 'Bayard', reads: true } }))
-      const g = givingAt({ host: url, person: PERSON, ctx: { system: 'darwin', home: w.home }, door: true, token: () => 'a-run' })
+      changeEntry(url, (e) => Object.assign(e, readState()[first.host.url]))
+      const g = givingAt({ host: url, person: PERSON, ctx: { system: 'darwin', home: w.home } })
       g.give(FOLDER)
       const run = runGiving({ host: url, person: PERSON, name: 'Ana\'s MacBook', wall: { holds: true }, token: () => 'a-run', did: () => {} })
       assert.ok(run.switchOn() && run.setLevel('always'))
-      assert.ok(g.door.open() && g.door.standing({ level: 'always', reach: 'any' }))
     }
     const kept = fs.readFileSync(statePath(), 'utf8')
     assert.equal(await keyAgainIs(host.url, SESSION), 'same')
     assert.equal(await keyAgainIs(other.url, SESSION), 'other', 'another key')
     assert.equal(fs.readFileSync(statePath(), 'utf8'), kept, 'nothing was written')
     assert.deepEqual(readState()[host.url].allowed.map((a) => a.folder), [FOLDER])
-    assert.deepEqual([runAt(host.url, PERSON).level, runAt(host.url, PERSON).always, sessionsWordAt(host.url, PERSON).level], ['everything', true, 'always'], 'every sealed setting as it was')
+    assert.deepEqual([runAt(host.url, PERSON).level, runAt(host.url, PERSON).always], ['everything', true], 'every sealed setting as it was')
     const edited = JSON.parse(kept)
     edited[host.url].keyFor = 'changed by hand'
     fs.writeFileSync(statePath(), JSON.stringify(edited))
     assert.equal(await keyAgainIs(host.url, SESSION), 'other', 'an entry whose seal does not check')
   } finally { await host.close(); await other.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
-})
-
-test('a door she opened stays open after the run ends, after off and as the next one starts, what she set until atelier connect ends ending with its run, and closes at her close, a sign-in crossed out, another person and another key, never opened by a hand edit', async () => {
-  const w = world(), ctx = { system: 'darwin', home: w.home }
-  const doorOf = (url) => givingAt({ host: url, person: PERSON, ctx, door: true, token: () => readState()[url]?.running?.token ?? null }).door
-  const opened = (url, word) => { changeEntry(url, (e) => { e.sessionsOffer = { agent: 'Bayard', reads: true } }); const d = doorOf(url); assert.ok(d.open()); if (word) assert.ok(d.standing(word)) }
-  /* A run that holds the line and never joins, so no joining speaks of the door: → once it holds the line. */
-  const holding = async (o = {}) => {
-    const l = await line(w, { key: OURS_PEM, early: true, ...o })
-    await within((async () => { while (!readState()[l.host.url]?.running) await new Promise((r) => setTimeout(r, 5)) })(), 'the line claimed')
-    return { ...l, stop: async () => { l.abort(); const r = await l.done; await l.host.close(); return r } }
-  }
-  try {
-    const first = await holding()
-    opened(first.host.url, { level: 'connect', reach: 'any' })
-    assert.deepEqual([sessionsWordAt(first.host.url, PERSON).level, sessionsWordAt(first.host.url, PERSON).reach], ['connect', 'any'])
-    await first.stop()
-    assert.equal(sessionsAt(first.host.url, PERSON).on, true, 'open after the run ended')
-    assert.deepEqual([sessionsWordAt(first.host.url, PERSON).level, sessionsWordAt(first.host.url, PERSON).reach], ['ask', 'marked'], 'what lasted until atelier connect ended ended with it')
-    const second = await holding()
-    assert.equal(sessionsAt(second.host.url, PERSON).on, true, 'open as the next run starts')
-    changeEntry(second.host.url, (e) => { e.running.off = e.running.token; e.offAt = new Date().toISOString() })
-    assert.deepEqual(await within(second.done, 'the end of the run off ended'), { code: 0 })
-    await second.host.close()
-    assert.equal(sessionsAt(second.host.url, PERSON).on, true, 'off ends the line and leaves the door as she set it')
-    const third = await line(w, { key: OURS_PEM, signedOut: true })
-    assert.equal((await within(third.done, 'the end of the line')).code, 3)
-    await third.host.close()
-    assert.equal(sessionsAt(third.host.url, PERSON).on, false, 'a sign-in crossed out closes it')
-    const fourth = await holding()
-    opened(fourth.host.url)
-    await fourth.stop()
-    const other = await holding({ person: 'person:0000000000000000' })
-    assert.equal(sessionsAt(other.host.url, PERSON).on, false, 'another person signed in closes it')
-    await other.stop()
-    const sixth = await holding()
-    opened(sixth.host.url)
-    assert.ok(doorOf(sixth.host.url).close())
-    assert.equal(sessionsAt(sixth.host.url, PERSON).on, false, 'her close at a terminal')
-    await sixth.stop()
-    const fifth = await holding()
-    opened(fifth.host.url)
-    await fifth.stop()
-    keptCompared(fifth.host.url, crypto.generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'pem' }).toString(), new Date().toISOString())
-    assert.equal(sessionsAt(fifth.host.url, PERSON).on, false, 'another key of the system\'s closes it')
-    const edited = JSON.parse(fs.readFileSync(statePath(), 'utf8'))
-    edited[sixth.host.url].sessions = { on: true, at: new Date().toISOString() }
-    fs.writeFileSync(statePath(), JSON.stringify(edited))
-    assert.equal(sessionsAt(sixth.host.url, PERSON).on, false, 'a hand edit never opens it')
-  } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
 test('the sentence that stops a changed key says nothing was read and leaves taking the new key to her at a terminal, never as a step to run', () => {
@@ -705,7 +684,7 @@ test('atelier connect again with no terminal takes nothing and changes nothing, 
 test('atelier connect holds the line as the person signed in, atelier connect status says so, and atelier connect off ends it', { skip: !MACHINE_SYSTEMS.includes(process.platform) }, async () => {
   const w = world()
   const host = await machineHost({ key: FIXTURE.publicKey })
-  const env = { ...process.env, ...homeEnv(w), ATELIER_HOST: '', CLAUDE_CONFIG_DIR: w.root, PATH: w.bin }
+  const env = { ...process.env, ...homeEnv(w), ATELIER_HOST: '', PATH: w.bin }
   fs.mkdirSync(path.join(w.config, 'atelier'), { recursive: true })
   fs.writeFileSync(path.join(w.config, 'atelier', 'credentials'), JSON.stringify({ [host.url]: { session: SESSION, expires: '2027-01-11T10:00:00.000Z', person: { id: PERSON, name: 'Ana' } } }), { mode: 0o600 })
   const run = atelierSpawn(['connect', '--host', host.url], env)
@@ -720,7 +699,6 @@ test('atelier connect holds the line as the person signed in, atelier connect st
     for (let i = 0; !/Connected to Bayard/.test(status()) && i < 50; i++) await new Promise((r) => setTimeout(r, 20))
     assert.match(status(), /Connected to Bayard · since/)
     assert.match(status(), /Nothing is allowed\./)
-    assert.match(status(), /Your Claude chats: closed\. You open them on your Profile page, under Connected computers, or with atelier connect at a terminal\./)
     const off = atelierSync(['connect', 'off', '--host', host.url], env)
     assert.equal(off.status, 0, off.stderr)
     assert.match(off.stdout, /Disconnected: nothing of this machine can be read now\./)
@@ -753,142 +731,15 @@ test('atelier connect status says each thing done lately in one bounded line, wh
   } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
-const chatsOn = (o = {}) => orderOf({ args: { verb: 'machine-chats', machine: MACHINE, on: true }, person: PERSON, privateKey: OURS, ...o })
-const chatsOff = () => orderOf({ args: { verb: 'machine-chats', machine: MACHINE, on: false }, person: PERSON, privateKey: OURS })
-const fakeRuns = (w) => (fs.existsSync(w.record) ? fs.readFileSync(w.record, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((r) => !r.version) : [])
-
 /* A folder given always on the machine as her setup at a terminal gives it, read by the running line at its next frame. */
 const giveAlways = (l, folder, ctx) => changeEntry(l.host.url, (e) => allowIn(e, { folder, kind: 'always', at: new Date(AT).toISOString() }, ctx))
 
-test('what this computer gives is answered fresh at each ask: the folders allowed now and how, and whether her chats are open', async () => {
+test('what this computer gives is answered fresh at each ask: the folders allowed now and how', async () => {
   const w = world()
-  fakeClaude(w)
   const l = await line(w, { key: OURS_PEM })
   try {
-    assert.deepEqual(await l.host.send({ given: {} }), { n: 2, gives: { allowed: [], chats: false } })
+    assert.deepEqual(await l.host.send({ given: {} }), { n: 2, gives: { allowed: [] } })
     giveAlways(l, 'Documents/invoices', w.ctx)
-    assert.deepEqual(await l.host.send({ word: chatsOn() }), { n: 3, ok: true })
-    assert.deepEqual(await l.host.send({ given: {} }), { n: 4, gives: { allowed: [{ folder: 'Documents/invoices', kind: 'always' }], chats: true } })
-  } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
-})
-
-test('with her chats open and no folder given, the list is empty and a chat named by its id is refused, nothing run', async () => {
-  const w = world()
-  fakeClaude(w)
-  const l = await line(w, { key: OURS_PEM })
-  try {
-    assert.deepEqual(await l.host.send({ word: chatsOn() }), { n: 2, ok: true })
-    assert.deepEqual(await l.host.send({ chats: {} }), { n: 3, sessions: [], of: 0, more: false })
-    assert.deepEqual(await l.host.send({ chatAsk: { session: CHAT, question: 'what did we decide?' } }), { n: 4, refused: CHATS_SAYS.notListed })
-    assert.deepEqual(fakeRuns(w), [], 'no copy ran')
-  } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
-})
-
-test('her Claude chats are closed until her switch: closed, nothing is listed or asked, and a switch not signed for her, this machine or now is refused', async () => {
-  const w = world()
-  fakeClaude(w)
-  const l = await line(w, { key: OURS_PEM })
-  try {
-    assert.deepEqual(await l.host.send({ chats: {} }), { n: 2, refused: CHATS_SAYS.off })
-    assert.deepEqual(await l.host.send({ chatAsk: { session: CHAT, question: 'what did we decide?' } }), { n: 3, refused: CHATS_SAYS.off })
-    assert.deepEqual(fakeRuns(w), [], 'no copy ran')
-    const other = crypto.generateKeyPairSync('ed25519')
-    assert.equal((await l.host.send({ word: chatsOn({ privateKey: other.privateKey }) })).refused, WORD_SAYS.unsigned)
-    assert.equal((await l.host.send({ word: orderOf({ args: { verb: 'machine-chats', machine: `mc-${'0'.repeat(32)}`, on: true }, person: PERSON, privateKey: OURS }) })).refused, WORD_SAYS.otherMachine)
-    assert.equal((await l.host.send({ word: chatsOn({ stamp: { word: 'person:0000000000000000' } }) })).refused, WORD_SAYS.otherPerson)
-    l.clock.at = Date.parse('2026-12-12T10:05:00.000Z')
-    assert.equal((await l.host.send({ word: chatsOn() })).refused, WORD_SAYS.expired)
-    assert.equal((await l.host.send({ chats: {} })).refused, CHATS_SAYS.off, 'still closed')
-    assert.equal(l.host.lastReport().chats.on, false)
-  } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
-})
-
-test('her switch opens her chats: the list and a question are answered, she is told in one calm line, the row says what was done, and her off closes them at once', async () => {
-  const w = world()
-  fakeClaude(w)
-  const l = await line(w, { key: OURS_PEM })
-  try {
-    const on = chatsOn()
-    assert.deepEqual(await l.host.send({ word: on }), { n: 2, ok: true })
-    assert.equal(l.said.at(-1), LINE_SAYS.chatsOn('Bayard'))
-    assert.equal((await l.host.send({ word: on })).refused, WORD_SAYS.seen, 'the same press is never obeyed twice')
-    assert.equal((await l.host.reportWhere((r) => r.chats?.on === true)).chats.at, new Date(AT + 30_000).toISOString())
-    giveAlways(l, 'code', w.ctx)
-    const listed = await l.host.send({ chats: {} })
-    assert.deepEqual(listed.sessions.map((s) => [s.id, s.project, s.title]), [[CHAT, 'code/halden-site', 'Plan the launch of the Halden site']])
-    assert.equal(l.said.at(-1), LINE_SAYS.chatsListed('Bayard'))
-    const before = fs.readFileSync(w.chatFile)
-    const answer = await l.host.send({ chatAsk: { session: CHAT, question: 'what did we decide?' } })
-    assert.deepEqual(answer, { n: 5, answer: 'We decided to launch on Friday.', hidden: 0, project: 'code/halden-site' })
-    assert.deepEqual(fs.readFileSync(w.chatFile), before)
-    assert.equal(l.said.at(-1), 'Bayard asked your Claude chat in code/halden-site a question: a copy of it answered, and the chat itself is unchanged.')
-    const lately = (await l.host.reportWhere((r) => r.lately.some((x) => x.did === 'chat-asked'))).lately
-    assert.deepEqual(lately.slice(0, 2).map(({ did, folder }) => ({ did, folder })), [{ did: 'chat-asked', folder: 'code/halden-site' }, { did: 'chats-listed', folder: undefined }])
-    assert.equal(JSON.stringify(lately).includes('what did we decide'), false, 'never the question')
-    assert.equal(JSON.stringify(lately).includes('Friday'), false, 'never the answer')
-    assert.deepEqual(await l.host.send({ word: chatsOff() }), { n: 6, ok: true })
-    assert.equal(l.said.at(-1), LINE_SAYS.chatsOff)
-    assert.equal((await l.host.send({ chats: {} })).refused, CHATS_SAYS.off)
-  } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
-})
-
-test('a chat listed while its folder is allowed once is refused as not listed when the ask comes once that allowance has ended, nothing run', async () => {
-  const w = world()
-  fakeClaude(w)
-  const l = await line(w, { key: OURS_PEM })
-  try {
-    assert.deepEqual(await l.host.send({ word: chatsOn() }), { n: 2, ok: true })
-    changeEntry(l.host.url, (e) => allowIn(e, { folder: 'code', kind: 'once', at: new Date(AT).toISOString(), ask: ASK, until: AT + 3_600_000 }, w.ctx))
-    assert.deepEqual((await l.host.send({ chats: {} })).sessions.map((s) => s.id), [CHAT], 'listed while allowed once')
-    assert.deepEqual(await l.host.send({ over: ASK }), { n: 4, ok: true })
-    assert.equal((await l.host.send({ chatAsk: { session: CHAT, question: 'what did we decide?' } })).refused, CHATS_SAYS.notListed)
-    assert.deepEqual(fakeRuns(w), [], 'no copy ran')
-  } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
-})
-
-test('her chats opened in one run stay open as given in the next run until she closes them, while a run signed in as another person starts closed', async () => {
-  const w = world()
-  fakeClaude(w)
-  const l = await line(w, { key: OURS_PEM })
-  try {
-    assert.deepEqual(await l.host.send({ word: chatsOn() }), { n: 2, ok: true })
-    assert.equal(l.said.at(-1), LINE_SAYS.chatsOn('Bayard'))
-    assert.match(LINE_SAYS.chatsOn('Bayard'), /until you switch them off\.$/)
-  } finally { await l.stop() }
-  const next = await line(w, { key: OURS_PEM })
-  try {
-    assert.deepEqual(next.joined.hello.on, ['chats'], 'a new run, as after a restart, finds them open')
-    assert.ok(Array.isArray((await next.host.send({ chats: {} })).sessions))
-    await next.host.send({ word: chatsOff() })
-  } finally { await next.stop() }
-  const closed = await line(w, { key: OURS_PEM })
-  try { assert.deepEqual(closed.joined.hello.on, [], 'closed by her, closed in the next run too') } finally { await closed.stop() }
-  const file = path.join(w.config, 'atelier', 'machine.json'), kept = JSON.parse(fs.readFileSync(file, 'utf8'))
-  for (const e of Object.values(kept)) e.chats = { on: true, at: FIXTURE.order.at }
-  fs.writeFileSync(file, JSON.stringify(kept))
-  const someone = await line(w, { key: OURS_PEM, person: 'person:0000000000000000' })
-  try {
-    assert.deepEqual(someone.joined.hello.on, [])
-    assert.equal((await someone.host.send({ chats: {} })).refused, CHATS_SAYS.off)
-  } finally { await someone.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
-})
-
-test('atelier connect chats off closes her chats at once, also for a running atelier connect, and atelier connect status says whether they are open', async () => {
-  const w = world()
-  fakeClaude(w)
-  const l = await line(w, { key: OURS_PEM })
-  const env = { ...process.env, ...homeEnv(w), ATELIER_HOST: '' }
-  const cli = (...args) => atelierSync(['connect', ...args, '--host', l.host.url], env)
-  try {
-    await l.host.send({ word: chatsOn() })
-    fs.mkdirSync(path.join(w.config, 'atelier'), { recursive: true })
-    assert.match(cli('status').stdout, /Your Claude chats: open, since /)
-    const off = cli('chats', 'off')
-    assert.equal(off.status, 0, off.stderr)
-    assert.match(off.stdout, /Your Claude chats on this computer are closed: your agent can no longer see them or ask them\./)
-    assert.equal((await l.host.send({ chats: {} })).refused, CHATS_SAYS.off, 'the running line lists nothing')
-    assert.match(cli('status').stdout, /Your Claude chats: closed\./)
-    assert.match(cli('chats', 'off').stdout, /Your Claude chats on this computer were not open\./)
-    assert.notEqual(cli('chats', 'on').status, 0, 'only her switch on her page opens them')
+    assert.deepEqual(await l.host.send({ given: {} }), { n: 3, gives: { allowed: [{ folder: 'Documents/invoices', kind: 'always' }] } })
   } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })

@@ -107,9 +107,8 @@ test('a verb that is not in this copy, a module word and a bare start are each r
 })
 
 /* What atelier connect reaches beside its own file: the setup at a terminal, the system's dialog, staying connected, the
- * line and its file, the folders, her chats, the door to her running sessions and her tasks; an uninstall runs atelier connect stay
- * off from the copy it removes. */
-const CONNECT_REACHES = ['connect.js', 'connect-line.js', 'connect-state.js', 'connect-folders.js', 'connect-chats.js', 'connect-door.js', 'connect-task.js', 'connect-task-claude.js', 'connect-terminal.js', 'terminal-select.js',
+ * line and its file, and the folders; an uninstall runs atelier connect stay off from the copy it removes. */
+const CONNECT_REACHES = ['connect.js', 'connect-line.js', 'connect-state.js', 'connect-folders.js', 'connect-terminal.js', 'terminal-select.js',
   'connect-dialog.js', 'connect-stay.js', 'connect-window.js', 'machine.js', 'limits.js', 'session.js', 'ops.js']
 
 test('the package carries every file atelier connect reaches, among them the setup at a terminal, the system\'s dialog and staying connected', () => {

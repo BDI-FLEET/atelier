@@ -21,7 +21,7 @@ test('the run\'s ids, levels, answers, who let it run, why it asks, the abilitie
   assert.equal(RUN_ASK_ID.source, '^ra-[0-9a-f]{8}(?:[0-9a-f]{24})?$')
   assert.deepEqual([[...RUN_LEVELS], RUN_LEVEL_START, [...PAGE_RUN_LEVELS], [...RUN_ANSWERS], [...RUN_BY]], [['ask', 'kind', 'everything', 'unwalled'], 'ask', ['ask', 'kind'], ['once', 'kind', 'declined'], ['press', 'level', 'here']])
   assert.deepEqual([...RUN_ASKS_WHYS], ['deletes', 'writes', 'sends', 'installs', 'script', 'claude', 'runsAnother', 'changes', 'notGiven', 'signs', 'env', 'path'])
-  assert.deepEqual([[...MACHINE_CANS], [...RUN_CANS], [...MACHINE_CANNOTS]], [['chats', 'run', 'run-here', 'door', 'task', 'one-ask', 'own-word', 'run-unwalled', 'run-whole'], ['run', 'run-here'], ['run']], 'the order the contract and this copy meet in')
+  assert.deepEqual([[...MACHINE_CANS], [...RUN_CANS], [...MACHINE_CANNOTS]], [['run', 'run-here', 'run-unwalled', 'run-whole'], ['run', 'run-here'], ['run']], 'the order the contract and this copy meet in')
   assert.deepEqual([...RUN_DIDS], ['run-asked', 'ran', 'run-declined', 'run-unanswered', 'run-refused', 'run-stopped'])
   const runFrom = MACHINE_DIDS.indexOf(RUN_DIDS[0])
   assert.deepEqual(MACHINE_DIDS.slice(runFrom, runFrom + RUN_DIDS.length), [...RUN_DIDS])
@@ -31,7 +31,7 @@ test('the run\'s ids, levels, answers, who let it run, why it asks, the abilitie
   assert.deepEqual(JSON.parse(JSON.stringify(WALL_CANNOT)), { darwin: { git: null, pip3: ['install'], brew: null, npm: null, npx: null, pnpm: null, yarn: null, pipx: null, cargo: null, go: null, uv: null,
     uvx: null, port: null, mas: null, conda: null, composer: null } })
   assert.deepEqual(Object.keys(ASKED_BY_WORD.darwin), ['find', 'man', 'git'])
-  assert.equal(RUN_REFUSED_SAYS.walled('git'), 'git cannot do its work inside the wall on her computer: a task for a new Claude Code session there can, where she switched tasks on; tell her so')
+  assert.equal(RUN_REFUSED_SAYS.walled('git'), 'git cannot do its work inside the wall on her computer: a command run as her, with no wall, can, where she chose that there; tell her so')
 })
 
 test('the programs that only read are the contract\'s, and a command only reads where it is a plain kind of one in a folder she gave, never by an option that writes or runs, a sign or the empty folder', () => {

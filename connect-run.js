@@ -12,7 +12,7 @@
  * (`here`: the wall holds and her computer takes the machine's word): a read where her computer said it knows that
  * (`unasked`), a kind she allowed always, and at the highest level a plain kind and, where her computer said it knows it
  * (RunBounds `unaskedWrites`), a command that creates or changes files, runs a script or runs another program, given the
- * folder it runs in for writing; each is logged and reported as one her level let run. Else held, one at a time with her chats' questions, and asked at the terminal where one is
+ * folder it runs in for writing; each is logged and reported as one her level let run. Else held, one at a time, and asked at the terminal where one is
  * attached and on her Profile page (the report's runAsk), over after its wait. Her press (MachineRunWord) is obeyed only
  * once checkRun passed; Don't run, a lower level, a kind taken back and Turn off are obeyed as they come, since they only
  * close. Her answer at the terminal counts only where this machine's own word counts, and goes up as its own word
@@ -126,9 +126,8 @@ export const kindTakenBack = (host, person, digest, at) => changeAs(host, person
  * The commands of one run of the line: `o` = { host, person, machine, ctx: { system, home }, token (this run's), wall:
  * { holds }, here() (her computer takes this machine's own word on the joining now), unasked() (her computer said on the
  * joining now that it knows a read runs unasked and Run without asking may be kept always), allowed() (the folders given now,
- * each in its one form), own (atelier's own folders, whole paths), spawn?, killGroup?, settings?, now, agent(), busy()
- * (a question to her chats running), ownWord() (her computer said on the joining now that it takes this machine's own
- * word: `here` and `ownWord`), env and shell() (her environment and recorded shell, for a command run as her),
+ * each in its one form), own (atelier's own folders, whole paths), spawn?, killGroup?, settings?, now, agent(), env and
+ * shell() (her environment and recorded shell, for a command run as her),
  * notice(text), report(), queue(id) and unqueue(id) (the terminal's asks), sendHere(run)
  * (her answer here up the line as the machine's own word, on the joining it was asked on alone), joining() (the joining now, so a result made after it ended
  * is said here and kept in the log alone) }. → { can, on, hello, reportOf, busy, bounds, onRun, onWord,
@@ -146,8 +145,8 @@ export function commandsDoor(o) {
   const here = () => commandsOffered(o.wall) && o.here() === true;
   /* Whether her computer said on the joining now that it knows the level `unwalled` (RunBounds `unwalled`). */
   let saidUnwalled = false, saidWhole = false;
-  /* Whether the level `unwalled` may be in force on the joining now: this machine's own word counts and her computer knows it. */
-  const unwalledOffered = () => saidUnwalled && o.ownWord?.() === true;
+  /* Whether the level `unwalled` may be in force on the joining now: her computer takes this machine's own word there and knows the level. */
+  const unwalledOffered = () => saidUnwalled && o.here() === true;
   /* Whether this machine's own word counts for a run now: where the wall holds, or at the level `unwalled` in force. */
   const counts = () => here() || levelNow() === 'unwalled';
   /* Whether her whole computer is given now: she set it in the Atelier app, `unwalled` is in force and her computer knows it. */
@@ -304,7 +303,7 @@ export function commandsDoor(o) {
       return { refused: COMMAND_SAYS.notAnAsk };
     const folder = r.folder === null ? null : folderPath(r.folder) ?? r.folder;
     if (!state().on) { record({ did: 'run-refused', folder: null, command: r.command, why: RUN_SAYS.off }); return { refused: RUN_SAYS.off }; }
-    if (act || o.busy()) return { refused: RUN_SAYS.busy };
+    if (act) return { refused: RUN_SAYS.busy };
     const why = outsideLine(r.why, S.whyChars);
     if (!why) return { refused: COMMAND_SAYS.noWhy };
     const c = classOf(r.command, r.folder);
@@ -437,7 +436,7 @@ export function commandsDoor(o) {
   return {
     off,
     can: () => (walled() ? ['run', 'run-here'] : []),
-    /* Whether the hello says `run-unwalled`, after `own-word` as the contract orders them: while her level in force is `unwalled`. */
+    /* Whether the hello says `run-unwalled`: while her level in force is `unwalled`. */
     canUnwalled: () => levelNow() === 'unwalled',
     /* Whether the hello says `run-whole` beside it. */
     canWhole: () => wholeNow(),
