@@ -603,7 +603,7 @@ test("a computer that carries its key, her whole computer given, hears run-ssh a
   }
 })
 
-test("Turn off ends this Mac's sshd of the session road and every stream on it at once, without waiting for the kept file to be read again", { skip: SKIP_SSHD }, async () => {
+test("Turn off ends this Mac's sshd of the session road at once, its port closed without waiting for the kept file to be read again", { skip: SKIP_SSHD }, async () => {
   const w = world()
   const s = await sealed(w, { before: wholeGiven, held: { ...asHerHeld(), settings: { retryFirstMs: 10, retryMaxMs: 40, watchMs: 600_000 } } })
   let port = null
