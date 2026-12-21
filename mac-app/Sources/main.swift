@@ -103,6 +103,22 @@ enum Look {
         NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: size, weight: weight))
     }
     static let connected = "link.circle.fill", away = "link.circle", paused = "pause.circle", working = "circle.dotted"
+    /// Atelier's own mark, a trestle, as the points of its outline in a square of `markBox`, its top left the origin.
+    static let markBox: CGFloat = 64
+    static let markPoints: [(CGFloat, CGFloat)] = [(12, 12), (52, 12), (60, 52), (44, 52), (40, 28), (24, 28), (20, 52), (4, 52)]
+    /// The mark for the menu bar, a template image the system colours: whole where `filled`, else its outline alone.
+    static func ownMark(_ side: CGFloat, filled: Bool) -> NSImage {
+        let image = NSImage(size: NSSize(width: side, height: side), flipped: true) { _ in
+            let k = side / markBox, path = NSBezierPath()
+            for (i, p) in markPoints.enumerated() { let at = NSPoint(x: p.0 * k, y: p.1 * k); if i == 0 { path.move(to: at) } else { path.line(to: at) } }
+            path.close()
+            NSColor.black.set()
+            if filled { path.fill() } else { path.lineWidth = side / 13; path.lineJoinStyle = .miter; path.stroke() }
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }
     static let title = NSFont.systemFont(ofSize: 20, weight: .semibold)
     static let body = NSFont.systemFont(ofSize: 13)
     static let small = NSFont.systemFont(ofSize: 12)
@@ -328,7 +344,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         m.addItem(.separator())
         m.addItem(withTitle: Says.quit, action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         item.menu = m
-        let image = Look.mark(mark, 16, .medium)
+        let image = mark == Look.paused ? Look.mark(mark, 16, .medium) : Look.ownMark(18, filled: mark == Look.connected)
         image?.isTemplate = true
         item.button?.image = image
         item.button?.toolTip = head

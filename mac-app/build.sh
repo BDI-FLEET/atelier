@@ -18,6 +18,15 @@ rm -rf "$PACK"
 # manager's does, cannot be carried alone: the app is then told where it is on this Mac, and runs on this Mac only.
 NODE="$(node -e 'process.stdout.write(require("fs").realpathSync(process.execPath))')"; NODE_KEY=""
 if otool -L "$NODE" | grep -q "libnode"; then NODE_KEY="  <key>AtelierNode</key><string>$NODE</string>"; else cp "$NODE" "$RES/node"; chmod 755 "$RES/node"; fi
+# The app's icon, from its one drawing, in every size the system asks for.
+ICONS="$(mktemp -d)/Atelier.iconset"; mkdir -p "$ICONS"
+qlmanage -t -s 1024 -o "$(dirname "$ICONS")" "$HERE/icon.svg" >/dev/null 2>&1
+for size in 16 32 128 256 512; do
+  sips -z $size $size "$(dirname "$ICONS")/icon.svg.png" --out "$ICONS/icon_${size}x${size}.png" >/dev/null
+  sips -z $((size * 2)) $((size * 2)) "$(dirname "$ICONS")/icon.svg.png" --out "$ICONS/icon_${size}x${size}@2x.png" >/dev/null
+done
+iconutil -c icns -o "$RES/Atelier.icns" "$ICONS"
+rm -rf "$(dirname "$ICONS")"
 VERSION="$(node -e 'process.stdout.write(require(process.argv[1]).version)' "$ROOT/package.json")"
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -27,6 +36,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleDisplayName</key><string>Atelier</string>
   <key>CFBundleIdentifier</key><string>cloud.atelier.connect</string>
   <key>CFBundleExecutable</key><string>Atelier</string>
+  <key>CFBundleIconFile</key><string>Atelier</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>CFBundleVersion</key><string>$VERSION</string>
