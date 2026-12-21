@@ -38,9 +38,10 @@ export const MACHINE_DIDS = Object.freeze(['asked', 'allowed', 'declined', 'remo
  * at the agent's ask (`run`, on a system whose shell and lists this program knows); run a command at the level
  * `unwalled`, as her, while that level is in force on a sealed joining whose computer said `here` and that it knows the
  * level; and, beside that word alone, run every command there unasked in any folder of this machine (`run-whole`), while
- * she set that in the Atelier app and her computer said it knows it. Only a machine that says `run-unwalled` is asked a
- * command. */
-export const MACHINE_CANS = Object.freeze(['run', 'run-unwalled', 'run-whole']);
+ * she set that in the Atelier app and her computer said it knows it; and, beside `run-whole` alone, take those commands
+ * through her computer's own SSH session into this machine's own sshd (`run-ssh`, machine-session.js), said only to a
+ * computer whose first frame carried its key for it. Only a machine that says `run-unwalled` is asked a command. */
+export const MACHINE_CANS = Object.freeze(['run', 'run-unwalled', 'run-whole', 'run-ssh']);
 /* A run ask by the id its computer's supervisor gives it: idShape('ra'). */
 export const RUN_ASK_ID = /^ra-[0-9a-f]{8}(?:[0-9a-f]{24})?$/;
 /* How much runs on her machine without her answer each time, lowest first, said in RUN_LEVEL_SAID: a command runs only at

@@ -64,6 +64,7 @@
     "connect-ssh.js",
     "connect-pipe.js",
     "machine-line.js",
+    "machine-session.js",
     "artifacts.js",
     "apps.js",
     "memory.js",

@@ -237,6 +237,21 @@ export const MACHINE_SSH_CONNECT_S = 30;
 /* The most bytes of what the machine's ssh says on its error output that are kept for the one sentence said when a sealed line does not open: ssh says why in a line or two. */
 export const MACHINE_SSH_SAID_BYTES = 4096;
 
+/* The most bytes one stream frame of the session road carries to this machine, once its base64 is read (machine-session.js): a frame of more ends that stream alone. */
+export const MACHINE_STREAM_CHUNK_BYTES = 16 * 1024;
+
+/* The most bytes of one stream of the session road sent to this machine and not yet acknowledged: a sender past it has that stream ended, the line kept. */
+export const MACHINE_STREAM_WINDOW_BYTES = 256 * 1024;
+
+/* The most streams of the session road open to this machine at once on one joining: one more is ended as it opens. */
+export const MACHINE_STREAMS = 2;
+
+/* How long this machine's own sshd has to listen on its loopback port once started for the session road: past it, it is ended and the road stays shut on that joining. */
+export const MACHINE_SSHD_START_MS = 5000;
+
+/* How many loopback ports are tried for this machine's own sshd when the one picked was taken meanwhile. */
+export const MACHINE_SSHD_PORT_TRIES = 3;
+
 /* The largest message the relay of a sealed line sends on its pipe: the door's parts.machines.sizes.messageBytes (256 KiB), which ends a pipe sent a larger one. */
 export const PIPE_MESSAGE_BYTES = 256 * 1024;
 
