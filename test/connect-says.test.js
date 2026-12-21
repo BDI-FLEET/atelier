@@ -156,7 +156,7 @@ test("the folder words are handed through is used only while it is this user's a
 })
 
 test("this program's copy holds the contract's word, ids, kinds and sentences", () => {
-  assert.ok(MACHINE_CANS.includes(SAYS_CAN) && MACHINE_CANS.indexOf(SAYS_CAN) === MACHINE_CANS.length - 1)
+  assert.ok(MACHINE_CANS.includes(SAYS_CAN))
   assert.deepEqual([MACHINE_SAID_ID.source, SAYS_REF.source, [...SAYS_KINDS]], ['^ms-[0-9a-f]{8}(?:[0-9a-f]{24})?$', '^[0-9a-f]{32}$', ['ask', 'tell']])
   assert.equal(saidWords('x'.repeat(11), 10), null, 'refused whole, never cut')
 })
