@@ -14,11 +14,18 @@
  * the real home folder (ownForm). Given at a terminal by another name (a link's, another case, a second name of the
  * disk) it is given by its own; asked by another name it is refused, the refusal saying its own spelling, or only that
  * it passes through a link, never where a link leads.
+ *
+ * Where her whole computer is given (`whole`, wholeWalls), `reach` takes any folder or file of this machine, from the
+ * home folder, the root or a disk, with no folder allowed: the path is read from where it starts, no place no press
+ * allows and no hidden name is a refusal, and a name beginning with a dot is listed and copied. What still holds there:
+ * the one form of a name (a second name of the disk, another spelling), a link anywhere below where the path starts
+ * (never followed, so none loops or leads elsewhere), a file opened only as the file looked at, a file of a kind never
+ * copied left out, the bounds of a look and a copy, and the program's own places (ownPlace), never reached nor listed.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { folderPath, neverAllowed, neverCopied, NEVER_SAID, notAFolder } from './machine.js';
+import { folderPath, neverAllowed, neverCopied, ownPlace, NEVER_SAID, WHOLE_SAYS, notAFolder } from './machine.js';
 
 export const FOLDER_SAYS = Object.freeze({
   notAllowed: (folder) => `${folder} is not a folder allowed on this machine`,
@@ -175,24 +182,43 @@ export function givenFolder(typed, ctx, { open = true } = {}) {
 }
 
 /**
- * The one gate of every read: `wanted` (a folder or a file in its one form) inside one of `allowed` (forms of the folders
- * allowed now), as the comment above says. `ctx` = { system, home }. → { root, real, rel, stat } (`rel` its names below
- * the allowed folder, `stat` the lstat of what it names) or { refused }, with `gone` the allowed folder when it is no
- * longer there.
+ * The walls of a read where her whole computer is given: `own(abs)`, whether a path of this disk is one of the program's
+ * own places or inside one (ownPlace: RUN_OWN_PLACES from the real home folder, and `own`, the whole paths of its own
+ * folders where its settings put them), case folded. `ctx` = { system, home }.
  */
-export function reach(wanted, allowed, ctx) {
+export function wholeWalls(ctx, own = []) {
+  const home = folderPath(ctx.home) ?? undefined, forms = own.map((p) => folderPath(formed(p))).filter(Boolean);
+  return { own: (abs) => { const at = folderPath(formed(abs)); return at !== null && ownPlace(at, ctx.system, home, forms); } };
+}
+
+/* Where a path in its one form starts on this machine, and its names past that start: the home folder, the root or a disk. */
+function startOf(form) {
+  if (form.startsWith('/')) return { at: '/', rel: namesIn(form).filter(Boolean) };
+  if (DISK_START.test(form)) { const [disk, ...rest] = namesIn(form); return { at: `${disk}/`, rel: rest.filter(Boolean) }; }
+  return { at: '~', rel: form === '~' ? [] : namesIn(form) };
+}
+
+/**
+ * The one gate of every read: `wanted` (a folder or a file in its one form) inside one of `allowed` (forms of the folders
+ * allowed now), or anywhere on this machine where her whole computer is given (`whole`, wholeWalls), as the comment above
+ * says. `ctx` = { system, home }. → { root, real, rel, stat, whole } (`rel` its names below the allowed folder or the
+ * start, `stat` the lstat of what it names, `whole` the walls given) or { refused }, with `gone` the allowed folder when it
+ * is no longer there.
+ */
+export function reach(wanted, allowed, ctx, whole = null) {
   const form = folderPath(wanted);
   if (form === null) return { refused: notAFolder(String(wanted)) };
+  const never = (p) => (whole ? null : neverAllowed(p, ctx.system, folderPath(ctx.home) ?? undefined));
   const names = namesIn(form);
-  const at = allowed.find((a) => { const an = namesIn(a); return an.length <= names.length && an.every((n, i) => n === names[i]); });
+  const at = whole ? startOf(form).at : allowed.find((a) => { const an = namesIn(a); return an.length <= names.length && an.every((n, i) => n === names[i]); });
   if (at === undefined) return { refused: FOLDER_SAYS.notAllowed(form) };
-  const rel = names.slice(namesIn(at).length);
-  const why = neverAllowed(form, ctx.system, folderPath(ctx.home) ?? undefined);
+  const rel = whole ? startOf(form).rel : names.slice(namesIn(at).length);
+  const why = never(form);
   if (why) return { refused: NEVER_SAID[why](form) };
   const rooted = onDisk(diskPath(at, ctx.home), ctx.system), root = rooted.real;
   if (rooted.why === 'second') return { refused: FOLDER_SAYS.secondName(form) };
-  if (!root || !fs.statSync(root).isDirectory()) return { refused: FOLDER_SAYS.notThere(at), gone: at };
-  const rootNever = neverOnDisk(root, form, ctx);
+  if (!root || !fs.statSync(root).isDirectory()) return { refused: FOLDER_SAYS.notThere(at), ...(whole ? {} : { gone: at }) };
+  const rootNever = whole ? null : neverOnDisk(root, form, ctx);
   if (rootNever) return { refused: rootNever };
   let here = root, stat = fs.lstatSync(root);
   for (const name of rel) {
@@ -201,40 +227,44 @@ export function reach(wanted, allowed, ctx) {
     if (!stat) return { refused: FOLDER_SAYS.notThere(form) };
     if (stat.isSymbolicLink()) return { refused: FOLDER_SAYS.link(form) };
   }
+  if (whole?.own(here)) return { refused: WHOLE_SAYS.own(form) };
   const real = onDisk(here, ctx.system).real;
   if (real && formed(real) !== formed(here)) {
     const written = insideOf(formed(root), formed(real)) ? path.relative(root, real).split(path.sep) : null;
-    const named = written?.length === rel.length ? folderPath([at, ...written].join('/')) : null;
-    if (named !== null && !neverAllowed(named, ctx.system, folderPath(ctx.home) ?? undefined)) return { refused: FOLDER_SAYS.otherSpelling(form, named) };
+    const named = written?.length === rel.length ? folderPath([at === '/' ? '' : at, ...written].join('/')) : null;
+    if (named !== null && !never(named)) return { refused: FOLDER_SAYS.otherSpelling(form, named) };
   }
   if (!real || formed(real) !== formed(here) || !insideOf(formed(root), formed(real))) return { refused: FOLDER_SAYS.outside(form) };
-  const again = neverOnDisk(real, form, ctx);
+  if (whole?.own(real)) return { refused: WHOLE_SAYS.own(form) };
+  const again = whole ? null : neverOnDisk(real, form, ctx);
   if (again) return { refused: again };
-  return { root, real, rel, stat };
+  return { root, real, rel, stat, whole };
 }
 
-/* A name a look or a copy shows: never one beginning with a dot, never a link nor anything but a plain file or
- * folder, never a file of a kind never copied. */
-const shownEntry = (e) => !e.name.startsWith('.') && !e.isSymbolicLink() && (e.isDirectory() || (e.isFile() && !neverCopied(e.name)));
+/* A name a look or a copy shows, `at` the folder it is in: never a link nor anything but a plain file or folder, never a
+ * file of a kind never copied; never one beginning with a dot, but where her whole computer is given (`whole`), where
+ * none of the program's own places is shown instead. */
+const shownEntry = (e, at, whole) => !e.isSymbolicLink() && (e.isDirectory() || (e.isFile() && !neverCopied(e.name)))
+  && (whole ? !whole.own(path.join(at, e.name)) : !e.name.startsWith('.'));
 
 /* The names of a folder, read one by one, at most `most`: → { entries (Dirents shown), more }. */
-function namesOf(dir, most) {
+function namesOf(dir, most, whole) {
   const d = fs.opendirSync(dir), entries = [];
   let read = 0, more = false;
   try {
     for (let e = d.readSync(); e; e = d.readSync()) {
       if (read >= most) { more = true; break; }
       read++;
-      if (shownEntry(e)) entries.push(e);
+      if (shownEntry(e, dir, whole)) entries.push(e);
     }
   } finally { d.closeSync(); }
   return { entries, more };
 }
 
 /* A look into a folder: its names as a folder of Storage lists them (FilesListed), folders first, each kind newest
- * first, at most `pageEntries` from `after`, of at most `folderEntries` read. */
-export function look(dir, { after = 0, pageEntries, folderEntries }) {
-  const { entries, more } = namesOf(dir, folderEntries);
+ * first, at most `pageEntries` from `after`, of at most `folderEntries` read; `whole` the walls of reach's answer. */
+export function look(dir, { after = 0, pageEntries, folderEntries, whole = null }) {
+  const { entries, more } = namesOf(dir, folderEntries, whole);
   const listed = entries.map((e) => {
     const st = fs.lstatSync(path.join(dir, e.name));
     return { name: e.name, ...(e.isDirectory() ? { folder: true } : {}), bytes: e.isDirectory() ? 0 : st.size, at: new Date(st.mtimeMs).toISOString(), ms: st.mtimeMs };
@@ -262,7 +292,7 @@ export async function copyList(reached, form, most) {
     const at = queue.shift(), d = fs.opendirSync(at);
     try {
       for (let e = d.readSync(); e; e = d.readSync()) {
-        if (!shownEntry(e)) continue;
+        if (!shownEntry(e, at, reached.whole)) continue;
         const p = path.join(at, e.name);
         if (e.isDirectory()) { queue.push(p); continue; }
         if (found.length >= most) return { refused: FOLDER_SAYS.tooMany(form, most) };
@@ -281,11 +311,12 @@ export async function copyList(reached, form, most) {
 const NO_FOLLOW = fs.constants.O_NOFOLLOW ?? 0;
 
 /* A piece of one file a copy listed, at most `piece` bytes from `at`: every name of it below what was reached looked at
- * without following it, the file opened without following a link and held to be the file looked at. → { data, at, size }
+ * without following it, the file opened without following a link and held to be the file looked at; a name beginning
+ * with a dot only where her whole computer is given, and there never in the program's own places. → { data, at, size }
  * or { refused }. */
 export function pieceOf(reached, file, at, piece) {
-  const names = file.split('/');
-  if (names.some((n) => !n || n === '.' || n === '..' || n.startsWith('.')) || neverCopied(names.at(-1))) return { refused: FOLDER_SAYS.notListed(file) };
+  const names = file.split('/'), whole = reached.whole;
+  if (names.some((n) => !n || n === '.' || n === '..' || (!whole && n.startsWith('.'))) || neverCopied(names.at(-1))) return { refused: FOLDER_SAYS.notListed(file) };
   let p = reached.real, st = reached.stat;
   if (reached.stat.isFile()) {
     if (file !== path.basename(reached.real)) return { refused: FOLDER_SAYS.notListed(file) };
@@ -297,6 +328,7 @@ export function pieceOf(reached, file, at, piece) {
       if (st.isSymbolicLink()) return { refused: FOLDER_SAYS.link(file) };
     }
   }
+  if (whole?.own(p)) return { refused: FOLDER_SAYS.notListed(file) };
   if (!st.isFile()) return { refused: FOLDER_SAYS.notPlain(file) };
   const fd = fs.openSync(p, fs.constants.O_RDONLY | NO_FOLLOW);
   try {

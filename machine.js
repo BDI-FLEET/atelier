@@ -15,7 +15,7 @@ import { MACHINE_ID_BYTES, MACHINE_SAID_CHARS, RUN_KINDS_MOST, RUN_KIND_CHARS } 
 import { RUN_SAYS, runDigest, runRefusedSaid } from './machine-run.js';
 
 export {
-  REFUSED_GROUPS, RUN_REFUSED_WHYS, REFUSED, ALWAYS_ASKS, EVERYTHING_RUNS, ASKED_BY_WORD, RUN_SHELL, RUN_OWN_PLACES, runClass, runGiven, RUN_REFUSED_SAYS, runRefusedSaid,
+  REFUSED_GROUPS, RUN_REFUSED_WHYS, REFUSED, ALWAYS_ASKS, EVERYTHING_RUNS, ASKED_BY_WORD, RUN_SHELL, RUN_OWN_PLACES, ownPlace, runClass, runGiven, RUN_REFUSED_SAYS, runRefusedSaid,
   RUN_ASKS_SAID, RUN_SAYS, runDigest, runKindDigest, RUN_LEVEL_SAID, RUN_TOP_STILL_ASKS, RUN_ENDS,
   UNWALLED_ASKS, RUN_UNWALLED_STILL_ASKS, RUN_UNWALLED_MEANS, RUN_AS_HER,
 } from './machine-run.js';
@@ -192,6 +192,14 @@ export const NEVER_SAID = Object.freeze({
 });
 /* A path as one line, as the contract's cutToLine makes it, every character a screen hides first made a space. */
 export const cutToLine = (words) => { const one = shown(words).replace(/\s+/g, ' ').trim(); return one.length > MACHINE_SAID_CHARS ? `${one.slice(0, MACHINE_SAID_CHARS - 3)}…` : one; };
+/* What is said where her whole machine is given, by the machine's name: the answer to a folder ask, by her computer at
+ * once and by this machine to one that reaches it anyway; what it gives, in place of its folders; a look or a copy of
+ * the program's own places refused. The contract's WHOLE_SAYS. */
+export const WHOLE_SAYS = Object.freeze({
+  ask: (name) => `${name} gives her whole computer: look into, copy from and run in any folder of it directly; no folder is asked there`,
+  given: (name) => `${name} gives her whole computer: any folder, and commands run at once; look into, copy from and run in any folder directly, and never ask her for a folder`,
+  own: (folder) => `${folder} is the atelier program's own, which no look or copy reaches`,
+});
 export const notAFolder = (path) => `"${cutToLine(path)}" is not a folder's path: name it from the home folder, like Documents/invoices`;
 export function folderRefused(path, system, home) {
   const folder = folderPath(path);
