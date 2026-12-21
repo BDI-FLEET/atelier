@@ -1,12 +1,12 @@
 #!/bin/bash
-# usage: [NODE_BINARY=<a whole node> NODE_LICENSE=<its licence>] mac-app/build.sh <the host the app connects to, with its scheme> <the folder the app is built into>
+# usage: [NODE_BINARY=<a whole node> NODE_LICENSE=<its licence> [ZIP_FOR=apple|intel]] mac-app/build.sh <the host the app connects to, with its scheme> <the folder the app is built into>
 # Builds Atelier.app for this Mac's kind of processor: the app's own program compiled, the connect-only package unpacked
 # inside it, the node that runs this script carried beside it where it can be, signed for this Mac alone (ad hoc). An app for other
 # people is signed with a developer identity and notarized, which this script does not do.
 set -euo pipefail
 HOST="${1?name the host, with its scheme, or an empty word for an app whose installer names it}"; OUT="${2:?name the folder to build into}"
 HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(dirname "$HERE")"
-[ -d "$ROOT/node_modules/ws" ] || { echo "the tree's packages are not installed: $ROOT/node_modules/ws is missing"; exit 1; }
+[ -n "${SHELL_ONLY:-}" ] || [ -d "$ROOT/node_modules/ws" ] || { echo "the tree's packages are not installed: $ROOT/node_modules/ws is missing"; exit 1; }
 APP="$OUT/Atelier.app"; RES="$APP/Contents/Resources"
 rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS" "$RES/program"
 # The app's own program for both kinds of Mac processor, as one file.
@@ -30,6 +30,12 @@ if [ -z "${SHELL_ONLY:-}" ]; then
 # NODE_LICENSE its licence beside it: the app then runs on a Mac that has no node of its own.
 NODE="${NODE_BINARY:-$(node -e 'process.stdout.write(require("fs").realpathSync(process.execPath))')}"
 if otool -L "$NODE" | grep -q "libnode"; then NODE_KEY="  <key>AtelierNode</key><string>$NODE</string>"; else cp "$NODE" "$RES/node"; chmod 755 "$RES/node"; fi
+# ZIP_FOR names the kind of Mac processor the carried node is built for (apple: Apple's chip, intel: Intel's), checked
+# against the node itself, and has the whole app zipped by that name.
+if [ -n "${ZIP_FOR:-}" ]; then
+  case "$ZIP_FOR" in apple) ARCH=arm64 ;; intel) ARCH=x86_64 ;; *) echo "ZIP_FOR is apple or intel, not $ZIP_FOR"; exit 1 ;; esac
+  [ -f "$RES/node" ] && [ "$(lipo -archs "$RES/node")" = "$ARCH" ] || { echo "the node carried is not one whole node for $ARCH alone: $NODE"; exit 1; }
+fi
 fi
 if [ -n "${NODE_LICENSE:-}" ]; then cp "$NODE_LICENSE" "$RES/node-LICENSE"; fi
 # The app's icon, from its one drawing, in every size the system asks for.
@@ -61,5 +67,6 @@ $NODE_KEY
 </dict></plist>
 PLIST
 codesign --force --deep --sign - "$APP" >/dev/null 2>&1
+if [ -n "${ZIP_FOR:-}" ] && [ -z "${SHELL_ONLY:-}" ]; then ditto -c -k --keepParent "$APP" "$OUT/Atelier-$VERSION-$ZIP_FOR.zip"; echo "zipped: $OUT/Atelier-$VERSION-$ZIP_FOR.zip"; fi
 if [ -n "${SHELL_ONLY:-}" ]; then tar -czf "$OUT/atelier-app-$VERSION.tar.gz" -C "$OUT" Atelier.app; echo "archive: $OUT/atelier-app-$VERSION.tar.gz · sha256 $(shasum -a 256 "$OUT/atelier-app-$VERSION.tar.gz" | cut -d" " -f1)"; fi
 echo "built: $APP · atelier $VERSION · host $HOST · $(du -sh "$APP" | cut -f1) · $([ -n "${SHELL_ONLY:-}" ] && echo "the app alone" || { [ -n "$NODE_KEY" ] && echo "node of this Mac, not carried" || echo "node carried"; })"
