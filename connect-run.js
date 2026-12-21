@@ -31,6 +31,15 @@ import { runAt, runOf, runChanged, runSwitchedOn, runSwitchedOff, runLine, logLi
 import { outsideLine } from './terminal-select.js';
 import { RUN_ASK_WAIT_MS, RUN_COMMAND_CHARS, RUN_EVERYTHING_MS, MACHINE_CLOCK_MARGIN_MS, SAID_WHY_CHARS, SAID_NAME_CHARS, SAID_PATH_CHARS } from './limits.js';
 
+/* A command's working folder where her whole computer is given: any folder of this computer, read where it really is →
+ * { cwd }, or { refused } where there is none. */
+export function wholeFolder(folder, ctx) {
+  const form = folderPath(folder), at = form === null ? null : onDisk(diskPath(form, ctx.home), ctx.system).real;
+  let is = false;
+  try { is = !!at && fs.statSync(at).isDirectory(); } catch {}
+  return is ? { cwd: at } : { refused: FOLDER_SAYS.notThere(form ?? String(folder)) };
+}
+
 /* What atelier connect run off says. */
 export const RUN_OFF_SAYS = Object.freeze({
   off: 'Commands on this computer are off: a command running was ended and a request waiting dropped. You switch them on again at a terminal with atelier connect.',
@@ -130,12 +139,7 @@ export function commandsDoor(o) {
    * { refused }. */
   function reached(folder) {
     if (folder === null) return { cwd: null };
-    if (wholeNow()) {
-      const form = folderPath(folder), at = form === null ? null : onDisk(diskPath(form, ctx.home), ctx.system).real;
-      let is = false;
-      try { is = !!at && fs.statSync(at).isDirectory(); } catch {}
-      return is ? { cwd: at } : { refused: FOLDER_SAYS.notThere(form ?? String(folder)) };
-    }
+    if (wholeNow()) return wholeFolder(folder, ctx);
     const r = reach(folder, o.allowed(), ctx);
     return r.refused ? { refused: r.refused } : { cwd: r.real };
   }
@@ -326,6 +330,8 @@ export function commandsDoor(o) {
     canUnwalled: () => levelNow() === 'unwalled',
     /* Whether the hello says `run-whole` beside it. */
     canWhole: () => wholeNow(),
+    /* The bounds a command runs within on the joining now: the lower of this machine's and her computer's. */
+    boundsNow: () => ({ runMs: S.runMs, outputChars: S.outputChars, outputBytes: S.outputBytes, secretBytes: S.secretBytes, stopGraceMs: S.stopGraceMs, commandChars: S.commandChars, whyChars: S.whyChars }),
     on: () => state().on,
     bounds(theirs) {
       S = { ...S, ...Object.fromEntries(BOUNDS.map((k) => [k, lower({ ...RUN_SETTINGS, ...o.settings }[k], isObject(theirs) ? theirs[k] : undefined)])) };

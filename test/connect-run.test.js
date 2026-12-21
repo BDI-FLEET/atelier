@@ -27,6 +27,9 @@ import { machinesDoor, fakeSsh, vouchOf, LINE_SESSION } from './machine-door.js'
 import { OURS_PEM } from './connect-world.js'
 import { fakeSpawn } from './fake-spawn.js'
 import { NAMED_ANTHROPIC_SAMPLE } from './secret-samples.js'
+import net from 'node:net'
+import { sessionPlace, SSHD } from '../connect-sshd.js'
+import { MACHINE_STREAM_CHUNK_BYTES, MACHINE_STREAM_WINDOW_BYTES, MACHINE_STREAMS } from '../limits.js'
 
 const COMPUTER = 'computer:1a2b3c4d5e6f7a8b', EXPIRES = '2027-01-11T10:00:00.000Z', NAME = 'Ana\'s MacBook'
 const hostKey = lineKeyOf(publicLine(crypto.randomBytes(32), 'root@computer'))
@@ -560,4 +563,41 @@ test('where her computer does not say it takes this machine\'s own word, Run as 
     assert.deepEqual(await runAsk(s, 2, { id: idOf(2), command: 'ls -la' }), { n: 2, refused: RUN_SAYS.notGiven })
     assert.equal(s.fake.calls.length, 0)
   } finally { await cleanup(s, w) }
+})
+
+/* Her whole computer given, as her press on Connect in the Atelier app gives it. */
+const wholeGiven = (url) => { switchedOn(url); assert.ok(runGiving({ host: url, person: PERSON, name: NAME, token: () => 'an-earlier-run', did: () => {} }).setLevel('whole')) }
+const KNOWS_WHOLE = { run: { unwalled: true, whole: true } }
+const computerEnd = () => ({ key: lineKeyOf(publicLine(crypto.randomBytes(32))), chunkBytes: MACHINE_STREAM_CHUNK_BYTES, windowBytes: MACHINE_STREAM_WINDOW_BYTES, streams: MACHINE_STREAMS })
+const portOpen = (port) => new Promise((done) => { const c = net.connect(port, '127.0.0.1'); c.once('connect', () => { c.destroy(); done(true) }); c.once('error', () => done(false)) })
+const SKIP_SSHD = process.platform === 'darwin' && fs.existsSync(SSHD) && fs.existsSync('/usr/bin/ssh-keygen') ? false : "macOS's own sshd and ssh-keygen alone"
+
+test('a computer that carries no key of its own for the session road, or one where her whole computer is not given, hears no run-ssh and nothing of the road, and this Mac starts no sshd', async () => {
+  for (const [before, more] of [[wholeGiven, KNOWS_WHOLE], [asMe, { ...KNOWS_UNWALLED, ssh: computerEnd() }], [wholeGiven, { run: { unwalled: true }, ssh: computerEnd() }]]) {
+    const w = world(), s = await sealed(w, { before, held: asHerHeld() })
+    try {
+      const hello = (await joined(s, more)).hello
+      assert.ok(!(hello.can ?? []).includes('run-ssh') && !('ssh' in hello), JSON.stringify(hello))
+      assert.equal(fs.existsSync(sessionPlace().authorized), false, 'no key authorized, so no sshd started')
+    } finally { await cleanup(s, w) }
+  }
+})
+
+test("a computer that carries its key, her whole computer given, hears run-ssh and this Mac's end, whose sshd listens on its loopback port until the line ends", { skip: SKIP_SSHD }, async () => {
+  const w = world()
+  const s = await sealed(w, { before: wholeGiven, held: asHerHeld() })
+  let port = null
+  try {
+    fs.symlinkSync('/usr/bin/ssh-keygen', path.join(w.top, 'ssh-bin', 'ssh-keygen'))
+    const theirs = computerEnd(), hello = (await joined(s, { ...KNOWS_WHOLE, ssh: theirs })).hello
+    assert.deepEqual(hello.can, ['run', 'run-unwalled', 'run-whole', 'run-ssh'])
+    assert.equal(hello.ssh.key, lineKeyOf(fs.readFileSync(`${sessionPlace().hostKey}.pub`, 'utf8')), "this Mac's end names its sshd's host key")
+    assert.deepEqual([hello.ssh.chunkBytes, hello.ssh.windowBytes, hello.ssh.streams], [MACHINE_STREAM_CHUNK_BYTES, MACHINE_STREAM_WINDOW_BYTES, MACHINE_STREAMS])
+    assert.ok(fs.readFileSync(sessionPlace().authorized, 'utf8').trim().endsWith(theirs.key), "the computer's key, authorized alone")
+    port = Number(/^ListenAddress 127\.0\.0\.1:(\d+)$/m.exec(fs.readFileSync(sessionPlace().conf, 'utf8'))[1])
+    assert.ok(await portOpen(port), 'listening on its loopback port')
+  } finally {
+    await cleanup(s, w)
+    if (port) assert.equal(await portOpen(port), false, 'its port closed once the line ended')
+  }
 })

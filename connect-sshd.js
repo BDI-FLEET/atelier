@@ -1,0 +1,279 @@
+/* atelier connect · this Mac's own sshd for the session road (machine-session.js; the core's contract/machine-session.ts):
+ * macOS's own /usr/sbin/sshd, started by this program as her, with settings, a host key and an authorized file of its own
+ * in a folder of the program's under atelier's state folder, every folder above it as sshd's StrictModes asks (checked
+ * before it starts: notStrict), listening on 127.0.0.1 alone on a port picked here, and only while a sealed joining stands
+ * whose computer carried its key and she gives her whole computer on it (connect-run.js canWhole): it is ended at her
+ * Pause, at Turn off, with the joining and with the line. Its one authorized key is that joining's computer's, `restrict`
+ * and forced to this program's own wrapper (connect-session.js), which reads that start's record beside it:
+ *
+ *   session/host, host.pub   its host key, made once by the system's ssh-keygen and kept
+ *   session/sshd.conf        its settings (sshdConfig), written at each start
+ *   session/authorized       the computer's key alone, written at each start, removed at its end
+ *   session/run.json         what the wrapper holds to: atelier's state folder, the host, the person, the token of the run
+ *                            that started it, her home folder, the system, the run's bounds; removed at its end
+ *
+ * No terminal, no forwarding of any kind, no agent, no subsystem, so no sftp. The session's bytes ride the sealed line as
+ * stream frames (connect-streams.js), each stream one connection of this program to the loopback port.
+ */
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { credentialsDir } from './session.js';
+import { toolOn } from './connect-home.js';
+import { keygenRan, KEYGEN, KEY_SAYS } from './connect-key.js';
+import { lineKeyOf, LINE_KEY_TYPE, MACHINE_SSH } from './machine-line.js';
+import { RUN_SAYS } from './machine.js';
+import { runAt, logLine } from './connect-state.js';
+import { streamsOf } from './connect-streams.js';
+import {
+  MACHINE_KEYGEN_MS, MACHINE_SSHD_START_MS, MACHINE_SSHD_PORT_TRIES, MACHINE_SSHD_STOP_MS, MACHINE_STREAM_CHUNK_BYTES, MACHINE_STREAM_WINDOW_BYTES, MACHINE_STREAMS,
+} from './limits.js';
+
+/* macOS's own sshd. */
+export const SSHD = '/usr/sbin/sshd';
+/* The wrapper sshd forces on the computer's key. */
+export const WRAPPER = fileURLToPath(new URL('./connect-session.js', import.meta.url));
+/* This machine's end of the session road (SessionEnd), its key beside it once made. */
+export const OWN_END = Object.freeze({ chunkBytes: MACHINE_STREAM_CHUNK_BYTES, windowBytes: MACHINE_STREAM_WINDOW_BYTES, streams: MACHINE_STREAMS });
+
+export const SSHD_SAYS = Object.freeze({
+  noSshd: "this computer has no sshd in /usr/sbin, where macOS keeps it, so the session road was not opened",
+  notAKey: "the computer's key for the session road is not a line key, so the session road was not opened",
+  unsafe: (place) => `${place} holds a character sshd's settings cannot hold, so the session road was not opened`,
+  notStrict: (place) => `${place} may be written by another user, so sshd would refuse its keys and the session road was not opened`,
+  notStarted: 'sshd did not start listening on this computer, so the session road was not opened',
+  stopped: 'the session road ended: sshd stopped by itself',
+});
+
+/* A character sshd's settings, an authorized key's forced command or her shell reading it would take for more than itself. */
+const UNSAFE = /["'\\%\r\n\0]/;
+/* Who but the user a mode lets in, and who may write. */
+const OTHERS = 0o077, WRITERS = 0o022;
+
+/* Where the session road keeps its files. */
+export function sessionPlace() {
+  const dir = path.join(credentialsDir(), 'session');
+  return { dir, hostKey: path.join(dir, 'host'), conf: path.join(dir, 'sshd.conf'), authorized: path.join(dir, 'authorized'), run: path.join(dir, 'run.json') };
+}
+
+/* The folder made, or taken where it is one of this user's and no link, closed to every other user. */
+function ownFolder(dir) {
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const st = fs.lstatSync(dir);
+  if (!st.isDirectory() || st.isSymbolicLink() || st.uid !== process.getuid()) throw new Error(SSHD_SAYS.notStrict(dir));
+  fs.chmodSync(dir, 0o700);
+}
+
+/* The first folder from `dir` up to the root that sshd's StrictModes refuses for a keys file in it: one owned by another
+ * user than her and root, or one another user may write; null where there is none. */
+export function notStrict(dir) {
+  for (let at = dir; ; at = path.dirname(at)) {
+    const st = fs.statSync(at);
+    if (![0, process.getuid()].includes(st.uid) || (st.mode & WRITERS)) return at;
+    if (path.dirname(at) === at) return null;
+  }
+}
+
+/* sshd's settings, a setting a line, the only ones it runs with: 127.0.0.1 alone on `port`, its own host key, her user
+ * alone by the one key in `authorized`, nothing but its forced command, its log on its error output, which nobody keeps. */
+export function sshdConfig({ hostKey, authorized, port, user }) {
+  return ([
+    ['ListenAddress', `127.0.0.1:${port}`],
+    ['HostKey', `"${hostKey}"`],
+    ['AuthorizedKeysFile', `"${authorized}"`],
+    ['HostKeyAlgorithms', LINE_KEY_TYPE],
+    ['PubkeyAcceptedAlgorithms', LINE_KEY_TYPE],
+    ['AllowUsers', user],
+    ['PermitRootLogin', 'no'],
+    ['AuthenticationMethods', 'publickey'],
+    ['PubkeyAuthentication', 'yes'],
+    ['PasswordAuthentication', 'no'],
+    ['KbdInteractiveAuthentication', 'no'],
+    ['HostbasedAuthentication', 'no'],
+    ['PermitEmptyPasswords', 'no'],
+    ['UsePAM', 'no'],
+    ['AuthorizedKeysCommand', 'none'],
+    ['AuthorizedPrincipalsFile', 'none'],
+    ['PermitTTY', 'no'],
+    ['DisableForwarding', 'yes'],
+    ['AllowTcpForwarding', 'no'],
+    ['AllowAgentForwarding', 'no'],
+    ['AllowStreamLocalForwarding', 'no'],
+    ['X11Forwarding', 'no'],
+    ['PermitTunnel', 'no'],
+    ['PermitOpen', 'none'],
+    ['PermitListen', 'none'],
+    ['PermitUserRC', 'no'],
+    ['PermitUserEnvironment', 'no'],
+    ['MaxSessions', '1'],
+    ['LoginGraceTime', String(MACHINE_SSH.connectS)],
+    ['StrictModes', 'yes'],
+    ['UseDNS', 'no'],
+    ['PrintMotd', 'no'],
+    ['PrintLastLog', 'no'],
+    ['PidFile', 'none'],
+    ['LogLevel', 'INFO'],
+  ]).map(([k, v]) => `${k} ${v}\n`).join('');
+}
+
+/* The one authorized key: `restrict`, its one command `command`, the key in its one form. */
+export const authorizedLine = ({ key, command }) => `restrict,command="${command}" ${key}\n`;
+
+/* Its host key as kept: the private half a plain file of this user's alone, the public line in its one form; or null. */
+function keptHostKey(at) {
+  let st;
+  try { st = fs.lstatSync(at.hostKey); } catch { return null; }
+  if (!st.isFile() || st.uid !== process.getuid() || (st.mode & OTHERS)) return null;
+  try { return lineKeyOf(fs.readFileSync(`${at.hostKey}.pub`, 'utf8')); } catch { return null; }
+}
+
+/* Its host key, made the first time by the system's ssh-keygen (`env`, `system` where it is found) and kept: → { key } or { why }. */
+export async function sessionHostKey({ env = process.env, system = process.platform, ms = MACHINE_KEYGEN_MS } = {}) {
+  const at = sessionPlace();
+  ownFolder(at.dir);
+  const kept = keptHostKey(at);
+  if (kept) return { key: kept };
+  const keygen = toolOn(env, system, KEYGEN);
+  if (!keygen) return { why: KEY_SAYS.noKeygen(system) };
+  for (const f of [at.hostKey, `${at.hostKey}.pub`]) fs.rmSync(f, { force: true });
+  if (!(await keygenRan(keygen, at.hostKey, env, ms))) return { why: KEY_SAYS.notMade };
+  fs.chmodSync(at.hostKey, 0o600);
+  const key = keptHostKey(at);
+  return key ? { key } : { why: KEY_SAYS.notAKey };
+}
+
+/* A loopback port the system gives free for a moment. */
+const freePort = () => new Promise((done, fail) => {
+  const s = net.createServer();
+  s.once('error', fail);
+  s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => done(port)); });
+});
+
+/* sshd started on `conf`: the child once it says it listens on `port`, or null where it ended or said nothing within `ms`. */
+function listening(sshd, conf, port, ms) {
+  return new Promise((done) => {
+    const child = spawn(sshd, ['-D', '-e', '-f', conf], { env: {}, stdio: ['ignore', 'ignore', 'pipe'] });
+    let said = '', settled = false;
+    const settle = (v) => { if (settled) return; settled = true; clearTimeout(t); child.stderr.off('data', heard); child.stderr.resume(); done(v); };
+    const heard = (d) => { said += d.toString('utf8'); if (said.includes(`Server listening on 127.0.0.1 port ${port}.`)) settle(child); };
+    const t = setTimeout(() => { child.kill('SIGKILL'); settle(null); }, ms);
+    child.stderr.on('data', heard);
+    child.once('error', () => settle(null));
+    child.once('exit', () => settle(null));
+  });
+}
+
+/**
+ * sshd started for one joining: `key` the computer's key, the one authorized; `run` what the wrapper holds to ({ host,
+ * person, token, home, system, bounds }); `command` the words of its forced command (the wrapper and its record, run by
+ * this node, unless named). → { port, ended, stop() } once it listens, or { why } with nothing of it left.
+ */
+export async function startSshd({ key, run, command, env = process.env, system = process.platform, sshd = SSHD, user = os.userInfo().username,
+  startMs = MACHINE_SSHD_START_MS, tries = MACHINE_SSHD_PORT_TRIES }) {
+  const at = sessionPlace();
+  if (!fs.existsSync(sshd)) return { why: SSHD_SAYS.noSshd };
+  if (typeof key !== 'string' || lineKeyOf(key) !== key) return { why: SSHD_SAYS.notAKey };
+  const words = command ?? [process.execPath, WRAPPER, at.run];
+  for (const w of [...words, at.dir]) if (UNSAFE.test(w)) return { why: SSHD_SAYS.unsafe(w) };
+  if (UNSAFE.test(user) || /\s/.test(user)) return { why: SSHD_SAYS.unsafe(user) };
+  const made = await sessionHostKey({ env, system });
+  if (made.why) return made;
+  const strict = notStrict(at.dir);
+  if (strict) return { why: SSHD_SAYS.notStrict(strict) };
+  const gone = () => { for (const f of [at.authorized, at.run]) fs.rmSync(f, { force: true }); };
+  const write = (file, text) => { fs.writeFileSync(file, text, { mode: 0o600 }); fs.chmodSync(file, 0o600); };
+  write(at.run, JSON.stringify({ config: path.dirname(credentialsDir()), ...run }));
+  write(at.authorized, authorizedLine({ key, command: words.map((w) => `'${w}'`).join(' ') }));
+  for (let i = 0; i < tries; i++) {
+    const port = await freePort();
+    write(at.conf, sshdConfig({ hostKey: at.hostKey, authorized: at.authorized, port, user }));
+    const child = await listening(sshd, at.conf, port, startMs);
+    if (!child) continue;
+    const ended = new Promise((done) => { if (child.exitCode !== null || child.signalCode !== null) done(); else child.once('exit', () => done()); });
+    const onExit = () => { try { child.kill('SIGKILL'); } catch {} };
+    process.once('exit', onExit);
+    let stopping = null;
+    const stop = () => stopping ??= (async () => {
+      process.off('exit', onExit);
+      child.kill('SIGTERM');
+      let t;
+      await Promise.race([ended, new Promise((done) => { t = setTimeout(done, MACHINE_SSHD_STOP_MS); })]);
+      clearTimeout(t);
+      if (child.exitCode === null && child.signalCode === null) { child.kill('SIGKILL'); await ended; }
+      gone();
+    })();
+    return { port, ended, stop };
+  }
+  gone();
+  return { why: SSHD_SAYS.notStarted };
+}
+
+/* Whether `end` is a whole end of the session road, its key in its one form. */
+const isEnd = (end) => !!end && typeof end === 'object' && typeof end.key === 'string' && lineKeyOf(end.key) === end.key
+  && ['chunkBytes', 'windowBytes', 'streams'].every((k) => Number.isSafeInteger(end[k]) && end[k] > 0);
+
+/**
+ * The session road of one run of the line: `runs` its commands (connect-run.js commandsDoor: canWhole, boundsNow), `token()`
+ * the run's own, `env` where ssh-keygen is found, `report()` asked after each stream ended, `log(why)` the machine's log
+ * (its own by default). → { joined(joining, theirs) → this machine's end or null, heard(frame, joining), watch(), apart(joining?),
+ * end(), port() }. `joined` opens the road on a joining whose computer carried a whole end of its own, her whole computer
+ * given, once its sshd listens; nothing else opens it. `watch` and `apart` hold sshd to that: running while the joining
+ * stands and her whole computer is given, ended otherwise, every stream closed with it.
+ */
+export function sessionRoad({ host, person, token, system, home, env, runs, report = () => {}, log, sshd: sshdPath }) {
+  const say = log ?? ((why) => logLine(host, 'session', null, new Date().toISOString(), why));
+  let joining = null, peer = null, streams = null, server = null, ended = false, chain = Promise.resolve();
+  const wanted = () => !ended && joining !== null && runs.canWhole();
+  const refusal = () => (!runAt(host, person).on ? RUN_SAYS.off : wanted() && server ? null : RUN_SAYS.notGiven);
+
+  /* sshd held to whether it is wanted now, one change at a time. */
+  function hold() {
+    chain = chain.then(async () => {
+      if (wanted() && !server) {
+        const s = await startSshd({ key: peer.key, run: { host, person, token: token(), home, system, bounds: runs.boundsNow() }, env, system, ...(sshdPath ? { sshd: sshdPath } : {}) });
+        if (s.why) { say(s.why); return; }
+        if (!wanted()) { await s.stop(); return; }
+        server = s;
+        void s.ended.then(() => { if (server === s) { server = null; streams?.closeAll(); say(SSHD_SAYS.stopped); } });
+      } else if (!wanted() && server) {
+        const s = server;
+        server = null;
+        streams?.closeAll();
+        await s.stop();
+      }
+    }).catch((e) => say(e.message));
+    return chain;
+  }
+  function apart(j) {
+    if (j !== undefined && j !== joining) return chain;
+    streams?.end();
+    streams = null;
+    joining = null;
+    peer = null;
+    return hold();
+  }
+  return {
+    port: () => server?.port ?? null,
+    async joined(j, theirs) {
+      await apart();
+      if (ended || system !== 'darwin' || !isEnd(theirs) || !runs.canWhole()) return null;
+      const made = await sessionHostKey({ env, system });
+      if (made.why) { say(made.why); return null; }
+      joining = j;
+      peer = theirs;
+      streams = streamsOf({ send: (f) => { if (joining === j) j.send(f); }, connect: () => (server ? net.connect(server.port, '127.0.0.1') : null),
+        own: OWN_END, peer: theirs, may: refusal, log: say, closed: () => void report() });
+      await hold();
+      if (joining === j && server) return { key: made.key, ...OWN_END };
+      await apart(j);
+      return null;
+    },
+    heard(f, j) { if (j === joining) streams?.heard(f); },
+    watch() { void hold(); },
+    apart,
+    async end() { ended = true; await apart(); },
+  };
+}

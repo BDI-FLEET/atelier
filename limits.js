@@ -252,6 +252,9 @@ export const MACHINE_SSHD_START_MS = 5000;
 /* How many loopback ports are tried for this machine's own sshd when the one picked was taken meanwhile. */
 export const MACHINE_SSHD_PORT_TRIES = 3;
 
+/* How long this machine's own sshd, sent SIGTERM at the end of the session road, has before it is sent SIGKILL. */
+export const MACHINE_SSHD_STOP_MS = 5000;
+
 /* The largest message the relay of a sealed line sends on its pipe: the door's parts.machines.sizes.messageBytes (256 KiB), which ends a pipe sent a larger one. */
 export const PIPE_MESSAGE_BYTES = 256 * 1024;
 

@@ -1,0 +1,85 @@
+/* atelier connect · the wrapper this Mac's own sshd forces on her computer's key (connect-sshd.js): one command of the
+ * session road (machine-session.js; the core's contract/machine-session.ts), started by sshd as
+ *
+ *   <node> connect-session.js <its start's record>      the command her computer asked in SSH_ORIGINAL_COMMAND
+ *
+ * It runs nothing while she does not give her whole computer on a joining that stands: commands off (RUN_SAYS.off),
+ * another level, the run that started this sshd no longer holding the line, its joining apart, or its door not answering
+ * its token (RUN_SAYS.notGiven). Then the command as the run frame runs one at that level (connect-run.js): its word read
+ * (runOfSessionWord), classed again (runClass, `whole`), a refused one refused; its working folder any folder of this
+ * computer; run as her through her login shell (connect-runner.js) within the run's bounds of that joining; its line in
+ * the machine's log as every command's; the session's input closing (her computer ended its ssh) ends its process group
+ * as a stop. Its answer, the run frame's own (RunRan `by` `level`, or a refusal), is written as one JSON line.
+ */
+import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { runOfSessionWord } from './machine-session.js';
+import { RUN_SAYS, runClass, runRefusedSaid, folderPath } from './machine.js';
+import { runAt, runLine, readState, answers } from './connect-state.js';
+import { wholeFolder, ownPlaces, COMMAND_SAYS } from './connect-run.js';
+import { runCommand } from './connect-runner.js';
+import { recordedShell } from './login-shell.js';
+import { credentialsDir } from './session.js';
+import { outsideLine } from './terminal-select.js';
+
+const NOT_GIVEN = Object.freeze({ refused: RUN_SAYS.notGiven });
+
+/* Its start's record (connect-sshd.js startSshd), or null where there is none whole. */
+export function sessionRecord(file) {
+  let r;
+  try { r = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; }
+  const isText = (v) => typeof v === 'string' && v !== '';
+  return r && typeof r === 'object' && ['config', 'host', 'person', 'token', 'home', 'system'].every((k) => isText(r[k])) && r.bounds && typeof r.bounds === 'object' ? r : null;
+}
+
+/* Why nothing runs now, or null: her whole computer given on a joining that stands, held by the run that started this sshd. */
+async function notGiven(rec) {
+  const r = runAt(rec.host, rec.person);
+  if (!r.on) return { refused: RUN_SAYS.off };
+  if (r.level !== 'unwalled' || !r.whole) return NOT_GIVEN;
+  const line = readState()[rec.host]?.running;
+  if (line?.token !== rec.token || line.joined !== true || !(await answers(line))) return NOT_GIVEN;
+  return null;
+}
+
+/**
+ * One command of the session road: `runFile` its start's record, `word` what her computer asked, `env` the environment
+ * sshd gave it, `input` the session's input, `shell()` her shell as the system records it, `spawn` and `killGroup` (a
+ * test's stand-ins). → its answer, the run frame's own.
+ */
+export async function sessionRun({ runFile, word, env, input, shell = recordedShell, spawn, killGroup, now = Date.now }) {
+  const rec = sessionRecord(runFile);
+  if (!rec) return NOT_GIVEN;
+  const at = () => new Date(now()).toISOString(), record = (line) => runLine(rec.host, line, at());
+  const off = await notGiven(rec);
+  if (off) { if (off.refused === RUN_SAYS.off) record({ did: 'run-refused', folder: null, command: runOfSessionWord(word)?.command, why: off.refused }); return off; }
+  const asked = runOfSessionWord(word);
+  if (!asked) return { refused: COMMAND_SAYS.notAnAsk };
+  const S = rec.bounds;
+  if (!outsideLine(asked.why, S.whyChars)) return { refused: COMMAND_SAYS.noWhy };
+  const ctx = { system: rec.system, home: rec.home };
+  const folder = asked.folder === null ? null : folderPath(asked.folder) ?? asked.folder;
+  const c = runClass(asked.command, { system: rec.system, home: folderPath(rec.home) ?? undefined, given: [], folder, own: ownPlaces(credentialsDir()).map((p) => folderPath(p)).filter(Boolean), most: S.commandChars, whole: true });
+  if (c.refused) { record({ did: 'run-refused', folder: null, command: asked.command, why: runRefusedSaid(c) }); return { refused: runRefusedSaid(c), why: c.refused }; }
+  const p = folder === null ? { cwd: null } : wholeFolder(folder, ctx);
+  if (p.refused) { record({ did: 'run-refused', folder, command: asked.command, why: p.refused }); return { refused: p.refused }; }
+  const { SSH_ORIGINAL_COMMAND: _asked, ...hers } = env;
+  const run = runCommand({ command: asked.command, cwd: p.cwd, env: hers, shell, spawn, killGroup, settings: S, now });
+  const stop = () => run.stop();
+  input.once('end', stop);
+  input.once('close', stop);
+  input.resume();
+  const r = await run.done.catch((e) => ({ failed: e.message }));
+  input.off('end', stop);
+  input.off('close', stop);
+  if (r.failed) { record({ did: 'run-refused', folder, command: asked.command, why: COMMAND_SAYS.failed }); return { refused: COMMAND_SAYS.failed }; }
+  record({ did: r.ended === 'stopped' ? 'run-stopped' : 'ran', folder, command: asked.command, by: 'level', exit: r.exit, ended: r.ended, ms: r.ms });
+  return { ran: { ...r, by: 'level' } };
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === fs.realpathSync(process.argv[1])) {
+  const rec = sessionRecord(process.argv[2] ?? '');
+  if (rec) process.env.XDG_CONFIG_HOME = rec.config;
+  const answer = await sessionRun({ runFile: process.argv[2] ?? '', word: process.env.SSH_ORIGINAL_COMMAND, env: process.env, input: process.stdin }).catch(() => ({ refused: COMMAND_SAYS.failed }));
+  process.stdout.write(`${JSON.stringify(answer)}\n`, () => process.exit(0));
+}
