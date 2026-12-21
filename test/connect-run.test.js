@@ -573,6 +573,16 @@ const computerEnd = () => ({ key: lineKeyOf(publicLine(crypto.randomBytes(32))),
 const portOpen = (port) => new Promise((done) => { const c = net.connect(port, '127.0.0.1'); c.once('connect', () => { c.destroy(); done(true) }); c.once('error', () => done(false)) })
 const SKIP_SSHD = process.platform === 'darwin' && fs.existsSync(SSHD) && fs.existsSync('/usr/bin/ssh-keygen') ? false : "macOS's own sshd and ssh-keygen alone"
 
+/* Her press on Connect in the Atelier app, done as connect.js does it: commands switched on and her whole computer given. */
+const connectPressed = (url) => { const r = runGiving({ host: url, person: PERSON, name: NAME, token: () => null, did: () => {} }); assert.ok((r.on() || r.switchOn()) && r.setLevel('whole')) }
+
+test('her press on Connect on a Mac never connected before, made before the line has its machine id, still gives her whole computer in the first hello', async () => {
+  const w = world(), s = await sealed(w, { before: (url) => { changeEntry(url, (e) => { delete e.machine }); connectPressed(url) }, held: asHerHeld() })
+  try {
+    assert.deepEqual((await joined(s, KNOWS_WHOLE)).hello, { name: NAME, system: 'darwin', can: ['run', 'run-unwalled', 'run-whole'], on: ['run'] })
+  } finally { await cleanup(s, w) }
+})
+
 test('a computer that carries no key of its own for the session road, or one where her whole computer is not given, hears no run-ssh and nothing of the road, and this Mac starts no sshd', async () => {
   for (const [before, more] of [[wholeGiven, KNOWS_WHOLE], [asMe, { ...KNOWS_UNWALLED, ssh: computerEnd() }], [wholeGiven, { run: { unwalled: true }, ssh: computerEnd() }]]) {
     const w = world(), s = await sealed(w, { before, held: asHerHeld() })
