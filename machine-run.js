@@ -68,7 +68,8 @@ export const ASKED_BY_WORD = Object.freeze({
 });
 /* The shell a command's line is run in, by system, the line as its last word: one that reads none of her own startup files. */
 export const RUN_SHELL = Object.freeze({ darwin: Object.freeze(['/bin/sh', '-c']) });
-/* The program's own places, by system, in folderPath's form, beside any the machine knows of itself. */
+/* The program's own places, by system, in folderPath's form, beside any the machine knows of itself: never named by a
+ * command, nor looked into or copied from where her whole machine is given (ownPlace). */
 export const RUN_OWN_PLACES = Object.freeze({ darwin: Object.freeze(['~/.atelier', '~/.config/atelier']) });
 
 /* A sign that joins commands, hides a word, redirects, expands or names a place inside a word, at which a line is cut into the words the refused scan reads. */
@@ -104,6 +105,15 @@ const namesOfProgram = (name) => { const bare = name.replace(/[\d.]+$/, ''); ret
 /* Whether names are a place's or inside it, case as written or folded. */
 const within = (names, place, fold) =>
   names.length >= place.length && place.every((p, i) => (fold ? p.toLowerCase() === names[i].toLowerCase() : p === names[i]));
+
+/* Whether a path is one of the program's own places on a machine of `system` (RUN_OWN_PLACES), or of `own` beside them,
+ * or a place inside one, case folded: what a look or a copy never reaches where her whole machine is given, as the
+ * contract's ownPlace. */
+export function ownPlace(path, system, home, own = []) {
+  const places = tableOf(RUN_OWN_PLACES, system), names = wholeOf(path, home);
+  if (!places || names === null) return false;
+  return [...places, ...own].some((place) => { const at = wholeOf(place, home); return at !== null && within(names, at, true); });
+}
 
 /**
  * How a command is classed on her machine, before anything runs, as the contract's runClass: refused ({ refused, word? }),
