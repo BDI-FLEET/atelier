@@ -35,7 +35,41 @@ enum Says {
     static let endedTitle = "Not connected"
     static let latelyTitle = "What your agent did on this Mac"
     static let code = "Code", thisKey = "This Mac's key", systemKey = "The system's key"
+    static let diskTitle = "Let Atelier read every folder"
+    static let diskBody = "macOS asks about each protected folder one at a time: Desktop, Documents, Downloads and your other disks. It asks again after each update of Atelier.\n\nGive Atelier Full Disk Access once, and those questions end."
+    static let diskSteps = "1. Press Open System Settings.\n2. Switch on Atelier in the list (add it with + if it is not there).\n3. Come back here."
+    static let diskUnchecked = "Whether Atelier has this access could not be checked on this Mac."
+    static let diskReopen = "macOS may ask you to quit and reopen Atelier: do that, then this page goes."
+    static let diskGiven = "Atelier can read every folder now."
+    static let diskOpen = "Open System Settings"
+    static let diskDone = "Done"
+    static let diskMenu = "Let Atelier read every folder…"
 }
+
+/// Whether macOS gives this process Full Disk Access, read from places it opens only with that access: each is opened
+/// for reading and closed at once, never read, and a refusal there raises no dialog.
+enum FullDisk {
+    enum Access { case given, notGiven, unknown }
+    static let places = ["Library/Application Support/com.apple.TCC/TCC.db", "Library/Safari/Bookmarks.plist", "Library/Safari/CloudTabs.db"]
+    static let settings = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!
+    /// How often the page asks again while it is open, in seconds.
+    static let every: TimeInterval = 2
+    /// The defaults' key that says the page was shown on its own once.
+    static let asked = "fullDiskAsked"
+
+    /// The first place that is there decides: opened, given; refused, not given. None there: unknown.
+    static func check() -> Access {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        for place in places {
+            let fd = open(home.appendingPathComponent(place).path, O_RDONLY)
+            if fd >= 0 { close(fd); return .given }
+            if errno == EPERM || errno == EACCES { return .notGiven }
+        }
+        return .unknown
+    }
+}
+
+func hasFullDiskAccess() -> Bool { FullDisk.check() == .given }
 
 /// The run of the connect program this app started, its lines read and its answers written.
 final class Run {
@@ -273,18 +307,22 @@ final class Lately: NSObject, NSTableViewDataSource, NSTableViewDelegate {
     }
 }
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var item: NSStatusItem!
     private var run: Run?
     private var window: NSWindow?
     private var latelyWindow: NSWindow?
     private var latelyRows: Lately?
     private var state = "none", paused = false, person = "", agent = "", why = ""
+    private var diskWindow: NSWindow?
+    private var diskTimer: Timer?
+    private var diskDue = false, diskOpened = false
 
     func applicationDidFinishLaunching(_ note: Notification) {
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         menu()
         connect()
+        NotificationCenter.default.addObserver(self, selector: #selector(cameBack), name: NSApplication.didBecomeActiveNotification, object: nil)
     }
 
     func applicationWillTerminate(_ note: Notification) { run?.end() }
@@ -313,6 +351,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             state = "holds"; paused = o["paused"] as? Bool ?? false
             if let a = o["agent"] as? String, !a.isEmpty { agent = a }
             window?.close(); window = nil
+            if diskDue { diskDue = false; askDiskOnce() }
         case "did": show(lately: o["lines"] as? [[String: Any]] ?? [])
         case "ended": state = s; why = o["why"] as? String ?? ""; if !why.isEmpty { show() }
         default: break
@@ -344,8 +383,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } else if window != nil {
             add(m, Says.open, #selector(front), "macwindow")
         }
+        if !hasFullDiskAccess() { add(m, Says.diskMenu, #selector(showDisk), "folder") }
         m.addItem(.separator())
         m.addItem(withTitle: Says.quit, action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        m.delegate = self
         item.menu = m
         let image = mark == Look.paused ? Look.mark(mark, 16, .medium) : Look.ownMark(18, filled: mark == Look.connected)
         image?.isTemplate = true
@@ -353,8 +394,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         item.button?.toolTip = head
     }
 
-    private func add(_ m: NSMenu, _ title: String, _ action: Selector, _ mark: String) {
-        let i = m.addItem(withTitle: title, action: action, keyEquivalent: "")
+    /// The Full Disk Access item, as the check answers when the menu opens: removed once given, put back before Quit else.
+    func menuNeedsUpdate(_ m: NSMenu) {
+        let shown = m.items.firstIndex { $0.action == #selector(showDisk) }, wanted = !hasFullDiskAccess()
+        if let at = shown, !wanted { m.removeItem(at: at) }
+        if shown == nil, wanted, let before = m.items.lastIndex(where: { $0.isSeparatorItem }) {
+            add(m, Says.diskMenu, #selector(showDisk), "folder", at: before)
+        }
+    }
+
+    private func add(_ m: NSMenu, _ title: String, _ action: Selector, _ mark: String, at: Int? = nil) {
+        let i = NSMenuItem(title: title, action: action, keyEquivalent: "")
+        m.insertItem(i, at: at ?? m.numberOfItems)
         i.target = self
         i.image = Look.mark(mark, 13)
     }
@@ -383,6 +434,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     static func endedPage(_ why: String) -> Page {
         Page(mark: "exclamationmark.circle", tint: .systemOrange, title: Says.endedTitle, body: why, buttons: [(Says.connectAgain, #selector(connectFromWindow))])
     }
+    /// The page that asks for Full Disk Access, as the check answers; `cameBack` once she returned from System Settings.
+    static func diskPage(_ access: FullDisk.Access, cameBack: Bool = false) -> Page {
+        if access == .given {
+            return Page(mark: "checkmark.circle", tint: .systemGreen, title: Says.diskTitle, body: Says.diskGiven, buttons: [(Says.diskDone, #selector(diskDone))])
+        }
+        let more = [access == .unknown ? Says.diskUnchecked : nil, cameBack ? Says.diskReopen : nil].compactMap { $0 }
+        return Page(mark: "folder.badge.gearshape", title: Says.diskTitle, body: ([Says.diskBody] + more).joined(separator: "\n\n"), note: Says.diskSteps,
+                    buttons: [(Says.notNow, #selector(diskLater)), (Says.diskOpen, #selector(openDiskSettings))])
+    }
 
     private func show(signin o: [String: Any]) {
         signinLink = (o["link"] as? String).flatMap(URL.init(string:))
@@ -392,11 +452,73 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func show() { page(state == "held" ? AppDelegate.heldPage() : AppDelegate.endedPage(why)) }
 
     @objc func openSignin() { if let l = signinLink { NSWorkspace.shared.open(l) } }
-    @objc func agreed() { run?.say("connect", true); state = "connecting"; window?.close(); window = nil; menu() }
+    @objc func agreed() { run?.say("connect", true); state = "connecting"; diskDue = true; window?.close(); window = nil; menu() }
     @objc func declined() { run?.say("connect", false); window?.close(); window = nil }
     @objc func taken() { run?.say("takeOver", true); state = "connecting"; window?.close(); window = nil; menu() }
     @objc func left() { run?.say("takeOver", false); window?.close(); window = nil }
     @objc func connectFromWindow() { window?.close(); window = nil; connect() }
+
+    // MARK: Full Disk Access
+
+    /// Right after Connect, once ever, where the access is not given.
+    private func askDiskOnce() {
+        guard !hasFullDiskAccess(), !UserDefaults.standard.bool(forKey: FullDisk.asked) else { return }
+        UserDefaults.standard.set(true, forKey: FullDisk.asked)
+        showDisk()
+    }
+
+    @objc private func showDisk() {
+        diskOpened = false
+        if diskWindow == nil {
+            let w = AppDelegate.window(AppDelegate.diskPage(FullDisk.check()).view(target: self), title: Says.name)
+            w.center()
+            diskWindow = w
+        } else {
+            drawDisk(FullDisk.check())
+        }
+        diskTimer?.invalidate()
+        diskTimer = Timer.scheduledTimer(withTimeInterval: FullDisk.every, repeats: true) { [weak self] _ in self?.checkDisk() }
+        NSApp.activate(ignoringOtherApps: true)
+        diskWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    private func drawDisk(_ access: FullDisk.Access) {
+        guard let w = diskWindow else { return }
+        AppDelegate.redraw(w, AppDelegate.diskPage(access, cameBack: diskOpened && access != .given).view(target: self))
+    }
+
+    /// A window's page put in place of the one it shows, the window fitted to it and its top left kept.
+    static func redraw(_ w: NSWindow, _ content: NSView) {
+        let top = NSPoint(x: w.frame.minX, y: w.frame.maxY)
+        w.contentView = content
+        w.setContentSize(content.fittingSize)
+        w.setFrameTopLeftPoint(top)
+    }
+
+    private func checkDisk() {
+        guard let w = diskWindow, w.isVisible else { stopDisk(); return }
+        guard hasFullDiskAccess() else { return }
+        diskTimer?.invalidate(); diskTimer = nil
+        drawDisk(.given)
+        menu()
+    }
+
+    @objc private func cameBack() {
+        guard diskOpened, let w = diskWindow, w.isVisible else { return }
+        let access = FullDisk.check()
+        if access != .given { drawDisk(access) }
+    }
+
+    private func stopDisk() {
+        diskTimer?.invalidate(); diskTimer = nil
+        diskWindow?.close(); diskWindow = nil
+        diskOpened = false
+        menu()
+    }
+
+    @objc func openDiskSettings() { diskOpened = true; NSWorkspace.shared.open(FullDisk.settings) }
+    @objc func diskLater() { UserDefaults.standard.set(true, forKey: FullDisk.asked); stopDisk() }
+    @objc func diskDone() { stopDisk() }
 
     static func window(_ content: NSView, title: String, resizable: Bool = false) -> NSWindow {
         let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: Look.width, height: 10), styleMask: resizable ? [.titled, .closable, .resizable, .fullSizeContentView] : [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
@@ -453,6 +575,14 @@ func snapshots(into folder: String) {
         ("held", AppDelegate.window(AppDelegate.heldPage().view(target: d), title: Says.name)),
         ("ended", AppDelegate.window(AppDelegate.endedPage("The host does not answer now: this computer asks it again by itself.").view(target: d), title: Says.name)),
         ("lately", AppDelegate.latelyWindow(rows)),
+        ("fulldisk", AppDelegate.window(AppDelegate.diskPage(.notGiven).view(target: d), title: Says.name)),
+        ("fulldisk-again", AppDelegate.window(AppDelegate.diskPage(.notGiven, cameBack: true).view(target: d), title: Says.name)),
+        ("fulldisk-given", {
+            let w = AppDelegate.window(AppDelegate.diskPage(.notGiven).view(target: d), title: Says.name)
+            w.layoutIfNeeded()
+            AppDelegate.redraw(w, AppDelegate.diskPage(.given).view(target: d))
+            return w
+        }()),
     ]
     for look in [NSAppearance.Name.aqua, .darkAqua] {
         for (name, w) in pages {
