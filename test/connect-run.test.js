@@ -602,3 +602,21 @@ test("a computer that carries its key, her whole computer given, hears run-ssh a
     if (port) assert.equal(await portOpen(port), false, 'its port closed once the line ended')
   }
 })
+
+test("Turn off ends this Mac's sshd of the session road and every stream on it at once, without waiting for the kept file to be read again", { skip: SKIP_SSHD }, async () => {
+  const w = world()
+  const s = await sealed(w, { before: wholeGiven, held: { ...asHerHeld(), settings: { retryFirstMs: 10, retryMaxMs: 40, watchMs: 600_000 } } })
+  let port = null
+  try {
+    fs.symlinkSync('/usr/bin/ssh-keygen', path.join(w.top, 'ssh-bin', 'ssh-keygen'))
+    assert.ok((await joined(s, { ...KNOWS_WHOLE, ssh: computerEnd() })).hello.can.includes('run-ssh'))
+    port = Number(/^ListenAddress 127\.0\.0\.1:(\d+)$/m.exec(fs.readFileSync(sessionPlace(s.url).conf, 'utf8'))[1])
+    assert.ok(await portOpen(port), 'listening on its loopback port')
+    const off = orderOf({ args: { verb: 'machine-run-off', machine: MACHINE }, person: PERSON, privateKey: OURS, at: new Date(s.clock.at).toISOString() })
+    assert.deepEqual(await word(s, 2, off), { n: 2, ok: true })
+    await within((async () => { while (await portOpen(port)) await new Promise((r) => setTimeout(r, 20)) })(), 'its port closed at Turn off')
+  } finally {
+    await cleanup(s, w)
+    if (port) assert.equal(await portOpen(port), false, 'its port closed once the line ended')
+  }
+})

@@ -276,7 +276,9 @@ export function givingAt({ host, person, ctx, now = Date.now, run = null }) {
  * 'once' | 'always' | 'no' | null, run?(the ask as connect-run.js askOf gives it, signal) → 'once' | 'kind' | 'no' | null }
  * asks her each ask where she is, in place of the notice: an answer goes up as her press, null leaves her page the
  * place. `background` marks the run as one the system started, `program` the copy of the program it runs (its cli.js), kept with it. `door` is this run's door
- * (connect-state.js openDoor), opened here when not given. The line is claimed first, in one step (claim): when another
+ * (connect-state.js openDoor), opened here when not given. `looks(look)`, where given, is handed the line's own look at
+ * the kept file once it watches it, and null once it ended: a change made in this process (the app's Pause) calls it at
+ * once rather than wait for the file's next poll. The line is claimed first, in one step (claim): when another
  * run holds it, nothing else is done; as it ends, what it opened is closed only while no other run holds the line, so a
  * run that lost it never touches the state of the one that took it. Answers { code, why?, held?, lineEnded? } once the
  * line ends for good: 0 ended here (off, or `signal`), 1 the host cannot hold one or another run holds it here (`held`),
@@ -302,7 +304,8 @@ export async function holdLine(o) {
     env: o.run.env ?? process.env, shell: o.run.shell, allowed: () => allowed().map((a) => a.folder), own: ownPlaces(credentialsDir()), spawn: o.run.spawn, killGroup: o.run.killGroup,
     settings: o.run.settings, now, agent: () => agent ?? '?', key: () => key, notice: (text) => notice(null, text), report: () => report(),
     queue: (id) => { if (o.asker) { queued.push(id); void askNext(); } else { const v = runs.askOf(id); if (v) notice(null, COMMAND_SAYS.asked(v.agent, v.command)); } },
-    unqueue: (id) => unasked(id), sendHere: (run, via) => { if (here && joining && joining === via) joining.send({ here: { run } }); }, joining: () => joining }) : null;
+    unqueue: (id) => unasked(id), sendHere: (run, via) => { if (here && joining && joining === via) joining.send({ here: { run } }); }, joining: () => joining,
+    changed: () => road?.watch() }) : null;
   /* A program's words up the line to her agent (connect-says.js), only while her agent is given this computer on a sealed joining. */
   const says = runs ? saysAt({ settings: o.settings?.says, agent: () => agent ?? '?', given: () => here && !!joining && runs.canUnwalled(),
     send: (f) => { if (!here || !joining) return false; joining.send(f); return true; }, did: (what, chars, why) => logLine(host, what, null, iso(now()), why, chars) }) : null;
@@ -804,6 +807,7 @@ export async function holdLine(o) {
     else { void report(); runs?.watch(); road?.watch(); }
   };
   fs.watchFile(statePath(), { interval: S.watchMs }, watched);
+  o.looks?.(watched);
 
   /* Whether nothing is in hand: her setup over, no ask waiting for her or asked where she is, no command, session or copy running. */
   const quiet = () => setupDone && asks.size === 0 && queued.length === 0 && !asking && !runs?.busy() && !road?.busy() && !says?.busy() && copies.size === 0;
@@ -833,7 +837,7 @@ export async function holdLine(o) {
   return finish(ended ?? { code: 0 });
 
   function finish(result) {
-    if (watched) fs.unwatchFile(statePath(), watched);
+    if (watched) { fs.unwatchFile(statePath(), watched); o.looks?.(null); }
     for (const t of timers) clearTimeout(t);
     endJoining();
     queued.splice(0);

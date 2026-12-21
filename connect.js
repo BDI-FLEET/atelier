@@ -326,13 +326,15 @@ async function app() {
     if (await Promise.race([wire.heard('takeOver'), wire.closed]) !== true) ended_(APP_SAYS.notTaken);
     if (held.background) await stayDown(); else if (!(await ended(held))) ended_(APP_SAYS.notEnded);
   }
-  wire.on('pause', () => { run.off(); holds(); });
+  /* The line's own look at the kept file, while a line holds: Pause ends what holds to her commands at once. */
+  let look = null;
+  wire.on('pause', () => { run.off(); look?.(); holds(); });
   wire.on('resume', () => { give(); holds(); });
   wire.on('lately', () => wire.emit({ state: 'did', lines: lately(host, APP_LATELY_MOST) }));
   holds();
   const dialog = dialogAsker({ system: process.platform, env: process.env });
   const result = forgetEnded(await backgroundRun({ host, say: (text) => { say(text); holds(); }, signal: ac.signal, pause, moved: async () => false, hold: (door) => holdLine({ ...line, ...signedAs('door', entry),
-    door, asker: { ...dialog, run: dialog.command }, background: true }) }));
+    door, asker: { ...dialog, run: dialog.command }, background: true, looks: (l) => { look = l; } }) }));
   ended_(backgroundEnd(result).why);
 }
 if (sub === 'app') await app().catch((e) => { wire.emit({ state: 'ended', why: e.message }); process.exit(1); });

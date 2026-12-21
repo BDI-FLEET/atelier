@@ -100,7 +100,8 @@ export const kindTakenBack = (host, person, digest, at) => changeAs(host, person
  * (atelier's own folders, whole paths), spawn?, killGroup?, settings?, now, agent(), env and shell() (her environment and
  * recorded shell, for a command run as her), notice(text), report(), queue(id) and unqueue(id) (the terminal's asks),
  * sendHere(run) (her answer here up the line as the machine's own word, on the joining it was asked on alone), joining()
- * (the joining now, so a result made after it ended is said here and kept in the log alone) }. → { can, on, reportOf,
+ * (the joining now, so a result made after it ended is said here and kept in the log alone), changed() (told the moment
+ * her commands closed here, so what holds to them, the session road, looks again at once) }. → { can, on, reportOf,
  * bounds, onRun, onWord, onStop, onOver, askOf, answeredHere, watch, end }.
  */
 export function commandsDoor(o) {
@@ -229,6 +230,7 @@ export function commandsDoor(o) {
   function off() {
     const was = changeAs(host, person, { gives: false }, (e) => runSwitchedOff(e, person, iso(now())));
     closeAct();
+    o.changed?.();
     if (was) { logLine(host, 'run-off', null, iso(now())); o.notice(COMMAND_SAYS.off); }
     void o.report();
   }
@@ -253,6 +255,7 @@ export function commandsDoor(o) {
       const forgets = args.level === RUN_LEVEL_START && state().kinds.length > 0;
       if ((rank(args.level) < rank(state().level) || forgets) && changeAs(host, person, { gives: false }, (e) => runChanged(e, person, levelSet(args.level), iso(now()))))
         o.notice(COMMAND_SAYS.lowered(args.level));
+      o.changed?.();
       void o.report();
       return { ok: true };
     }
