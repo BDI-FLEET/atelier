@@ -42,8 +42,10 @@ export const MACHINE_DIDS = Object.freeze(['asked', 'allowed', 'declined', 'remo
  * command. Beside that word alone, `says`: a program here sends her agent words up the line (connect-says.js), said only
  * to a computer that said its bounds for them. Beside `run-whole` alone, `run-ssh` (machine-session.js): those commands
  * are taken through her computer's own SSH session into this machine's own sshd, said only to a computer whose first
- * frame carried its key for it. */
-export const MACHINE_CANS = Object.freeze(['run', 'run-unwalled', 'run-whole', 'says', 'run-ssh']);
+ * frame carried its key for it. `workspace` (connect-workspace.js): a program here opens streams up to the workspace of
+ * her own 1:1, on a sealed joining whose computer said its bounds for them, which this machine takes as its own; it asks
+ * neither commands nor her whole computer given. */
+export const MACHINE_CANS = Object.freeze(['run', 'run-unwalled', 'run-whole', 'says', 'run-ssh', 'workspace']);
 /* A run ask by the id its computer's supervisor gives it: idShape('ra'). */
 export const RUN_ASK_ID = /^ra-[0-9a-f]{8}(?:[0-9a-f]{24})?$/;
 /* How much runs on her machine without her answer each time, lowest first, said in RUN_LEVEL_SAID: a command runs only at

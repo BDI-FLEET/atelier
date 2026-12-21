@@ -1,15 +1,18 @@
-/* atelier · the session road into this machine, in the core's contract's own words (contract/machine-session.ts).
+/* atelier · the session road into this machine and the streams up to her workspace, in the core's contract's own words
+ * (contract/machine-session.ts).
  *
- * The CLI cannot import the core, so this file carries its copy of what the session road reads: a stream's id, and the
- * one word her computer's ssh asks this machine's own sshd to run, the run as its frame would carry it. The core's
- * contract/machine-atelier.test.ts holds each copy to the contract itself.
+ * The CLI cannot import the core, so this file carries its copy of what the streams read: a stream's id, the one place a
+ * stream this machine opens goes, and the one word her computer's ssh asks this machine's own sshd to run, the run as its
+ * frame would carry it. The core's contract/machine-atelier.test.ts holds each copy to the contract itself.
  *
  * Kept free of packages (node builtins and machine.js).
  */
 import { RUN_ASK_ID } from './machine.js';
 
-/* A stream of the session road by the id her computer gives it as it opens it: idShape('st'). */
+/* A stream by the id the side that opens it gives it: idShape('st'), one space on a joining for the streams of both sides. */
 export const STREAM_ID = /^st-[0-9a-f]{8}(?:[0-9a-f]{24})?$/;
+/* Where a stream this machine opens goes: the workspace of her own 1:1 on the computer the joining reached. */
+export const STREAM_TO = Object.freeze(['workspace']);
 
 /* The keys of a run as its frame carries it (MachineRun `run`), in the order the word writes them. */
 const RUN_KEYS = Object.freeze(['id', 'command', 'folder', 'why']);
