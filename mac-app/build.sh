@@ -1,5 +1,5 @@
 #!/bin/bash
-# usage: mac-app/build.sh <the host the app connects to, with its scheme> <the folder the app is built into>
+# usage: [NODE_BINARY=<a whole node> NODE_LICENSE=<its licence>] mac-app/build.sh <the host the app connects to, with its scheme> <the folder the app is built into>
 # Builds Atelier.app for this Mac's kind of processor: the app's own program compiled, the connect-only package unpacked
 # inside it, the node that runs this script carried beside it where it can be, signed for this Mac alone (ad hoc). An app for other
 # people is signed with a developer identity and notarized, which this script does not do.
@@ -16,8 +16,11 @@ tar -xzf "$PACK"/*.tgz -C "$RES/program" --strip-components 1
 rm -rf "$PACK"
 # A node that is one whole file is carried inside the app. One that loads its own library from beside it, as a package
 # manager's does, cannot be carried alone: the app is then told where it is on this Mac, and runs on this Mac only.
-NODE="$(node -e 'process.stdout.write(require("fs").realpathSync(process.execPath))')"; NODE_KEY=""
+# NODE_BINARY names a whole node to carry (the one file `bin/node` of an official build for the Mac's processor), with
+# NODE_LICENSE its licence beside it: the app then runs on a Mac that has no node of its own.
+NODE="${NODE_BINARY:-$(node -e 'process.stdout.write(require("fs").realpathSync(process.execPath))')}"; NODE_KEY=""
 if otool -L "$NODE" | grep -q "libnode"; then NODE_KEY="  <key>AtelierNode</key><string>$NODE</string>"; else cp "$NODE" "$RES/node"; chmod 755 "$RES/node"; fi
+if [ -n "${NODE_LICENSE:-}" ]; then cp "$NODE_LICENSE" "$RES/node-LICENSE"; fi
 # The app's icon, from its one drawing, in every size the system asks for.
 ICONS="$(mktemp -d)/Atelier.iconset"; mkdir -p "$ICONS"
 qlmanage -t -s 1024 -o "$(dirname "$ICONS")" "$HERE/icon.svg" >/dev/null 2>&1
