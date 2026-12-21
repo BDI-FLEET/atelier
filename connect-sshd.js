@@ -67,9 +67,9 @@ export function sessionPlace(host) {
   if (host === undefined) return { dir, hostKey };
   const name = stayName(host);
   if (!name) throw new Error(SSHD_SAYS.noHost);
-  const hostDir = path.join(dir, name);
-  return { dir, hostKey, hostDir, conf: path.join(hostDir, 'sshd.conf'), authorized: path.join(hostDir, 'authorized'), run: path.join(hostDir, 'run.json'),
-    pid: path.join(hostDir, 'sshd.pid') };
+  const hostFolder = path.join(dir, name);
+  return { dir, hostKey, hostFolder, conf: path.join(hostFolder, 'sshd.conf'), authorized: path.join(hostFolder, 'authorized'), run: path.join(hostFolder, 'run.json'),
+    pid: path.join(hostFolder, 'sshd.pid') };
 }
 
 /* The arguments sshd is started with on `conf`. */
@@ -234,12 +234,12 @@ export async function startSshd({ key, run, command, env = process.env, system =
   if (!stayName(run?.host)) return { why: SSHD_SAYS.noHost };
   const at = sessionPlace(run.host);
   const words = command ?? [process.execPath, WRAPPER, at.run];
-  for (const w of [...words, at.hostDir]) if (UNSAFE.test(w)) return { why: SSHD_SAYS.unsafe(w) };
+  for (const w of [...words, at.hostFolder]) if (UNSAFE.test(w)) return { why: SSHD_SAYS.unsafe(w) };
   if (UNSAFE.test(user) || /\s/.test(user)) return { why: SSHD_SAYS.unsafe(user) };
   const made = await sessionHostKey({ env, system });
   if (made.why) return made;
-  ownFolder(at.hostDir);
-  const strict = notStrict(at.hostDir);
+  ownFolder(at.hostFolder);
+  const strict = notStrict(at.hostFolder);
   if (strict) return { why: SSHD_SAYS.notStrict(strict) };
   await endLeftover(at, sshd);
   const gone = () => { for (const f of [at.authorized, at.run]) fs.rmSync(f, { force: true }); };

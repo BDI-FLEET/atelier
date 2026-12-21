@@ -114,7 +114,7 @@ test("two lines held at once, to two hosts, each keep their own authorized key, 
     assert.ok(fs.readFileSync(sessionPlace(other).authorized, 'utf8').trim().endsWith(copy.key.pub))
     assert.equal(JSON.parse(fs.readFileSync(sessionPlace(HOST).run, 'utf8')).token, 'live', "the first host's record is still its own")
     assert.equal(sshTo({ port: live.sshd.port, key: live.key.file, hostKey: hostKey(), dir: top, word: 'echo-me' }).stdout, 'live:echo-me', "the first host's sshd still runs its own forced command")
-    for (const dir of [sessionPlace(HOST).hostDir, sessionPlace(other).hostDir]) assert.equal(fs.statSync(dir).mode & 0o777, 0o700, 'each host folder its owner\'s alone')
+    for (const dir of [sessionPlace(HOST).hostFolder, sessionPlace(other).hostFolder]) assert.equal(fs.statSync(dir).mode & 0o777, 0o700, 'each host folder its owner\'s alone')
     await live.sshd.stop()
     assert.equal(fs.existsSync(sessionPlace(HOST).authorized), false, 'the first host\'s authorized file goes with its end')
     assert.ok(fs.existsSync(sessionPlace(other).authorized) && fs.existsSync(sessionPlace(other).run), 'the other host\'s files stay while it runs')
