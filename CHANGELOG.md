@@ -2,6 +2,18 @@
 
 Still pre-1.0 — anything in the shell surface (URLs, ctx shape, config schema) can move between minor versions until 1.0. The pace will slow as real users land, but for now: assume any 0.x bump may break a module that hardcoded an internal.
 
+## 0.31.0
+
+**Any folder, nothing asked, for a Mac connected by the app.** Where the whole Mac is given, the agent looks into and copies from any folder of it directly, as it already runs commands there. A folder is never asked of the person: no dialog, no line at the terminal, no card on their page. Only atelier's own files stay closed, and a link is still never followed.
+
+**The Mac reaches its agent: `atelier ask` and `atelier tell`.** Any program or terminal on a connected Mac sends the person's agent a question and prints its answer, or tells it something and returns at once. It works only while the Mac is connected and given to the agent, and is bounded in length and by the hour.
+
+**The agent's computer opens its own SSH session into the Mac.** Where the whole Mac is given, the Mac starts macOS's own sshd as the person, reachable from inside the Mac alone, open to one key made on the agent's computer and bound to one program, with no terminal and no forwarding. Commands then travel by that session, inside the connection the Mac already holds. It ends at Pause, at Turn off and at Disconnect. A computer that cannot open such a session keeps the earlier way.
+
+**Removed: the wall.** A command on a connected Mac starts one way only, as the person, through their own login shell. The sandbox profile, the terminal's "what it cannot do" look and the levels below "Run as me" no longer run anything.
+
+**Longer commands.** A command may be 8000 characters long.
+
 ## 0.30.0
 
 **The Atelier app for a Mac, a first version** (`mac-app/`): a menu-bar app that is the person's side of the connection. It opens the sign-in, asks once "Connect this Mac to your agent?", shows what the agent did, and has Pause and Disconnect. It carries this program and starts it itself (`atelier connect app`), so a person needs no terminal and no Claude Code. Built for one Mac with `mac-app/build.sh`; an app for other people still needs a developer signature and a node carried inside it.
