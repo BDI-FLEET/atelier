@@ -28,6 +28,7 @@ import { OURS_PEM } from './connect-world.js'
 import { fakeSpawn } from './fake-spawn.js'
 import { NAMED_ANTHROPIC_SAMPLE } from './secret-samples.js'
 import net from 'node:net'
+import os from 'node:os'
 import { sessionPlace, SSHD } from '../connect-sshd.js'
 import { MACHINE_STREAM_CHUNK_BYTES, MACHINE_STREAM_WINDOW_BYTES, MACHINE_STREAMS } from '../limits.js'
 
@@ -592,7 +593,7 @@ test("a computer that carries its key, her whole computer given, hears run-ssh a
     const theirs = computerEnd(), hello = (await joined(s, { ...KNOWS_WHOLE, ssh: theirs })).hello
     assert.deepEqual(hello.can, ['run', 'run-unwalled', 'run-whole', 'run-ssh'])
     assert.equal(hello.ssh.key, lineKeyOf(fs.readFileSync(`${sessionPlace().hostKey}.pub`, 'utf8')), "this Mac's end names its sshd's host key")
-    assert.deepEqual([hello.ssh.chunkBytes, hello.ssh.windowBytes, hello.ssh.streams], [MACHINE_STREAM_CHUNK_BYTES, MACHINE_STREAM_WINDOW_BYTES, MACHINE_STREAMS])
+    assert.deepEqual([hello.ssh.chunkBytes, hello.ssh.windowBytes, hello.ssh.streams, hello.ssh.user], [MACHINE_STREAM_CHUNK_BYTES, MACHINE_STREAM_WINDOW_BYTES, MACHINE_STREAMS, os.userInfo().username], 'its bounds, and the account its sshd takes the session as')
     assert.ok(fs.readFileSync(sessionPlace().authorized, 'utf8').trim().endsWith(theirs.key), "the computer's key, authorized alone")
     port = Number(/^ListenAddress 127\.0\.0\.1:(\d+)$/m.exec(fs.readFileSync(sessionPlace().conf, 'utf8'))[1])
     assert.ok(await portOpen(port), 'listening on its loopback port')

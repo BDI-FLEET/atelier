@@ -218,7 +218,8 @@ const isEnd = (end) => !!end && typeof end === 'object' && typeof end.key === 's
 /**
  * The session road of one run of the line: `runs` its commands (connect-run.js commandsDoor: canWhole, boundsNow), `token()`
  * the run's own, `env` where ssh-keygen is found, `report()` asked after each stream ended, `log(why)` the machine's log
- * (its own by default). → { joined(joining, theirs) → this machine's end or null, heard(frame, joining), watch(), apart(joining?),
+ * (its own by default). → { joined(joining, theirs) → this machine's end (its sshd's host key, the account it takes the
+ * session as, its bounds) or null, heard(frame, joining), watch(), apart(joining?),
  * end(), port() }. `joined` opens the road on a joining whose computer carried a whole end of its own, her whole computer
  * given, once its sshd listens; nothing else opens it. `watch` and `apart` hold sshd to that: running while the joining
  * stands and her whole computer is given, ended otherwise, every stream closed with it.
@@ -267,7 +268,7 @@ export function sessionRoad({ host, person, token, system, home, env, runs, repo
       streams = streamsOf({ send: (f) => { if (joining === j) j.send(f); }, connect: () => (server ? net.connect(server.port, '127.0.0.1') : null),
         own: OWN_END, peer: theirs, may: refusal, log: say, closed: () => void report() });
       await hold();
-      if (joining === j && server) return { key: made.key, ...OWN_END };
+      if (joining === j && server) return { key: made.key, user: os.userInfo().username, ...OWN_END };
       await apart(j);
       return null;
     },
