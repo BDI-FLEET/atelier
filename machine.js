@@ -39,8 +39,9 @@ export const MACHINE_DIDS = Object.freeze(['asked', 'allowed', 'declined', 'remo
  * `unwalled`, as her, while that level is in force on a sealed joining whose computer said `here` and that it knows the
  * level; and, beside that word alone, run every command there unasked in any folder of this machine (`run-whole`), while
  * she set that in the Atelier app and her computer said it knows it. Only a machine that says `run-unwalled` is asked a
- * command. */
-export const MACHINE_CANS = Object.freeze(['run', 'run-unwalled', 'run-whole']);
+ * command. Beside that word alone, `says`: a program here sends her agent words up the line (connect-says.js), said only
+ * to a computer that said its bounds for them. */
+export const MACHINE_CANS = Object.freeze(['run', 'run-unwalled', 'run-whole', 'says']);
 /* A run ask by the id its computer's supervisor gives it: idShape('ra'). */
 export const RUN_ASK_ID = /^ra-[0-9a-f]{8}(?:[0-9a-f]{24})?$/;
 /* How much runs on her machine without her answer each time, lowest first, said in RUN_LEVEL_SAID: a command runs only at
