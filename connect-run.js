@@ -128,6 +128,12 @@ export function commandsDoor(o) {
     const r = state();
     return r.on && r.level === 'unwalled' && unwalledOffered() ? 'unwalled' : RUN_LEVEL_START;
   };
+  /* Her level as she set it here, for her report alone: `unwalled` where it is kept, sealed and on, whatever her
+   * computer has said so far; else the start. What runs and what the hello says follow levelNow. */
+  const levelKept = () => {
+    const r = state();
+    return r.on && r.level === 'unwalled' ? 'unwalled' : RUN_LEVEL_START;
+  };
   /* The kinds she allowed always in force or kept now: none where her level in force is the start. */
   const kindsNow = () => (levelNow() === RUN_LEVEL_START ? [] : keptKinds(state()));
   const atOf = (folder) => ({ system: ctx.system, home, given: o.allowed(), folder, own, most: S.commandChars, ...(wholeNow() ? { whole: true } : {}) });
@@ -344,9 +350,9 @@ export function commandsDoor(o) {
       saidWhole = saidUnwalled && theirs.whole === true;
     },
     reportOf() {
-      const r = state(), level = levelNow(), ask = act?.ask;
+      const r = state(), level = levelKept(), ask = act?.ask;
       return {
-        run: { on: r.on, level, until: null, at: r.at ?? null, ...(r.on && level === 'unwalled' ? { kinds: kindsNow() } : {}) },
+        run: { on: r.on, level, until: null, at: r.at ?? null, ...(r.on && level === 'unwalled' ? { kinds: keptKinds(r) } : {}) },
         ...(ask ? { runAsk: { id: ask.id, command: ask.command, folder: ask.folder, why: ask.why, agent: ask.agent, at: ask.at, kind: ask.kind, asks: ask.asks } } : {}),
       };
     },

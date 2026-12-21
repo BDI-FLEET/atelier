@@ -596,6 +596,31 @@ test('her press on Connect on a Mac never connected before, made before the line
   } finally { await cleanup(s, w) }
 })
 
+test('her press on Connect is reported as commands on at Run as me, with no wall before any joining, while the hello to a computer that does not know the level still says run alone', async () => {
+  const w = world(), s = await sealed(w, { before: connectPressed, held: asHerHeld() })
+  try {
+    await waitFor('a report before any joining', () => s.door.reports.length > 0)
+    const first = s.door.reports[0].run
+    assert.deepEqual([first.on, first.level], [true, 'unwalled'], 'her page says her agent can run commands here while her agent\'s computer sleeps')
+    assert.deepEqual((await joined(s)).hello, { name: NAME, system: 'darwin', can: ['run'], on: ['run'] })
+    assert.deepEqual(await runAsk(s, 2, { id: idOf(2), command: 'ls -la' }), { n: 2, refused: RUN_SAYS.notGiven })
+    assert.equal(s.fake.calls.length, 0, 'nothing started')
+  } finally { await cleanup(s, w) }
+})
+
+test('commands turned off or her level lowered after her press on Connect are reported so before any joining', async () => {
+  const lowered = (url) => { connectPressed(url); assert.ok(runGiving({ host: url, person: PERSON, name: NAME, token: () => null, did: () => {} }).setLevel('ask')) }
+  const off = (url) => { connectPressed(url); runGiving({ host: url, person: PERSON, name: NAME, token: () => null, did: () => {} }).off() }
+  for (const [before, on] of [[lowered, true], [off, false]]) {
+    const w = world(), s = await sealed(w, { before, held: asHerHeld() })
+    try {
+      await waitFor('a report before any joining', () => s.door.reports.length > 0)
+      const first = s.door.reports[0].run
+      assert.deepEqual([first.on, first.level], [on, 'ask'])
+    } finally { await cleanup(s, w) }
+  }
+})
+
 test('her press on Connect while a joining stands is said at once in a new hello on a new joining, Pause in a further one, and a change that alters nothing makes no new joining', async () => {
   let look = null
   const w = world(), s = await sealed(w, { held: { ...asHerHeld(), looks: (l) => { look = l }, settings: { retryFirstMs: 600_000, retryMaxMs: 600_000, watchMs: 20 } } })

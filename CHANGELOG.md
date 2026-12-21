@@ -2,6 +2,10 @@
 
 Still pre-1.0 — anything in the shell surface (URLs, ctx shape, config schema) can move between minor versions until 1.0. The pace will slow as real users land, but for now: assume any 0.x bump may break a module that hardcoded an internal.
 
+## 0.31.2
+
+Your Profile page says what you gave on a Mac as soon as you press Connect, also while your agent's computer is asleep.
+
 ## 0.31.1
 
 **Commands over the SSH session run on a Mac connected by the app.** The app's program now carries the small program macOS's sshd starts for each command, so a command the agent sends over the session runs and its output comes back, and whatever goes wrong there is answered as a refusal rather than left without an answer.
