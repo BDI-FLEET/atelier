@@ -11,7 +11,7 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
-import { startSshd, sessionRoad, sessionPlace, SSHD } from '../connect-sshd.js'
+import { startSshd, sessionRoad, sessionPlace, isOurSshd, SSHD } from '../connect-sshd.js'
 import { lineKeyOf } from '../machine-line.js'
 import { RUN_COMMAND_MS, RUN_OUTPUT_CHARS, RUN_COMMAND_CHARS, SAID_WHY_CHARS, MACHINE_STREAM_CHUNK_BYTES, MACHINE_STREAM_WINDOW_BYTES, MACHINE_STREAMS } from '../limits.js'
 import { within } from './connect-host.js'
@@ -121,6 +121,47 @@ test("two lines held at once, to two hosts, each keep their own authorized key, 
     assert.equal(sshTo({ port: copy.sshd.port, key: copy.key.file, hostKey: hostKey(), dir: top, word: 'echo-me' }).stdout, 'copy:echo-me')
   } finally {
     for (const s of started) { await s.stop(); assert.equal(await portOpen(s.port), false, 'its port closed') }
+    fs.rmSync(top, { recursive: true, force: true })
+  }
+})
+
+test('a pid file is taken as a leftover sshd of ours only where its command line is sshd started on that host\'s own settings file, never another program, another host\'s file or a longer name', () => {
+  const sshd = '/usr/sbin/sshd', conf = '/Users/ana/.config/atelier/session/example.com/sshd.conf'
+  assert.equal(isOurSshd(`sshd: ${sshd} -D -e -f ${conf} [listener] 0 of 2-2 startups`, { sshd, conf }), true)
+  assert.equal(isOurSshd(`sshd: ${sshd} -D -e -f ${path.dirname(conf)}/s f   `, { sshd, conf }), true, 'its name cut short in the room of its arguments, as ps shows it')
+  assert.equal(isOurSshd(`${sshd} -D -e -f ${conf}\n`, { sshd, conf }), true, 'as it starts, before it names itself')
+  for (const other of ['', '/bin/sleep 30', `/usr/bin/vim ${conf}`, `sshd: ${sshd} -D -e -f ${path.dirname(conf)}2/sshd.conf [listener] 0 of 2-2 startups`, `${sshd} -D -e -f ${conf}2`,
+    `sshd: ${sshd} -D -e -f /Users/ana/.config/atelier/session/other.com/sshd.conf [listener] 0 of 2-2 startups`, `sshd-session: ana [priv]`, `/opt/evil/sshd -D -e -f ${conf}`])
+    assert.equal(isOurSshd(other, { sshd, conf }), false, other)
+})
+
+test("a leftover sshd of an earlier start for that host is ended before the next start writes anything, and a pid file naming any other process leaves it alone", { skip: SKIP }, async () => {
+  const top = tempTop(), config = path.join(top, 'config')
+  process.env.XDG_CONFIG_HOME = config
+  const started = [], other = spawn('/bin/sleep', ['60'], { stdio: 'ignore' })
+  try {
+    const computer = keyPair(top, 'computer'), wrapper = path.join(top, 'wrapper.sh')
+    fs.writeFileSync(wrapper, '#!/bin/sh\nprintf "forced:%s" "$SSH_ORIGINAL_COMMAND"\n', { mode: 0o700 })
+    const start = async () => {
+      const s = await startSshd({ key: computer.pub, run: { host: HOST, person: PERSON, token: 'tok', bounds: BOUNDS }, command: ['/bin/sh', wrapper] })
+      assert.equal(s.why, undefined, s.why)
+      started.push(s)
+      return s
+    }
+    const left = await start()
+    assert.equal(fs.statSync(sessionPlace(HOST).pid).mode & 0o777, 0o600, 'its pid file its owner\'s alone')
+    const next = await start()
+    assert.equal(await portOpen(left.port), false, 'the leftover ended')
+    assert.ok(await portOpen(next.port), 'the next one listens')
+    assert.equal(fs.readFileSync(sessionPlace(HOST).pid, 'utf8').trim(), String(next.pid ?? ''), 'the pid file names the one running now')
+    await next.stop()
+    assert.equal(fs.existsSync(sessionPlace(HOST).pid), false, 'its pid file goes at its end')
+    fs.writeFileSync(sessionPlace(HOST).pid, `${other.pid}\n`, { mode: 0o600 })
+    await start()
+    assert.equal(other.exitCode === null && other.signalCode === null, true, 'a process that is not our sshd is never ended')
+  } finally {
+    for (const s of started) { await s.stop(); assert.equal(await portOpen(s.port), false, 'its port closed') }
+    other.kill('SIGTERM')
     fs.rmSync(top, { recursive: true, force: true })
   }
 })

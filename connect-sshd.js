@@ -11,6 +11,8 @@
  *   session/<host>/authorized       the computer's key alone, written at each start, removed at its end
  *   session/<host>/run.json         what the wrapper holds to: atelier's state folder, the host, the person, the token of
  *                                   the run that started it, her home folder, the system, the run's bounds; removed at its end
+ *   session/<host>/sshd.pid         its pid, written as it starts, removed once it ended; one left by a program killed hard
+ *                                   names a leftover, ended at the next start for that host (endLeftover)
  *
  * <host> is the host's name as its staying connected goes by it (connect-stay.js stayName), so two lines held at once,
  * to two hosts, never write each other's files.
@@ -18,7 +20,7 @@
  * No terminal, no forwarding of any kind, no agent, no subsystem, so no sftp. The session's bytes ride the sealed line as
  * stream frames (connect-streams.js), each stream one connection of this program to the loopback port.
  */
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
@@ -33,7 +35,7 @@ import { RUN_SAYS } from './machine.js';
 import { runAt, logLine } from './connect-state.js';
 import { streamsOf } from './connect-streams.js';
 import {
-  MACHINE_KEYGEN_MS, MACHINE_SSHD_START_MS, MACHINE_SSHD_PORT_TRIES, MACHINE_SSHD_STOP_MS, MACHINE_STREAM_CHUNK_BYTES, MACHINE_STREAM_WINDOW_BYTES, MACHINE_STREAMS,
+  MACHINE_KEYGEN_MS, MACHINE_SSHD_START_MS, MACHINE_SSHD_PORT_TRIES, MACHINE_SSHD_STOP_MS, MACHINE_SSHD_LOOK_MS, MACHINE_STREAM_CHUNK_BYTES, MACHINE_STREAM_WINDOW_BYTES, MACHINE_STREAMS,
 } from './limits.js';
 
 /* macOS's own sshd. */
@@ -66,7 +68,45 @@ export function sessionPlace(host) {
   const name = stayName(host);
   if (!name) throw new Error(SSHD_SAYS.noHost);
   const hostDir = path.join(dir, name);
-  return { dir, hostKey, hostDir, conf: path.join(hostDir, 'sshd.conf'), authorized: path.join(hostDir, 'authorized'), run: path.join(hostDir, 'run.json') };
+  return { dir, hostKey, hostDir, conf: path.join(hostDir, 'sshd.conf'), authorized: path.join(hostDir, 'authorized'), run: path.join(hostDir, 'run.json'),
+    pid: path.join(hostDir, 'sshd.pid') };
+}
+
+/* The arguments sshd is started with on `conf`. */
+const sshdArgs = (conf) => ['-D', '-e', '-f', conf];
+
+/* Whether `command`, a process's command line as ps says it, is `sshd` started on `conf` by this program: its arguments
+ * whole as it starts; once listening it names itself `sshd: ` and its arguments in their own room, which cuts their end
+ * short, so then the arguments up to the folder of `conf` whole. */
+export function isOurSshd(command, { sshd, conf }) {
+  const line = String(command).trim();
+  return line === [sshd, ...sshdArgs(conf)].join(' ') || line.startsWith(`sshd: ${[sshd, ...sshdArgs(path.dirname(conf))].join(' ')}${path.sep}`);
+}
+
+/* The command line of the process `pid` as ps says it, or '' where there is none. */
+function commandOf(pid) {
+  const ps = spawnSync('/bin/ps', ['-ww', '-o', 'command=', '-p', String(pid)], { encoding: 'utf8', env: {}, timeout: MACHINE_SSHD_STOP_MS });
+  return ps.status === 0 ? ps.stdout : '';
+}
+
+/* sshd's pid kept in `file`, its owner's alone. */
+function keepPid(file, pid) { fs.writeFileSync(file, `${pid}\n`, { mode: 0o600 }); fs.chmodSync(file, 0o600); }
+/* `file` removed where it still names `pid`. */
+function forgetPid(file, pid) { try { if (fs.readFileSync(file, 'utf8').trim() === String(pid)) fs.rmSync(file, { force: true }); } catch {} }
+
+/* A leftover of an earlier start for this host, never ended because the program was killed hard: ended where its pid file
+ * names a live process that is `sshd` on this host's settings file, by its pid, SIGKILL only where it is still that past
+ * MACHINE_SSHD_STOP_MS; any other process is left alone. The pid file is removed either way. */
+async function endLeftover(at, sshd) {
+  let pid = NaN;
+  try { pid = Number(fs.readFileSync(at.pid, 'utf8').trim()); } catch { return; }
+  const ours = () => Number.isSafeInteger(pid) && pid > 1 && isOurSshd(commandOf(pid), { sshd, conf: at.conf });
+  if (ours()) {
+    try { process.kill(pid, 'SIGTERM'); } catch {}
+    for (const until = Date.now() + MACHINE_SSHD_STOP_MS; Date.now() < until && ours();) await new Promise((done) => setTimeout(done, MACHINE_SSHD_LOOK_MS));
+    if (ours()) try { process.kill(pid, 'SIGKILL'); } catch {}
+  }
+  fs.rmSync(at.pid, { force: true });
 }
 
 /* The folder made, or taken where it is one of this user's and no link, closed to every other user. */
@@ -162,10 +202,12 @@ const freePort = () => new Promise((done, fail) => {
   s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => done(port)); });
 });
 
-/* sshd started on `conf`: the child once it says it listens on `port`, or null where it ended or said nothing within `ms`. */
-function listening(sshd, conf, port, ms) {
+/* sshd started on `conf`, its pid kept in `pidFile` until it ended: the child once it says it listens on `port`, or null
+ * where it ended or said nothing within `ms`. */
+function listening(sshd, conf, port, ms, pidFile) {
   return new Promise((done) => {
-    const child = spawn(sshd, ['-D', '-e', '-f', conf], { env: {}, stdio: ['ignore', 'ignore', 'pipe'] });
+    const child = spawn(sshd, sshdArgs(conf), { env: {}, stdio: ['ignore', 'ignore', 'pipe'] });
+    if (child.pid) { keepPid(pidFile, child.pid); child.once('exit', () => forgetPid(pidFile, child.pid)); }
     let said = '', settled = false;
     const settle = (v) => { if (settled) return; settled = true; clearTimeout(t); child.stderr.off('data', heard); child.stderr.resume(); done(v); };
     const heard = (d) => { said += d.toString('utf8'); if (said.includes(`Server listening on 127.0.0.1 port ${port}.`)) settle(child); };
@@ -179,7 +221,7 @@ function listening(sshd, conf, port, ms) {
 /**
  * sshd started for one joining: `key` the computer's key, the one authorized; `run` what the wrapper holds to ({ host,
  * person, token, home, system, bounds }); `command` the words of its forced command (the wrapper and its record, run by
- * this node, unless named). → { port, ended, stop() } once it listens, or { why } with nothing of it left.
+ * this node, unless named). → { port, pid, ended, stop() } once it listens, or { why } with nothing of it left.
  */
 export async function startSshd({ key, run, command, env = process.env, system = process.platform, sshd = SSHD, user = os.userInfo().username,
   startMs = MACHINE_SSHD_START_MS, tries = MACHINE_SSHD_PORT_TRIES }) {
@@ -195,6 +237,7 @@ export async function startSshd({ key, run, command, env = process.env, system =
   ownFolder(at.hostDir);
   const strict = notStrict(at.hostDir);
   if (strict) return { why: SSHD_SAYS.notStrict(strict) };
+  await endLeftover(at, sshd);
   const gone = () => { for (const f of [at.authorized, at.run]) fs.rmSync(f, { force: true }); };
   const write = (file, text) => { fs.writeFileSync(file, text, { mode: 0o600 }); fs.chmodSync(file, 0o600); };
   write(at.run, JSON.stringify({ config: path.dirname(credentialsDir()), ...run }));
@@ -202,7 +245,7 @@ export async function startSshd({ key, run, command, env = process.env, system =
   for (let i = 0; i < tries; i++) {
     const port = await freePort();
     write(at.conf, sshdConfig({ hostKey: at.hostKey, authorized: at.authorized, port, user }));
-    const child = await listening(sshd, at.conf, port, startMs);
+    const child = await listening(sshd, at.conf, port, startMs, at.pid);
     if (!child) continue;
     const ended = new Promise((done) => { if (child.exitCode !== null || child.signalCode !== null) done(); else child.once('exit', () => done()); });
     const onExit = () => { try { child.kill('SIGKILL'); } catch {} };
@@ -217,7 +260,7 @@ export async function startSshd({ key, run, command, env = process.env, system =
       if (child.exitCode === null && child.signalCode === null) { child.kill('SIGKILL'); await ended; }
       gone();
     })();
-    return { port, ended, stop };
+    return { port, pid: child.pid, ended, stop };
   }
   gone();
   return { why: SSHD_SAYS.notStarted };
