@@ -24,7 +24,7 @@ const OF_THE_APP = ['server.js', 'build.js', 'gate.js', 'module-serve.js', 'clie
 const NOT_CARRIED = ['esbuild', 'react', 'react-dom', 'tailwindcss', '@tailwindcss/node', '@tailwindcss/oxide']
 
 test("the connect-only package holds exactly the files esbuild reaches from login, whoami, logout and connect, and from the session road's wrapper sshd starts, and cli.js", async () => {
-  const verbs = [...read('cli.js').matchAll(/\['([a-z]+)', '\.\/([a-z-]+\.js)'\]/g)].filter(([, verb]) => CONNECT_VERBS.includes(verb))
+  const verbs = [...read('cli.js').matchAll(/\['([a-z][a-z-]*)', '\.\/([a-z-]+\.js)'\]/g)].filter(([, verb]) => CONNECT_VERBS.includes(verb))
   assert.deepEqual(verbs.map(([, verb, file]) => [verb, file]), CONNECT_VERBS.map((verb) => [verb, `${verb}.js`]), 'each verb is its own file in cli.js')
   const { metafile } = await build({
     entryPoints: [...CONNECT_VERBS.map((verb) => `${verb}.js`), path.basename(WRAPPER)], absWorkingDir: ROOT, bundle: true, platform: 'node', format: 'esm', packages: 'external',

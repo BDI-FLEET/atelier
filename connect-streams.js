@@ -8,8 +8,10 @@
  * in flight, a frame of a stream not open, an open past its streams or of an id open already each close that stream
  * alone, said in the log; the joining and its other streams go on. Each byte passed on to the connection is acknowledged
  * once the system took it. A stream whose connection ended is closed once all it sent was acknowledged; one her computer
- * closed has its connection ended once what was written to it went.
+ * closed has its connection ended once what was written to it went. The same streams carry the ones this machine opens up
+ * to her workspace (connect-workspace.js, `up`), each one connection of a program here to this run's door.
  */
+import crypto from 'node:crypto';
 import { STREAM_ID } from './machine-session.js';
 
 export const STREAMS_SAYS = Object.freeze({
@@ -30,7 +32,8 @@ const isCount = (v) => Number.isSafeInteger(v) && v > 0;
 /**
  * The streams of one joining: `send(frame)` up the joining, `connect()` a new connection to the loopback port or null
  * where none is to be had, `own` and `peer` the two ends' { chunkBytes, windowBytes, streams }, `may()` a sentence that
- * refuses an open or null, `log(line)`, `closed()` told after each stream ended. → { heard(frame), size(), closeAll(), end() }.
+ * refuses an open or null, `log(line)`, `closed()` told after each stream ended. → { heard(frame), size(), has(id), up(socket,
+ * o), closeAll(), end() }.
  */
 export function streamsOf({ send, connect, own, peer, may, log, closed = () => {} }) {
   const open = new Map(), chunk = Math.min(own.chunkBytes, peer.chunkBytes);
@@ -61,14 +64,10 @@ export function streamsOf({ send, connect, own, peer, may, log, closed = () => {
     else s.socket.resume();
   }
 
-  function opened(id) {
-    if (open.has(id)) { close(id, { why: STREAMS_SAYS.twice }); return; }
-    if (open.size >= own.streams) { close(id, { why: STREAMS_SAYS.tooMany }); return; }
-    const refused = may();
-    if (refused) { close(id, { refused }); return; }
-    const socket = connect();
-    if (!socket) { close(id, { why: STREAMS_SAYS.noConnection }); return; }
-    const s = { socket, pending: [], inFlight: 0, held: 0, ending: false };
+  /* A stream under `id` held for `socket`; `first()` told before the first bytes are written to it, `refused(why)` where
+   * her computer's close carries a sentence. */
+  function track(id, socket, { first = null, refused = null } = {}) {
+    const s = { socket, pending: [], inFlight: 0, held: 0, ending: false, first, refused };
     open.set(id, s);
     socket.on('data', (b) => { s.pending.push(b); flush(id); });
     socket.on('end', () => { s.ending = true; flush(id); });
@@ -76,11 +75,22 @@ export function streamsOf({ send, connect, own, peer, may, log, closed = () => {
     socket.on('close', () => { if (open.get(id) === s) { s.ending = true; flush(id); } });
   }
 
+  function opened(id) {
+    if (open.has(id)) { close(id, { why: STREAMS_SAYS.twice }); return; }
+    if (open.size >= own.streams) { close(id, { why: STREAMS_SAYS.tooMany }); return; }
+    const refused = may();
+    if (refused) { close(id, { refused }); return; }
+    const socket = connect();
+    if (!socket) { close(id, { why: STREAMS_SAYS.noConnection }); return; }
+    track(id, socket);
+  }
+
   function data(id, s, text) {
     const bytes = typeof text === 'string' && BASE64.test(text) ? Buffer.from(text, 'base64') : null;
     if (!bytes || !bytes.length || bytes.length > own.chunkBytes) { close(id, { why: STREAMS_SAYS.tooLarge }); return; }
     s.held += bytes.length;
     if (s.held > own.windowBytes) { close(id, { why: STREAMS_SAYS.overWindow }); return; }
+    if (s.first) { const first = s.first; s.first = null; first(); }
     s.socket.write(bytes, () => {
       if (open.get(id) !== s) return;
       s.held -= bytes.length;
@@ -94,7 +104,7 @@ export function streamsOf({ send, connect, own, peer, may, log, closed = () => {
       if (typeof id !== 'string' || !STREAM_ID.test(id)) { log(STREAMS_SAYS.notAStream); return; }
       if (f.open === true) { opened(id); return; }
       const s = open.get(id);
-      if (f.close === true) { if (s) close(id, { say: false }); return; }
+      if (f.close === true) { if (s) { if (typeof f.refused === 'string') s.refused?.(f.refused); close(id, { say: false }); } return; }
       if (!s) { close(id, { why: STREAMS_SAYS.notOpen }); return; }
       if ('data' in f) data(id, s, f.data);
       else if ('ack' in f) {
@@ -104,6 +114,17 @@ export function streamsOf({ send, connect, own, peer, may, log, closed = () => {
       } else close(id, { why: STREAMS_SAYS.notAFrame });
     },
     size: () => open.size,
+    has: (id) => open.has(id),
+    /* A stream this machine opens up for `socket`, to `to`, under an id made here at random: its open said; `first` and
+     * `refused` as `track` takes them. → its id, or null past the streams her computer takes. */
+    up(socket, { to, first, refused }) {
+      if (open.size >= peer.streams) return null;
+      let id;
+      do id = `st-${crypto.randomBytes(16).toString('hex')}`; while (open.has(id));
+      track(id, socket, { first, refused });
+      send({ stream: id, open: true, to });
+      return id;
+    },
     /* Every stream closed, each close said: the session server they reached is ending. */
     closeAll() { for (const id of [...open.keys()]) close(id); },
     /* Every stream ended with nothing said: the joining they rode is gone. */

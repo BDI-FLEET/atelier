@@ -69,6 +69,8 @@
     "connect-says.js",
     "ask.js",
     "tell.js",
+    "ssh-proxy.js",
+    "connect-workspace.js",
     "connect-pipe.js",
     "machine-line.js",
     "machine-session.js",

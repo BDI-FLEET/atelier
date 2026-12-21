@@ -41,6 +41,7 @@ const VERBS = new Map([
   ['connect', './connect.js'],
   ['ask', './ask.js'],
   ['tell', './tell.js'],
+  ['ssh-proxy', './ssh-proxy.js'],
 ]);
 // `atelier agent attach` is its own client; share, unshare, rules and rm are agent-manage.js; `agent`, `agent new`,
 // `agent primary` are agent.js
@@ -63,6 +64,7 @@ const USAGE = `usage: atelier <verb> [args]
   atelier connect logout        this computer's own sign-in signed out and its line closed; atelier login's is untouched
   atelier ask "<question>"      a program here asks your agent a question and prints its answer, while atelier connect holds this computer's line and gives it at Run as me
   atelier tell "<words>"        a program here hands your agent a result, the same way, and waits for no answer
+  atelier ssh-proxy             a stream to your own 1:1's computer, its input and output this program's, while atelier connect holds this computer's line: what ssh -o ProxyCommand="atelier ssh-proxy" runs
   atelier computers             the computers you hold a grant on, and each one's apps by the label clone takes
   atelier create [name]         an app folder with its repository; the remote atelier to your own computer, in a sandbox to its computer (the push makes the app)
   atelier remote <computer>     point this module at a computer (--name <remote>: a second environment)
@@ -112,7 +114,7 @@ const here = (file) => fs.existsSync(new URL(file, import.meta.url));
 const SERVER = './server.js';
 /* The file a line of the usage needs: its verb's, agent.js for the agent's, the server's for the instance's and a module's; none for help. */
 function fileOfLine(line) {
-  const word = /^ {2}atelier(?: ([a-z]+))?/.exec(line)?.[1];
+  const word = /^ {2}atelier(?: ([a-z][a-z-]*))?/.exec(line)?.[1];
   return word === 'help' ? null : word === 'agent' ? './agent.js' : VERBS.get(word) ?? SERVER;
 }
 /* The usage of this copy: the lines whose files it holds. */

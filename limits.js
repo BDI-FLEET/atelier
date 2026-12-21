@@ -267,6 +267,16 @@ export const MACHINE_STREAM_WINDOW_BYTES = 256 * 1024;
 /* The most streams of the session road open to this machine at once on one joining: one more is ended as it opens. */
 export const MACHINE_STREAMS = 2;
 
+/* The most streams up to her workspace this machine takes open at once on one joining (connect-workspace.js): a computer
+ * that says more, or a chunk or a window above the stream bounds above, is told no `workspace` in the hello. */
+export const MACHINE_WORKSPACE_STREAMS = 8;
+
+/* The longest the first line a program writes to this run's door for a stream up may be: a longer one is hung up on. */
+export const MACHINE_WORKSPACE_ASK_BYTES = 1024;
+
+/* The longest a program has to write that first line once it connected: past it the door hangs up on it. */
+export const MACHINE_WORKSPACE_ASK_MS = 5_000;
+
 /* How long this machine's own sshd has to listen on its loopback port once started for the session road: past it, it is ended and the road stays shut on that joining. */
 export const MACHINE_SSHD_START_MS = 5000;
 

@@ -45,6 +45,7 @@ import { credentialsDir } from './session.js';
 import { machinesPathOf, doorPathOf, checkVouch, isDoorRefusal, kernelKeyFingerprint, JOINING_ID, SEALED_ONLY, NOT_SEALED } from './machine-line.js';
 import { sealedJoining, SSH_SAYS } from './connect-ssh.js';
 import { sessionRoad } from './connect-sshd.js';
+import { workspaceAt, WORKSPACE_CAN } from './connect-workspace.js';
 import { keptKey, KEY_SAYS } from './connect-key.js';
 import { SIGNIN_SAYS } from './connect-signin.js';
 import { askedFolder, givenFolder, reach, wholeWalls, look, copyList, pieceOf, privacyRefused, FOLDER_SAYS } from './connect-folders.js';
@@ -313,12 +314,15 @@ export async function holdLine(o) {
   const says = runs ? saysAt({ settings: o.settings?.says, agent: () => agent ?? '?', given: () => here && !!joining && runs.canUnwalled(),
     send: (f) => { if (!here || !joining) return false; joining.send(f); return true; }, did: (what, chars, why) => logLine(host, what, null, iso(now()), why, chars) }) : null;
   const road = runs ? sessionRoad({ host, person, token: () => runDoor.token, system, home, env: o.env ?? process.env, runs, report: () => report() }) : null;
+  /* Streams a program here opens up to her workspace (connect-workspace.js), through a door of this run's own, on a sealed line alone. */
+  const work = sealedAt ? workspaceAt({ token: runDoor.token, folder: runDoor.folder, log: (why) => did('refused', null, why), closed: () => void report() }) : null;
+  const workDoor = work && (await work.start()) ? work.path : null;
   const claimed = await claim(host, 'running', { token: runDoor.token, door: runDoor.door, pid: process.pid, since: iso(now()), connected: false, agent: null,
-    ...(o.background ? { background: true } : {}), ...(sealedAt ? { sealed: true } : {}), ...(o.program ? { program: o.program } : {}) }, (e) => {
+    ...(o.background ? { background: true } : {}), ...(sealedAt ? { sealed: true } : {}), ...(workDoor ? { work: workDoor } : {}), ...(o.program ? { program: o.program } : {}) }, (e) => {
     if (e.person !== person) { e.person = person; e.allowed = []; e.seen = {}; servedForgotten(e); }
     e.allowed = (e.allowed ?? []).filter((a) => a.kind === 'always');
   });
-  if (!claimed) { if (ownDoor) runDoor.close(); return { code: 1, why: LINE_SAYS.runsAlready(host), held: true }; }
+  if (!claimed) { work?.end(); if (ownDoor) runDoor.close(); return { code: 1, why: LINE_SAYS.runsAlready(host), held: true }; }
   says?.start();
   const stop = new AbortController();
   o.signal?.addEventListener('abort', () => stop.abort(), { once: true });
@@ -656,6 +660,7 @@ export async function holdLine(o) {
         if (via && runs) told = { via, gave: JSON.stringify(gave) };
         const can = [...gave.can, ...(ssh ? ['run-ssh'] : [])];
         if (says?.joined(f.joined, !!via)) can.splice(can.includes('run-ssh') ? can.length - 1 : can.length, 0, SAYS_CAN);
+        if (work?.joined(f.joined, via)) can.push(WORKSPACE_CAN);
         const on = gave.on;
         answer = { hello: { name: o.name, system, ...(can.length ? { can, on } : {}), ...(ssh ? { ssh } : {}) } };
       } else if ('given' in f) {
@@ -679,6 +684,7 @@ export async function holdLine(o) {
       answer = { refused: closed ? FOLDER_SAYS.privacy(which) : LINE_SAYS.unreadable(which) };
     }
     await up(f.n, answer, via);
+    if (isObject(f.joined) && answer?.hello?.can?.includes(WORKSPACE_CAN)) work?.said(via);
     if (!('copy' in f) || f.end === true) await report();
   }
 
@@ -694,7 +700,7 @@ export async function holdLine(o) {
     const j = joining;
     joining = null;
     here = false;
-    if (j) { j.end(); running({ joined: false }); runs?.apart(); void road?.apart(j); }
+    if (j) { j.end(); running({ joined: false }); runs?.apart(); void road?.apart(j); work?.apart(j); }
     says?.apart();
   }
 
@@ -735,7 +741,7 @@ export async function holdLine(o) {
     void (async () => {
       for await (const f of j.frames) {
         if (joining !== j) break;
-        if ('stream' in f) { road?.heard(f, j); continue; }
+        if ('stream' in f) { if (work?.has(f.stream)) work.heard(f, j); else road?.heard(f, j); continue; }
         if (isObject(f.joined)) here = f.joined.here === true;
         void onFrame(f, j);
       }
@@ -748,6 +754,7 @@ export async function holdLine(o) {
       runs?.apart();
       says?.apart();
       void road?.apart(j);
+      work?.apart(j);
       if (code !== 0 && !stop.signal.aborted) notice('ssh ended', SSH_SAYS.ended(said));
     });
   }
@@ -755,8 +762,8 @@ export async function holdLine(o) {
   /* The joining whose hello said what this machine gives, and what it said (givesOn); the bell of the line open now, and
    * whether it was ended to be rung again at once. */
   let told = null, bell = null, ringAgain = false, lookingAgain = false;
-  /* Nothing in hand on the joining now: no command asked or running, no session, no program's words, no copy. */
-  const joiningQuiet = () => !runs?.busy() && !road?.busy() && !says?.busy() && copies.size === 0;
+  /* Nothing in hand on the joining now: no command asked or running, no session, no program's words, no stream up, no copy. */
+  const joiningQuiet = () => !runs?.busy() && !road?.busy() && !says?.busy() && !work?.busy() && copies.size === 0;
   /* What this machine gives said again to her computer, which reads it from a joining's hello alone: looked at once the
    * frame in hand is answered, and where it differs from what the joining's hello said, that joining ended as `apart`
    * ends one and the bell rung again at once, so the next joining's hello says it. While something is in hand on the
@@ -842,8 +849,8 @@ export async function holdLine(o) {
   fs.watchFile(statePath(), { interval: S.watchMs }, watched);
   o.looks?.(watched);
 
-  /* Whether nothing is in hand: her setup over, no ask waiting for her or asked where she is, no command, session or copy running. */
-  const quiet = () => setupDone && asks.size === 0 && queued.length === 0 && !asking && !runs?.busy() && !road?.busy() && !says?.busy() && copies.size === 0;
+  /* Whether nothing is in hand: her setup over, no ask waiting for her or asked where she is, no command, session, stream up or copy running. */
+  const quiet = () => setupDone && asks.size === 0 && queued.length === 0 && !asking && !runs?.busy() && !road?.busy() && !says?.busy() && !work?.busy() && copies.size === 0;
   /* `yieldsWhen()`, looked at every yieldLookMs while the line is quiet, ends the run { code: 0, yielded: true } once it
    * says yes and the line is still quiet. */
   if (o.yieldsWhen) {
@@ -878,6 +885,7 @@ export async function holdLine(o) {
     asking?.stop.abort();
     runs?.end();
     says?.end();
+    work?.end();
     changeEntry(host, (e) => {
       if (e.running && e.running.token !== runDoor.token) return;
       e.allowed = (e.allowed ?? []).filter((a) => a.kind === 'always');

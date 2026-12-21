@@ -3,7 +3,7 @@
  *
  *   machine.json   per host: { machine, key, keyFor, door, computer, person, allowed: [{ folder, kind, at, ask?, until? }],
  *                  seen: { <order id>: <ms> }, run?: { on, level, kinds, until, lasts, at, always?, whole?, seal },
- *                  running?: { token, door, pid, since, connected, agent, off?, background? }, waiting?: { token, door,
+ *                  running?: { token, door, pid, since, connected, agent, off?, background?, sealed?, work? }, waiting?: { token, door,
  *                  pid, since }, a background waiting to take the line, offAt?, when an off last ended it, seal,
  *                  broken?, set where a seal did not check }
  *   seal.key       the key the entries and her commands' switch are sealed with, made the first time one is sealed
@@ -43,7 +43,8 @@
  * door (openDoor), a local socket in a folder of its own only its user may enter (a named pipe on Windows) only it
  * listens on, which answers a token made at random and is gone with the run; `running` and `waiting` keep the token and
  * the door, and a run kept there still runs only while its door answers its token (answers). The line is claimed in one
- * step (claim).
+ * step (claim). `work`, kept by a run that holds the sealed line, is the path of its door for streams up to her workspace
+ * (connect-workspace.js), in its door's own folder.
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -316,9 +317,10 @@ const listened = (server, at) => new Promise((ok) => {
 });
 
 /**
- * This run's door: → { token, door, close() }, the token made at random, the door answering it to whoever connects and
- * then hanging up (one who hangs up first is no error); it never keeps the process alive, and `close` ends it and
- * removes its folder. Throws when no door could be opened.
+ * This run's door: → { token, door, folder, close() }, the token made at random, the door answering it to whoever connects
+ * and then hanging up (one who hangs up first is no error), `folder` its own folder only this user may enter (null for a
+ * named pipe); it never keeps the process alive, and `close` ends it and removes its folder. Throws when no door could be
+ * opened.
  */
 export async function openDoor() {
   const token = crypto.randomBytes(MACHINE_TOKEN_BYTES).toString('hex');
@@ -329,7 +331,7 @@ export async function openDoor() {
     const gone = () => { if (place.folder) fs.rmSync(place.folder, { recursive: true, force: true }); };
     if (!(await listened(server, place.door))) { gone(); continue; }
     server.unref();
-    return { token, door: place.door, close: () => { server.close(); gone(); } };
+    return { token, door: place.door, folder: place.folder ?? null, close: () => { server.close(); gone(); } };
   }
   throw new Error('no local door could be opened for this run');
 }
