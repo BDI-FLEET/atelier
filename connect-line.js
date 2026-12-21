@@ -31,6 +31,9 @@
  * press did not count is said to her once, whether its op fails or her word is refused here, before or after the op
  * ended; a refused word is said so only when it is the very press she made here, so no word of the computer's speaks for
  * a press she did not make.
+ *
+ * Her computer reads what this machine gives (the hello's `can` and `on`) once a joining, so a change of it while a
+ * joining stands ends that joining once nothing is in hand on it and rings the bell again at once (sayAgain).
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -305,7 +308,7 @@ export async function holdLine(o) {
     settings: o.run.settings, now, agent: () => agent ?? '?', key: () => key, notice: (text) => notice(null, text), report: () => report(),
     queue: (id) => { if (o.asker) { queued.push(id); void askNext(); } else { const v = runs.askOf(id); if (v) notice(null, COMMAND_SAYS.asked(v.agent, v.command)); } },
     unqueue: (id) => unasked(id), sendHere: (run, via) => { if (here && joining && joining === via) joining.send({ here: { run } }); }, joining: () => joining,
-    changed: () => road?.watch() }) : null;
+    changed: () => { road?.watch(); sayAgain(); } }) : null;
   /* A program's words up the line to her agent (connect-says.js), only while her agent is given this computer on a sealed joining. */
   const says = runs ? saysAt({ settings: o.settings?.says, agent: () => agent ?? '?', given: () => here && !!joining && runs.canUnwalled(),
     send: (f) => { if (!here || !joining) return false; joining.send(f); return true; }, did: (what, chars, why) => logLine(host, what, null, iso(now()), why, chars) }) : null;
@@ -403,6 +406,10 @@ export async function holdLine(o) {
   /* Whether her whole computer is given on the joining a frame came by: the sealed joining now, whose hello says
    * `run-whole` (connect-run.js canWhole); never on the older road. */
   const wholeBy = (via) => !!via && via === joining && runs?.canWhole() === true;
+  /* What the hello says this machine gives on the joining `via`, from what gives it alone: the commands offered, and
+   * whether they are on. */
+  const givesOn = (via) => ({ can: [...runs.can(), ...(via && runs.canUnwalled() ? ['run-unwalled'] : []), ...(via && runs.canWhole() ? ['run-whole'] : [])],
+    on: runs.on() ? ['run'] : [] });
 
   /* An ask taken off the terminal: out of the queue, and its question withdrawn where it is asked now. → whether it was. */
   function unasked(id) {
@@ -645,9 +652,11 @@ export async function holdLine(o) {
         running({ agent });
         if (!saidConnected) { saidConnected = true; o.say(LINE_SAYS.connected(agent, allowed().map((a) => ({ ...a, folder: named(a.folder) })))); }
         const ssh = via ? await road?.joined(via, f.joined.ssh) : null;
-        const can = [...(runs ? runs.can() : []), ...(via && runs?.canUnwalled() ? ['run-unwalled'] : []), ...(via && runs?.canWhole() ? ['run-whole'] : []), ...(ssh ? ['run-ssh'] : [])];
+        const gave = runs ? givesOn(via) : { can: [], on: [] };
+        if (via && runs) told = { via, gave: JSON.stringify(gave) };
+        const can = [...gave.can, ...(ssh ? ['run-ssh'] : [])];
         if (says?.joined(f.joined, !!via)) can.splice(can.includes('run-ssh') ? can.length - 1 : can.length, 0, SAYS_CAN);
-        const on = runs?.on() ? ['run'] : [];
+        const on = gave.on;
         answer = { hello: { name: o.name, system, ...(can.length ? { can, on } : {}), ...(ssh ? { ssh } : {}) } };
       } else if ('given' in f) {
         answer = { gives: { allowed: allowed().map(({ folder, kind }) => ({ folder, kind })) } };
@@ -743,6 +752,29 @@ export async function holdLine(o) {
     });
   }
 
+  /* The joining whose hello said what this machine gives, and what it said (givesOn); the bell of the line open now, and
+   * whether it was ended to be rung again at once. */
+  let told = null, bell = null, ringAgain = false, lookingAgain = false;
+  /* Nothing in hand on the joining now: no command asked or running, no session, no program's words, no copy. */
+  const joiningQuiet = () => !runs?.busy() && !road?.busy() && !says?.busy() && copies.size === 0;
+  /* What this machine gives said again to her computer, which reads it from a joining's hello alone: looked at once the
+   * frame in hand is answered, and where it differs from what the joining's hello said, that joining ended as `apart`
+   * ends one and the bell rung again at once, so the next joining's hello says it. While something is in hand on the
+   * joining it waits, looked at again every watchMs: what closes has been done already (commandsDoor, the session road),
+   * so her computer only learns it once the joining is quiet. A change that alters nothing rings nothing. */
+  function sayAgain() { later(0, () => saidAgain()); }
+  function saidAgain() {
+    if (!runs || !told || told.via !== joining || stop.signal.aborted || told.gave === JSON.stringify(givesOn(joining))) return;
+    if (!joiningQuiet()) {
+      if (!lookingAgain) { lookingAgain = true; later(S.watchMs, () => { lookingAgain = false; saidAgain(); }); }
+      return;
+    }
+    told = null;
+    ringAgain = true;
+    endJoining();
+    bell?.abort();
+  }
+
   /* One line, open until it drops: → 'dropped', or the end it met. Her setup at a terminal comes first, once. */
   let gaveAt = false, setupDone = !o.give;
   async function oneLine() {
@@ -759,8 +791,9 @@ export async function holdLine(o) {
       if (o.handsOver?.()) return end({ code: 0, handedOver: true });
     }
     let res;
+    bell = new AbortController();
     try {
-      res = await fetch(`${host}${sealedAt ? machinesPathOf(doorPath, 'bell') : `${MACHINES_PATH}/line`}`, { method: 'POST', signal: stop.signal,
+      res = await fetch(`${host}${sealedAt ? machinesPathOf(doorPath, 'bell') : `${MACHINES_PATH}/line`}`, { method: 'POST', signal: AbortSignal.any([stop.signal, bell.signal]),
         headers: { authorization: `Session ${session}`, accept: 'application/x-ndjson', 'content-type': 'application/json' }, body: JSON.stringify({ machine, name: o.name }) });
     } catch { return 'dropped'; }
     if (res.status === 401) return signedOut();
@@ -804,7 +837,7 @@ export async function holdLine(o) {
   watched = () => {
     const e = readState()[host];
     if (e?.running?.off === runDoor.token) end({ code: 0 });
-    else { void report(); runs?.watch(); road?.watch(); }
+    else { void report(); runs?.watch(); road?.watch(); sayAgain(); }
   };
   fs.watchFile(statePath(), { interval: S.watchMs }, watched);
   o.looks?.(watched);
@@ -827,6 +860,7 @@ export async function holdLine(o) {
   while (!stop.signal.aborted) {
     await oneLine();
     if (stop.signal.aborted) break;
+    if (ringAgain) { ringAgain = false; continue; }
     await new Promise((done) => { const t = setTimeout(done, wait); stop.signal.addEventListener('abort', () => { clearTimeout(t); done(); }, { once: true }); });
     wait = Math.min(wait * 2, S.retryMaxMs);
   }

@@ -326,10 +326,11 @@ async function app() {
     if (await Promise.race([wire.heard('takeOver'), wire.closed]) !== true) ended_(APP_SAYS.notTaken);
     if (held.background) await stayDown(); else if (!(await ended(held))) ended_(APP_SAYS.notEnded);
   }
-  /* The line's own look at the kept file, while a line holds: Pause ends what holds to her commands at once. */
+  /* The line's own look at the kept file, while a line holds: Pause ends what holds to her commands at once, and Pause
+   * and Resume each reach her computer at once in a new hello (connect-line.js sayAgain). */
   let look = null;
   wire.on('pause', () => { run.off(); look?.(); holds(); });
-  wire.on('resume', () => { give(); holds(); });
+  wire.on('resume', () => { give(); look?.(); holds(); });
   wire.on('lately', () => wire.emit({ state: 'did', lines: lately(host, APP_LATELY_MOST) }));
   holds();
   const dialog = dialogAsker({ system: process.platform, env: process.env });

@@ -6,6 +6,8 @@ Still pre-1.0 — anything in the shell surface (URLs, ctx shape, config schema)
 
 **The app asks once for Full Disk Access.** As soon as this Mac is connected, where macOS does not give Atelier Full Disk Access, the Atelier app for a Mac shows one page, once, that says why and opens System Settings at that list: with it given, macOS no longer asks about Desktop, Documents, Downloads and other disks one folder at a time (after an update it may ask to switch it on again). "Not now" is kept and the page is not shown again on its own; the menu offers it while the access is not given.
 
+**Connect, Pause and Turn off reach your agent's computer at once:** on a Mac never connected before, pressing Connect now gives the agent the whole Mac from the first moment (before, the agent was refused every command), and Connect, Pause, Resume, Turn off or a changed level while connected are told to the agent's computer straight away, by starting the connection again quietly once nothing is running on it. The app shows nothing of this.
+
 ## 0.31.0
 
 **Any folder, nothing asked, for a Mac connected by the app.** Where the whole Mac is given, the agent looks into and copies from any folder of it directly, as it already runs commands there. A folder is never asked of the person: no dialog, no line at the terminal, no card on their page. Only atelier's own files stay closed, and a link is still never followed.
