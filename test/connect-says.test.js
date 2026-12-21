@@ -138,6 +138,23 @@ test("the verb refuses in one sentence on stderr, nothing on stdout, where no ru
   } finally { door.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
+test("the folder words are handed through is used only while it is this user's alone: with others' rights on it the verb refuses and the run takes nothing", async () => {
+  const w = world(), s = await sealed(w, { before: asMe })
+  try {
+    await joined(s, { ...KNOWS_UNWALLED, says: BOUNDS })
+    const folder = path.join(w.config, 'atelier', 'says'), planted = path.join(folder, `${'a'.repeat(32)}.ask`)
+    fs.mkdirSync(folder, { recursive: true })
+    fs.chmodSync(folder, 0o770)
+    fs.writeFileSync(planted, JSON.stringify({ kind: 'ask', words: QUESTION }))
+    const r = await verb(w, s.url, 'ask', QUESTION)
+    assert.deepEqual([r.code, r.out, r.err.trim()], [1, '', `atelier ask: ${SAYS_HERE.folder(folder)}`])
+    assert.ok(fs.existsSync(planted), 'the run took nothing from a folder others may write in, while the verb ran')
+    fs.chmodSync(folder, 0o700)
+    const up = await s.end.next()
+    assert.deepEqual([up.says.ref, up.says.words], ['a'.repeat(32), QUESTION], 'taken once the folder is hers alone again')
+  } finally { await s.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
 test("this program's copy holds the contract's word, ids, kinds and sentences", () => {
   assert.ok(MACHINE_CANS.includes(SAYS_CAN) && MACHINE_CANS.indexOf(SAYS_CAN) === MACHINE_CANS.length - 1)
   assert.deepEqual([MACHINE_SAID_ID.source, SAYS_REF.source, [...SAYS_KINDS]], ['^ms-[0-9a-f]{8}(?:[0-9a-f]{24})?$', '^[0-9a-f]{32}$', ['ask', 'tell']])

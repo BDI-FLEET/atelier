@@ -113,7 +113,8 @@ export const SAYS_SETTINGS = Object.freeze({ wordsChars: MACHINE_SAYS_CHARS, ans
  */
 export function saysAt(o) {
   const S = { ...SAYS_SETTINGS, ...o.settings };
-  let bounds = null, inHand = null, timer = null;
+  /* Her computer's bounds on the joining now, and whether this joining's hello said SAYS_CAN: words go up only where both hold and her agent is given this computer now. */
+  let bounds = null, inHello = false, inHand = null, timer = null;
   const given = () => !!bounds && o.given() === true;
   /* What came of a call, for its program to read. */
   const result = (ref, body) => { const dir = saysFolder(); if (dir) { try { writeWhole(path.join(dir, `${ref}.said`), body); } catch {} } };
@@ -123,7 +124,7 @@ export function saysAt(o) {
     const kind = body?.kind;
     if (!SAYS_KINDS.includes(kind)) return;
     const refused = (why) => { o.did(SAYS_DIDS.refused, typeof body.words === 'string' ? body.words.length : 0, why); result(ref, { away: why }); };
-    if (!given()) return refused(SAYS_HERE.notGiven);
+    if (!inHello || !given()) return refused(SAYS_HERE.notGiven);
     if (inHand) return refused(SAYS_AWAY.busy);
     const most = lower(S.wordsChars, bounds.wordsChars), words = saidWords(body.words, most);
     if (words === null) return refused(SAYS_AWAY.tooLong(most));
@@ -155,7 +156,7 @@ export function saysAt(o) {
   }
 
   return {
-    joined(first, sealed) { bounds = sealed ? saysBoundsOf(first?.says) : null; return given(); },
+    joined(first, sealed) { bounds = sealed ? saysBoundsOf(first?.says) : null; inHello = given(); return inHello; },
     onHeard(h) {
       if (!isObject(h) || !inHand || h.ref !== inHand.ref) return { refused: 'no call of this computer waits for that' };
       if (typeof h.said === 'string') {
@@ -166,7 +167,7 @@ export function saysAt(o) {
       return { ok: true };
     },
     busy: () => !!inHand,
-    apart() { bounds = null; settle({ away: SAYS_AWAY.gone }); },
+    apart() { bounds = null; inHello = false; settle({ away: SAYS_AWAY.gone }); },
     start() { saysFolder({ make: true }); timer ??= setInterval(look, S.lookMs); timer.unref?.(); },
     end() { clearInterval(timer); timer = null; settle({ away: SAYS_AWAY.gone }); },
   };
