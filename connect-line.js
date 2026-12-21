@@ -16,7 +16,10 @@
  *
  * What the computer sends is obeyed only as machine.js and connect-folders.js allow: an ask is checked by where its
  * folder is (askedFolder), nothing of it opened, listed or counted before her answer, and goes to her page alone; an
- * allowance only after checkWord; a look and a copy only through `reach`. What leaves is checked at the moment it leaves:
+ * allowance only after checkWord; a look and a copy only through `reach`. Where her whole computer is given (the hello
+ * says `run-whole` on the sealed joining a frame came by, read from this computer's own sealed record, connect-run.js), a
+ * look and a copy reach any folder but the program's own places (connect-folders.js wholeWalls), and a folder ask is
+ * refused in the contract's sentence, nothing of it asked or shown. What leaves is checked at the moment it leaves:
  * an answer made in one step against the folders allowed in that step, one made across a wait (a copy's list) against
  * them again once the wait is over. Her answers, the agent's reads and every refusal are lines of the machine's own log,
  * and a notice where she can see it.
@@ -33,14 +36,14 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { askHost, hostAnswered, MACHINES_PATH } from './session.js';
 import { lineTyped } from './value-in.js';
-import { FOLDER_ASK_ID, RUN_ASK_ID, checkWord, argsOf, folderDigest, folderPath, folderRefused, MACHINE_SYSTEMS, WORD_SAYS, RUN_REFUSED_SAYS } from './machine.js';
+import { FOLDER_ASK_ID, RUN_ASK_ID, checkWord, argsOf, folderDigest, folderPath, folderRefused, MACHINE_SYSTEMS, WORD_SAYS, WHOLE_SAYS, RUN_REFUSED_SAYS } from './machine.js';
 import { commandsDoor, runGiving, ownPlaces, RUN_SYSTEMS, COMMAND_SAYS } from './connect-run.js';
 import { credentialsDir } from './session.js';
 import { machinesPathOf, doorPathOf, checkVouch, isDoorRefusal, kernelKeyFingerprint, JOINING_ID, SEALED_ONLY, NOT_SEALED } from './machine-line.js';
 import { sealedJoining, SSH_SAYS } from './connect-ssh.js';
 import { keptKey, KEY_SAYS } from './connect-key.js';
 import { SIGNIN_SAYS } from './connect-signin.js';
-import { askedFolder, givenFolder, reach, look, copyList, pieceOf, privacyRefused, FOLDER_SAYS } from './connect-folders.js';
+import { askedFolder, givenFolder, reach, wholeWalls, look, copyList, pieceOf, privacyRefused, FOLDER_SAYS } from './connect-folders.js';
 import { changeEntry, changeAs, OTHER_PERSON, openDoor, claim, machineAt, allowedNow, allowIn, allowedOut, logLine, lately, readState, statePath } from './connect-state.js';
 import { opDone } from './ops.js';
 import { outsideLine } from './terminal-select.js';
@@ -385,6 +388,12 @@ export async function holdLine(o) {
     return a.status === 200;
   };
 
+  /* The walls of a read where her whole computer is given: the program's own folders, as for a command. */
+  const walls = wholeWalls(ctx, ownPlaces(credentialsDir()));
+  /* Whether her whole computer is given on the joining a frame came by: the sealed joining now, whose hello says
+   * `run-whole` (connect-run.js canWhole); never on the older road. */
+  const wholeBy = (via) => !!via && via === joining && runs?.canWhole() === true;
+
   /* An ask taken off the terminal: out of the queue, and its question withdrawn where it is asked now. → whether it was. */
   function unasked(id) {
     const queuedAt = queued.indexOf(id);
@@ -413,6 +422,7 @@ export async function holdLine(o) {
     if (RUN_ASK_ID.test(id)) { await askRun(id); return; }
     const ask = asks.get(id);
     if (!ask) { void askNext(); return; }
+    if (wholeBy(joining)) { asks.delete(id); void report(); void askNext(); return; }
     asking = { id, stop: new AbortController(), pressing: false };
     const { agent: by, folder, why } = ask;
     let answer = null;
@@ -487,8 +497,9 @@ export async function holdLine(o) {
   const giving = givingAt({ host, person, ctx, now,
     run: runs ? runGiving({ host, person, name: o.name, token: () => runDoor.token, now, did: (what) => did(what, null) }) : null });
 
-  function onAsk(a) {
+  function onAsk(a, via) {
     if (agent === null) return { refused: LINE_SAYS.notJoined };
+    if (wholeBy(via)) { did('refused', isObject(a) ? folderPath(a.folder) : null, WHOLE_SAYS.ask(o.name)); return { refused: WHOLE_SAYS.ask(o.name) }; }
     if (!isObject(a) || typeof a.id !== 'string' || !FOLDER_ASK_ID.test(a.id)) return { refused: LINE_SAYS.notAnAsk };
     if (asks.has(a.id)) return { refused: LINE_SAYS.askAgain };
     while (askTimes.length && now() - askTimes[0] >= S.asksWindowMs) askTimes.shift();
@@ -554,34 +565,35 @@ export async function holdLine(o) {
     return { ok: true };
   }
 
-  /* A read through the one gate; an allowed folder found gone is said to her too, as one this machine could not read. */
-  const reached = (wanted) => {
-    const r = reach(wanted, allowed().map((a) => a.folder), ctx);
+  /* A read through the one gate, any folder where her whole computer is given on `via`; an allowed folder found gone is
+   * said to her too, as one this machine could not read. */
+  const reached = (wanted, via) => {
+    const r = reach(wanted, allowed().map((a) => a.folder), ctx, wholeBy(via) ? walls : null);
     if (r.gone) notice(`gone ${r.gone}`, LINE_SAYS.unreadable(named(r.gone)));
     return r;
   };
 
-  function onLook(f) {
-    const r = reached(f.look);
+  function onLook(f, via) {
+    const r = reached(f.look, via);
     const form = folderPath(f.look);
     if (r.refused) { did('refused', form, r.refused); return { refused: r.refused }; }
     if (!r.stat.isDirectory()) return { refused: LINE_SAYS.aFile(form) };
-    const listed = look(r.real, { after: f.after, ...sizes });
+    const listed = look(r.real, { after: f.after, ...sizes, whole: r.whole });
     did('looked', form);
     notice(`looked ${form}`, LINE_SAYS.looked(agent, named(form)));
     return listed;
   }
 
-  async function onCopy(f) {
+  async function onCopy(f, via) {
     const form = folderPath(f.copy);
-    const r = reached(f.copy);
+    const r = reached(f.copy, via);
     if (r.refused) { copies.delete(form); did('refused', form, r.refused); return { refused: r.refused }; }
     if (f.list === true) {
       let c = copies.get(form);
       if (!c || !f.after) {
         const listed = await copyList(r, form, S.copyFiles);
         if (listed.refused) { did('refused', form, listed.refused); return { refused: listed.refused }; }
-        const still = reached(f.copy);
+        const still = reached(f.copy, via);
         if (still.refused) { did('refused', form, still.refused); return { refused: still.refused }; }
         c = { ...listed, paths: new Set(listed.files.map((x) => x.path)) };
         copies.set(form, c);
@@ -632,11 +644,11 @@ export async function holdLine(o) {
         else if ('here' in f) answer = { refused: LINE_SAYS.unknown };
         else answer = await onRunFrame(f);
       }
-      else if ('ask' in f) answer = onAsk(f.ask);
+      else if ('ask' in f) answer = onAsk(f.ask, via);
       else if ('word' in f) answer = onWord(f.word);
       else if ('over' in f) answer = onOver(f.over);
-      else if ('look' in f) answer = onLook(f);
-      else if ('copy' in f) answer = await onCopy(f);
+      else if ('look' in f) answer = onLook(f, via);
+      else if ('copy' in f) answer = await onCopy(f, via);
       else answer = { refused: LINE_SAYS.unknown };
     } catch (e) {
       const which = folderPath(f.look ?? f.copy ?? f.ask?.folder ?? '') ?? 'that folder';
