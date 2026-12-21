@@ -211,7 +211,10 @@ const freePort = () => new Promise((done, fail) => {
 function listening(sshd, conf, port, ms, pidFile) {
   return new Promise((done) => {
     const child = spawn(sshd, sshdArgs(conf), { env: {}, stdio: ['ignore', 'ignore', 'pipe'] });
-    if (child.pid) { keepPid(pidFile, child.pid); child.once('exit', () => forgetPid(pidFile, child.pid)); }
+    if (child.pid) {
+      child.once('exit', () => forgetPid(pidFile, child.pid));
+      try { keepPid(pidFile, child.pid); } catch { child.kill('SIGKILL'); }
+    }
     let said = '', settled = false;
     const settle = (v) => { if (settled) return; settled = true; clearTimeout(t); child.stderr.off('data', heard); child.stderr.resume(); done(v); };
     const heard = (d) => { said += d.toString('utf8'); if (said.includes(`Server listening on 127.0.0.1 port ${port}.`)) settle(child); };
@@ -329,8 +332,8 @@ export function sessionRoad({ host, person, token, system, home, env, runs, repo
     busy: () => (streams?.size() ?? 0) > 0,
     async joined(j, theirs) {
       const before = apart();
-      if (ended || system !== 'darwin' || !isEnd(theirs) || !runs.canWhole()) return null;
-      // the joining stands from here, with no computer's key yet, so nothing starts for it until its checks passed and an apart meanwhile ends it
+      if (ended || system !== 'darwin' || !isEnd(theirs) || !runs.canWhole()) { await before; return null; }
+      /* The joining stands from here, with no computer's key yet: nothing starts for it until its checks passed, and an apart meanwhile ends it. */
       joining = j;
       await before;
       if (joining !== j) return null;
