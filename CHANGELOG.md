@@ -2,6 +2,10 @@
 
 Still pre-1.0 — anything in the shell surface (URLs, ctx shape, config schema) can move between minor versions until 1.0. The pace will slow as real users land, but for now: assume any 0.x bump may break a module that hardcoded an internal.
 
+## 0.31.1
+
+**The app asks once for Full Disk Access.** Right after Connect, where macOS does not give Atelier Full Disk Access, the Atelier app for a Mac shows one page that says why and opens System Settings at that list: with it given once, macOS no longer asks about Desktop, Documents, Downloads and other disks one folder at a time, nor again after each update. "Not now" is kept and the page is not shown again on its own; the menu offers it while the access is not given.
+
 ## 0.31.0
 
 **Any folder, nothing asked, for a Mac connected by the app.** Where the whole Mac is given, the agent looks into and copies from any folder of it directly, as it already runs commands there. A folder is never asked of the person: no dialog, no line at the terminal, no card on their page. Only atelier's own files stay closed, and a link is still never followed.
