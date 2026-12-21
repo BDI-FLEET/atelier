@@ -1,0 +1,32 @@
+/* atelier · the session road into this machine, in the core's contract's own words (contract/machine-session.ts).
+ *
+ * The CLI cannot import the core, so this file carries its copy of what the session road reads: a stream's id, and the
+ * one word her computer's ssh asks this machine's own sshd to run, the run as its frame would carry it. The core's
+ * contract/machine-atelier.test.ts holds each copy to the contract itself.
+ *
+ * Kept free of packages (node builtins and machine.js).
+ */
+import { RUN_ASK_ID } from './machine.js';
+
+/* A stream of the session road by the id her computer gives it as it opens it: idShape('st'). */
+export const STREAM_ID = /^st-[0-9a-f]{8}(?:[0-9a-f]{24})?$/;
+
+/* The keys of a run as its frame carries it (MachineRun `run`), in the order the word writes them. */
+const RUN_KEYS = Object.freeze(['id', 'command', 'folder', 'why']);
+const BASE64URL = /^[A-Za-z0-9_-]+$/;
+
+/* The one word her computer's ssh asks to run: the run `{ id, command, folder, why }` as JSON, in base64url. */
+export const sessionWord = (run) => Buffer.from(JSON.stringify(Object.fromEntries(RUN_KEYS.map((k) => [k, run[k]]))), 'utf8').toString('base64url');
+
+/* The run a word names, or null: base64url written once, a JSON object of exactly those four keys, its id a run ask's,
+ * its command and why strings, its folder a string or null. */
+export function runOfSessionWord(word) {
+  if (typeof word !== 'string' || !BASE64URL.test(word)) return null;
+  const bytes = Buffer.from(word, 'base64url');
+  if (bytes.toString('base64url') !== word) return null;
+  let r;
+  try { r = JSON.parse(bytes.toString('utf8')); } catch { return null; }
+  if (!r || typeof r !== 'object' || Array.isArray(r) || Object.keys(r).length !== RUN_KEYS.length || !RUN_KEYS.every((k) => Object.hasOwn(r, k))) return null;
+  if (typeof r.id !== 'string' || !RUN_ASK_ID.test(r.id) || typeof r.command !== 'string' || typeof r.why !== 'string' || !(r.folder === null || typeof r.folder === 'string')) return null;
+  return Object.freeze({ id: r.id, command: r.command, folder: r.folder, why: r.why });
+}

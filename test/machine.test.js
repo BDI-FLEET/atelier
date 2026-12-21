@@ -93,7 +93,7 @@ test('the stamp\'s signed bytes, the digest of an order\'s marks, the shapes of 
   assert.notEqual(newMachineId(), made, 'made at random')
   assert.deepEqual([...ALLOW_KINDS], ['once', 'always'])
   assert.deepEqual([...MACHINE_DIDS], ['asked', 'allowed', 'declined', 'removed', 'looked', 'copied', 'refused', 'run-asked', 'ran', 'run-declined', 'run-unanswered', 'run-refused', 'run-stopped'])
-  assert.deepEqual([...MACHINE_CANS], ['run', 'run-unwalled', 'run-whole', 'says'])
+  assert.deepEqual([...MACHINE_CANS], ['run', 'run-unwalled', 'run-whole', 'says', 'run-ssh'])
   assert.equal(PIECE, 262144, 'a piece of a copy is at most the contract\'s BRIDGE_PIECE')
 })
 

@@ -24,7 +24,7 @@ import { toolOn } from './connect-home.js';
 /* The comment the key is made with, which its public line carries. */
 export const KEY_COMMENT = 'atelier';
 const KEYS = 'machine-key', FILE = 'key', PUB = `${FILE}.pub`, MAKING = '.making-', OLD = '.old-';
-const KEYGEN = Object.freeze({ win32: 'ssh-keygen.exe', other: 'ssh-keygen' });
+export const KEYGEN = Object.freeze({ win32: 'ssh-keygen.exe', other: 'ssh-keygen' });
 /* Who but the user a mode lets in: its group's and everyone's bits. */
 const OTHERS = 0o077;
 
@@ -101,7 +101,7 @@ function closeBase(base, system) {
 }
 
 /* ssh-keygen making a pair at `file`, nothing it could ask ever answered, stopped past `ms`: → whether it ended well. */
-const keygenRan = (keygen, file, env, ms) => new Promise((done) => {
+export const keygenRan = (keygen, file, env, ms) => new Promise((done) => {
   const child = execFile(keygen, ['-q', '-t', 'ed25519', '-N', '', '-C', KEY_COMMENT, '-f', file], { env, timeout: ms, shell: false, windowsHide: true }, (e) => done(!e));
   child.stdin?.end();
 });
