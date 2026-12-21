@@ -1,5 +1,5 @@
-/* atelier connect · this machine's home folder and the system's own programs its line starts (ssh, ssh-keygen and the
- * wall's sandbox-exec), each found in this one place.
+/* atelier connect · this machine's home folder and the system's own programs its line starts (ssh and ssh-keygen),
+ * each found in this one place.
  *
  * The home is the user's own as the system keeps it (its user record), never HOME. The system's tools are taken on
  * macOS from /usr/bin alone, so a program of the same name earlier on PATH is never started; on another system they are
@@ -9,12 +9,11 @@
  * (TEMPORARY, fixed, never read from the environment), outside the user's home, and atelier's own folder (session.js
  * credentialsDir) lies under them too, so a fixture never reaches the sign-ins or the keys of a real run. There the
  * home is that folder, the tools are found only in the folders of PATH that lie under the
- * temporary folder, and the wall is never started, so no command can run. Anywhere else the variable is refused before
+ * temporary folder. Anywhere else the variable is refused before
  * anything is read: atelier ends saying so.
  *
  * Kept free of packages (node builtins and connect-folders.js).
  */
-import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -30,7 +29,6 @@ export const SYSTEM_TOOLS = Object.freeze({ darwin: '/usr/bin' });
 
 export const HOME_SAYS = Object.freeze({
   notAFixture: `${FIXTURE_HOME} names no folder of its own under the system's temporary folders, or atelier's own folder lies outside them, so nothing was read: unset it`,
-  fixtureWall: 'a fixture starts no wall',
 });
 
 const realOf = (p) => { try { return fs.realpathSync.native(p); } catch { return null; } };
@@ -75,15 +73,4 @@ export function toolOn(env, system, names) {
   const places = fixture ? dirs.filter((d) => { const r = realOf(d); return r && temporary().some((t) => insideOf(t, r)); })
     : SYSTEM_TOOLS[system] ? [SYSTEM_TOOLS[system]] : dirs;
   return places.map((dir) => path.join(dir, name)).find(startable) ?? null;
-}
-
-/* What starts the wall's program for `env` (connect-runner.js wallStarts `spawn`): node's own, or in a fixture one that
- * starts nothing and says so as a program that is not there does. */
-export function wallSpawnOf(env, spawn) {
-  if (!fixtureOf(env)) return spawn;
-  return () => {
-    const child = new EventEmitter();
-    queueMicrotask(() => child.emit('error', new Error(HOME_SAYS.fixtureWall)));
-    return child;
-  };
 }

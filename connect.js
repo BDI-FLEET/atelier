@@ -55,11 +55,10 @@ import { stayOn, stayOff, stayState, stayStart, stayRestart, movedTo, moveStarts
 import { dialogAsker, folderPicker } from './connect-dialog.js';
 import { terminalUi, outsideLine } from './terminal-select.js';
 import { ownForm } from './connect-folders.js';
-import { homeOf, wallSpawnOf } from './connect-home.js';
+import { homeOf } from './connect-home.js';
 import { atTerminal } from './value-in.js';
 import { readState, changeEntry, changeAs, isOwn, allowedNow, allowedOut, lately, logLine, liveAt, runAt, runSwitchedOff } from './connect-state.js';
-import { runGiving, ownPlaces, RUN_SYSTEMS, RUN_OFF_SAYS } from './connect-run.js';
-import { wallStarts, networkWallStarts } from './connect-runner.js';
+import { runGiving, RUN_SYSTEMS, RUN_OFF_SAYS } from './connect-run.js';
 import { backgroundRun, windowRun, movedToThisCopy } from './connect-window.js';
 import { appWire, connectWord, APP_SAYS, APP_LATELY_MOST } from './connect-app.js';
 import { folderPath, notAFolder } from './machine.js';
@@ -193,7 +192,7 @@ if (sub === 'status') {
   lines.push(allowed.length ? 'Allowed:' : 'Nothing is allowed.');
   for (const a of allowed) lines.push(`  ${pathOf(a.folder)} · ${a.kind === 'always' ? `always allowed, since ${localTime(a.at)}` : `allowed once, until ${localTime(a.until)}`}`);
   const run = runAt(host, e.person);
-  if (RUN_SYSTEMS.includes(process.platform)) lines.push(run.on ? 'Commands: on. atelier connect run off switches them off.' : 'Commands: off. Where the wall around a command holds, you switch them on at a terminal with atelier connect.');
+  if (RUN_SYSTEMS.includes(process.platform)) lines.push(run.on ? 'Commands: on. atelier connect run off switches them off.' : 'Commands: off. You give them by Connect in the Atelier app, or at a terminal with atelier connect.');
   const stays = await stayState(stayOf());
   lines.push(stays.said ?? stays.why);
   const done = lately(host, MACHINE_STATUS_LINES);
@@ -222,15 +221,8 @@ if (sub === 'off') {
  * is then its answer, and this run ends at once, nothing left in hand. */
 let moving = false;
 for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { if (moving) process.exit(0); ac.abort(); });
-/* The wall around a command on this machine, asked as it connects (connect-runner.js wallStarts), and where it holds the
- * wall given the network beside it (networkWallStarts, `network`), which a command that sends is given on her press alone. */
-const wallHere = async () => {
-  const at = { system: process.platform, home, own: ownPlaces(credentialsDir()), spawn: wallSpawnOf(process.env) };
-  const wall = await wallStarts(at);
-  return wall.holds ? { ...wall, network: await networkWallStarts(at) } : wall;
-};
 const line = { host, name: machineName().replace(/\.local$/, ''), system: process.platform, home, say, signal: ac.signal,
-  run: { starts: wallHere, env: process.env }, program: LAUNCHER };
+  run: { env: process.env }, program: LAUNCHER };
 
 /* Which road this run takes: the door's where this computer holds its own sign-in, never another; else as the host's
  * door answers (roadAt), asked again after each wait while nothing answers, said once. → 'door', 'portal', or null once
@@ -319,7 +311,7 @@ async function app() {
   const person = entry.person?.id;
   wire.emit({ state: 'approved', person: nameOf(entry.person?.name ?? '') });
   const token = () => readState()[host]?.running?.token ?? null;
-  const run = RUN_SYSTEMS.includes(process.platform) ? runGiving({ host, person, name: line.name, wall: await wallHere(), token,
+  const run = RUN_SYSTEMS.includes(process.platform) ? runGiving({ host, person, name: line.name, token,
     did: (what) => logLine(host, what, null, new Date().toISOString()) }) : null;
   const gives = () => !!run && run.whole() === true;
   const give = () => (run.on() || run.switchOn()) === true && run.setLevel('whole') === true;
@@ -420,7 +412,7 @@ if (held) {
 
 /* The setup at a terminal while another run holds the line: the background, or atelier connect in another window. */
 async function heldSetup() {
-  const run = way === 'door' && RUN_SYSTEMS.includes(process.platform) ? runGiving({ host, person, name: line.name, wall: await wallHere(),
+  const run = way === 'door' && RUN_SYSTEMS.includes(process.platform) ? runGiving({ host, person, name: line.name,
     token: () => readState()[host]?.running?.token ?? null, did: (what) => logLine(host, what, null, new Date().toISOString()) }) : null;
   return setupAt(ui, { cwd: process.cwd(), stay, system: process.platform, name: line.name, pick: folderPicker({ system: process.platform, env: process.env }) })(givingAt({ host, person, ctx: here, run }), ac.signal);
 }

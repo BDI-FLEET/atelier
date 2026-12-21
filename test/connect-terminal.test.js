@@ -745,18 +745,18 @@ function scripted({ picks = [], typed = [] } = {}) {
 const LAST = (q) => q.choices.length - 1
 const SETUP_AT = { read: 0, work: 1, full: 2 }
 
-/* A computer at `host` where her commands are given as `on` says, through the very writers the setup uses, the wall
- * holding as `wall` says: → what the setup gives with, and how each is read back. */
-function computerAt(w, { on = false, wall = true } = {}) {
+/* A computer at `host` where her commands are given as `on` says, through the very writers the setup uses: → what the
+ * setup gives with, and how each is read back. */
+function computerAt(w, { on = false } = {}) {
   process.env.XDG_CONFIG_HOME = w.config
   const host = 'http://127.0.0.1:1'
   changeEntry(host, (e) => { e.machine = MACHINE; e.person = PERSON })
-  const giving = () => givingAt({ host, person: PERSON, ctx: w.ctx, run: runGiving({ host, person: PERSON, name: NAME, wall: { holds: wall }, token: () => 'this-run', did: () => {} }) })
+  const giving = () => givingAt({ host, person: PERSON, ctx: w.ctx, run: runGiving({ host, person: PERSON, name: NAME, token: () => 'this-run', did: () => {} }) })
   const g = giving()
   g.give(FOLDER)
   if (on) {
-    runGiving({ host, person: PERSON, name: NAME, wall: { holds: true }, token: () => 'this-run', did: () => {} }).switchOn()
-    assert.ok(runGiving({ host, person: PERSON, name: NAME, wall: { holds: true }, token: () => 'this-run', did: () => {} }).setLevel('always'))
+    runGiving({ host, person: PERSON, name: NAME, token: () => 'this-run', did: () => {} }).switchOn()
+    assert.ok(runGiving({ host, person: PERSON, name: NAME, token: () => 'this-run', did: () => {} }).setLevel('always'))
   }
   const now = () => ({ run: runAt(host, PERSON), folders: keptAt(w, host).allowed.map((a) => a.folder) })
   return { host, giving, now }
@@ -781,14 +781,6 @@ test('a ready setup never gives more than its settings chosen one by one: Read o
     const r = c.now()
     assert.deepEqual([r.run.on, r.run.level, r.run.always], [true, 'ask', false], 'commands lowered to the start, no longer always')
   } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
-  const w2 = world()
-  try {
-    const c = computerAt(w2)
-    const work = scripted({ picks: [LAST, SETUP_AT.work], typed: [NAME] })
-    assert.equal(await setupAt(work, { cwd: w2.inv, system: 'darwin' })(c.giving()), true)
-    const r = c.now()
-    assert.deepEqual([r.run.on, r.run.level, r.run.always], [true, 'ask', false], 'commands switched on at the start, once she typed the name')
-  } finally { fs.rmSync(w2.top, { recursive: true, force: true }) }
 })
 
 test('Full access is reached only with this computer\'s name typed, another word or Ctrl-C changing nothing, and the name once gives commands as her with no wall', async () => {
@@ -812,21 +804,21 @@ test('Full access is reached only with this computer\'s name typed, another word
   } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
-test('where the wall does not hold a ready setup leaves commands off unless they run as her, says why in one line, and gives the rest', async () => {
+test('a ready setup leaves commands off unless they run as her, says so in one line, and gives the rest', async () => {
   const w = world()
   try {
-    const c = computerAt(w, { wall: false })
+    const c = computerAt(w)
     const full = scripted({ picks: [LAST, SETUP_AT.full], typed: [NAME] })
     assert.equal(await setupAt(full, { cwd: w.inv, system: 'darwin', name: NAME })(c.giving()), true)
-    assert.deepEqual([c.now().run.on, c.now().run.level], [true, 'unwalled'], 'no wall here: commands run as her, which needs none')
+    assert.deepEqual([c.now().run.on, c.now().run.level], [true, 'unwalled'], 'commands run as her')
   } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
   const w2 = world()
   try {
-    const c = computerAt(w2, { wall: false })
+    const c = computerAt(w2)
     const work = scripted({ picks: [LAST, SETUP_AT.work] })
     assert.equal(await setupAt(work, { cwd: w2.inv, system: 'darwin' })(c.giving()), true)
     assert.equal(c.now().run.on, false)
-    assert.ok(work.said.includes(TERMINAL_SAYS.runsNoWall), 'said in one line, nothing switched on')
+    assert.ok(work.said.includes(TERMINAL_SAYS.runsOnlyAsMe), 'said in one line, nothing switched on')
     assert.deepEqual(c.now().folders, [FOLDER], 'the rest given')
   } finally { fs.rmSync(w2.top, { recursive: true, force: true }) }
 })

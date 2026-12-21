@@ -259,9 +259,8 @@ export function givingAt({ host, person, ctx, now = Date.now, run = null }) {
 
 /**
  * Hold the line until it is ended: `o` = { host, session, expires, person, name, system, home, say(text), signal?,
- * settings?, now?, confirmKey?, run? }. `run` = { starts(), env, shell?, spawn?, killGroup?, settings? }: whether the
- * wall around a command starts here (connect-runner.js wallStarts), and the environment and login shell a command run as
- * her starts with (`shell()` her login shell, the system's record of it otherwise); without it no command is served.
+ * settings?, now?, confirmKey?, run? }. `run` = { env, shell?, spawn?, killGroup?, settings? }: the environment and
+ * login shell a command run as her starts with (`shell()` her login shell, the system's record of it otherwise); without it no command is served.
  * `confirmKey(host, signal)`, given by atelier connect again, asks the host for its key whatever is kept and is her act
  * on a key other than the one kept (keyConfirmedAt): { taken: true } takes it, { why } ends the run with nothing changed. `home` is the real home folder, `person` the id the host signed this machine in as,
  * `expires` its session's. `give(g, signal)`, given at a terminal (connect-terminal.js setupAt), is her setup, run once
@@ -293,10 +292,8 @@ export async function holdLine(o) {
   if (!MACHINE_SYSTEMS.includes(system)) return { code: 1, why: LINE_SAYS.system };
   const machine = machineAt(host), ctx = { system, home };
   const runDoor = o.door ?? await openDoor(), ownDoor = !o.door;
-  /* Whether the wall around a command holds here, asked once before the line opens (connect-runner.js wallStarts). */
-  const wall = { holds: false };
-  const runs = o.run && sealedAt && RUN_SYSTEMS.includes(system) ? commandsDoor({ host, person, machine, ctx, token: runDoor.token, wall,
-    here: () => here && !!joining, unasked: () => here && readsUnasked && !!joining,
+  const runs = o.run && sealedAt && RUN_SYSTEMS.includes(system) ? commandsDoor({ host, person, machine, ctx, token: runDoor.token,
+    here: () => here && !!joining,
     env: o.run.env ?? process.env, shell: o.run.shell, allowed: () => allowed().map((a) => a.folder), own: ownPlaces(credentialsDir()), spawn: o.run.spawn, killGroup: o.run.killGroup,
     settings: o.run.settings, now, agent: () => agent ?? '?', key: () => key, notice: (text) => notice(null, text), report: () => report(),
     queue: (id) => { if (o.asker) { queued.push(id); void askNext(); } else { const v = runs.askOf(id); if (v) notice(null, COMMAND_SAYS.asked(v.agent, v.command)); } },
@@ -379,7 +376,7 @@ export async function holdLine(o) {
   }
 
   /* The joining whose ssh runs now on the sealed line, and whether her computer said it takes her own word on it. */
-  let joining = null, here = false, readsUnasked = false, joinings = 0;
+  let joining = null, here = false, joinings = 0;
   /* An answer up the joining it was asked on, or the older road's: → whether it went. */
   const up = async (n, body, via) => {
     if (sealedAt) { if (!via || via !== joining) return false; via.send({ n, ...body }); return true; }
@@ -488,7 +485,7 @@ export async function holdLine(o) {
   }
 
   const giving = givingAt({ host, person, ctx, now,
-    run: runs ? runGiving({ host, person, name: o.name, wall, token: () => runDoor.token, now, did: (what) => did(what, null) }) : null });
+    run: runs ? runGiving({ host, person, name: o.name, token: () => runDoor.token, now, did: (what) => did(what, null) }) : null });
 
   function onAsk(a) {
     if (agent === null) return { refused: LINE_SAYS.notJoined };
@@ -627,8 +624,7 @@ export async function holdLine(o) {
         if (!saidConnected) { saidConnected = true; o.say(LINE_SAYS.connected(agent, allowed().map((a) => ({ ...a, folder: named(a.folder) })))); }
         const can = [...(runs ? runs.can() : []), ...(via && runs?.canUnwalled() ? ['run-unwalled'] : []), ...(via && runs?.canWhole() ? ['run-whole'] : [])];
         const on = runs?.on() ? ['run'] : [];
-        const cannot = runs ? runs.cannot() : [];
-        answer = { hello: { name: o.name, system, ...(can.length ? { can, on } : {}), ...(cannot.length ? { cannot } : {}) } };
+        answer = { hello: { name: o.name, system, ...(can.length ? { can, on } : {}) } };
       } else if ('given' in f) {
         answer = { gives: { allowed: allowed().map(({ folder, kind }) => ({ folder, kind })) } };
       } else if (SEALED_ONLY.some((k) => k in f)) {
@@ -663,7 +659,7 @@ export async function holdLine(o) {
   function endJoining() {
     const j = joining;
     joining = null;
-    here = readsUnasked = false;
+    here = false;
     if (j) { j.end(); running({ joined: false }); runs?.apart(); }
   }
 
@@ -704,14 +700,14 @@ export async function holdLine(o) {
     void (async () => {
       for await (const f of j.frames) {
         if (joining !== j) break;
-        if (isObject(f.joined)) { here = f.joined.here === true; readsUnasked = here && f.joined.unasked === true; }
+        if (isObject(f.joined)) here = f.joined.here === true;
         void onFrame(f, j);
       }
     })();
     j.ended.then(({ code, said }) => {
       if (joining !== j) return;
       joining = null;
-      here = readsUnasked = false;
+      here = false;
       running({ joined: false });
       runs?.apart();
       if (code !== 0 && !stop.signal.aborted) notice('ssh ended', SSH_SAYS.ended(said));
@@ -719,14 +715,13 @@ export async function holdLine(o) {
   }
 
   /* One line, open until it drops: → 'dropped', or the end it met. Her setup at a terminal comes first, once. */
-  let gaveAt = false, wallAsked = false, setupDone = !o.give;
+  let gaveAt = false, setupDone = !o.give;
   async function oneLine() {
     if (!key) {
       const k = await kernelKey();
       if (!(k instanceof crypto.KeyObject)) return 'dropped';
       key = k;
     }
-    if (runs && !wallAsked) { wallAsked = true; Object.assign(wall, await o.run.starts()); runs.watch(); }
     if (o.give && !gaveAt) {
       gaveAt = true;
       await o.give(giving, stop.signal);
