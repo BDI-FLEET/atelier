@@ -6,11 +6,14 @@
  * Pause, at Turn off, with the joining and with the line. Its one authorized key is that joining's computer's, `restrict`
  * and forced to this program's own wrapper (connect-session.js), which reads that start's record beside it:
  *
- *   session/host, host.pub   its host key, made once by the system's ssh-keygen and kept
- *   session/sshd.conf        its settings (sshdConfig), written at each start
- *   session/authorized       the computer's key alone, written at each start, removed at its end
- *   session/run.json         what the wrapper holds to: atelier's state folder, the host, the person, the token of the run
- *                            that started it, her home folder, the system, the run's bounds; removed at its end
+ *   session/host, host.pub          its host key, made once by the system's ssh-keygen and kept, one for every host
+ *   session/<host>/sshd.conf        its settings (sshdConfig), written at each start
+ *   session/<host>/authorized       the computer's key alone, written at each start, removed at its end
+ *   session/<host>/run.json         what the wrapper holds to: atelier's state folder, the host, the person, the token of
+ *                                   the run that started it, her home folder, the system, the run's bounds; removed at its end
+ *
+ * <host> is the host's name as its staying connected goes by it (connect-stay.js stayName), so two lines held at once,
+ * to two hosts, never write each other's files.
  *
  * No terminal, no forwarding of any kind, no agent, no subsystem, so no sftp. The session's bytes ride the sealed line as
  * stream frames (connect-streams.js), each stream one connection of this program to the loopback port.
@@ -23,6 +26,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { credentialsDir } from './session.js';
 import { toolOn } from './connect-home.js';
+import { stayName } from './connect-stay.js';
 import { keygenRan, KEYGEN, KEY_SAYS } from './connect-key.js';
 import { lineKeyOf, LINE_KEY_TYPE, MACHINE_SSH } from './machine-line.js';
 import { RUN_SAYS } from './machine.js';
@@ -42,6 +46,7 @@ export const OWN_END = Object.freeze({ chunkBytes: MACHINE_STREAM_CHUNK_BYTES, w
 export const SSHD_SAYS = Object.freeze({
   noSshd: "this computer has no sshd in /usr/sbin, where macOS keeps it, so the session road was not opened",
   notAKey: "the computer's key for the session road is not a line key, so the session road was not opened",
+  noHost: "the line's host is no http(s) address, so the session road was not opened",
   unsafe: (place) => `${place} holds a character sshd's settings cannot hold, so the session road was not opened`,
   notStrict: (place) => `${place} may be written by another user, so sshd would refuse its keys and the session road was not opened`,
   notStarted: 'sshd did not start listening on this computer, so the session road was not opened',
@@ -53,10 +58,15 @@ const UNSAFE = /["'\\%\r\n\0]/;
 /* Who but the user a mode lets in, and who may write. */
 const OTHERS = 0o077, WRITERS = 0o022;
 
-/* Where the session road keeps its files. */
-export function sessionPlace() {
-  const dir = path.join(credentialsDir(), 'session');
-  return { dir, hostKey: path.join(dir, 'host'), conf: path.join(dir, 'sshd.conf'), authorized: path.join(dir, 'authorized'), run: path.join(dir, 'run.json') };
+/* Where the session road keeps its files: its folder and the host key in it, one for every host; with `host`, that host's
+ * own folder in it and the files each start for that host writes there. */
+export function sessionPlace(host) {
+  const dir = path.join(credentialsDir(), 'session'), hostKey = path.join(dir, 'host');
+  if (host === undefined) return { dir, hostKey };
+  const name = stayName(host);
+  if (!name) throw new Error(SSHD_SAYS.noHost);
+  const hostDir = path.join(dir, name);
+  return { dir, hostKey, hostDir, conf: path.join(hostDir, 'sshd.conf'), authorized: path.join(hostDir, 'authorized'), run: path.join(hostDir, 'run.json') };
 }
 
 /* The folder made, or taken where it is one of this user's and no link, closed to every other user. */
@@ -173,15 +183,17 @@ function listening(sshd, conf, port, ms) {
  */
 export async function startSshd({ key, run, command, env = process.env, system = process.platform, sshd = SSHD, user = os.userInfo().username,
   startMs = MACHINE_SSHD_START_MS, tries = MACHINE_SSHD_PORT_TRIES }) {
-  const at = sessionPlace();
   if (!fs.existsSync(sshd)) return { why: SSHD_SAYS.noSshd };
   if (typeof key !== 'string' || lineKeyOf(key) !== key) return { why: SSHD_SAYS.notAKey };
+  if (!stayName(run?.host)) return { why: SSHD_SAYS.noHost };
+  const at = sessionPlace(run.host);
   const words = command ?? [process.execPath, WRAPPER, at.run];
-  for (const w of [...words, at.dir]) if (UNSAFE.test(w)) return { why: SSHD_SAYS.unsafe(w) };
+  for (const w of [...words, at.hostDir]) if (UNSAFE.test(w)) return { why: SSHD_SAYS.unsafe(w) };
   if (UNSAFE.test(user) || /\s/.test(user)) return { why: SSHD_SAYS.unsafe(user) };
   const made = await sessionHostKey({ env, system });
   if (made.why) return made;
-  const strict = notStrict(at.dir);
+  ownFolder(at.hostDir);
+  const strict = notStrict(at.hostDir);
   if (strict) return { why: SSHD_SAYS.notStrict(strict) };
   const gone = () => { for (const f of [at.authorized, at.run]) fs.rmSync(f, { force: true }); };
   const write = (file, text) => { fs.writeFileSync(file, text, { mode: 0o600 }); fs.chmodSync(file, 0o600); };

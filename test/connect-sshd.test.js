@@ -78,18 +78,49 @@ test("this Mac's own sshd takes the computer's key alone, runs nothing but its f
     assert.notEqual(refused.status, 0)
     assert.ok(!refused.stdout.includes('forced'), 'a second key runs nothing')
     assert.match(refused.stderr, /Permission denied/)
-    const listed = fs.readFileSync(sessionPlace().authorized, 'utf8').trim().split('\n')
+    const listed = fs.readFileSync(sessionPlace(HOST).authorized, 'utf8').trim().split('\n')
     assert.deepEqual(listed.map((l) => l.split(' ').slice(-2).join(' ')), [computer.pub], 'one key authorized, the computer\'s')
     assert.ok(listed[0].startsWith('restrict,command="'), 'restricted and forced')
     const port = sshd.port
     await sshd.stop()
     sshd = null
     assert.equal(await portOpen(port), false, 'its port is closed once it ended')
-    assert.equal(fs.existsSync(sessionPlace().authorized), false, 'its authorized file goes with it')
+    assert.equal(fs.existsSync(sessionPlace(HOST).authorized), false, 'its authorized file goes with it')
   } finally {
     const port = sshd?.port
     await sshd?.stop()
     if (port) assert.equal(await portOpen(port), false)
+    fs.rmSync(top, { recursive: true, force: true })
+  }
+})
+
+test("two lines held at once, to two hosts, each keep their own authorized key, record and settings, and the end of one removes its own files alone", { skip: SKIP }, async () => {
+  const top = tempTop(), config = path.join(top, 'config'), other = 'http://127.0.0.2:9'
+  process.env.XDG_CONFIG_HOME = config
+  const started = []
+  try {
+    const hostKey = () => lineKeyOf(fs.readFileSync(`${sessionPlace().hostKey}.pub`, 'utf8'))
+    const startFor = async (host, name) => {
+      const key = keyPair(top, name), wrapper = path.join(top, `${name}.sh`)
+      fs.writeFileSync(wrapper, `#!/bin/sh\nprintf "${name}:%s" "$SSH_ORIGINAL_COMMAND"\n`, { mode: 0o700 })
+      const sshd = await startSshd({ key: key.pub, run: { host, person: PERSON, token: name, bounds: BOUNDS }, command: ['/bin/sh', wrapper] })
+      assert.equal(sshd.why, undefined, sshd.why)
+      started.push(sshd)
+      return { key, sshd }
+    }
+    const live = await startFor(HOST, 'live'), copy = await startFor(other, 'copy')
+    assert.notEqual(sessionPlace(HOST).authorized, sessionPlace(other).authorized)
+    assert.ok(fs.readFileSync(sessionPlace(HOST).authorized, 'utf8').trim().endsWith(live.key.pub), "the first host's authorized file still names its own computer's key")
+    assert.ok(fs.readFileSync(sessionPlace(other).authorized, 'utf8').trim().endsWith(copy.key.pub))
+    assert.equal(JSON.parse(fs.readFileSync(sessionPlace(HOST).run, 'utf8')).token, 'live', "the first host's record is still its own")
+    assert.equal(sshTo({ port: live.sshd.port, key: live.key.file, hostKey: hostKey(), dir: top, word: 'echo-me' }).stdout, 'live:echo-me', "the first host's sshd still runs its own forced command")
+    for (const dir of [sessionPlace(HOST).hostDir, sessionPlace(other).hostDir]) assert.equal(fs.statSync(dir).mode & 0o777, 0o700, 'each host folder its owner\'s alone')
+    await live.sshd.stop()
+    assert.equal(fs.existsSync(sessionPlace(HOST).authorized), false, 'the first host\'s authorized file goes with its end')
+    assert.ok(fs.existsSync(sessionPlace(other).authorized) && fs.existsSync(sessionPlace(other).run), 'the other host\'s files stay while it runs')
+    assert.equal(sshTo({ port: copy.sshd.port, key: copy.key.file, hostKey: hostKey(), dir: top, word: 'echo-me' }).stdout, 'copy:echo-me')
+  } finally {
+    for (const s of started) { await s.stop(); assert.equal(await portOpen(s.port), false, 'its port closed') }
     fs.rmSync(top, { recursive: true, force: true })
   }
 })
