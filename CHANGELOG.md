@@ -4,7 +4,7 @@ Still pre-1.0 — anything in the shell surface (URLs, ctx shape, config schema)
 
 ## 0.31.1
 
-**The app asks once for Full Disk Access.** Right after Connect, where macOS does not give Atelier Full Disk Access, the Atelier app for a Mac shows one page that says why and opens System Settings at that list: with it given once, macOS no longer asks about Desktop, Documents, Downloads and other disks one folder at a time, nor again after each update. "Not now" is kept and the page is not shown again on its own; the menu offers it while the access is not given.
+**The app asks once for Full Disk Access.** As soon as this Mac is connected, where macOS does not give Atelier Full Disk Access, the Atelier app for a Mac shows one page, once, that says why and opens System Settings at that list: with it given, macOS no longer asks about Desktop, Documents, Downloads and other disks one folder at a time (after an update it may ask to switch it on again). "Not now" is kept and the page is not shown again on its own; the menu offers it while the access is not given.
 
 ## 0.31.0
 

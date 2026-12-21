@@ -36,7 +36,7 @@ enum Says {
     static let latelyTitle = "What your agent did on this Mac"
     static let code = "Code", thisKey = "This Mac's key", systemKey = "The system's key"
     static let diskTitle = "Let Atelier read every folder"
-    static let diskBody = "macOS asks about each protected folder one at a time: Desktop, Documents, Downloads and your other disks. It asks again after each update of Atelier.\n\nGive Atelier Full Disk Access once, and those questions end."
+    static let diskBody = "macOS asks about each protected folder one at a time: Desktop, Documents, Downloads and your other disks.\n\nGive Atelier Full Disk Access, and those questions end. After an update of Atelier, macOS may ask you to switch it on again."
     static let diskSteps = "1. Press Open System Settings.\n2. Switch on Atelier in the list (add it with + if it is not there).\n3. Come back here."
     static let diskUnchecked = "Whether Atelier has this access could not be checked on this Mac."
     static let diskReopen = "macOS may ask you to quit and reopen Atelier: do that, then this page goes."
@@ -316,7 +316,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var state = "none", paused = false, person = "", agent = "", why = ""
     private var diskWindow: NSWindow?
     private var diskTimer: Timer?
-    private var diskDue = false, diskOpened = false
+    private var diskOpened = false
 
     func applicationDidFinishLaunching(_ note: Notification) {
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -351,7 +351,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             state = "holds"; paused = o["paused"] as? Bool ?? false
             if let a = o["agent"] as? String, !a.isEmpty { agent = a }
             window?.close(); window = nil
-            if diskDue { diskDue = false; askDiskOnce() }
+            askDiskOnce()
         case "did": show(lately: o["lines"] as? [[String: Any]] ?? [])
         case "ended": state = s; why = o["why"] as? String ?? ""; if !why.isEmpty { show() }
         default: break
@@ -452,7 +452,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func show() { page(state == "held" ? AppDelegate.heldPage() : AppDelegate.endedPage(why)) }
 
     @objc func openSignin() { if let l = signinLink { NSWorkspace.shared.open(l) } }
-    @objc func agreed() { run?.say("connect", true); state = "connecting"; diskDue = true; window?.close(); window = nil; menu() }
+    @objc func agreed() { run?.say("connect", true); state = "connecting"; window?.close(); window = nil; menu() }
     @objc func declined() { run?.say("connect", false); window?.close(); window = nil }
     @objc func taken() { run?.say("takeOver", true); state = "connecting"; window?.close(); window = nil; menu() }
     @objc func left() { run?.say("takeOver", false); window?.close(); window = nil }
@@ -460,9 +460,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: Full Disk Access
 
-    /// Right after Connect, once ever, where the access is not given.
+    /// Once ever, as soon as the line holds, where the check answers that the access is not given.
     private func askDiskOnce() {
-        guard !hasFullDiskAccess(), !UserDefaults.standard.bool(forKey: FullDisk.asked) else { return }
+        guard diskWindow == nil, FullDisk.check() == .notGiven, !UserDefaults.standard.bool(forKey: FullDisk.asked) else { return }
         UserDefaults.standard.set(true, forKey: FullDisk.asked)
         showDisk()
     }
@@ -532,6 +532,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func page(_ p: Page) {
+        if diskWindow != nil { stopDisk() }
         window?.close()
         let w = AppDelegate.window(p.view(target: self), title: Says.name)
         w.center()
