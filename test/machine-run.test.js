@@ -119,7 +119,7 @@ test('her press on a run is obeyed only once every check the contract lists pass
   assert.equal(checkRun(pressOf({ args: { commandDigest: 'e'.repeat(64) } }), ctxOf({ now: passed.until })).why, RUN_SAYS.otherCommand, 'the digest before the time')
 })
 
-test("her whole computer given lifts the folder list and the asking at the no-wall level alone, and a refused program and atelier's own places stay refused", () => {
+test("her whole computer given lifts the folder list, the refused programs and the asking at the no-wall level alone, and atelier's own places stay refused", () => {
   const at = { system: 'darwin', home: '/Users/ana', given: ['Documents/invoices'], folder: 'Projects/site', own: ['/Users/ana/.config/atelier'], most: 1000, unwalled: true }
   const whole = { ...at, whole: true }
   assert.deepEqual(runClass('ls', at), { refused: 'folder' })
@@ -127,7 +127,8 @@ test("her whole computer given lifts the folder list and the asking at the no-wa
   assert.equal('refused' in runClass('ls', whole), false)
   assert.equal('refused' in runClass('cat .env', whole), false)
   assert.equal('refused' in runClass('git commit -m "a word"', whole), false)
-  assert.equal(runClass('security find-generic-password', whole).refused !== undefined, true)
+  assert.equal(runClass('security find-generic-password', at).refused !== undefined || runClass('security find-generic-password', { ...at, folder: 'Documents/invoices' }).refused !== undefined, true)
+  assert.equal('refused' in runClass('security find-generic-password', whole), false)
   assert.deepEqual(runClass('cat /Users/ana/.config/atelier/connect.json', whole), { refused: 'own' })
   const ground = { pressed: false, level: 'unwalled', kinds: [], reads: true, writes: true, network: false }
   const deletes = runClass('rm notes.txt', whole)
@@ -135,5 +136,5 @@ test("her whole computer given lifts the folder list and the asking at the no-wa
   assert.equal(runGiven(deletes, whole, ground), null)
   assert.deepEqual(runGiven(deletes, whole, { ...ground, whole: true }), { write: true, network: true, unwalled: true })
   for (const level of ['ask', 'kind', 'everything']) assert.equal(runGiven(deletes, whole, { ...ground, level, whole: true }), null, level)
-  assert.equal(runGiven(runClass('security find-generic-password', whole), whole, { ...ground, whole: true }), null)
+  assert.equal(runGiven(runClass('cat /Users/ana/.config/atelier/connect.json', whole), whole, { ...ground, whole: true }), null)
 })

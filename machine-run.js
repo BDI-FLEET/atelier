@@ -131,7 +131,7 @@ const within = (names, place, fold) =>
  * always asked ({ asks }) or a plain kind ({ kind }). `at` = { system, home?, given, folder, own?, most, unwalled? }:
  * `unwalled`, that it would run at the level `unwalled`, where WALL_CANNOT is not read; `whole`, that her whole computer
  * is given at that level: its working folder is any folder there, and a hidden name or a place never allowed is no
- * refusal. A refused program and atelier's own places stay refused.
+ * refusal, nor is a program of REFUSED. Atelier's own places stay refused.
  */
 export function runClass(command, at) {
   const refused = tableOf(REFUSED, at.system), asks = tableOf(ALWAYS_ASKS, at.system), byWord = tableOf(ASKED_BY_WORD, at.system), ownPlaces = tableOf(RUN_OWN_PLACES, at.system);
@@ -141,13 +141,13 @@ export function runClass(command, at) {
   if (typeof command !== 'string' || !command.trim()) return { refused: 'empty' };
   if (command.length > at.most) return { refused: 'size' };
   if (UNSEEN.test(command)) return { refused: 'unseen' };
+  const whole = at.whole === true;
   const given = at.given.map((g) => wholeOf(g, home)).filter((g) => g !== null);
   const cwd = at.folder === null ? null : folderPath(at.folder), cwdNames = cwd === null ? null : wholeOf(cwd, home);
-  const whole = at.whole === true;
   if (at.folder !== null && (cwd === null || cwdNames === null || (!whole && (neverAllowed(cwd, system, home) || !given.some((g) => within(cwdNames, g, false)))))) return { refused: 'folder' };
 
   const words = command.replace(/['"\\]/g, '').split(CUT_AT).filter(Boolean);
-  for (const word of words)
+  for (const word of whole ? [] : words)
     for (const name of namesOfProgram((word.split('/').at(-1) ?? '').toLowerCase())) {
       const group = REFUSED_GROUPS.find((g) => refused[g].includes(name));
       if (group) return { refused: group, word: name };
