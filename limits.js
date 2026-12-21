@@ -371,7 +371,7 @@ export const RUN_OUTPUT_BYTES = 1024 * 1024;
 export const RUN_OUTPUT_SECRET_BYTES = 64 * 1024;
 
 /* The longest command line a connected machine takes, whatever her computer asks for: her card shows the whole line, so it stays readable. */
-export const RUN_COMMAND_CHARS = 1000;
+export const RUN_COMMAND_CHARS = 8000;
 
 /* The most characters of a command line a dialog asking her answer to it shows: a longer one is not asked in a dialog, and her Profile page holds it. */
 export const DIALOG_COMMAND_CHARS = RUN_COMMAND_CHARS;
