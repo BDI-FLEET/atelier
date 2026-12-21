@@ -8,6 +8,10 @@ Still pre-1.0 — anything in the shell surface (URLs, ctx shape, config schema)
 
 **The whole Mac, nothing asked, for a Mac connected by the app.** Her press on Connect in the app gives her agent the whole computer as her: any folder, every command, no wall, none asked and none refused by its name. Only atelier's own files stay closed to a command. It is set by that press alone, never by a frame or the Profile page, and holds only where her computer knows it. A Mac connected at a terminal keeps its levels as they were.
 
+**Removed: questions to your saved Claude chats, questions to your running Claude Code sessions, and tasks for a new Claude Code session.** Your agent works on a connected Mac itself, by commands; nothing on the Mac needs Claude Code. `atelier connect chats off` and `tasks off` are gone with them. A Mac connected by an earlier version keeps its record whole: what it kept of these is read once and dropped.
+
+**The app is published by this repository** (`.github/workflows/app.yml`): the app alone for an installer, and, where the repository names its host, the whole app for a Mac with Apple's chip and for one with Intel's, each with its sha256.
+
 ## 0.29.0
 
 **Full access now runs commands as you, with no wall.** At the new level "Run as me, with no wall" a command runs through your own login shell with your own tools and logins, so git, installs and downloads work as commands, on any Mac, whether or not the wall can be proven there. A command that deletes or changes the system still asks you each time, and so does a line with quotes, pipes or redirects, whose program cannot be read from its words. The administrator's tools, the password tools, the system's settings and the scripting of other apps stay refused by name. The level is set only at this computer's terminal, by typing its name; your Profile page can lower it and never raise it. Choose it only for a computer you would let your agent sit at. A Mac set to Full access before this version keeps "Run without asking" until you run `atelier connect` and pick Full access again.
