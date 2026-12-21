@@ -45,13 +45,16 @@ final class Run {
     var said: (([String: Any]) -> Void)?
     var over: (() -> Void)?
 
-    /// The program the app carries and the node that runs it, or those named for a build not yet bundled.
+    /// The program, the node that runs it and the host the app connects to: each as the installer set it for this
+    /// person (the app's own defaults: `program`, `node`, `host`), else as the app carries it (its Resources and its
+    /// Info.plist), a variable of the environment first for a build under trial.
     static func places() -> (node: URL, program: URL, host: String)? {
-        let env = ProcessInfo.processInfo.environment, res = Bundle.main.resourceURL
-        let named = env["ATELIER_APP_NODE"] ?? (Bundle.main.object(forInfoDictionaryKey: "AtelierNode") as? String)
+        let env = ProcessInfo.processInfo.environment, res = Bundle.main.resourceURL, set = UserDefaults.standard
+        let info = { (key: String) in Bundle.main.object(forInfoDictionaryKey: key) as? String }
+        let named = env["ATELIER_APP_NODE"] ?? set.string(forKey: "node") ?? info("AtelierNode")
         let node = named.map { URL(fileURLWithPath: $0) } ?? res?.appendingPathComponent("node")
-        let program = env["ATELIER_APP_PROGRAM"].map { URL(fileURLWithPath: $0) } ?? res?.appendingPathComponent("program/cli.js")
-        let host = env["ATELIER_APP_HOST"] ?? (Bundle.main.object(forInfoDictionaryKey: "AtelierHost") as? String)
+        let program = (env["ATELIER_APP_PROGRAM"] ?? set.string(forKey: "program")).map { URL(fileURLWithPath: $0) } ?? res?.appendingPathComponent("program/cli.js")
+        let host = env["ATELIER_APP_HOST"] ?? set.string(forKey: "host") ?? info("AtelierHost")
         guard let n = node, let p = program, let h = host, !h.isEmpty,
               FileManager.default.isExecutableFile(atPath: n.path), FileManager.default.fileExists(atPath: p.path) else { return nil }
         return (n, p, h)
