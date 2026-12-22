@@ -11,7 +11,10 @@
  * compared in constant time, and the place its stream goes, then its bytes. The door answers one line before any byte:
  * { ok: true } as the first bytes from her computer come, or { refused }, one sentence, and hangs up: no token or another
  * one, no joining standing, a computer that did not say it takes streams up, as many open as it takes, or her computer's
- * own refusal, passed on. A stream that ends before either is a stream that reached nothing, and its program says so. A program is let in on what any program run as this user can read:
+ * own refusal, passed on. A program whose line says { wakes: true } is not hung up on while no joining stands: the run asks
+ * the machines' door to wake her computer (`wake`, one ask for all who wait), answers { waking: true } once the door took
+ * it, and opens the stream as the joining comes, or says why not once the door refused or its time passed. One that says
+ * { opens: false } beside it asks for the joining alone: { ok: true } once one stands, and no stream. A stream that ends before either is a stream that reached nothing, and its program says so. A program is let in on what any program run as this user can read:
  * the boundary is this user, as for a command run as her.
  *
  * The run the app started answers at that door too what another process of this program may not read or write for itself,
@@ -26,9 +29,11 @@
  * account told, that known-hosts file and no other (strict, nothing learned or written back), this computer's own line
  * key alone (no agent, no other way to sign in), no forwarding of any kind, no keepalive of its own (the line has its
  * own, and her computer ends a session quiet past its time), a terminal where one is at hand; its words and
- * its exit code are ssh's. Where the Atelier app keeps that key (connect-kept.js) the config names its public half and the
- * run's agent, which the door opens before it opens the stream and lets go once ssh signed in (connect-agent.js), and its
- * ssh-proxy says so (BY_AGENT); lines printed before the app kept the key are refused at the door in one sentence. `atelier ssh-config` prints the same as a block for ~/.ssh/config, and writes nothing.
+ * its exit code are ssh's. A computer asleep is waited for before ssh starts, which needs the door that computer tells.
+ * The wait is said once, on stderr whatever it is, so a command's output stays its own. Where the Atelier app keeps that key
+ * (connect-kept.js) the config names its public half and the run's agent, which the door opens before it opens the stream
+ * and lets go once ssh signed in (connect-agent.js), and its ssh-proxy says so (BY_AGENT); lines printed before the app kept
+ * the key are refused at the door in one sentence. `atelier ssh-config` prints the same as a block for ~/.ssh/config, and writes nothing.
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -38,7 +43,6 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { STREAM_TO, SESSION_USER, workspaceDoorOf } from './machine-session.js';
-import { MACHINE_SSH } from './machine-line.js';
 import { credentialsDir } from './session.js';
 import { stayName } from './connect-stay.js';
 import { keyPlace } from './connect-key.js';
@@ -51,7 +55,7 @@ import { failer, inSandbox } from './ops.js';
 import { NO_LOGIN_IN_SANDBOX } from './session.js';
 import { readArgs, HOST } from './args.js';
 import { outsideLine } from './terminal-select.js';
-import { MACHINE_STREAM_CHUNK_BYTES, MACHINE_STREAM_WINDOW_BYTES, MACHINE_WORKSPACE_STREAMS, MACHINE_WORKSPACE_ASK_BYTES, MACHINE_WORKSPACE_ASK_MS, MACHINE_WORKSPACE_SIGNIN_MS, SAID_HOST_CHARS, APP_COMMAND_VARIABLE, APP_COMMAND_MARKER } from './limits.js';
+import { MACHINE_WAKE_MAX_MS, MACHINE_WAKE_JOIN_MS, MACHINE_WORKSPACE_CONNECT_S, MACHINE_STREAM_CHUNK_BYTES, MACHINE_STREAM_WINDOW_BYTES, MACHINE_WORKSPACE_STREAMS, MACHINE_WORKSPACE_ASK_BYTES, MACHINE_WORKSPACE_ASK_MS, MACHINE_WORKSPACE_SIGNIN_MS, SAID_HOST_CHARS, APP_COMMAND_VARIABLE, APP_COMMAND_MARKER } from './limits.js';
 
 /* The word of the hello that this machine opens streams up to her workspace. */
 export const WORKSPACE_CAN = 'workspace';
@@ -76,6 +80,8 @@ export const WORKSPACE_SAYS = Object.freeze({
   notYours: 'that is not the token of the atelier connect that holds this computer\'s line: nothing was opened',
   nowhere: 'a stream up goes to your workspace alone',
   notJoined: 'your computer is not joined to this one now: open the Atelier app and press Connect, then try again',
+  waking: 'waking your computer: this goes on once it is up',
+  notAwake: 'your computer did not wake up in time, so nothing was opened: try again in a moment',
   notTaken: 'your computer does not take streams to its workspace: it may be older than this program',
   tooMany: (most) => `${most} streams to your computer are open already: close one and try again`,
   notHeld: 'no atelier connect holds this computer\'s sealed line for you now: open the Atelier app and press Connect, then try again',
@@ -107,13 +113,38 @@ const sameToken = (said, token) => {
 
 /**
  * The run's part, while it holds the line: `token` the run's own, `folder` its door's folder (none: no door), `log(why)`,
- * `closed()` told after each stream ended, `signsIn()` the run's agent held open for an ssh to sign in, → its release, where
- * the app keeps the key, `asked(ask)` the answer to an ask of another process (askRun). → { path, start(), joined(first frame's `joined`, joining) whether the hello says
+ * `closed()` told after each stream ended, `wake()` the machines' door asked to wake her computer, { withinMs } or { why }
+ * (none: no wake), `wakeJoinMs` what the wait has past the door's own, `signsIn()` the run's agent held open for an ssh to
+ * sign in, → its release, where the app keeps the key, `asked(ask)` the answer to an ask of another process (askRun).
+ * → { path, start(), joined(first frame's `joined`, joining) whether the hello says
  * WORKSPACE_CAN, said(joining) once that hello went up, has(id), heard(frame, joining), busy(), apart(joining?), end() }.
  */
-export function workspaceAt({ token, folder, log = () => {}, closed = () => {}, signsIn = async () => () => {}, asked = null }) {
+export function workspaceAt({ token, folder, log = () => {}, closed = () => {}, wake = null, wakeJoinMs = MACHINE_WAKE_JOIN_MS, signsIn = async () => () => {}, asked = null }) {
   const at = folder ? path.join(folder, WORK_SOCKET) : null;
   let joining = null, bounds = null, open = false, streams = null, server = null, door = null;
+  /* The wake asked now, for every program that waits for it: whether the door took it, when it is over (its why, or null
+   * once a joining stands), how many wait. */
+  let waking = null;
+
+  function wakeOver(why) {
+    const w = waking;
+    if (!w) return;
+    waking = null;
+    clearTimeout(w.timer);
+    w.over(why);
+  }
+  function wakeAsked() {
+    if (waking) return waking;
+    const w = { waiting: 0, timer: null };
+    w.done = new Promise((r) => { w.over = r; });
+    waking = w;
+    w.taken = wake().catch(() => ({ why: WORKSPACE_SAYS.notJoined })).then((a) => {
+      if (a.why === undefined && waking === w) w.timer = setTimeout(() => { if (waking === w) wakeOver(WORKSPACE_SAYS.notAwake); }, Math.min(a.withinMs, MACHINE_WAKE_MAX_MS) + wakeJoinMs);
+      if (a.why !== undefined && waking === w) wakeOver(a.why);
+      return a.why === undefined;
+    });
+    return w;
+  }
 
   /* Why a program's first line opens nothing, or null. */
   function refusalOf(ask) {
@@ -146,21 +177,36 @@ export function workspaceAt({ token, folder, log = () => {}, closed = () => {}, 
         c.end(`${JSON.stringify(said)}\n`);
         return;
       }
+      const rest = head.subarray(nl + 1);
+      if (rest.length) c.unshift(rest);
       const why = refusalOf(ask);
-      if (why) { refuse(why); return; }
-      let signedIn = null;
+      if (why === WORKSPACE_SAYS.notJoined && ask.wakes === true && wake) void awaited(ask);
+      else if (why) refuse(why);
+      else await opened(ask);
+    }
+    /* No joining stands: her computer asked awake, then this program let in as the joining allows it. */
+    async function awaited(ask) {
+      const w = wakeAsked();
+      if (w.waiting >= MACHINE_WORKSPACE_STREAMS) { refuse(WORKSPACE_SAYS.tooMany(MACHINE_WORKSPACE_STREAMS)); return; }
+      w.waiting += 1;
+      if (await w.taken) c.write(`${JSON.stringify({ waking: true })}\n`);
+      const why = (await w.done) ?? refusalOf(ask);
+      if (c.destroyed) return;
+      if (why) refuse(why); else await opened(ask);
+    }
+    /* The run's agent stands from before the stream opens, and MACHINE_WORKSPACE_SIGNIN_MS past the first word of the
+     * workspace's SSH server, however long that server took to start. */
+    async function opened(ask) {
+      if (ask.opens === false) { c.end(`${JSON.stringify({ ok: true })}\n`); return; }
+      let signedIn = null, over = null;
       try { signedIn = await signsIn(); } catch { refuse(AGENT_SAYS.notOpened); return; }
-      const over = setTimeout(signedIn, MACHINE_WORKSPACE_SIGNIN_MS);
-      over.unref?.();
       c.once('close', () => { clearTimeout(over); signedIn(); });
       const late = c.destroyed ? WORKSPACE_SAYS.noAnswer : refusalOf(ask);
       if (late) { signedIn(); refuse(late); return; }
-      const rest = head.subarray(nl + 1);
-      if (rest.length) c.unshift(rest);
       let answered = false;
-      const answer = (line) => { if (!answered) { answered = true; c.write(`${JSON.stringify(line)}\n`); } };
-      const opened = streams.up(c, { to: ask.to, first: () => answer({ ok: true }), refused: (said) => answer({ refused: outsideLine(said, SAID_HOST_CHARS) || WORKSPACE_SAYS.noAnswer }) });
-      if (!opened) { refuse(WORKSPACE_SAYS.tooMany(bounds.streams)); return; }
+      const answer = (line) => { if (!answered) { answered = true; over = setTimeout(signedIn, MACHINE_WORKSPACE_SIGNIN_MS); over.unref?.(); c.write(`${JSON.stringify(line)}\n`); } };
+      const up = streams.up(c, { to: ask.to, first: () => answer({ ok: true }), refused: (said) => answer({ refused: outsideLine(said, SAID_HOST_CHARS) || WORKSPACE_SAYS.noAnswer }) });
+      if (!up) { signedIn(); refuse(WORKSPACE_SAYS.tooMany(bounds.streams)); return; }
       c.resume();
     }
     c.on('data', first);
@@ -188,25 +234,28 @@ export function workspaceAt({ token, folder, log = () => {}, closed = () => {}, 
       apart();
       joining = via ?? null;
       bounds = via ? workspaceBoundsOf(first?.workspace) : null;
-      if (!bounds) return false;
+      if (!bounds) { if (via) wakeOver(null); return false; }
       door = workspaceDoorOf(first?.workspace);
       streams = streamsOf({ send: (f) => { if (joining === via) via.send(f); }, connect: () => null, own: bounds, peer: bounds, may: () => null, log, closed });
       return true;
     },
-    said(via) { if (via === joining && streams) open = true; },
+    said(via) { if (via === joining && streams) { open = true; wakeOver(null); } },
     /* The workspace's door the joining's computer told beside its bounds, or null. */
     door: () => (joining ? door : null),
     has: (id) => streams?.has(id) === true,
     heard(f, via) { if (via === joining) streams?.heard(f); },
-    busy: () => (streams?.size() ?? 0) > 0,
+    busy: () => !!waking || (streams?.size() ?? 0) > 0,
     apart,
-    end() { apart(); server?.close(); server = null; if (at) fs.rmSync(at, { force: true }); },
+    end() { apart(); wakeOver(WORKSPACE_SAYS.notJoined); server?.close(); server = null; if (at) fs.rmSync(at, { force: true }); },
   };
 }
 
 /* The run's door for streams up as its record keeps it, only where it is WORK_SOCKET in the folder of the run's own door; else null. */
 const workOf = (running) => (typeof running?.work === 'string' && typeof running.door === 'string' && path.basename(running.work) === WORK_SOCKET
   && path.dirname(running.work) === path.dirname(running.door) ? running.work : null);
+
+/* That her computer is being woken, said to whoever runs this, never on its output. */
+const sayWaking = () => { process.stderr.write(`atelier: ${WORKSPACE_SAYS.waking}\n`); };
 
 /**
  * One ask of the run the app started that holds the line at `host`, at its door: `ask` = { ask, … } as connect.js answers
@@ -229,10 +278,11 @@ export async function askRun(host, ask) {
 /**
  * One stream up from this program: `input` piped to the door of the run that holds the sealed line at `host` for
  * `person`, what comes back written to `output`, once the door said ok; `agent` whether its ssh signs in through the run's
- * agent, refused where the key is not kept that way. → { code, err? }: 0 once the stream ended, 1 with
+ * agent, refused where the key is not kept that way; a computer asleep woken first, `waking()` told while it is waited for.
+ * With no `input` the joining alone is waited for and no stream opened. → { code, err? }: 0 once the stream ended, 1 with
  * the sentence why nothing was opened.
  */
-export async function sshProxy({ host, person, input, output, agent = false }) {
+export async function sshProxy({ host, person, input = null, output = null, agent = false, waking = sayWaking }) {
   const e = readState()[host];
   if (!person || !e || e.person !== person || e.running?.sealed !== true || !(await answers(e.running))) return { code: 1, err: WORKSPACE_SAYS.notHeld };
   const work = workOf(e.running);
@@ -241,27 +291,32 @@ export async function sshProxy({ host, person, input, output, agent = false }) {
   return new Promise((done) => {
     const c = net.connect(work);
     let head = Buffer.alloc(0), answered = false, settled = false;
-    const settle = (r) => { if (settled) return; settled = true; input.unpipe?.(c); input.pause?.(); done(r); };
+    const settle = (r) => { if (settled) return; settled = true; input?.unpipe?.(c); input?.pause?.(); done(r); };
     c.on('error', () => settle({ code: 1, err: WORKSPACE_SAYS.noDoor }));
     c.on('connect', () => {
-      c.write(`${JSON.stringify({ token: e.running.token, to: STREAM_TO[0] })}\n`);
-      input.pipe(c);
+      c.write(`${JSON.stringify({ token: e.running.token, to: STREAM_TO[0], wakes: true, ...(input ? {} : { opens: false }) })}\n`);
+      input?.pipe(c);
     });
     c.on('data', (chunk) => {
       if (answered) { if (!output.write(chunk)) { c.pause(); output.once('drain', () => c.resume()); } return; }
       head = Buffer.concat([head, chunk]);
-      const nl = head.indexOf(10);
+      let nl = head.indexOf(10);
+      if (nl >= 0 && isWaking(head.subarray(0, nl))) { waking(); head = head.subarray(nl + 1); nl = head.indexOf(10); }
       if (nl < 0) { if (head.length > MACHINE_WORKSPACE_ASK_BYTES) { c.destroy(); settle({ code: 1, err: WORKSPACE_SAYS.noAnswer }); } return; }
       let said = null;
       try { said = JSON.parse(head.subarray(0, nl).toString('utf8')); } catch {}
       if (said?.ok !== true) { c.destroy(); settle({ code: 1, err: typeof said?.refused === 'string' ? outsideLine(said.refused, SAID_HOST_CHARS) : WORKSPACE_SAYS.noAnswer }); return; }
       answered = true;
+      if (!input) { c.destroy(); settle({ code: 0 }); return; }
       const rest = head.subarray(nl + 1);
       if (rest.length) output.write(rest);
     });
     c.on('close', () => settle(answered ? { code: 0 } : { code: 1, err: WORKSPACE_SAYS.noAnswer }));
   });
 }
+
+/* Whether a line of the door's says her computer is being woken. */
+const isWaking = (line) => { try { return JSON.parse(line.toString('utf8'))?.waking === true; } catch { return false; } };
 
 /* The verb `atelier ssh-proxy`: what `ssh -o ProxyCommand="atelier ssh-proxy"` runs, its input and output the stream's. */
 export async function sshProxyVerb() {
@@ -337,7 +392,7 @@ export function workspaceSshConfig({ name, user, known, identity, agent, proxy, 
     '  RequestTTY auto',
     '  ControlMaster no',
     '  ControlPath none',
-    `  ConnectTimeout ${MACHINE_SSH.connectS}`,
+    `  ConnectTimeout ${MACHINE_WORKSPACE_CONNECT_S}`,
     '',
   ].join('\n');
 }
@@ -382,6 +437,12 @@ const sshEnv = (env) => Object.fromEntries(Object.entries(env).filter(([k]) => !
  * `command` after the Host, its input, output and terminal this program's. → its exit code, or { code: 1, err }.
  */
 export async function sshIntoWorkspace({ host, person, command, env = process.env, system = process.platform }) {
+  const e = readState()[host];
+  // no joining stands: her computer woken before ssh is told anything of it, the door it tells read once it is joined
+  if (person && e?.person === person && e.running?.sealed === true && e.running.joined !== true) {
+    const up = await sshProxy({ host, person, agent: e.byApp === true });
+    if (up.err) return { code: 1, err: up.err };
+  }
   const s = await workspaceSession({ host, person, name: WORKSPACE_ALIAS });
   if (s.err) return { code: 1, err: s.err };
   const ssh = toolOn(env, system, { win32: 'ssh.exe', other: 'ssh' });

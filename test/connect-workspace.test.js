@@ -17,18 +17,18 @@ import { execFileSync, spawn } from 'node:child_process'
 import { FIXTURE_HOME } from '../connect-home.js'
 import { holdLine } from '../connect-line.js'
 import { keepLineSignin } from '../connect-signin.js'
-import { machineKey, keyPlace } from '../connect-key.js'
+import { machineKey, keyPlace, KEY_COMMENT } from '../connect-key.js'
 import { lineKeyOf, MACHINES_DOOR_PATH } from '../machine-line.js'
 import { readState, changeEntry, openDoor } from '../connect-state.js'
 import { writeCredentials } from '../session.js'
-import { WORKSPACE_SAYS, WORKSPACE_CAN, WORKSPACE_ALIAS, WORKSPACE_HOST, workspacePlace } from '../connect-workspace.js'
+import { workspaceAt, WORKSPACE_SAYS, WORKSPACE_CAN, WORKSPACE_ALIAS, WORKSPACE_HOST, workspacePlace } from '../connect-workspace.js'
 import { packConnect } from '../connect-package.js'
 import { ROOT } from './ours.js'
 import { homeEnv, world, atelierRun, PERSON, MACHINE, AT, OURS, OURS_PEM } from './connect-world.js'
 import { fakeKeygen, publicLine } from './fake-ssh-keygen.js'
 import { machinesDoor, fakeSsh, vouchOf, LINE_SESSION } from './machine-door.js'
 import { within } from './connect-host.js'
-import { APP_COMMAND_VARIABLE, APP_COMMAND_MARKER } from '../limits.js'
+import { APP_COMMAND_VARIABLE, APP_COMMAND_MARKER, MACHINE_WORKSPACE_SIGNIN_MS } from '../limits.js'
 
 const COMPUTER = 'computer:1a2b3c4d5e6f7a8b', EXPIRES = '2027-01-11T10:00:00.000Z', NAME = 'Ana\'s MacBook', REFUSED = 'the workspace is asleep in this test'
 const hostKey = lineKeyOf(publicLine(crypto.randomBytes(32), 'root@computer'))
@@ -38,10 +38,11 @@ const SCRATCH = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-workspace-'))
 after(() => fs.rmSync(SCRATCH, { recursive: true, force: true }))
 
 /* One run of the sealed line on a joining its computer answers with `more` in its first frame: the computer end, the
- * hello, the door kept in machine.json, and the stop. */
-async function sealed(w, more) {
+ * hello, the door kept in machine.json, and the stop. `asleep`, the door's answer to a wake (machinesDoor `wake`; null, an
+ * older door): no joining stands until `join()`. */
+async function sealed(w, more, { asleep } = {}) {
   process.env.XDG_CONFIG_HOME = w.config
-  const door = await machinesDoor({ key: OURS_PEM })
+  const door = await machinesDoor({ key: OURS_PEM, ...(asleep ? { wake: asleep } : {}) })
   fs.mkdirSync(path.join(w.config, 'atelier'), { recursive: true })
   fs.writeFileSync(path.join(w.config, 'atelier', 'machine.json'), JSON.stringify({ [door.url]: { machine: MACHINE, person: PERSON, allowed: [] } }))
   keepLineSignin(door.url, { session: LINE_SESSION, expires: EXPIRES, person: { id: PERSON, name: 'Ana' } })
@@ -50,15 +51,19 @@ async function sealed(w, more) {
   const bin = fakeSsh({ bin: path.join(w.top, 'ssh-bin'), record: path.join(w.top, 'ssh.jsonl') })
   const ac = new AbortController(), clock = { at: AT + 30_000 }
   const done = holdLine({ host: door.url, sealedAt: MACHINES_DOOR_PATH, session: LINE_SESSION, expires: EXPIRES, person: PERSON, name: NAME, system: 'darwin', home: w.home,
-    say: () => {}, signal: ac.signal, now: () => clock.at, env: { PATH: bin, [FIXTURE_HOME]: w.home }, settings: { retryFirstMs: 10, retryMaxMs: 40, watchMs: 20 } })
+    say: () => {}, signal: ac.signal, now: () => clock.at, env: { PATH: bin, [FIXTURE_HOME]: w.home }, settings: { retryFirstMs: 10, retryMaxMs: 40, watchMs: 20, wakeJoinMs: 20 } })
   await door.open()
-  const end = await door.joined(vouchOf({ privateKey: OURS, person: PERSON, computer: COMPUTER, hostKey, at: new Date(clock.at).toISOString() })).dialled()
-  end.hostKey(hostKey)
+  const s = { end: null, hello: null }
+  const join = async () => {
+    const end = s.end = await door.joined(vouchOf({ privateKey: OURS, person: PERSON, computer: COMPUTER, hostKey, at: new Date(clock.at).toISOString() })).dialled()
+    end.hostKey(hostKey)
+    if (more) { end.send({ n: 1, joined: { agent: 'Bayard', pageEntries: 50, folderEntries: 1000, here: true, ...more } }); s.hello = (await end.next()).hello }
+  }
   const running = () => readState()[door.url].running
   const asked = (lines) => knock(running().work, lines)
-  let hello = null
-  if (more) { end.send({ n: 1, joined: { agent: 'Bayard', pageEntries: 50, folderEntries: 1000, here: true, ...more } }); hello = (await end.next()).hello }
-  return { end, url: door.url, hello, running, asked, stop: async () => { ac.abort(); await within(done, 'the line ended'); await door.close() } }
+  if (asleep === undefined) await join()
+  else for (const until = Date.now() + 10_000; !running()?.connected; await new Promise((r) => setTimeout(r, 5))) assert.ok(Date.now() < until, 'the line open')
+  return { s, join, get end() { return s.end }, url: door.url, get hello() { return s.hello }, running, asked, others: door.others, stop: async () => { ac.abort(); await within(done, 'the line ended'); await door.close() } }
 }
 
 /* A program at the door: `lines` written, the first line the door answers. */
@@ -218,19 +223,22 @@ test("with no host chosen the ssh verbs take the one host whose atelier connect 
 })
 
 const TOOLS = ['/usr/sbin/sshd', '/usr/bin/ssh', '/usr/bin/ssh-keygen']
-test("atelier ssh from the packed package runs a command through the system's ssh and a stream up into a stand-in sshd at the computer's end, its output and exit code kept", { skip: process.platform !== 'darwin' || !TOOLS.every((f) => fs.existsSync(f)) ? `this is not darwin with ${TOOLS.join(', ')}` : false }, async () => {
-  const cli = packed(), w = world(), me = os.userInfo().username, top = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-ssh-'))), sshds = []
-  const keygen = (file) => assert.equal(execFileSync('/usr/bin/ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-C', '', '-f', file]).length, 0)
+/* The whole road of `atelier ssh` with a stand-in sshd at the computer's end: a line held (`sealed`, `asleep` as it takes it),
+ * this computer's own line key a real one, an sshd for each stream up, and `pump`, that carries the streams of the joining
+ * standing now; its stop. */
+async function sshRoad(asleep) {
+  const w = world(), me = os.userInfo().username, top = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-ssh-'))), sshds = []
+  const keygen = (file, comment = '') => assert.equal(execFileSync('/usr/bin/ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-C', comment, '-f', file]).length, 0)
   const pub = (file) => lineKeyOf(fs.readFileSync(`${file}.pub`, 'utf8'))
   const hostFile = path.join(top, 'host'), keys = path.join(top, 'authorized'), conf = path.join(top, 'sshd.conf'), bin = path.join(top, 'bin')
   keygen(hostFile)
   fs.mkdirSync(bin)
   fs.symlinkSync('/usr/bin/ssh', path.join(bin, 'ssh'))
-  const s = await sealed(w, { workspace: { ...BOUNDS, key: pub(hostFile), user: me } })
+  const s = await sealed(w, { workspace: { ...BOUNDS, key: pub(hostFile), user: me } }, { asleep })
   // this computer's own line key a real one, as atelier connect makes it, the one the stand-in sshd takes
   const own = keyPlace(s.url).file
   fs.rmSync(own); fs.rmSync(`${own}.pub`, { force: true })
-  keygen(own)
+  keygen(own, KEY_COMMENT)
   fs.writeFileSync(keys, `${pub(own)}\n`, { mode: 0o600 })
   fs.writeFileSync(conf, [`HostKey ${hostFile}`, `AuthorizedKeysFile ${keys}`, `AllowUsers ${me}`, 'AuthenticationMethods publickey', 'PasswordAuthentication no', 'KbdInteractiveAuthentication no',
     'UsePAM no', 'StrictModes no', 'PermitTTY no', 'DisableForwarding yes', 'PidFile none', 'LogLevel QUIET'].join('\n') + '\n', { mode: 0o600 })
@@ -239,7 +247,7 @@ test("atelier ssh from the packed package runs a command through the system's ss
   await new Promise((r) => server.listen(0, '127.0.0.1', r))
   // the computer's end of the streams: each stream up a connection to that port, its bytes carried both ways
   const conns = new Map()
-  void (async () => {
+  const pump = async () => {
     for (;;) {
       const f = await s.end.next().catch(() => null)
       if (!f) return
@@ -254,8 +262,19 @@ test("atelier ssh from the packed package runs a command through the system's ss
         conns.get(f.stream)?.write(bytes, () => s.end.send({ stream: f.stream, ack: bytes.length }))
       } else if (f.close === true) { const c = conns.get(f.stream); conns.delete(f.stream); c?.end() }
     }
-  })()
-  const env = { ...homeEnv(w), PATH: `${bin}:${process.env.PATH}` }
+  }
+  return { s, w, pump, env: { ...homeEnv(w), PATH: `${bin}:${process.env.PATH}` }, async stop() {
+    await s.stop()
+    await new Promise((r) => server.close(r))
+    for (const child of sshds) if (child.exitCode === null && child.signalCode === null) { child.kill('SIGTERM'); await new Promise((r) => child.once('exit', r)) }
+    fs.rmSync(top, { recursive: true, force: true }); fs.rmSync(w.top, { recursive: true, force: true })
+  } }
+}
+const NO_TOOLS_HERE = process.platform !== 'darwin' || !TOOLS.every((f) => fs.existsSync(f)) ? `this is not darwin with ${TOOLS.join(', ')}` : false
+
+test("atelier ssh from the packed package runs a command through the system's ssh and a stream up into a stand-in sshd at the computer's end, its output and exit code kept", { skip: NO_TOOLS_HERE }, async () => {
+  const cli = packed(), road = await sshRoad(), { s, env } = road
+  void road.pump()
   try {
     const r = await atelierRun(['ssh', '--host', s.url, '--', 'echo "in $(pwd)"; exit 7'], env, '', { cli })
     assert.deepEqual([r.code, r.out.trim().startsWith('in /')], [7, true], r.err)
@@ -270,11 +289,94 @@ test("atelier ssh from the packed package runs a command through the system's ss
     const refused = await atelierRun(['ssh', '--host', s.url, '--', 'true'], env, '', { cli })
     assert.equal(refused.code, 255, 'a host key other than the one told is refused, never asked about')
     fs.writeFileSync(workspacePlace(s.url).known, wrongKey)
-  } finally {
-    await s.stop()
-    await new Promise((r) => server.close(r))
-    for (const child of sshds) if (child.exitCode === null && child.signalCode === null) { child.kill('SIGTERM'); await new Promise((r) => child.once('exit', r)) }
-    fs.rmSync(top, { recursive: true, force: true }); fs.rmSync(w.top, { recursive: true, force: true })
+  } finally { await road.stop() }
+})
+
+const doorSays = (code, refused) => async () => ({ code, body: { refused, door: true } })
+
+test("atelier ssh to a computer asleep asks it awake over the line this computer holds, says so once, and runs the command there once it is joined, its exit code kept", { skip: NO_TOOLS_HERE }, async () => {
+  const cli = packed()
+  let road, wakes = 0
+  road = await sshRoad(async () => { wakes++; setTimeout(() => { road.s.join().then(road.pump, () => {}) }, 100); return { code: 200, body: { ok: true, withinMs: 20_000 } } })
+  try {
+    const r = await atelierRun(['ssh', '--host', road.s.url, '--', 'echo "in $(pwd)"; exit 7'], road.env, '', { cli })
+    assert.deepEqual([r.code, r.out.trim().startsWith('in /')], [7, true], r.err)
+    assert.equal(r.err.split(WORKSPACE_SAYS.waking).length - 1, 1, r.err)
+    assert.equal(wakes, 1)
+    const awake = await atelierRun(['ssh', '--host', road.s.url, '--', 'exit 3'], road.env, '', { cli })
+    assert.deepEqual([awake.code, awake.err.includes(WORKSPACE_SAYS.waking), wakes], [3, false, 1], 'joined already: nothing asked, nothing said')
+  } finally { await road.stop() }
+})
+
+test("atelier ssh-proxy waits for a computer asleep to be joined and then carries its input, and two at once ask one wake", async () => {
+  const cli = packed(), w = world()
+  let s, wakes = 0
+  s = await sealed(w, { workspace: BOUNDS }, { asleep: async () => { wakes++; return { code: 200, body: { ok: true, withinMs: 20_000 } } } })
+  const proxy = (input) => atelierRun(['ssh-proxy', '--host', s.url], { PATH: process.env.PATH, ...homeEnv(w) }, input, { cli })
+  try {
+    const both = [proxy('one'), proxy('two')]
+    for (const until = Date.now() + 10_000; !wakes; await new Promise((r) => setTimeout(r, 5))) assert.ok(Date.now() < until, 'a wake asked')
+    await new Promise((r) => setTimeout(r, 300))
+    await s.join()
+    void (async () => {
+      for (;;) {
+        const f = await s.end.next().catch(() => null)
+        if (!f) return
+        if (typeof f.data === 'string') { s.end.send({ stream: f.stream, data: Buffer.from(Buffer.from(f.data, 'base64').toString('utf8').toUpperCase()).toString('base64') }); s.end.send({ stream: f.stream, ack: Buffer.from(f.data, 'base64').length }) }
+      }
+    })()
+    const said = await Promise.all(both)
+    assert.deepEqual(said.map((r) => [r.code, r.out, r.err.trim()]), [[0, 'ONE', `atelier: ${WORKSPACE_SAYS.waking}`], [0, 'TWO', `atelier: ${WORKSPACE_SAYS.waking}`]])
+    assert.equal(wakes, 1, 'one wake for both')
+  } finally { await s.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test("the run's agent is not held while a computer wakes, stands from the stream's opening however long its workspace takes to speak, and is let go once its ssh had its time to sign in", async (t) => {
+  const folder = fs.mkdtempSync(path.join(SCRATCH, 'door-')), up = [], via = { send: (f) => up.push(f) }
+  let held = 0, let_ = 0
+  const work = workspaceAt({ token: 'the-token', folder, wake: async () => ({ withinMs: 20_000 }), signsIn: async () => { held++; return () => { let_++ } } })
+  assert.ok(await work.start())
+  const c = net.connect(work.path), said = []
+  c.on('data', (d) => said.push(...d.toString('utf8').trim().split('\n').filter((l) => l.startsWith('{')).map((l) => JSON.parse(l))))
+  const until = async (what, is) => { for (const end = Date.now() + 5000; !is(); await new Promise((r) => setImmediate(r))) assert.ok(Date.now() < end, what) }
+  try {
+    c.write(`${JSON.stringify({ token: 'the-token', to: 'workspace', wakes: true })}\n`)
+    await until('the wake said', () => said.length === 1)
+    assert.deepEqual([said, held], [[{ waking: true }], 0], 'nothing held for a computer still asleep')
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    work.joined({ workspace: BOUNDS }, via)
+    work.said(via)
+    await until('the stream opened', () => up.some((f) => f.open === true))
+    t.mock.timers.tick(10 * MACHINE_WORKSPACE_SIGNIN_MS)
+    assert.deepEqual([held, let_], [1, 0], 'its SSH server not yet up: the agent stands')
+    work.heard({ stream: up.find((f) => f.open === true).stream, data: Buffer.from('SSH-2.0-x\r\n').toString('base64') }, via)
+    await until('its first word', () => said.length === 2)
+    t.mock.timers.tick(MACHINE_WORKSPACE_SIGNIN_MS - 1)
+    assert.equal(let_, 0)
+    t.mock.timers.tick(1)
+    assert.equal(let_, 1)
+  } finally { t.mock.timers.reset(); c.destroy(); work.end() }
+})
+
+test("a computer asleep that is not joined in time, one the door would not wake, and a door older than the wake each end atelier ssh and ssh-proxy with one sentence and exit 1", async () => {
+  const cli = packed(), OFTEN = 'woken from here as often as it may be'
+  for (const [what, asleep, sentence, waking] of [
+    ['not joined in time', async () => ({ code: 200, body: { ok: true, withinMs: 30 } }), WORKSPACE_SAYS.notAwake, true],
+    ['woken too often', doorSays(429, OFTEN), OFTEN, false],
+    ['not started', doorSays(503, 'could not be started now'), 'could not be started now', false],
+    ['an older door', null, WORKSPACE_SAYS.notJoined, false],
+    ['a door with no line of it', doorSays(409, 'no line of this sign-in is open'), WORKSPACE_SAYS.notJoined, false],
+  ]) {
+    const w = world(), s = await sealed(w, { workspace: BOUNDS }, { asleep })
+    try {
+      for (const verb of ['ssh', 'ssh-proxy']) {
+        const r = await atelierRun([verb, '--host', s.url], { PATH: process.env.PATH, ...homeEnv(w) }, '', { cli })
+        assert.deepEqual([r.code, r.out, r.err.trim().split('\n')], [1, '', [...(waking ? [`atelier: ${WORKSPACE_SAYS.waking}`] : []), `atelier ${verb}: ${sentence}`]], `${what}: ${verb}`)
+      }
+      const { token } = s.running(), before = s.others.length
+      assert.deepEqual(await s.asked(`${JSON.stringify({ token, to: 'workspace' })}\n`), { refused: WORKSPACE_SAYS.notJoined }, 'a program that does not ask for a wake is answered as before')
+      assert.equal(s.others.length, before)
+    } finally { await s.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
   }
 })
 

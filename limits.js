@@ -277,8 +277,21 @@ export const MACHINE_WORKSPACE_ASK_BYTES = 1024;
 /* The longest a program has to write that first line once it connected: past it the door hangs up on it. */
 export const MACHINE_WORKSPACE_ASK_MS = 5_000;
 
-/* How long the run's agent stands for an ssh that opened a stream up, whose sign-in comes within MACHINE_SSH_CONNECT_S. */
+/* How long the run's agent stands for an ssh whose stream up her workspace's SSH server first spoke on, its sign-in coming
+ * within MACHINE_SSH_CONNECT_S. */
 export const MACHINE_WORKSPACE_SIGNIN_MS = MACHINE_SSH_CONNECT_S * 1000;
+
+/* The longest a stream up waits for a computer asked awake, whatever longer the machines' door says it may take: a door
+ * that names no end holds no program here for ever. */
+export const MACHINE_WAKE_MAX_MS = 600_000;
+
+/* What a wake's wait has past the door's own, for a joining said at its last moment: the pipe dialled, ssh signed in and
+ * the first frames both ways. */
+export const MACHINE_WAKE_JOIN_MS = 15_000;
+
+/* The longest ssh waits for the workspace's own SSH server to speak, in seconds: a computer asleep woken and joined
+ * (the door's wait and the joining's), then the session's own container started in its workspace, all before that server's first word. */
+export const MACHINE_WORKSPACE_CONNECT_S = 330;
 
 /* How long this machine's own sshd has to listen on its loopback port once started for the session road: past it, it is ended and the road stays shut on that joining. */
 export const MACHINE_SSHD_START_MS = 5000;

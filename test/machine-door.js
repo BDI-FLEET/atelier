@@ -59,9 +59,11 @@ function framesIn(buf) {
  * as a JSON line, `end.next()` resolves with the next line the machine wrote up, `end.text()` sends a text message.
  * `status` answers the bell with a status of the test's own; `key`, the kernel's key the portal answers the line
  * sign-in with (GET /api/machine/key), `names` naming the door's path beside it; `files`, the bytes a GET of each path
- * answers, as the host hands out a package; `others` lists every other call, by its method, address and sign-in.
+ * answers, as the host hands out a package; `wake`, called as the machine asks its computer awake (POST <door>/wake) with
+ * the door's answer { code, body } its result, none given: a door older than the wake; `others` lists every other call, by
+ * its method, address and sign-in.
  */
-export async function machinesDoor({ door = '/machines', status = null, key = null, names = false, files = {} } = {}) {
+export async function machinesDoor({ door = '/machines', status = null, key = null, names = false, files = {}, wake = null } = {}) {
   const bells = [], reports = [], pipes = [], others = []
   let bell = null, waiting = null, onBell = null
   const sockets = new Set()
@@ -91,6 +93,11 @@ export async function machinesDoor({ door = '/machines', status = null, key = nu
       if (req.headers.authorization !== `Session ${LINE_SESSION}`) return refuse(401, 'sign in again')
       reports.push(JSON.parse(raw))
       return send(200, { ok: true })
+    }
+    if (wake && req.method === 'POST' && req.url === `${door}/wake`) {
+      if (req.headers.authorization !== `Session ${LINE_SESSION}`) return refuse(401, 'sign in again')
+      const a = await wake()
+      return send(a.code, a.body)
     }
     if (req.method === 'GET' && Object.hasOwn(files, req.url)) { res.writeHead(200, { 'content-type': 'application/gzip', 'content-length': files[req.url].length }); return res.end(files[req.url]) }
     others.push({ method: req.method, url: req.url, authorization: req.headers.authorization ?? null })

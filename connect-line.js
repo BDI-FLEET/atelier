@@ -57,7 +57,7 @@ import { saysAt, SAYS_CAN } from './connect-says.js';
 import { outsideLine } from './terminal-select.js';
 import {
   PIECE, MACHINE_PRESS_MS, MACHINE_ONCE_MS, MACHINE_ASKS_PER_HOUR, MACHINE_ASKS_WINDOW_MS, MACHINE_ASK_WAIT_MS, MACHINE_CLOCK_MARGIN_MS, MACHINE_PAGE_ENTRIES,
-  MACHINE_FOLDER_ENTRIES, MACHINE_COPY_FILES, MACHINE_RETRY_FIRST_MS, MACHINE_RETRY_MAX_MS, MACHINE_REPLACED_TRIES, MACHINE_NOTICE_EVERY_MS, MACHINE_LATELY, MACHINE_WATCH_MS, MACHINE_YIELD_LOOK_MS,
+  MACHINE_FOLDER_ENTRIES, MACHINE_COPY_FILES, MACHINE_RETRY_FIRST_MS, MACHINE_RETRY_MAX_MS, MACHINE_REPLACED_TRIES, MACHINE_NOTICE_EVERY_MS, MACHINE_LATELY, MACHINE_WATCH_MS, MACHINE_YIELD_LOOK_MS, MACHINE_WAKE_JOIN_MS,
   SAID_NAME_CHARS, SAID_WHY_CHARS, SAID_HOST_CHARS, SAID_PATH_CHARS,
 } from './limits.js';
 
@@ -66,7 +66,7 @@ export const LINE_SETTINGS = Object.freeze({
   onceMs: MACHINE_ONCE_MS, asksPerHour: MACHINE_ASKS_PER_HOUR, asksWindowMs: MACHINE_ASKS_WINDOW_MS, askWaitMs: MACHINE_ASK_WAIT_MS,
   clockMarginMs: MACHINE_CLOCK_MARGIN_MS, pageEntries: MACHINE_PAGE_ENTRIES, folderEntries: MACHINE_FOLDER_ENTRIES, copyFiles: MACHINE_COPY_FILES,
   retryFirstMs: MACHINE_RETRY_FIRST_MS, retryMaxMs: MACHINE_RETRY_MAX_MS, replacedTries: MACHINE_REPLACED_TRIES, noticeEveryMs: MACHINE_NOTICE_EVERY_MS, lately: MACHINE_LATELY,
-  watchMs: MACHINE_WATCH_MS, yieldLookMs: MACHINE_YIELD_LOOK_MS, pressMs: MACHINE_PRESS_MS, piece: PIECE,
+  watchMs: MACHINE_WATCH_MS, yieldLookMs: MACHINE_YIELD_LOOK_MS, pressMs: MACHINE_PRESS_MS, piece: PIECE, wakeJoinMs: MACHINE_WAKE_JOIN_MS,
 });
 
 /* The host's word, in its { closed }, when another line of the same sign-in opened in place of this one. */
@@ -323,7 +323,7 @@ export async function holdLine(o) {
   /* The agent of this computer's key, where the app keeps it: it stands while an ssh of the line signs in, never longer. */
   const agentHere = o.kept ? keyAgent({ own: () => o.kept.own(), folder: runDoor.folder, link: appPlace(host).agent }) : null;
   /* Streams a program here opens up to her workspace (connect-workspace.js), through a door of this run's own, on a sealed line alone. */
-  const work = sealedAt ? workspaceAt({ token: runDoor.token, folder: runDoor.folder, log: (why) => did('refused', null, why), closed: () => void report(),
+  const work = sealedAt ? workspaceAt({ token: runDoor.token, folder: runDoor.folder, log: (why) => did('refused', null, why), closed: () => void report(), wake: wakeAsked, wakeJoinMs: S.wakeJoinMs,
     ...(agentHere ? { signsIn: () => agentHere.hold(), asked: o.asked } : {}) }) : null;
   const workDoor = work && (await work.start()) ? work.path : null;
   const claimed = await claim(host, 'running', { token: runDoor.token, door: runDoor.door, pid: process.pid, since: iso(now()), connected: false, agent: null,
@@ -402,6 +402,15 @@ export async function holdLine(o) {
     lastReport = said;
     const a = await askHost(host, 'POST', sealedAt ? machinesPathOf(doorPath, 'report') : `${MACHINES_PATH}/report`, { session, body: r });
     if (a.status === 401) signedOut();
+  }
+
+  /* Her computer asked awake over the bell this run holds, a program here waiting for it: → { withinMs }, how long the door
+   * goes on for, or { why }, the door's own sentence where it would not, else that her computer is not joined, as where the
+   * door is older than the wake or not reached. */
+  async function wakeAsked() {
+    const a = await askHost(host, 'POST', machinesPathOf(doorPath, 'wake'), { session });
+    if (a.status === 200 && Number.isSafeInteger(a.body.withinMs) && a.body.withinMs >= 0) return { withinMs: a.body.withinMs };
+    return { why: (a.status === 429 || a.status === 503) && isDoorRefusal(a.body) ? outsideLine(a.body.refused, SAID_HOST_CHARS) : WORKSPACE_SAYS.notJoined };
   }
 
   /* The joining whose ssh runs now on the sealed line, and whether her computer said it takes her own word on it. */

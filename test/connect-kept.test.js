@@ -482,8 +482,10 @@ test("atelier ssh-config beside that run names the key's public half and the age
   } finally { await s.stop().catch(() => {}); s.child.kill('SIGKILL'); await door.close() }
 }))
 
-test("atelier ssh beside that run signs in with the system's ssh through the run's agent to a real sshd at the computer's end, paused or not, and is refused by one that takes another key", { skip: SKIP || (fs.existsSync('/usr/sbin/sshd') ? false : 'no sshd here') }, own(async (w) => {
-  const door = await machinesDoor({ key: OURS_PEM }), me = os.userInfo().username, sshds = [], conns = new Map()
+test("atelier ssh beside that run signs in with the system's ssh through the run's agent to a real sshd at the computer's end, one asleep woken first, paused or not, and is refused by one that takes another key", { skip: SKIP || (fs.existsSync('/usr/sbin/sshd') ? false : 'no sshd here') }, own(async (w) => {
+  let wakes = 0
+  const wake = async () => { wakes++; setTimeout(() => { s.join({ workspace }).then(carry, () => {}) }, 100); return { code: 200, body: { ok: true, withinMs: 20_000 } } }
+  const door = await machinesDoor({ key: OURS_PEM, wake }), me = os.userInfo().username, sshds = [], conns = new Map()
   filesOf(door.url)
   const hostFile = path.join(w.top, 'host'), keys = path.join(w.top, 'authorized'), conf = path.join(w.top, 'sshd.conf'), bin = path.join(w.top, 'real')
   assert.equal(spawnSync(KEYGEN, ['-q', '-t', 'ed25519', '-N', '', '-C', '', '-f', hostFile]).status, 0)
@@ -514,9 +516,10 @@ test("atelier ssh beside that run signs in with the system's ssh through the run
   }
   const ssh = () => atelierRun(['ssh', '--host', door.url, '--', 'echo reached; exit 7'], { ...homeEnv(w), PATH: `${bin}:${process.env.PATH}` })
   try {
-    void carry(await s.join({ workspace }))
+    s.app.held = await s.app.heard('the line held', (o) => o.state === 'holds')
+    await door.open()
     const first = await ssh()
-    assert.deepEqual([first.code, first.out], [7, 'reached\n'], first.err)
+    assert.deepEqual([first.code, first.out, first.err.includes(WORKSPACE_SAYS.waking), wakes], [7, 'reached\n', true, 1], first.err)
     assert.ok(!fs.existsSync(appPlace(door.url).agent), 'the agent gone with the session')
     // paused, the line stands again at once with nothing given, and her own shell still works
     s.app.say({ pause: true })
