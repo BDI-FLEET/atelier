@@ -10,6 +10,7 @@ The app asks a new terminal window's own shell too: where `~/.zshrc` (or an exis
 The atelier CLI the app places keeps the verbs it does not have: `atelier push`, a bare `atelier` and any other verb the full atelier CLI installed elsewhere on your PATH knows still go to that one; `atelier --verbs` prints the verbs a copy knows, and the app writes them in at Install and again when it is updated.
 The app carries the brand's mark, four rounded squares, as its icon, on its pages and in the menu bar.
 The menu's first line reads "Connected to" your agent's name, with your name under it.
+`atelier ssh`, `ssh-proxy`, `ssh-config`, `ask` and `tell` with no `--host` go to the host whose `atelier connect` holds this computer's line now, instead of asking you to choose among the hosts `atelier login` signed in at; `ssh-config` writes that host into the block it prints.
 While paused, the menu says what is true: your agent cannot run anything on this Mac, your own `atelier ssh` still works, and Disconnect closes both.
 
 ## 0.32.0

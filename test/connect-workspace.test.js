@@ -19,7 +19,8 @@ import { holdLine } from '../connect-line.js'
 import { keepLineSignin } from '../connect-signin.js'
 import { machineKey, keyPlace } from '../connect-key.js'
 import { lineKeyOf, MACHINES_DOOR_PATH } from '../machine-line.js'
-import { readState, changeEntry } from '../connect-state.js'
+import { readState, changeEntry, openDoor } from '../connect-state.js'
+import { writeCredentials } from '../session.js'
 import { WORKSPACE_SAYS, WORKSPACE_CAN, WORKSPACE_ALIAS, WORKSPACE_HOST, workspacePlace } from '../connect-workspace.js'
 import { packConnect } from '../connect-package.js'
 import { ROOT } from './ours.js'
@@ -177,6 +178,35 @@ test("atelier ssh-config from the packed package prints a session that takes the
     const r = await atelierRun(['ssh-config', '--host', t.url], { PATH: process.env.PATH, ...homeEnv(w2) }, '', { cli })
     assert.deepEqual([r.code, r.out, r.err.trim()], [1, '', `atelier ssh-config: ${WORKSPACE_SAYS.noSession}`], 'a computer that told no door')
   } finally { await t.stop(); fs.rmSync(w2.top, { recursive: true, force: true }) }
+})
+
+test("with no host chosen the ssh verbs take the one host whose atelier connect holds this computer's line, ssh-config writing it into its ProxyCommand, name several and say where none does", async () => {
+  const signIns = () => writeCredentials(Object.fromEntries(['https://one.example', 'https://two.example'].map((h) => [h, { session: 'a-session-of-atelier-login' }])))
+  const w = world(), key = lineKeyOf(publicLine(crypto.randomBytes(32), 'door')), s = await sealed(w, { workspace: { ...BOUNDS, key, user: 'agent' } })
+  try {
+    signIns()
+    const r = await atelierRun(['ssh-config'], { PATH: process.env.PATH, ...homeEnv(w) })
+    assert.equal(r.code, 0, r.err)
+    assert.match(r.out, new RegExp(`^ {2}ProxyCommand .* '--host' '${s.url.replaceAll('.', '\\.')}'$`, 'm'), 'the host it took is written into the block')
+  } finally { await s.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+  const w2 = world(), a = 'http://127.0.0.1:9', b = 'http://127.0.0.1:10', doorA = await openDoor(), doorB = await openDoor()
+  process.env.XDG_CONFIG_HOME = w2.config
+  try {
+    signIns()
+    const keep = (url, door) => changeEntry(url, (e) => { e.machine = MACHINE; e.person = PERSON; if (door) e.running = { token: door.token, door: door.door, pid: process.pid, since: new Date(AT).toISOString(), connected: true, sealed: true } })
+    keep(a); keep(b)
+    for (const verb of ['ssh', 'ssh-proxy', 'ssh-config']) {
+      const r = await atelierRun([verb], { PATH: process.env.PATH, ...homeEnv(w2) })
+      assert.deepEqual([r.code, r.out, r.err.trim()], [1, '', `atelier ${verb}: ${WORKSPACE_SAYS.notHeld}`], `${verb}: none holds the line, never the sign-ins`)
+    }
+    keep(a, doorA); keep(b, doorB)
+    for (const verb of ['ssh', 'ssh-proxy', 'ssh-config']) {
+      const r = await atelierRun([verb], { PATH: process.env.PATH, ...homeEnv(w2) })
+      assert.deepEqual([r.code, r.out, r.err.trim()], [2, '', `atelier ${verb}: atelier connect holds this computer's line at ${a} and ${b}, and no host was chosen · choose one: --host <url>, or ATELIER_HOST=<url> for every call`], `${verb}: several`)
+      const chosen = await atelierRun([verb, '--host', a], { PATH: process.env.PATH, ...homeEnv(w2) })
+      assert.deepEqual([chosen.code, chosen.err.trim()], [1, `atelier ${verb}: ${WORKSPACE_SAYS.notHeld}`], `${verb}: --host wins`)
+    }
+  } finally { doorA.close(); doorB.close(); fs.rmSync(w2.top, { recursive: true, force: true }) }
 })
 
 const TOOLS = ['/usr/sbin/sshd', '/usr/bin/ssh', '/usr/bin/ssh-keygen']

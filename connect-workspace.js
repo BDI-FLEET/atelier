@@ -38,9 +38,9 @@ import { stayName } from './connect-stay.js';
 import { keyPlace } from './connect-key.js';
 import { toolOn } from './connect-home.js';
 import { streamsOf } from './connect-streams.js';
-import { readState, answers } from './connect-state.js';
+import { readState, answers, lineHost } from './connect-state.js';
 import { lineSigninAt } from './connect-signin.js';
-import { failer, hostOf, inSandbox } from './ops.js';
+import { failer, inSandbox } from './ops.js';
 import { NO_LOGIN_IN_SANDBOX } from './session.js';
 import { readArgs, HOST } from './args.js';
 import { outsideLine } from './terminal-select.js';
@@ -224,7 +224,7 @@ export async function sshProxyVerb() {
   const fail = failer('ssh-proxy');
   const { opts } = readArgs(process.argv.slice(2), { usage: WORKSPACE_SAYS.usage.slice('usage: '.length), options: [HOST], most: 0 }, fail);
   if (inSandbox()) fail(NO_LOGIN_IN_SANDBOX, 1);
-  const host = hostOf(opts.host, fail);
+  const host = await lineHost(opts.host, fail, WORKSPACE_SAYS.notHeld);
   const r = await sshProxy({ host, person: lineSigninAt(host)?.person?.id, input: process.stdin, output: process.stdout });
   if (r.err) process.stderr.write(`atelier ssh-proxy: ${r.err}\n`);
   const exit = () => process.exit(r.code);
@@ -341,7 +341,7 @@ export async function sshVerb() {
   const fail = failer('ssh');
   const { opts, words, rest } = readArgs(process.argv.slice(2), { usage: WORKSPACE_SAYS.sshUsage.slice('usage: '.length), options: [HOST], most: Number.MAX_SAFE_INTEGER, rest: true }, fail);
   if (inSandbox()) fail(NO_LOGIN_IN_SANDBOX, 1);
-  const host = hostOf(opts.host, fail);
+  const host = await lineHost(opts.host, fail, WORKSPACE_SAYS.notHeld);
   const r = await sshIntoWorkspace({ host, person: lineSigninAt(host)?.person?.id, command: [...words, ...rest] });
   if (r.err) process.stderr.write(`atelier ssh: ${r.err}\n`);
   process.exit(r.code);
@@ -352,7 +352,7 @@ export async function sshConfigVerb() {
   const fail = failer('ssh-config');
   const { opts } = readArgs(process.argv.slice(2), { usage: WORKSPACE_SAYS.configUsage.slice('usage: '.length), options: [HOST], most: 0 }, fail);
   if (inSandbox()) fail(NO_LOGIN_IN_SANDBOX, 1);
-  const host = hostOf(opts.host, fail);
+  const host = await lineHost(opts.host, fail, WORKSPACE_SAYS.notHeld);
   const s = await workspaceSession({ host, person: lineSigninAt(host)?.person?.id, name: WORKSPACE_HOST });
   if (s.err) fail(s.err, 1);
   process.stdout.write(`${SSH_CONFIG_NOTE.join('\n')}\n${s.config}`);

@@ -52,7 +52,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { credentialsDir } from './session.js';
+import { credentialsDir, resolveHost, severalHosts } from './session.js';
 import { newMachineId, MACHINE_DIDS, RUN_DIDS, RUN_LEVELS, RUN_LEVEL_START, cutToLine } from './machine.js';
 import { outsideLine } from './terminal-select.js';
 import { ownForm } from './connect-folders.js';
@@ -350,6 +350,23 @@ export function answers(record) {
     c.on('end', () => done(got === record.token));
     c.on('error', () => done(false));
   });
+}
+
+/* The hosts whose run holds this computer's sealed line now: kept as `running`, the door taken, and still running (answers). */
+export async function heldHosts(state = readState()) {
+  const held = await Promise.all(Object.entries(state).map(async ([host, e]) => (e?.running?.sealed === true && (await answers(e.running)) ? host : null)));
+  return held.filter(Boolean);
+}
+
+/* The host a verb that works only through this computer's line acts on: --host or ATELIER_HOST as every verb takes them,
+ * else the one host whose run holds the line now (heldHosts). Several: `fail` names them and how to choose (exit 2);
+ * none: `fail(none, 1)`, `none` the verb's own sentence. */
+export async function lineHost(flagHost, fail, none) {
+  if (flagHost || process.env.ATELIER_HOST) return resolveHost(flagHost, fail);
+  const hosts = await heldHosts();
+  if (hosts.length === 1) return hosts[0];
+  if (hosts.length > 1) fail(severalHosts(hosts, 'atelier connect holds this computer\'s line at'), 2);
+  return fail(none, 1);
 }
 
 /* The run kept at `field` ('running' or 'waiting') of the host's entry while it still runs (answers), else null. */

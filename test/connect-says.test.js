@@ -17,6 +17,7 @@ import { changeAs, changeEntry, logPath, openDoor, runSwitchedOn } from '../conn
 import { runGiving } from '../connect-run.js'
 import { SAYS_HERE, SAYS_AWAY, SAYS_CAN, MACHINE_SAID_ID, SAYS_REF, SAYS_KINDS, saidWords } from '../connect-says.js'
 import { MACHINE_CANS } from '../machine.js'
+import { writeCredentials } from '../session.js'
 import { homeEnv, world, atelierRun, PERSON, MACHINE, AT, OURS, OURS_PEM } from './connect-world.js'
 import { fakeKeygen, publicLine } from './fake-ssh-keygen.js'
 import { machinesDoor, fakeSsh, vouchOf, LINE_SESSION } from './machine-door.js'
@@ -136,6 +137,31 @@ test("the verb refuses in one sentence on stderr, nothing on stdout, where no ru
     assert.ok(!fs.existsSync(path.join(w.config, 'atelier', 'says')) || fs.readdirSync(path.join(w.config, 'atelier', 'says')).length === 0, 'nothing handed')
     assert.ok(logLines().every((l) => l.did === 'agent-refused' && l.chars === QUESTION.length) && !fs.readFileSync(logPath(), 'utf8').includes('SENTINEL'))
   } finally { door.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test("with no host chosen ask takes the one host whose atelier connect holds this computer's line, names them where several do and says none does, the sign-ins of atelier login playing no part", async () => {
+  const w = world(), a = 'http://127.0.0.1:9', b = 'http://127.0.0.1:10', doorA = await openDoor(), doorB = await openDoor()
+  process.env.XDG_CONFIG_HOME = w.config
+  writeCredentials(Object.fromEntries(['https://one.example', 'https://two.example', 'https://three.example'].map((h) => [h, { session: 'a-session-of-atelier-login' }])))
+  for (const url of [a, b]) keepLineSignin(url, { session: LINE_SESSION, expires: EXPIRES, person: { id: PERSON, name: 'Ana' } })
+  const runOf = (door) => ({ token: door.token, door: door.door, pid: process.pid, since: new Date(AT).toISOString(), connected: true, joined: true, agent: 'Bayard', sealed: true })
+  const keep = (url, door) => changeEntry(url, (e) => { for (const k of Object.keys(e)) delete e[k]; e.machine = MACHINE; e.person = PERSON; if (door) e.running = runOf(door) })
+  const ask = (more = [], env = {}) => atelierRun(['ask', QUESTION, ...more], { PATH: process.env.PATH, ...homeEnv(w), ...env })
+  try {
+    keep(a); keep(b)
+    let r = await ask()
+    assert.deepEqual([r.code, r.out, r.err.trim()], [1, '', `atelier ask: ${SAYS_HERE.notHeld}`], 'none holds the line: the connect sentence, never the sign-ins')
+    keep(a, doorA)
+    r = await ask()
+    assert.deepEqual([r.code, r.err.trim()], [1, `atelier ask: ${SAYS_HERE.notGiven}`], 'the one host whose run holds the line is taken')
+    keep(b, doorB)
+    r = await ask()
+    assert.deepEqual([r.code, r.out, r.err.trim()], [2, '', `atelier ask: atelier connect holds this computer's line at ${a} and ${b}, and no host was chosen · choose one: --host <url>, or ATELIER_HOST=<url> for every call`], 'several: each named, and how to choose')
+    for (const [what, more, env] of [['--host', ['--host', a], {}], ['ATELIER_HOST', [], { ATELIER_HOST: a }]]) {
+      r = await ask(more, env)
+      assert.deepEqual([r.code, r.err.trim()], [1, `atelier ask: ${SAYS_HERE.notGiven}`], `${what} wins`)
+    }
+  } finally { doorA.close(); doorB.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
 test("the folder words are handed through is used only while it is this user's alone: with others' rights on it the verb refuses and the run takes nothing", async () => {

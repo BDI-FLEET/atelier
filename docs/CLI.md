@@ -11,7 +11,10 @@ session header the other verbs send, `Authorization: Session <session>`, from `~
 host. A verb that reads the app from the module folder's remote (`push`, `releases`, the maintain verbs) asks the host the
 remote names; every other verb asks the host one rule picks (session.js `resolveHost`): `--host`, else `ATELIER_HOST`,
 else the host the module folder's remote `atelier` names, else the host of the one login the machine holds; with logins at
-several hosts and none chosen it names them and exits 2 before anything is asked; with none, `http://127.0.0.1:4350`.
+several hosts and none chosen it names them and exits 2 before anything is asked; with none, `http://127.0.0.1:4350`. The
+verbs that work only through this computer's line (`ssh`, `ssh-proxy`, `ssh-config`, `ask`, `tell`) take `--host`, else
+`ATELIER_HOST`, else the one host whose run of `atelier connect` holds the sealed line now (connect-state.js `lineHost`),
+the logins playing no part: several, it names them and exits 2; none, its own sentence that no run holds the line, exit 1.
 
 ## The contract
 

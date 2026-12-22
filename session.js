@@ -86,9 +86,9 @@ const signedInHosts = (creds = readCredentials()) => Object.keys(creds).filter((
 let chosenBy = null;
 let chosenHost = null;
 
-/* Signed in at several hosts, none of them chosen. */
-const severalHosts = (hosts) =>
-  `signed in at ${hosts.slice(0, -1).join(', ')} and ${hosts.at(-1)}, and no host was chosen · choose one: --host <url>, or ATELIER_HOST=<url> for every call`;
+/* Several hosts, none of them chosen: `at` says what they are, signed in at by default. */
+export const severalHosts = (hosts, at = 'signed in at') =>
+  `${at} ${hosts.slice(0, -1).join(', ')} and ${hosts.at(-1)}, and no host was chosen · choose one: --host <url>, or ATELIER_HOST=<url> for every call`;
 
 /* The host a verb acts on (the rule above). `here()` answers the host the module folder's remote names, or null; `fail`
  * ends the verb when the machine is signed in at several hosts and none was chosen (exit 2). */

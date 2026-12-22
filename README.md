@@ -249,6 +249,8 @@ Without `--no-browser`, `atelier login --host <url>` opens the portal's /activat
 6. signed in at several hosts with none of these choosing one, it names them and asks you to choose (exit 2), before anything is asked;
 7. signed in nowhere, it is `http://127.0.0.1:4350`, a host run in development on this machine, not one you named.
 
+The verbs that work only through this computer's line, `ssh`, `ssh-proxy`, `ssh-config`, `ask` and `tell`, take `--host` and `ATELIER_HOST` the same way; else the one host whose `atelier connect` holds this computer's line now, the logins of `atelier login` playing no part; with several it names them and asks you to choose (exit 2), with none it says no `atelier connect` holds the line (exit 1). `ssh-config` writes the host it took into the block it prints.
+
 `create` and `clone` write the host they used into the remote they set, so `push` in that folder goes there by rule 1. The session is kept in `~/.config/atelier/credentials`, one entry per host, readable by you alone, and is never printed. Signing in says who you are and grants nothing: what you may do is the grants `whoami --grants` lists.
 
 ## Computers
