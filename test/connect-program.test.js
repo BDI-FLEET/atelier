@@ -17,11 +17,10 @@ import { keepLineSignin } from '../connect-signin.js'
 import { machineKey } from '../connect-key.js'
 import { lineKeyOf, MACHINES_DOOR_PATH } from '../machine-line.js'
 import { readState } from '../connect-state.js'
-import { stayName } from '../connect-stay.js'
 import { FIXTURE_HOME } from '../connect-home.js'
 import { packConnect } from '../connect-package.js'
 import { programVersion } from '../login-screen.js'
-import { programUpdates, programsDir, placedAt, treeDigest, fetchableFrom, PROGRAM_SAYS, PROGRAM_FOLDER, PLACED_FILE, REFUSED_FILE, PROGRAMS_PLACE } from '../connect-program.js'
+import { programUpdates, programsDir, programsHost, placedAt, treeDigest, fetchableFrom, PROGRAM_SAYS, PROGRAM_FOLDER, PLACED_FILE, REFUSED_FILE, PROGRAMS_PLACE } from '../connect-program.js'
 import { APP_COMMAND_MARKER, APP_COMMAND_VARIABLE, PROGRAM_REFUSED_TRIES } from '../limits.js'
 import { appCommandOf } from '../connect-workspace.js'
 import { world, line, PERSON, MACHINE, OURS, OURS_PEM, FOLDER, ASK, AT } from './connect-world.js'
@@ -112,8 +111,8 @@ test("her computer's word on a sealed joining has the host's own package fetched
     assert.deepEqual(updates.said, [{ version: VERSION, placed: true }])
     const placed = placedAt(w.home, s.door.url, VERSION, word.sha256)
     assert.ok(placed, 'placed, its record and its tree as recorded')
-    assert.equal(placed.host, stayName(s.door.url))
-    const dir = path.join(w.home, ...PROGRAMS_PLACE, stayName(s.door.url), VERSION)
+    assert.equal(placed.host, programsHost(s.door.url))
+    const dir = path.join(w.home, ...PROGRAMS_PLACE, programsHost(s.door.url), VERSION)
     assert.equal(fs.readFileSync(path.join(dir, PROGRAM_FOLDER, 'cli.js'), 'utf8'), fs.readFileSync(path.join(ROOT, 'cli.js'), 'utf8'))
     assert.ok(fs.existsSync(path.join(dir, PROGRAM_FOLDER, 'node_modules', 'ws', 'package.json')), 'the package whole, ws inside it')
     assert.deepEqual(leftIn(w.home, s.door.url), [VERSION], 'nothing half-written beside it')
@@ -296,6 +295,15 @@ test("a version the app refused fewer times than its tries is fetched again by a
     await done.told(wordOf(`${host.url}/p.tgz`))
     assert.deepEqual([done.said, done.ready()], [[], null], 'refused that many times: let be until another version or package is told')
   } finally { await host.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test("every host of the list the app's self-check also holds gets the programs folder the list names, and a host not plain as written, or of dots alone, gets none", () => {
+  const home = '/nowhere-read'
+  for (const [address, folder] of JSON.parse(fs.readFileSync(path.join(ROOT, 'mac-app', 'host-folders.json'), 'utf8'))) {
+    let got = null
+    try { got = path.basename(programsDir(home, address)) } catch {}
+    assert.equal(got, folder, address)
+  }
 })
 
 test("the tree's digest is the one the app computes, file by file in the order of their names' bytes, and a link in the tree has none", () => {

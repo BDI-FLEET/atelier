@@ -22,15 +22,22 @@ enum Programs {
     /// The most lines of updates kept for "What your agent did".
     static let notesMost = 20
 
-    /// A host's own folder name: its host and port as an address reads them, the port left out where it is the scheme's
-    /// own, every other character a dash (connect-stay.js stayName); nil for an address that is not http or https.
+    /// A host's own folder name, as connect-program.js programsHost gives it: its name and, where it is not the scheme's
+    /// own, its port after a dash; nil for an address that is not http or https, not plain printable characters with no
+    /// `%`, whose name is not labels of letters, digits and dashes joined by dots, or ends in a number without being four
+    /// plain numbers, which the two sides might read differently (test/connect-program.test.js and the self-check hold
+    /// both to mac-app/host-folders.json).
     static func hostFolder(_ host: String) -> String? {
-        guard let c = URLComponents(string: host), let scheme = c.scheme?.lowercased(), scheme == "http" || scheme == "https",
-              var name = c.percentEncodedHost?.lowercased(), !name.isEmpty else { return nil }
-        if name.contains(":") && !name.hasPrefix("[") { name = "[\(name)]" }
-        if let port = c.port, !(scheme == "http" && port == 80), !(scheme == "https" && port == 443) { name += ":\(port)" }
-        return String(name.map { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "." || $0 == "-") ? $0 : "-" })
+        guard host.unicodeScalars.allSatisfy({ $0.value > 0x20 && $0.value < 0x7f }), !host.contains("%"),
+              let c = URLComponents(string: host), let scheme = c.scheme?.lowercased(), scheme == "http" || scheme == "https",
+              let name = c.encodedHost?.lowercased(), name.range(of: plainHost, options: .regularExpression) != nil else { return nil }
+        let last = name.split(separator: ".").last.map(String.init) ?? ""
+        if last.range(of: numberLabel, options: .regularExpression) != nil, name.range(of: fourNumbers, options: .regularExpression) == nil { return nil }
+        if let port = c.port, !(scheme == "http" && port == 80), !(scheme == "https" && port == 443) { return "\(name)-\(port)" }
+        return name
     }
+    static let plainHost = "^[a-z0-9-]+(\\.[a-z0-9-]+)*$", numberLabel = "^([0-9]+|0x[0-9a-f]*)$"
+    static let fourNumbers = "^((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\\.){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])$"
 
     /// The folder of `host`'s programs under `home`: the one place every path of a placed program comes from.
     static func dir(home: String, host: String) -> String? {
@@ -286,8 +293,15 @@ func programsSelfCheck(root: String) -> (Int, [String]) {
     let fm = FileManager.default, home = "\(root)/programs-home", host = "https://atelier.example.com", other = "http://localhost:4100"
     try? fm.createDirectory(atPath: home, withIntermediateDirectories: true)
 
-    for (address, folder) in [("https://Atelier.Example.com:443/", "atelier.example.com"), ("http://localhost:4100", "localhost-4100"), ("http://[::1]:4100", "---1--4100"), ("http://127.0.0.1:80", "127.0.0.1")]
-        { check(Programs.hostFolder(address) == folder, "the host's folder of \(address) is connect-stay.js's \(folder)") }
+    // the list test/connect-program.test.js holds connect-program.js's folder names to, named by build.sh
+    let listed = ProcessInfo.processInfo.environment["ATELIER_APP_CHECK_HOSTS"].flatMap { fm.contents(atPath: $0) }
+        .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [[Any]] } ?? []
+    check(!listed.isEmpty, "the list of hosts and their folders is read")
+    for pair in listed {
+        guard pair.count == 2, let address = pair[0] as? String else { check(false, "a pair of the list of hosts is an address and a folder or null"); continue }
+        let folder = pair[1] as? String
+        check(Programs.hostFolder(address) == folder, "the host's folder of \(address) is \(folder ?? "none"), as connect-program.js names it")
+    }
     check(Programs.hostFolder("ftp://x") == nil && Programs.dir(home: home, host: "ftp://x") == nil, "an address not http or https has no folder")
     check(Programs.dir(home: home, host: host) == "\(home)/Library/Application Support/Atelier/programs/atelier.example.com", "one folder for each host, outside the app")
     check(Programs.isVersion("0.32.2") && !Programs.isVersion("../0.32.2") && !Programs.isVersion("0.32") && !Programs.isVersion("0.32.2.1"), "a version is three numbers and nothing else")

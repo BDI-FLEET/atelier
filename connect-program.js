@@ -14,7 +14,7 @@
  *   ~/Library/Application Support/Atelier/programs/<host>/<version>/program/…    the package's files (cli.js among them)
  *   ~/Library/Application Support/Atelier/programs/<host>/<version>/placed.json  { host, version, sha256, tree, shellAtLeast, placedAtMs }
  *
- * `<host>` the host's own folder name (connect-stay.js stayName), every path from the one function programsDir(home,
+ * `<host>` the host's own folder name (programsHost), every path from the one function programsDir(home,
  * host). `tree` is the digest of the files placed (treeDigest), which the app computes again before it starts that
  * program, so a tree changed after it was placed is never started. The app alone picks which program runs, writes the
  * pointer `current` once a placed program joined, and marks a version that did not (`refused.json`, with its package's
@@ -25,7 +25,6 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { stayName } from './connect-stay.js';
 import { PROGRAM_PACKAGE_BYTES, PROGRAM_UNPACKED_BYTES, PROGRAM_FILES, PROGRAM_FETCH_MS, PROGRAM_REDIRECTS, PROGRAM_REFUSED_TRIES } from './limits.js';
 
 /* Where the programs are kept under a home, one folder for each host. */
@@ -38,10 +37,31 @@ export const REFUSED_FILE = 'refused.json';
 const PLACING = '.placing-';
 const TOP = 'package/';
 
-/** The folder of `host`'s programs under `home`: the one place every path of a placed program comes from. A host that is
- * no http or https address has none, and nothing is ever placed for it. */
+const PLAIN_HOST = /^[a-z0-9-]+(\.[a-z0-9-]+)*$/, NUMBER_LABEL = /^([0-9]+|0x[0-9a-f]*)$/;
+const FOUR_NUMBERS = /^((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\.){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])$/;
+
+/**
+ * A host's own folder name for its programs, as the app's Programs.hostFolder gives it: its name and, where it is not the
+ * scheme's own, its port after a dash; null for an address that is not http or https, not plain printable characters
+ * with no `%`, whose name as written is not the name this parser reads, is not labels of letters, digits and dashes
+ * joined by dots, or ends in a number without being four plain numbers, which the two sides might read differently
+ * (both held to mac-app/host-folders.json).
+ */
+export function programsHost(host) {
+  let u;
+  try { u = new URL(host); } catch { return null; }
+  if (!/^https?:$/.test(u.protocol) || !/^[\x21-\x7e]+$/.test(host) || host.includes('%')) return null;
+  const written = host.replace(/^[^:]*:\/\//, '').split(/[/?#]/)[0].replace(/^.*@/, '').replace(/:[0-9]*$/, '').toLowerCase();
+  const name = u.hostname;
+  if (written !== name || !PLAIN_HOST.test(name)) return null;
+  if (NUMBER_LABEL.test(name.split('.').at(-1)) && !FOUR_NUMBERS.test(name)) return null;
+  return u.port ? `${name}-${u.port}` : name;
+}
+
+/** The folder of `host`'s programs under `home`: the one place every path of a placed program comes from. A host with no
+ * folder name (programsHost) has none, and nothing is ever placed for it. */
 export function programsDir(home, host) {
-  const own = stayName(host);
+  const own = programsHost(host);
   if (!own) throw new Error(`${host} is no address a program is placed for`);
   return path.join(home, ...PROGRAMS_PLACE, own);
 }
@@ -186,9 +206,9 @@ const readJson = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8
 
 /** A placed version of `host` under `home` as the app takes it: its record where it is of this host, of `sha256`, and its tree the one recorded; else null. */
 export function placedAt(home, host, version, sha256) {
-  if (!VERSION.test(version) || !stayName(host)) return null;
+  if (!VERSION.test(version) || !programsHost(host)) return null;
   const dir = path.join(programsDir(home, host), version), placed = readJson(path.join(dir, PLACED_FILE));
-  if (!placed || placed.host !== stayName(host) || placed.version !== version || (sha256 && placed.sha256 !== sha256)) return null;
+  if (!placed || placed.host !== programsHost(host) || placed.version !== version || (sha256 && placed.sha256 !== sha256)) return null;
   return placed.tree === treeDigest(path.join(dir, PROGRAM_FOLDER)) ? placed : null;
 }
 
@@ -214,7 +234,7 @@ export function placeProgram({ home, host, word, bytes, now = Date.now }) {
       fs.mkdirSync(path.dirname(at), { recursive: true, mode: 0o755 });
       fs.writeFileSync(at, f.bytes, { flag: 'wx', mode: 0o644 });
     }
-    const placed = { host: stayName(host), version: word.version, sha256: word.sha256, tree: treeDigest(into), shellAtLeast: word.shellAtLeast, placedAtMs: now() };
+    const placed = { host: programsHost(host), version: word.version, sha256: word.sha256, tree: treeDigest(into), shellAtLeast: word.shellAtLeast, placedAtMs: now() };
     fs.writeFileSync(path.join(placing, PLACED_FILE), `${JSON.stringify(placed)}\n`, { flag: 'wx', mode: 0o644 });
     const dest = path.join(base, word.version);
     fs.rmSync(dest, { recursive: true, force: true });
@@ -231,7 +251,7 @@ export function placeProgram({ home, host, word, bytes, now = Date.now }) {
  * package as placed ('' where none was readable), how many times it did not join so far; null where there is none.
  */
 export function refusalOf(home, host) {
-  const r = stayName(host) ? readJson(path.join(programsDir(home, host), REFUSED_FILE)) : null;
+  const r = programsHost(host) ? readJson(path.join(programsDir(home, host), REFUSED_FILE)) : null;
   if (typeof r?.version !== 'string') return null;
   return { version: r.version, sha256: typeof r.sha256 === 'string' ? r.sha256 : '', tries: Number.isInteger(r.tries) && r.tries > 0 ? r.tries : PROGRAM_REFUSED_TRIES };
 }
@@ -260,7 +280,7 @@ export function programUpdates({ home, host, own, shell, emit, fetcher }) {
   };
   async function told(said) {
     const w = programWordIn(said);
-    if (!w || !shell || busy || !stayName(host)) return;
+    if (!w || !shell || busy || !programsHost(host)) return;
     const mark = refusalOf(home, host);
     if (mark !== null && !markOf(mark, w.version, w.sha256)) fs.rmSync(path.join(programsDir(home, host), REFUSED_FILE), { force: true });
     if (w.version === own || heldBack(w.version, w.sha256)) return;
