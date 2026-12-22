@@ -121,7 +121,8 @@ jobs:
           cd out
           program="atelier-connect-$version.tgz"
           program_published=no
-          if gh release view "$tag" --json assets --jq '.assets[].name' 2>/dev/null | grep -qx "$program"; then
+          published=$(gh release view "$tag" --json assets --jq '.assets[].name' 2>/dev/null || true)
+          if printf '%s\n' "$published" | grep -qx "$program"; then
             was="$RUNNER_TEMP/published"; mkdir -p "$was"
             gh release download "$tag" -p "$program" -D "$was"
             if [ "$(shasum -a 256 < "$was/$program" | cut -d' ' -f1)" != "$(shasum -a 256 < "$program" | cut -d' ' -f1)" ]; then
