@@ -298,6 +298,9 @@ export const PIPE_HIGH_WATER_BYTES = 1024 * 1024;
 /* How often the relay looks whether its pipe drained once it stopped reading: the web socket of node's own client says how much it holds, never when it drained. */
 export const PIPE_DRAIN_MS = 20;
 
+/* The random bytes of the name of the socket at which the run dials one joining's pipe for ssh: 8 hex, short enough for a socket's path. */
+export const PIPE_NAME_BYTES = 4;
+
 /* How long a press made where she is (her answer at the terminal or in the dialog) waits for its op to end: past it the machine stops waiting and leaves the request to her page. */
 export const MACHINE_PRESS_MS = 60_000;
 
@@ -403,6 +406,19 @@ export const RUN_KIND_CHARS = 200;
 
 /* The most bytes of one line the Atelier app says to the run it started (connect-app.js): a longer one is dropped unread. */
 export const APP_LINE_BYTES = 4096;
+
+/* How long the run the Atelier app started waits for the app to say whether it has a store for this Mac's secrets (connect-store.js): an app older than the word never answers. */
+export const APP_STORE_ASK_MS = 5000;
+
+/* The longest one ask of that store may take once the app said it has one: she may be asked to unlock her keychain in it. */
+export const APP_STORE_WAIT_MS = 120_000;
+
+/* The first version of the Atelier app that answers for a store: an older one is never asked. */
+export const APP_STORE_SINCE = '0.32.4';
+
+/* The most bytes of one request the line's own ssh-agent reads (connect-agent.js): a longer one ends its connection. */
+export const AGENT_MESSAGE_BYTES = 16 * 1024;
+
 
 /* The last things done that the run tells the Atelier app when it asks. */
 export const APP_LATELY_MOST = 30;

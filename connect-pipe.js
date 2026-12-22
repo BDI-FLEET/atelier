@@ -8,19 +8,29 @@
  * writes on its input into binary messages of at most PIPE_MESSAGE_BYTES, and every binary message into its output,
  * byte for byte. Nothing of it is read: SSH seals it end to end.
  *
+ * Where the Atelier app keeps that sign-in, no program of ssh's is handed it: the run dials the pipe itself (relayHere) and
+ * takes one connection at a socket of its own, and ssh's ProxyCommand, `node connect-pipe.js THROUGH <socket>`, only
+ * carries ssh's bytes to it and back.
+ *
  * Node's own web socket client, no package: where the node running it has none, it says so in one line and ends 1.
  * That client says how much it holds unsent and never when it drained: past PIPE_HIGH_WATER_BYTES the relay stops
  * reading ssh and looks again every PIPE_DRAIN_MS. It cannot stop the door sending: what comes down is bounded by SSH's
  * own window, which ssh opens again only as it reads what the relay wrote. A text message ends it. It ends when either
  * side ends, ssh seeing its end as the connection's.
  */
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import net from 'node:net';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { lineSigninAt } from './connect-signin.js';
 import { machinesPathOf, JOINING_HEADER } from './machine-line.js';
-import { PIPE_MESSAGE_BYTES, PIPE_HIGH_WATER_BYTES, PIPE_DRAIN_MS } from './limits.js';
+import { PIPE_MESSAGE_BYTES, PIPE_HIGH_WATER_BYTES, PIPE_DRAIN_MS, PIPE_NAME_BYTES } from './limits.js';
 
 /* This file, as ssh runs it. */
 export const RELAY = fileURLToPath(import.meta.url);
+/* The word that has it carry ssh's bytes to the run's socket. */
+export const THROUGH = '--through';
 
 export const PIPE_SAYS = Object.freeze({
   noWebSocket: (version) => `atelier connect: this node (${version}) has no web socket client of its own, so the sealed line cannot be dialled: install node 24 or newer`,
@@ -64,6 +74,7 @@ export function relay(o) {
       drained();
     });
     o.input.on('end', () => finish(0));
+    o.input.on('close', () => finish(0));
     ws.onopen = () => { opened = true; o.input.resume(); };
     ws.onmessage = (m) => {
       if (typeof m.data === 'string') return finish(1, PIPE_SAYS.text);
@@ -74,7 +85,39 @@ export function relay(o) {
   });
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+/**
+ * One joining's pipe dialled by this process for the one ssh that comes to a socket made for it in `folder`, which only
+ * this user may enter: `o` = { host, door, joining, session, error(text) } as relay takes them. → { words, end() }, the
+ * relay's words for ssh's ProxyCommand; the socket is gone once taken, or at `end`. Fails where none could be opened.
+ */
+export async function relayHere({ folder, ...o }) {
+  const at = path.join(folder, `p${crypto.randomBytes(PIPE_NAME_BYTES).toString('hex')}`);
+  let taken = false;
+  const server = net.createServer((c) => {
+    c.on('error', () => {});
+    if (taken) { c.destroy(); return; }
+    taken = true;
+    end();
+    void relay({ ...o, input: c, output: c }).then(() => c.end());
+  });
+  const end = () => { server.close(); fs.rmSync(at, { force: true }); };
+  await new Promise((ok, no) => { server.once('error', no); server.listen(at, ok); });
+  fs.chmodSync(at, 0o600);
+  server.unref();
+  return { words: [THROUGH, at], end };
+}
+
+/* ssh's bytes carried to the run's socket at `at` and back: ends once the run hung up, 1 where it was not there. */
+function carried(at) {
+  const c = net.connect(at);
+  c.on('error', () => process.exit(1));
+  c.on('close', () => process.exit(0));
+  process.stdin.pipe(c);
+  c.pipe(process.stdout);
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1] && process.argv[2] === THROUGH) carried(process.argv[3]);
+else if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const [signins, host, door, joining] = process.argv.slice(2);
   const entry = lineSigninAt(host, signins);
   const error = (text) => process.stderr.write(`${text}\n`);

@@ -10,10 +10,12 @@
  *   config        the one Host it connects to, every setting below, nothing read from ~/.ssh, /etc/ssh or an agent
  *
  * The config (sshConfig): this computer's own key alone (IdentityFile, IdentitiesOnly, IdentityAgent none, no other way
- * to sign in), its own known-hosts file and no other (GlobalKnownHostsFile to nowhere, StrictHostKeyChecking yes, the
+ * to sign in; where the Atelier app keeps the key, IdentityFile names its public half and IdentityAgent the run's own
+ * agent, connect-agent.js), its own known-hosts file and no other (GlobalKnownHostsFile to nowhere, StrictHostKeyChecking yes, the
  * key's alias and its one algorithm, nothing learned or written back), BatchMode, no forwarding of any kind, no
  * terminal, no escape character, no shared connection, no command of its own, ssh's signs of life as MACHINE_SSH says,
- * and as its ProxyCommand the relay of this joining's pipe (connect-pipe.js), run by this very node. ssh runs with no
+ * and as its ProxyCommand the relay of this joining's pipe (connect-pipe.js), run by this very node, handed the file of
+ * this computer's sign-in or, where the app keeps that, the socket at which the run dials the pipe itself. ssh runs with no
  * environment of hers, so no agent's socket nor askpass reaches it. Paths go in quoted, `%` doubled so ssh expands
  * none, and a path ssh cannot be given whole is refused. Its one remote word is the machine's id (MACHINE_ID), which her
  * computer takes the machine by; it runs nothing of it.
@@ -41,6 +43,7 @@ const SSH = Object.freeze({ win32: 'ssh.exe', other: 'ssh' });
 const NOWHERE = Object.freeze({ win32: 'NUL', other: '/dev/null' });
 
 export const SSH_SAYS = Object.freeze({
+  noRelay: 'the way to your computer\'s door could not be opened on this computer, so the sealed line was not opened.',
   noSsh: (system) => (system === 'win32'
     ? 'This computer has no ssh, the system\'s own tool its sealed line runs on, so it was not joined: switch on OpenSSH Client in Settings, under System, Optional features.'
     : 'This computer has no ssh in /usr/bin, where macOS keeps the system\'s own tool its sealed line runs on, so it was not joined.'),
@@ -59,10 +62,11 @@ const configPath = (p) => `"${p.replaceAll('%', '%%')}"`;
 const shellWord = (w) => `'${String(w).replaceAll('%', '%%')}'`;
 
 /**
- * The config of one joining: `identity` this computer's private key, `knownHosts` its own file, `proxy` the words of the
+ * The config of one joining: `identity` this computer's private key, or its public one with `agent`, the socket of the
+ * agent that signs with the key, `knownHosts` its own file, `proxy` the words of the
  * relay's command, `nowhere` the system's empty file. → its text.
  */
-export function sshConfig({ identity, knownHosts, proxy, nowhere }) {
+export function sshConfig({ identity, agent, knownHosts, proxy, nowhere }) {
   return [
     `Host ${LINE_ALIAS}`,
     `  HostName ${LINE_ALIAS}`,
@@ -70,7 +74,7 @@ export function sshConfig({ identity, knownHosts, proxy, nowhere }) {
     `  ProxyCommand ${proxy.map(shellWord).join(' ')}`,
     `  IdentityFile ${configPath(identity)}`,
     '  IdentitiesOnly yes',
-    '  IdentityAgent none',
+    `  IdentityAgent ${agent ? configPath(agent) : 'none'}`,
     '  AddKeysToAgent no',
     '  PubkeyAuthentication yes',
     '  PreferredAuthentications publickey',
@@ -112,21 +116,23 @@ const sshEnv = (env, system) => (system === 'win32' ? { SystemRoot: env.SystemRo
 
 /**
  * The joining `joining` of `host`'s door at `door` opened for the machine `machine` (its id), sealed by ssh against `hostKey` alone (the vouched key in its
- * one form): `env` the environment ssh is found in, `system` the platform, `node` the node the relay runs on. → { why }
+ * one form): `env` the environment ssh is found in, `system` the platform, `node` the node the relay runs on, `own` what
+ * stands for the key's file and the sign-in's where the app keeps them ({ identity, agent, relay }: the key's public half,
+ * the agent's socket, the relay's words). → { why }
  * when it was not started, else { frames, send(obj), end(), ended }: each frame of her computer as it comes, an answer
  * or her word sent up, the joining ended (ssh stopped, its files removed), and a promise of { code, said } once ssh ended.
  */
-export function sealedJoining({ host, door, joining, machine, hostKey, env, system, node = process.execPath }) {
+export function sealedJoining({ host, door, joining, machine, hostKey, env, system, node = process.execPath, own = null }) {
   if (typeof machine !== 'string' || !MACHINE_ID.test(machine)) return { why: SSH_SAYS.notAMachine };
   const ssh = toolOn(env, system, SSH);
   if (!ssh) return { why: SSH_SAYS.noSsh(system) };
-  const identity = keyPlace(host).file, signins = lineSigninsPath(), base = linePlace(host);
-  for (const place of [identity, signins, base, node, RELAY, host, door, joining]) if (UNSAFE.test(place)) return { why: SSH_SAYS.unsafe(place) };
+  const identity = own?.identity ?? keyPlace(host).file, relay = own?.relay ?? [lineSigninsPath(), host, door, joining], base = linePlace(host);
+  for (const place of [identity, own?.agent ?? '', base, node, RELAY, ...relay]) if (UNSAFE.test(place)) return { why: SSH_SAYS.unsafe(place) };
   fs.mkdirSync(base, { recursive: true, mode: 0o700 });
   const dir = fs.mkdtempSync(path.join(base, 'jn-'));
   const knownHosts = path.join(dir, 'known_hosts'), config = path.join(dir, 'config');
   fs.writeFileSync(knownHosts, `${LINE_ALIAS} ${hostKey}\n`, { mode: 0o600 });
-  fs.writeFileSync(config, sshConfig({ identity, knownHosts, nowhere: NOWHERE[system] ?? NOWHERE.other, proxy: [node, RELAY, signins, host, door, joining] }), { mode: 0o600 });
+  fs.writeFileSync(config, sshConfig({ identity, agent: own?.agent, knownHosts, nowhere: NOWHERE[system] ?? NOWHERE.other, proxy: [node, RELAY, ...relay] }), { mode: 0o600 });
   const child = spawn(ssh, sshArgs(config, machine), { env: sshEnv(env, system), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
   let said = '';
   child.stderr.on('data', (d) => { if (said.length < MACHINE_SSH_SAID_BYTES) said += d.toString('utf8').slice(0, MACHINE_SSH_SAID_BYTES - said.length); });
