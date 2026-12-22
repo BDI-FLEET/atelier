@@ -783,9 +783,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// The version of the program started now; the one on trial, with its bound; a tried one that did not join, refused
     /// only once the one before it joins by `until`; the version the run let the line go for; whether she ended the run
     /// herself; whether her computer told of a program this app is too old for. The current program started, watched
-    /// for whether it joins within the same bound, its miss counted and the run left as it is where it does not.
+    /// for whether it joins within the same bound: its miss counted once where it does not, the run left as it is, and
+    /// the count cleared where it joins later in that run.
     private var programNow: String?, trial: Trial?, trialTimer: Timer?, suspect: (version: String, until: Date)?, swapTo: String?, endedByHer = false, newerShell = false
-    private var watch: Trial?, watchTimer: Timer?
+    private var watch: Trial?, watchTimer: Timer?, watchMissed = false
 
     func applicationDidFinishLaunching(_ note: Notification) {
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -816,6 +817,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         programNow = picked.version
         trial = picked.trial
         watch = picked.watch
+        watchMissed = false
         endedByHer = false
         if trial != nil { armTrial() }
         if watch != nil { armWatch() }
@@ -827,7 +829,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         run = nil
         disarmTrial()
         if let w = watch, !endedByHer, w.ended() == .back { missed(w) }
-        watch = nil; disarmWatch()
+        watch = nil; disarmWatch(); watchMissed = false
         let tried = trial, swapped = swapTo
         trial = nil; swapTo = nil; suspect = nil
         if let t = tried, !endedByHer, t.ended() == .back {
@@ -955,9 +957,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
     private func disarmWatch() { watchTimer?.invalidate(); watchTimer = nil }
-    /// The current program `w` did not join within its bound on this start: counted once, and no longer watched.
+    /// The current program `w` did not join within its bound on this start: counted once a start, and still watched, so
+    /// a join later in this run clears the count.
     private func missed(_ w: Trial) {
-        watch = nil; disarmWatch()
+        disarmWatch()
+        guard !watchMissed else { return }
+        watchMissed = true
         if let at = programPlace() { Programs.missed(home: at.home, host: at.host, version: w.version) }
     }
 
@@ -982,7 +987,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             case .kept:
                 watch = nil; disarmWatch()
                 if let at = programPlace() { Programs.reached(home: at.home, host: at.host, version: w.version) }
-            case .arm: armWatch()
+            case .arm: if !watchMissed { armWatch() }
             case .disarm: disarmWatch()
             default: break
             }
