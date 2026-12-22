@@ -16,7 +16,8 @@
  *
  * `<host>` the host's own folder name (programsHost), every path from the one function programsDir(home,
  * host). `tree` is the digest of the files placed (treeDigest), which the app computes again before it starts that
- * program, so a tree changed after it was placed is never started. The app alone picks which program runs, writes the
+ * program, so a tree damaged after it was placed is noticed and not started. The record lies beside the tree in a folder
+ * of hers, so the digest guards against damage, never against a program running as her, which can write both. The app alone picks which program runs, writes the
  * pointer `current` once a placed program joined, and marks a version that did not (`refused.json`, with its package's
  * sha256 and how many times): it is fetched and tried again at a later start of the run, PROGRAM_REFUSED_TRIES times in
  * all, then let be until another version or package is told. Nothing inside the app is ever written.

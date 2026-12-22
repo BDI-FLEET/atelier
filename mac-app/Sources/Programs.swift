@@ -1,7 +1,9 @@
 // The programs the app runs in place of the one it carries: placed by its run on her own computer's word
 // (connect-program.js), each in a folder of its own outside the app, one folder for each host. The app alone picks which
-// one starts, checks its tree before it starts it, gives a newly placed one a bound to join her computer, and goes back to
-// the one before where it does not. Nothing inside the app is ever written.
+// one starts, checks its tree against the digest recorded beside it before it starts it, gives a newly placed one a bound
+// to join her computer, and goes back to the one before where it does not. The record and the tree lie in a folder of
+// hers, so that check notices damage, never a program running as her, which can write both. Nothing inside the app is
+// ever written.
 import CryptoKit
 import Foundation
 

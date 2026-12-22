@@ -167,9 +167,10 @@ enum Command {
     /// word to the first other atelier on the PATH, one that is not this very file however it is reached; else the first of
     /// `places` (sh words) that holds a node and a cli.js runs that node with every word, its help naming the other one's
     /// after it, and with the program the app picked for its host where `programs` names that host's folder and its pointer
-    /// `current` names a version whose program is there (`running`), else with the app's own; `command`, the script's own
-    /// path, named to the program (APP_COMMAND_VARIABLE). The name of the file kept beside it, where there is one, on its
-    /// third line.
+    /// `current` names a version whose program is there (`running`), else with the app's own: the program the app last
+    /// chose, run as it is, since the app checks a program's tree at its own start alone (Programs.pick); `command`, the
+    /// script's own path, named to the program (APP_COMMAND_VARIABLE). The name of the file kept beside it, where there is
+    /// one, on its third line.
     static func script(places: [String], kept: String? = nil, verbs: [String] = [], programs: String? = nil, command: String? = nil) -> String {
         let picked = programs.map { """
                 programs=\(quoted($0))
