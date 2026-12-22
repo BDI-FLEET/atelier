@@ -2,6 +2,10 @@
 
 Still pre-1.0 — anything in the shell surface (URLs, ctx shape, config schema) can move between minor versions until 1.0. The pace will slow as real users land, but for now: assume any 0.x bump may break a module that hardcoded an internal.
 
+## 0.32.0
+
+**A plain ssh from this Mac into your own computer.** While this Mac is connected, `atelier ssh` opens a shell in the workspace of your own computer, and `atelier ssh -- <command>` runs one command there and gives its output and its exit code. `atelier ssh-config` prints the lines for `~/.ssh/config`, so that `ssh my.atelier` works from any program on this Mac. It travels inside the connection this Mac already holds; the computer's SSH server is checked against the key the computer told this Mac, so ssh never asks whether to trust it. A shell and commands only in this version: no scp, no sftp, no forwarding. Nothing of it wakes or disturbs your agent's session.
+
 ## 0.31.2
 
 Your Profile page says what you gave on a Mac as soon as you press Connect, also while your agent's computer is asleep.
