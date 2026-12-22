@@ -88,7 +88,7 @@ notary's ticket, which `stapler` adds where the seal expects it. Zip it with `di
 
 ## Her steps for a release, in order
 
-1. Push the new version to `hosted`. GitHub's job publishes the program; nothing waits for it.
+1. Push the new version to `hosted`. GitHub's `app` job publishes the program: wait until it has ended.
 2. In a clean checkout of that commit with its packages installed (`npm ci`): `git fetch origin`.
 3. Have the folder `NODE_DIST` names: `arm64/` and `x64/`, each with `bin/node` and `LICENSE` out of Node's archive for the
    version in `node.pin`, whose sha256 (`shasum -a 256 <archive>`) is the one there. The same folder serves until
@@ -103,7 +103,8 @@ notary's ticket, which `stapler` adds where the seal expects it. Zip it with `di
    The first signing may ask to let `codesign` use the key: Always Allow. A refusal says what to do.
 5. Unzip and open `Atelier-<version>-apple.zip` from that folder, then run the printed `gh` lines in order. Where one
    fails, run it and those after it again: never build again for it, since an app signed again has other bytes and is
-   refused. (`--publish` before the host builds and runs those lines in one go.)
+   refused. A line answered "already exists" has its file on the release: go on to the next. (`--publish` before the
+   host builds and runs those lines in one go.)
 6. Put the version and the two sha256 printed last (the app alone, the program) in the core's `services.yaml`, at the keys
    printed beside them.
 
