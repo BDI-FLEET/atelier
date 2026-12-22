@@ -32,7 +32,7 @@ with `MAP_JIT`, and without the key node dies at its start. Node's own signed bu
 leaves out: `allow-unsigned-executable-memory` and `disable-executable-page-protection` (writable code memory without
 `MAP_JIT`, which V8 does not ask for), `disable-library-validation` (native addons signed by another team: the app
 carries none), `allow-dyld-environment-variables` (lets `DYLD_INSERT_LIBRARIES` put code into node) and `get-task-allow`
-(lets a process of the same user attach to node and read its memory; Apple's notary refuses it).
+(lets a process of the same user attach to node and read its memory, the keys it holds among it).
 
 ## What the signature changes for this app
 

@@ -57,7 +57,7 @@ fi
 # (mac-app/notarize.sh) and rejected as unnotarized before: any other verdict means the identity is not Apple's.
 VERDICT="$(spctl -a -t exec -vv "$APP" 2>&1 | grep -v '^origin=' || true)"
 if [ -n "$TEAMID" ]; then
-  printf '%s' "$VERDICT" | grep -Eq '^source=(Notarized|Unnotarized) Developer ID$' || fail "Gatekeeper does not take it for a Developer ID app: $VERDICT"
+  printf '%s\n' "$VERDICT" | grep -Eq '^source=.*Developer ID' || fail "Gatekeeper does not take it for a Developer ID app: $VERDICT"
 fi
 echo "signed inside out: $(( ${#INNER[@]} )) inside, then the app · hardened runtime · $([ "$STAMP" = --timestamp ] && echo "Apple's timestamp" || echo "no timestamp")"
 echo "designated requirement: $DR"

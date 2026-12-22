@@ -51,6 +51,8 @@ A command run as her reads every one of them. The three to move first: `machine-
   placed program kept in the Keychain when placed, checked against the tree at every start.
 - Put `NODE_OPTIONS` into the environment the app is started with (`launchctl setenv`), which the app passes on to
   node: code of its own then runs in the node that holds the secrets. Closing it: the app starts node without it.
+- Send node `SIGUSR1`: node then opens its inspector on 127.0.0.1, and whoever connects runs code in the node that
+  holds the secrets. Closing it: the app starts node with `--disable-sigusr1`.
 - Not attach to the app or its node and read their memory: the hardened runtime refuses it without `get-task-allow`,
   which neither carries.
 
@@ -61,6 +63,7 @@ A command run as her reads every one of them. The three to move first: `machine-
    its place later.
 2. The program serves the SSH key on its own agent socket (option 1); Ed25519 stays.
 3. Files already there are moved in once and removed; host keys and the CLI's `credentials` stay files.
-4. With it: `NODE_OPTIONS` dropped from node's environment, and each placed program's digest kept in the Keychain.
+4. With it: node started with `--disable-sigusr1` and without `NODE_OPTIONS`, and each placed program's digest kept
+   in the Keychain.
 5. Shipped only signed with the Developer ID: an ad hoc build would ask her at every update.
 6. The Secure Enclave (option 2) comes after, as a question of the line's key type.

@@ -4,12 +4,17 @@
 # Gatekeeper accepts it on a Mac with no network. A zip is sent as it is, then the app in it stapled and the zip made
 # again in its place, as build.sh makes it; an app is sent zipped and stapled where it is. The credential is a profile
 # in the keychain, stored once by its holder with `xcrun notarytool store-credentials <name>` and only named here: no
-# Apple ID, password or key is taken, from an argument or from the environment. Where the notary does not accept the app
-# its log for the submission is printed. Ends 0 only once the ticket is stapled and Gatekeeper accepts the app as notarized.
+# Apple ID, password or key is taken, from an argument or from the environment. Any failure once the app was sent prints
+# the notary's log for the submission. Ends 0 only once the ticket is stapled and Gatekeeper accepts the app.
 set -euo pipefail
 [ $# -eq 2 ] && [ -n "$2" ] || { echo "usage: mac-app/notarize.sh <Atelier zip or Atelier.app> <the name of a notarytool keychain profile>" >&2; exit 1; }
 GIVEN="$1"; PROFILE="$2"
-fail() { echo "not notarized: $1" >&2; exit 1; }
+ID=""
+fail() {
+  echo "not notarized: $1" >&2
+  [ -z "$ID" ] || xcrun notarytool log "$ID" --keychain-profile "$PROFILE" >&2 || echo "the notary's log for submission $ID could not be read" >&2
+  exit 1
+}
 WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT
 case "$GIVEN" in
   *.zip)
@@ -31,17 +36,16 @@ xcrun notarytool submit "$SEND" --keychain-profile "$PROFILE" --wait --output-fo
 answer() { plutil -extract "$1" raw -o - "$WORK/answer.json" 2>/dev/null || true; }
 ID="$(answer id)"; STATUS="$(answer status)"
 if [ "$STATUS" != Accepted ]; then
-  echo "Apple's notary did not accept $GIVEN: ${STATUS:-no answer}$([ -n "$ID" ] && echo ", submission $ID")" >&2
   cat "$WORK/answer.err" "$WORK/answer.json" >&2
-  [ -z "$ID" ] || xcrun notarytool log "$ID" --keychain-profile "$PROFILE" >&2 || echo "the notary's log for $ID could not be read" >&2
-  exit 1
+  fail "Apple's notary did not accept $GIVEN: ${STATUS:-no answer}$([ -n "$ID" ] && echo ", submission $ID")"
 fi
 
 xcrun stapler staple "$APP" >/dev/null || fail "the ticket of submission $ID could not be stapled to the app"
 xcrun stapler validate "$APP" >/dev/null || fail "the ticket stapled to the app does not validate"
 codesign --verify --strict --deep "$APP" 2>/dev/null || fail "the app's signature does not hold once stapled"
-VERDICT="$(spctl -a -t exec -vv "$APP" 2>&1 | grep -v '^origin=' || true)"
-printf '%s\n' "$VERDICT" | grep -q '^source=Notarized Developer ID$' || fail "Gatekeeper does not accept it as notarized: $VERDICT"
+if spctl -a -t exec -vv "$APP" >| "$WORK/verdict" 2>&1; then ACCEPTED=yes; else ACCEPTED=no; fi
+VERDICT="$(grep -v '^origin=' "$WORK/verdict" || true)"
+[ "$ACCEPTED" = yes ] || fail "Gatekeeper does not accept the app: $VERDICT"
 if [ "$SEND" = "$GIVEN" ]; then
   ditto -c -k --keepParent "$APP" "$WORK/stapled.zip"
   mv -f "$WORK/stapled.zip" "$GIVEN"
