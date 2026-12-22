@@ -2,7 +2,10 @@
 # version): the app alone (atelier-app-<version>.tar.gz, the one an installer places beside its own node and program), and,
 # where the repository variable ATELIER_APP_HOST names the host it connects to, the whole app for each kind of Mac processor
 # (Atelier-<version>-apple.zip for Apple's chip, Atelier-<version>-intel.zip for Intel's), each carrying the connect-only
-# package and Node's own build named in mac-app/node.pin, used only when its sha256 is the one pinned there. Every file has its
+# package and Node's own build named in mac-app/node.pin, used only when its sha256 is the one pinned there; and the
+# connect-only package alone (atelier-connect-<version>.tgz), the program an app already installed fetches and runs in
+# place of the one it carries once a person's own computer says its sha256 (the core's parts.supervisor.machine.program).
+# Every file has its
 # sha256 beside it (<file>.sha256) and in the release's notes. A push that changes neither mac-app/ nor package.json's version
 # builds nothing; a release of a version that exists already has its files replaced. No third-party action and no secret:
 # the job's own token, allowed to write releases and nothing else.
@@ -60,6 +63,16 @@ jobs:
           SHELL_ONLY=1 bash mac-app/build.sh "" out
           test -f "out/atelier-app-${{ steps.changed.outputs.version }}.tar.gz"
 
+      - name: pack the program the app runs
+        if: steps.changed.outputs.build == 'yes'
+        run: |
+          set -euo pipefail
+          [ -d node_modules/ws ] || npm ci --no-audit --no-fund
+          mkdir out/program
+          node connect-package.js out/program >/dev/null
+          mv out/program/atelier-connect.tgz "out/atelier-connect-${{ steps.changed.outputs.version }}.tgz"
+          rmdir out/program
+
       - name: build the whole app for each kind of Mac processor
         if: steps.changed.outputs.build == 'yes'
         run: |
@@ -95,7 +108,7 @@ jobs:
           version=${{ steps.changed.outputs.version }}
           tag="app-$version"
           cd out
-          files=$(ls atelier-app-"$version".tar.gz Atelier-"$version"-*.zip 2>/dev/null || true)
+          files=$(ls atelier-app-"$version".tar.gz atelier-connect-"$version".tgz Atelier-"$version"-*.zip 2>/dev/null || true)
           notes="The Atelier app for a Mac, $version. Each file's sha256:"
           for f in $files; do
             shasum -a 256 "$f" > "$f.sha256"
