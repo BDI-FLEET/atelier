@@ -238,10 +238,10 @@ test('the file a ticket opens is the gzip tarball npm installs: application/gzip
   }
 })
 
-test('the connect-only package beside the copy is opened as the package file is, to a person signed in and to a GET a ticket opens, and 404 where the copy holds none', async () => {
+test('the package a person\'s own computer runs atelier from, beside the copy, is opened as the package file is, to a person signed in and to a GET a ticket opens, and 404 where the copy holds none', async () => {
   const CONNECT = crypto.randomBytes(64 * 1024)
   const refusal = { status: 404, type: 'text/plain; charset=utf-8', body: NO_COPY }
-  assert.deepEqual(await answer(await ask(ticketed, withTicket(CLI_CONNECT_PATH))), refusal, 'no connect-only package beside the copy')
+  assert.deepEqual(await answer(await ask(ticketed, withTicket(CLI_CONNECT_PATH))), refusal, 'no such package beside the copy')
   fs.writeFileSync(path.join(PACKAGE, CLI_CONNECT_FILE), CONNECT)
   try {
     fs.writeFileSync(ASKED, '')
@@ -250,7 +250,7 @@ test('the connect-only package beside the copy is opened as the package file is,
       assert.deepEqual([r.status, r.headers.get('content-type'), r.headers.get('content-disposition'), r.headers.get('cache-control')], [200, 'application/gzip', `attachment; filename="${CLI_CONNECT_FILE}"`, 'no-store'], p)
       assert.ok(Buffer.from(await r.arrayBuffer()).equals(CONNECT), p)
     }
-    assert.deepEqual(asked(), [`GET ${CLI_CONNECT_PATH}`], 'the host asked about the GET of the connect-only package')
+    assert.deepEqual(asked(), [`GET ${CLI_CONNECT_PATH}`], 'the host asked about the GET of that package')
     for (const [server, p] of [[served, withTicket(CLI_CONNECT_PATH)], [ticketed, withTicket(CLI_CONNECT_PATH, 'another-ticket')]]) assert.deepEqual(await answer(await ask(server, p)), NOBODY, p)
     fs.writeFileSync(FACTS_AT, 'not json')
     assert.deepEqual(await answer(await ask(served, CLI_CONNECT_PATH, CLI)), refusal, 'a copy that is not whole hands out neither')

@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import { OPENER_MS } from './limits.js';
 
 /* This program's version, as the package.json beside it names it: raised with every publish, in the whole package and in
- * the connect-only one alike (connect-package.js writes the tree's into its own). */
+ * the one a person's own computer runs atelier from alike (connect-package.js writes the tree's into its own). */
 export const programVersion = () => JSON.parse(fs.readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version;
 
 /* The scene, one letter per pixel. Two pixel rows share one terminal row

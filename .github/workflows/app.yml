@@ -1,9 +1,9 @@
 # The Atelier app for a Mac, built and published as a GitHub release of this repository tagged app-<version> (package.json's
 # version): the app alone (atelier-app-<version>.tar.gz, the one an installer places beside its own node and program), and,
 # where the repository variable ATELIER_APP_HOST names the host it connects to, the whole app for each kind of Mac processor
-# (Atelier-<version>-apple.zip for Apple's chip, Atelier-<version>-intel.zip for Intel's), each carrying the connect-only
-# package and Node's own build named in mac-app/node.pin, used only when its sha256 is the one pinned there; and the
-# connect-only package alone (atelier-connect-<version>.tgz), the program an app already installed fetches and runs in
+# (Atelier-<version>-apple.zip for Apple's chip, Atelier-<version>-intel.zip for Intel's), each carrying the package a
+# person's own computer runs atelier from (connect-package.js) and Node's own build named in mac-app/node.pin, used only when its sha256 is the one pinned there; and that
+# package alone (atelier-connect-<version>.tgz), the program an app already installed fetches and runs in
 # place of the one it carries once a person's own computer says its sha256 (the core's parts.supervisor.machine.program).
 # Every file has its
 # sha256 beside it (<file>.sha256) and in the release's notes. A push that changes neither mac-app/ nor package.json's version

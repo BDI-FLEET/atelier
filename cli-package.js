@@ -1,14 +1,14 @@
 /* atelier · the host's own copy of this package, for a person signed in at it: the package file at CLI_PACKAGE_PATH, the
- * connect-only package beside it (connect-package.js) at CLI_CONNECT_PATH, and the copy's version and commit at
+ * package a person's own computer runs atelier from beside it (connect-package.js) at CLI_CONNECT_PATH, and the copy's version and commit at
  * CLI_VERSION_PATH. All three live under the shell's own first word, `_atelier`, which no workspace and no app can take:
  * router.js MODULE_ID, the rule of every workspace's and app's name in the shell, begins with a letter or a digit.
  *
  * The copy is a folder the shell's setting `cliPackage` (ATELIER_CLI_PACKAGE) names, holding CLI_PACKAGE_FILE beside
  * CLI_FACTS_FILE, and CLI_CONNECT_FILE where it was made, read at each request. A folder that holds no whole copy, or no
- * setting, is no copy: every address answers 404 with NO_COPY, and so does the connect-only package's where the folder
+ * setting, is no copy: every address answers 404 with NO_COPY, and so does that package's where the folder
  * holds none. server.js answers them behind its gate, so nobody gets its refusal; and only to a person a gate named, so a
  * shell no gate signs anyone in to, and a guest, get 401 and never a file. One request more, before the gate: a GET of the
- * package file or of the connect-only package the host opens without a session (its `cliTicket(req)`, by a ticket in the
+ * package file or of that package the host opens without a session (its `cliTicket(req)`, by a ticket in the
  * address the host made), answered with the file as to a person signed in; the version and every other path never.
  */
 import fs from 'node:fs';
@@ -21,7 +21,7 @@ export const CLI_PATH = '/_atelier/cli';
 export const CLI_PACKAGE_FILE = 'atelier.tgz';
 /** The package file's address. */
 export const CLI_PACKAGE_PATH = `${CLI_PATH}/${CLI_PACKAGE_FILE}`;
-/** The connect-only package beside it (connect-package.js), by the name it is kept and saved under, and its address. */
+/** The package a person's own computer runs atelier from, beside it (connect-package.js), by the name it is kept and saved under, and its address. */
 export const CLI_CONNECT_FILE = 'atelier-connect.tgz';
 export const CLI_CONNECT_PATH = `${CLI_PATH}/${CLI_CONNECT_FILE}`;
 /** The copy's version and commit's address. */
@@ -51,7 +51,7 @@ async function copyIn(dir, name = CLI_PACKAGE_FILE) {
 
 /**
  * A GET or a HEAD of one of its addresses, answered from the copy in `dir` to a person `signedIn`: the package file or the
- * connect-only package streamed, or the copy's { version, commit }, or NO_COPY; to anyone else 401. → true when it
+ * package a person's own computer runs atelier from streamed, or the copy's { version, commit }, or NO_COPY; to anyone else 401. → true when it
  * answered; any other request is not the copy's.
  */
 export async function serveCliPackage(req, res, pathname, { dir, signedIn }) {
@@ -79,7 +79,7 @@ export async function serveCliPackage(req, res, pathname, { dir, signedIn }) {
 }
 
 /**
- * A GET of the package file or the connect-only package that `opens(req)` (the host's cliTicket, hosted.js) says yes to,
+ * A GET of the package file or the package a person's own computer runs atelier from that `opens(req)` (the host's cliTicket, hosted.js) says yes to,
  * answered from the copy in `dir` as to a person signed in. → true when it answered; a HEAD, the version, any other path,
  * no `opens` or a no: false, `opens` not asked unless it is a GET of one of those two, and the gate answers as before.
  */

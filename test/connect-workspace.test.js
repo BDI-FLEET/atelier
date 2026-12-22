@@ -1,7 +1,7 @@
 // Streams up to her workspace (connect-workspace.js, connect-line.js): the run that holds the sealed line opens a door of
 // its own, beside its own door, in a folder only this user may enter; a program there is let in only with the token of
 // that run as machine.json keeps it, and only while a joining stands whose computer said its bounds, the hello saying
-// `workspace` only then; `atelier ssh-proxy`, run from the connect-only package as packed, pipes its input up a stream and
+// `workspace` only then; `atelier ssh-proxy`, run from the package a person's own computer runs atelier from, as packed, pipes its input up a stream and
 // what comes back to its output, and says its computer's refusal on stderr; the workspace's door her computer tells kept by
 // the run, `atelier ssh-config` printing a session that takes it alone, and `atelier ssh` running a command through the
 // system's ssh into a stand-in sshd at the computer's end, its exit code kept. The door, ssh and the kernel's key are
@@ -99,7 +99,7 @@ test("the run's door for streams up is this user's alone, refuses a program with
   } finally { await t.stop(); fs.rmSync(w2.top, { recursive: true, force: true }) }
 })
 
-/* The connect-only package packed and unpacked, its cli.js. */
+/* The package a person's own computer runs atelier from, packed and unpacked, its cli.js. */
 function packed() {
   const into = path.join(SCRATCH, 'unpacked')
   fs.mkdirSync(into, { recursive: true })
