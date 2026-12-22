@@ -11,7 +11,7 @@ enum Says {
     static let connected = "Connected"
     static func connectedTo(_ agent: String) -> String { "Connected to \(agent)" }
     static let pausedHead = "Paused"
-    static let pausedUnder = "Your agent cannot run anything here"
+    static let pausedUnder = "Your agent cannot run anything on this Mac.\nYour own atelier ssh still works, and Disconnect closes both."
     static let noProgram = "The app's own program was not found: install the app again."
     static let open = "Open Atelier…"
     static let lately = "What your agent did…"
@@ -647,7 +647,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let image = mark == Look.paused ? Look.mark(mark, 16, .medium) : Look.ownMark(18, filled: mark == Look.connected)
         image?.isTemplate = true
         item.button?.image = image
-        item.button?.toolTip = head
+        item.button?.toolTip = under.isEmpty ? head : "\(head)\n\(under)"
     }
 
     /// The Full Disk Access item, as the check answers when the menu opens: removed once given, put back before Quit else.
