@@ -31,7 +31,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { STREAM_TO, workspaceDoorOf } from './machine-session.js';
+import { STREAM_TO, SESSION_USER, workspaceDoorOf } from './machine-session.js';
 import { MACHINE_SSH } from './machine-line.js';
 import { credentialsDir } from './session.js';
 import { stayName } from './connect-stay.js';
@@ -173,6 +173,10 @@ export function workspaceAt({ token, folder, log = () => {}, closed = () => {} }
   };
 }
 
+/* The run's door for streams up as its record keeps it, only where it is WORK_SOCKET in the folder of the run's own door; else null. */
+const workOf = (running) => (typeof running?.work === 'string' && typeof running.door === 'string' && path.basename(running.work) === WORK_SOCKET
+  && path.dirname(running.work) === path.dirname(running.door) ? running.work : null);
+
 /**
  * One stream up from this program: `input` piped to the door of the run that holds the sealed line at `host` for
  * `person`, what comes back written to `output`, once the door said ok. → { code, err? }: 0 once the stream ended, 1 with
@@ -181,9 +185,10 @@ export function workspaceAt({ token, folder, log = () => {}, closed = () => {} }
 export async function sshProxy({ host, person, input, output }) {
   const e = readState()[host];
   if (!person || !e || e.person !== person || e.running?.sealed !== true || !(await answers(e.running))) return { code: 1, err: WORKSPACE_SAYS.notHeld };
-  if (typeof e.running.work !== 'string') return { code: 1, err: WORKSPACE_SAYS.noDoor };
+  const work = workOf(e.running);
+  if (!work) return { code: 1, err: WORKSPACE_SAYS.noDoor };
   return new Promise((done) => {
-    const c = net.connect(e.running.work);
+    const c = net.connect(work);
     let head = Buffer.alloc(0), answered = false, settled = false;
     const settle = (r) => { if (settled) return; settled = true; input.unpipe?.(c); input.pause?.(); done(r); };
     c.on('error', () => settle({ code: 1, err: WORKSPACE_SAYS.noDoor }));
@@ -293,7 +298,8 @@ export async function workspaceSession({ host, person, name, node = process.exec
   const e = readState()[host];
   if (!person || !e || e.person !== person || e.running?.sealed !== true || !(await answers(e.running))) return { err: WORKSPACE_SAYS.notHeld };
   const d = e.running.workDoor;
-  if (typeof e.running.work !== 'string' || !d || typeof d.user !== 'string' || typeof d.known !== 'string' || !fs.existsSync(d.known)) return { err: WORKSPACE_SAYS.noSession };
+  // read again, never taken as the record says it: an account of one word, this host's own known-hosts file, the run's own door
+  if (!workOf(e.running) || !d || typeof d.user !== 'string' || !SESSION_USER.test(d.user) || d.known !== workspacePlace(host).known || !fs.existsSync(d.known)) return { err: WORKSPACE_SAYS.noSession };
   const identity = keyPlace(host).file, proxy = [node, SSH_PROXY, '--host', host];
   for (const place of [identity, d.known, ...proxy]) if (UNSAFE.test(place)) return { err: WORKSPACE_SAYS.unsafe(place) };
   return { config: workspaceSshConfig({ name, user: d.user, known: d.known, identity, proxy }) };

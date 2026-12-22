@@ -19,7 +19,7 @@ import { holdLine } from '../connect-line.js'
 import { keepLineSignin } from '../connect-signin.js'
 import { machineKey, keyPlace } from '../connect-key.js'
 import { lineKeyOf, MACHINES_DOOR_PATH } from '../machine-line.js'
-import { readState } from '../connect-state.js'
+import { readState, changeEntry } from '../connect-state.js'
 import { WORKSPACE_SAYS, WORKSPACE_CAN, WORKSPACE_ALIAS, WORKSPACE_HOST, workspacePlace } from '../connect-workspace.js'
 import { packConnect } from '../connect-package.js'
 import { ROOT } from './ours.js'
@@ -234,4 +234,24 @@ test("atelier ssh from the packed package runs a command through the system's ss
     for (const child of sshds) if (child.exitCode === null && child.signalCode === null) { child.kill('SIGTERM'); await new Promise((r) => child.once('exit', r)) }
     fs.rmSync(top, { recursive: true, force: true }); fs.rmSync(w.top, { recursive: true, force: true })
   }
+})
+
+test("the run's record is read again before a session: an account not of one word, a known-hosts file other than this host's own, or a door outside the run's own folder opens nothing", async () => {
+  const cli = packed(), w = world(), key = lineKeyOf(publicLine(crypto.randomBytes(32), 'door')), s = await sealed(w, { workspace: { ...BOUNDS, key, user: 'agent' } })
+  const config = () => atelierRun(['ssh-config', '--host', s.url], { PATH: process.env.PATH, ...homeEnv(w) }, '', { cli })
+  const proxy = () => atelierRun(['ssh-proxy', '--host', s.url], { PATH: process.env.PATH, ...homeEnv(w) }, '', { cli })
+  try {
+    assert.equal((await config()).code, 0)
+    const kept = s.running()
+    const told = (change) => changeEntry(s.url, (e) => { Object.assign(e.running, change) })
+    for (const [change, what] of [[{ workDoor: { ...kept.workDoor, user: 'agent\n  ProxyCommand touch /tmp/x' } }, 'an account with a line break'],
+      [{ workDoor: { ...kept.workDoor, user: '-oProxyCommand=x' } }, 'an account that is an option'],
+      [{ workDoor: { ...kept.workDoor, known: path.join(w.top, 'elsewhere') } }, 'a known-hosts file of another place']]) {
+      told(change)
+      assert.deepEqual([(await config()).code, (await config()).err.trim()], [1, `atelier ssh-config: ${WORKSPACE_SAYS.noSession}`], what)
+      told({ workDoor: kept.workDoor })
+    }
+    told({ work: path.join(w.top, 'work.sock') })
+    assert.deepEqual([(await config()).code, (await proxy()).err.trim()], [1, `atelier ssh-proxy: ${WORKSPACE_SAYS.noDoor}`], 'a door outside the run\'s own folder')
+  } finally { await s.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
