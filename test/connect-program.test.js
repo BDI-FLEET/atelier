@@ -230,6 +230,11 @@ test("an older version told is followed down with the same checks, this program'
     await down.told(wordOf(`${host.url}/p.tgz`))
     assert.deepEqual(down.said, [{ version: VERSION, placed: true }], 'followed down')
     assert.ok(placedAt(w.home, host.url, VERSION, sha(PACKAGE)))
+    const kept = updatesFor(w.home, host.url, { own: '99.0.0' })
+    await kept.told(wordOf(`${host.url}/p.tgz`))
+    assert.deepEqual([kept.said, kept.ready(), host.gets.length], [[{ version: VERSION, placed: true }], VERSION, 1], 'the one before, kept whole, taken again without fetching')
+    fs.writeFileSync(path.join(programsDir(w.home, host.url), REFUSED_FILE), JSON.stringify({ version: VERSION }))
+    assert.equal(kept.ready(), null, 'refused by the app while it waited: the line is not let go to it')
   } finally { await host.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
@@ -251,6 +256,9 @@ test("a program placed for one host is never taken for another, a tree changed a
     assert.deepEqual([again.said, host.gets.length], [[], 1], 'the version the app refused is let be')
     await again.told(wordOf(`${host.url}/p.tgz`, { version: '7.7.7' }))
     assert.equal(fs.existsSync(path.join(programsDir(w.home, host.url), REFUSED_FILE)), false, 'another version told clears the mark')
+    fs.writeFileSync(path.join(programsDir(w.home, host.url), REFUSED_FILE), JSON.stringify({ version: VERSION }))
+    await updatesFor(w.home, host.url, { own: '0.0.9' }).told(wordOf(`${host.url}/p.tgz`, { version: '0.0.9' }))
+    assert.equal(fs.existsSync(path.join(programsDir(w.home, host.url), REFUSED_FILE)), false, 'and so does the running program\'s own version told')
   } finally { await host.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 

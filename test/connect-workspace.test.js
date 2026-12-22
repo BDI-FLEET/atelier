@@ -28,6 +28,7 @@ import { homeEnv, world, atelierRun, PERSON, MACHINE, AT, OURS, OURS_PEM } from 
 import { fakeKeygen, publicLine } from './fake-ssh-keygen.js'
 import { machinesDoor, fakeSsh, vouchOf, LINE_SESSION } from './machine-door.js'
 import { within } from './connect-host.js'
+import { APP_COMMAND_VARIABLE, APP_COMMAND_MARKER } from '../limits.js'
 
 const COMPUTER = 'computer:1a2b3c4d5e6f7a8b', EXPIRES = '2027-01-11T10:00:00.000Z', NAME = 'Ana\'s MacBook', REFUSED = 'the workspace is asleep in this test'
 const hostKey = lineKeyOf(publicLine(crypto.randomBytes(32), 'root@computer'))
@@ -172,6 +173,13 @@ test("atelier ssh-config from the packed package prints a session that takes the
     assert.deepEqual([set.ForwardAgent, set.ForwardX11, set.ClearAllForwardings, set.Tunnel, set.PermitLocalCommand, set.ControlMaster, set.RequestTTY], ['no', 'no', 'yes', 'no', 'no', 'no', 'auto'], 'nothing forwarded')
     assert.deepEqual([set.ServerAliveInterval, set.ServerAliveCountMax], [undefined, undefined], 'no keepalive of its own, whose bytes would keep a forgotten session busy at her computer')
     assert.deepEqual(fs.readdirSync(path.dirname(workspacePlace(s.url).known)), ['known_hosts'], 'it wrote nothing')
+    // run through the Atelier app's atelier command, the block names that command, which runs whatever program the app picked
+    const command = path.join(w.top, 'bin', 'atelier')
+    fs.writeFileSync(command, `#!/bin/sh\n${APP_COMMAND_MARKER}\n`, { mode: 0o755 })
+    const through = await atelierRun(['ssh-config', '--host', s.url], { PATH: process.env.PATH, ...homeEnv(w), [APP_COMMAND_VARIABLE]: command }, '', { cli })
+    const proxy = through.out.split('\n').find((l) => l.trim().startsWith('ProxyCommand '))?.trim()
+    assert.equal(proxy, `ProxyCommand ${[command, 'ssh-proxy', '--host', s.url].map((x) => `'${x}'`).join(' ')}`, "the app's command, never a program's own folder")
+    assert.ok(!through.out.includes(fs.realpathSync(path.dirname(cli))), 'no path of the program that printed it')
   } finally { await s.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
   const w2 = world(), t = await sealed(w2, { workspace: BOUNDS })
   try {

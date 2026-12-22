@@ -233,22 +233,23 @@ export const refusedVersion = (home, host) => { const r = stayName(host) ? readJ
  * frame, `ready()` the version placed and waiting to be started, or null. `own` this program's version, `shell` the
  * app's (null where the app did not name it: then nothing is ever placed), `emit(o)` each outcome for the app:
  * { version, placed: true }, { version, refused: why } with nothing placed, { version, newerShell: true }. A version told
- * that is this program's, one the app marked as refused, or one refused in this run is let be; a version told after
- * another the app refused clears that mark.
+ * that is this program's, one the app marked as refused, or one refused in this run is let be; any other version told
+ * clears that mark. A version placed and whole already is taken again without fetching it, as when a release goes back
+ * to the one before.
  */
 export function programUpdates({ home, host, own, shell, emit, fetcher }) {
   let ready = null, busy = false;
   const refusedHere = new Set(), toldNewer = new Set();
   async function told(said) {
     const w = programWordIn(said);
-    if (!w || !shell || busy || w.version === own || !stayName(host)) return;
+    if (!w || !shell || busy || !stayName(host)) return;
+    const refused = refusedVersion(home, host);
+    if (refused !== null && refused !== w.version) fs.rmSync(path.join(programsDir(home, host), REFUSED_FILE), { force: true });
+    if (w.version === own || refused === w.version) return;
     if (olderThan(shell, w.shellAtLeast)) {
       if (!toldNewer.has(w.version)) { toldNewer.add(w.version); emit({ version: w.version, newerShell: true }); }
       return;
     }
-    const refused = refusedVersion(home, host);
-    if (refused === w.version) return;
-    if (refused !== null) fs.rmSync(path.join(programsDir(home, host), REFUSED_FILE), { force: true });
     if (refusedHere.has(`${w.version} ${w.sha256}`)) return;
     if (ready === w.version) return;
     if (placedAt(home, host, w.version, w.sha256)) { ready = w.version; emit({ version: w.version, placed: true }); return; }
@@ -264,5 +265,6 @@ export function programUpdates({ home, host, own, shell, emit, fetcher }) {
       emit({ version: w.version, placed: true });
     } finally { busy = false; }
   }
-  return { told, ready: () => ready };
+  /* The version placed, unless the app refused it since: a mark it wrote while this run held the line holds it back too. */
+  return { told, ready: () => (ready !== null && refusedVersion(home, host) !== ready ? ready : null) };
 }
