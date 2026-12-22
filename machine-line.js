@@ -23,8 +23,8 @@ import { MACHINE_SSH_ALIVE_S, MACHINE_SSH_ALIVE_COUNT, MACHINE_SSH_CONNECT_S } f
 export const MACHINES_DOOR_PATH = '/machines';
 /* A door's path: `/` and words of lower-case letters, digits and `-`, never ending in `/`. */
 export const MACHINES_PATH = /^(?:\/[a-z0-9-]+)+$/;
-/* The door's routes under its path: the bell, the machine's report, the pipe of one joining. */
-export const MACHINES_ROUTES = Object.freeze({ bell: Object.freeze({ method: 'POST', at: 'line' }), report: Object.freeze({ method: 'POST', at: 'report' }), pipe: Object.freeze({ method: 'GET', at: 'pipe' }) });
+/* The door's routes under its path: the bell, the machine's report, the pipe of one joining, her computer asked awake. */
+export const MACHINES_ROUTES = Object.freeze({ bell: Object.freeze({ method: 'POST', at: 'line' }), report: Object.freeze({ method: 'POST', at: 'report' }), pipe: Object.freeze({ method: 'GET', at: 'pipe' }), wake: Object.freeze({ method: 'POST', at: 'wake' }) });
 export const machinesPathOf = (door, route) => `${door}/${MACHINES_ROUTES[route].at}`;
 /* The door's path a system names in the portal's answer with its kernel's key ({ key, door }); `fallback` where it names
  * none, as an older core's does. */
