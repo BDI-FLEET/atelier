@@ -184,6 +184,20 @@ export const sealKeyIdle = () => { if (Object.keys(entriesIn(filePath())).length
 /* Whether another host's entry than `host`'s lies in machine.json, sealed with seal.key as it is. */
 export const othersInFile = (host) => Object.keys(entriesIn(filePath())).some((h) => h !== host);
 
+/* machine.json with the entries `rest` alone, or removed with seal.key where there is none. */
+function fileLeftWith(rest) {
+  if (Object.keys(rest).length) writeState(filePath(), rest, sealKey({ make: true }));
+  else for (const file of [filePath(), sealKeyPath()]) fs.rmSync(file, { force: true });
+}
+/* The entry of `host` in machine.json removed. */
+export function fileEntryForgotten(host) {
+  lock();
+  try {
+    const { [host]: gone, ...rest } = readFileState();
+    if (gone !== undefined) fileLeftWith(rest);
+  } finally { unlock(); }
+}
+
 /* The entry of `host` moved out of machine.json into the app's run's own file, whatever was there, sealed with `key`, which
  * this process holds from then on, her commands' switch in it with it where its own seal checked; machine.json and seal.key are removed with their last entry. */
 export function movedToApp(host, key) {
@@ -194,10 +208,12 @@ export function movedToApp(host, key) {
     appHolds(host, key);
     fs.mkdirSync(appPlace(host).dir, { recursive: true, mode: 0o700 });
     writeState(appPlace(host).state, { [host]: entry }, key);
-    if (Object.keys(rest).length) writeState(filePath(), rest, sealKey({ make: true }));
-    else for (const file of [filePath(), sealKeyPath()]) fs.rmSync(file, { force: true });
+    fileLeftWith(rest);
   } finally { unlock(); }
 }
+
+/* Whether the app's run's own file holds the entry of `host` sealed with `key`. */
+export const appSealed = (host, key) => { const e = entriesIn(appPlace(host).state)[host]; return isEntry(e) && sealChecks(key, host, e); };
 
 /* What the app's run kept for `host` in files removed: its entry, the public half of the key and the link to the agent. */
 export function appForgotten(host) {

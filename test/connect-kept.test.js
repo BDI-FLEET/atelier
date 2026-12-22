@@ -219,6 +219,61 @@ test('files of the very key and sign-in the store holds, as a start cut short le
   assert.deepEqual([r.said, fs.existsSync(at.dir), lineSigninAt(HOST), r.kept.at()], [[], false, null, SIGNIN])
 }))
 
+/* The store as the files of HOST now fill it, each secret as the app keeps it. */
+const storeOf = () => new Map([[SECRETS.key, seedIn(fs.readFileSync(keyPlace(HOST).file, 'utf8'))], [SECRETS.signin, Buffer.from(JSON.stringify({ [HOST]: SIGNIN }))], [SECRETS.seal, fs.readFileSync(sealKeyPath())]].map(([name, bytes]) => [name, bytes.toString('base64')]))
+const FILES = ['machine-key', 'line-signins', 'seal.key', 'machine.json']
+
+test('a move cut short once the store holds all three is finished at the next start, wherever it was cut, with nothing let go and nothing said', { skip: SKIP }, own(async (w) => {
+  const folder = path.join(w.config, 'atelier'), aside = path.join(w.top, 'files')
+  const whole = (r, what) => {
+    assert.deepEqual([r.why, r.files, r.said, r.kept?.at()], [undefined, undefined, [], SIGNIN], what)
+    assert.deepEqual([runAt(HOST, PERSON).on, readState()[HOST].key, FILES.filter((f) => fs.existsSync(path.join(folder, f)) && f !== 'machine-key'), fs.existsSync(keyPlace(HOST).dir)], [true, OURS_PEM, [], false], what)
+  }
+  filesOf(HOST)
+  const kept = storeOf()
+  const copied = (from, to) => execFileSync('/bin/cp', ['-Rp', from, to])
+  copied(folder, aside)
+  whole(await keptFrom({ kept: new Map(kept) }), 'before the state is written')
+  // cut once the state is written, the files still there
+  for (const f of FILES) { fs.rmSync(path.join(folder, f), { recursive: true, force: true }); copied(path.join(aside, f), path.join(folder, f)) }
+  appHolds(null)
+  whole(await keptFrom({ kept: new Map(kept) }), 'before the files are removed')
+  // the state could not be written: the run ends, and the next start finishes
+  fs.rmSync(folder, { recursive: true })
+  copied(aside, folder)
+  fs.writeFileSync(path.join(folder, 'app'), '')
+  appHolds(null)
+  const store = new Map(), failed = await keptFrom({ kept: store })
+  assert.deepEqual([typeof failed.why, failed.kept, store.size], ['string', undefined, 3])
+  fs.rmSync(path.join(folder, 'app'))
+  appHolds(null)
+  whole(await keptFrom({ kept: store }), 'after a state that could not be written')
+}))
+
+test('files of another key beside a store whose state is gone are not taken for a move cut short', { skip: SKIP }, own(async (w) => {
+  filesOf(HOST)
+  const kept = storeOf()
+  fs.rmSync(path.join(w.config, 'atelier'), { recursive: true })
+  filesOf(HOST)
+  const r = await keptFrom({ kept })
+  assert.deepEqual([r.kept.at(), runAt(HOST, PERSON).on, r.said, fs.existsSync(keyPlace(HOST).file)], [null, false, [KEPT_SAYS.anew(hostName(HOST), appPlace(HOST).dir), KEPT_SAYS.found(hostName(HOST), path.dirname(sealKeyPath()))], true])
+}))
+
+test('a new seal the store does not take ends the run with the state and the sign-in as they were, and the next start says why she approves this computer again; a state sealed with another key is begun anew as one that is gone', { skip: SKIP }, own(async () => {
+  filesOf(HOST)
+  const { app } = await keptFrom(), state = fs.readFileSync(statePath(HOST), 'utf8'), seal = app.kept.get(SECRETS.seal), signin = app.kept.get(SECRETS.signin), line = KEPT_SAYS.anew(hostName(HOST), appPlace(HOST).dir)
+  app.kept.delete(SECRETS.seal)
+  appHolds(null)
+  const r = await keptFrom({ kept: app.kept, fault: (o) => (o.put === SECRETS.seal ? { why: 'no' } : null) })
+  assert.deepEqual([r.why, r.kept, fs.readFileSync(appPlace(HOST).state, 'utf8'), app.kept.get(SECRETS.signin)], [KEPT_SAYS.notKept(KEPT_SAYS.seal, STORE_SAYS.fault('no')), undefined, state, signin])
+  app.kept.set(SECRETS.seal, crypto.randomBytes(32).toString('base64'))
+  appHolds(null)
+  const next = await keptFrom({ kept: app.kept })
+  assert.deepEqual([next.kept.at(), next.kept.own() !== null, next.said, readState()[HOST].broken, app.kept.has(SECRETS.signin), app.kept.get(SECRETS.seal) !== seal], [null, true, [line], undefined, false, true])
+  appHolds(null)
+  assert.deepEqual((await keptFrom({ kept: app.kept })).said, [], 'said once')
+}))
+
 test("the state removed from beside the seal, or the seal from beside the state, lets the sign-in go, so she approves this computer again, and files found then are not moved in either", { skip: SKIP }, own(async (w) => {
   filesOf(HOST)
   const first = await keptFrom()
@@ -226,12 +281,12 @@ test("the state removed from beside the seal, or the seal from beside the state,
   const kept = new Map(first.app.kept)
   fs.rmSync(appPlace(HOST).dir, { recursive: true })
   const r = await keptFrom({ kept: first.app.kept })
-  assert.deepEqual([r.kept.at(), r.kept.own().key, runAt(HOST, PERSON).on, readState()[HOST].key, r.said], [null, first.kept.own().key, false, undefined, []])
+  assert.deepEqual([r.kept.at(), r.kept.own().key, runAt(HOST, PERSON).on, readState()[HOST].key, r.said], [null, first.kept.own().key, false, undefined, [KEPT_SAYS.anew(hostName(HOST), appPlace(HOST).dir)]])
   appHolds(null)
   planted(w)
   kept.delete(SECRETS.seal)
   const s = await keptFrom({ kept })
-  assert.deepEqual([s.kept.at(), runAt(HOST, PERSON).on, s.said.length], [null, false, 1])
+  assert.deepEqual([s.kept.at(), runAt(HOST, PERSON).on, s.said.length], [null, false, 2])
 }))
 
 test("with the seal's key gone from the store what it sealed is let go with the sign-in, so she approves this computer again, and a store that cannot be read ends the run and changes nothing", { skip: SKIP }, own(async () => {

@@ -71,8 +71,11 @@ older version of the program leaves such files: after going back below 0.32.4 sh
 version finds no key and no sign-in, and on coming forward again the store's own are used, or one more approval asked where
 the host ended that sign-in. The files the older one made stay, a live sign-in in them, until she removes them.
 
-**The state and its seal** belong together: where one is there without the other, both are begun anew and the sign-in is let
-go, so she approves this Mac again.
+**A move cut short** once the store holds all three is finished at the next start: the files hold the very key the store
+does, so they are its own. The new state is written first, the files go last.
+
+**The state and its seal** belong together: where one is there without the other, or the state is not sealed with it, both
+are begun anew and the sign-in is let go, so she approves this Mac again, and one line in What your agent did says why.
 
 **The key** is held in the run's memory and offered to ssh by an agent of the run's own (`connect-agent.js`): it lists the
 one key and signs an ssh sign-in by it, and refuses every other request and any other bytes. Its socket (0600, in a folder
