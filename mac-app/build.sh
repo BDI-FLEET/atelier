@@ -1,7 +1,7 @@
 #!/bin/bash
 # usage: [NODE_BINARY=<a whole node> NODE_LICENSE=<its licence> [ZIP_FOR=apple|intel]] mac-app/build.sh <the host the app connects to, with its scheme> <the folder the app is built into>
-# Builds Atelier.app for this Mac's kind of processor: the app's own program compiled, the connect-only package unpacked
-# inside it, the node that runs this script carried beside it where it can be, signed for this Mac alone (ad hoc). An app for other
+# Builds Atelier.app for this Mac's kind of processor: the app's own program compiled, the package a person's own computer
+# runs atelier from (connect-package.js) unpacked inside it, the node that runs this script carried beside it where it can be, signed for this Mac alone (ad hoc). An app for other
 # people is signed with a developer identity and notarized, which this script does not do.
 set -euo pipefail
 HOST="${1?name the host, with its scheme, or an empty word for an app whose installer names it}"; OUT="${2:?name the folder to build into}"
