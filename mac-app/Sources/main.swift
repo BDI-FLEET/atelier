@@ -500,30 +500,51 @@ final class Run {
     private let process = Process()
     private let input = Pipe(), output = Pipe()
     private var rest = Data()
+    /// The store this run's program may ask (Store.swift), nil where there is none for it.
+    private var secrets: Secrets?
+    private static let stores = DispatchQueue(label: "atelier.store")
     var said: (([String: Any]) -> Void)?
     var over: (() -> Void)?
 
     /// The program, the node that runs it and the host the app connects to: each as the installer set it for this
     /// person (the app's own defaults: `program`, `node`, `host`), else as the app carries it (its Resources and its
-    /// Info.plist), a variable of the environment first for a build under trial.
+    /// Info.plist), a variable of the environment first for a build under trial. An app its signature vouches for
+    /// (`vouched`) runs only what it carries or picked, whatever her defaults or the environment name.
     static func places(program picked: String? = nil) -> (node: URL, program: URL, host: String)? {
         let env = ProcessInfo.processInfo.environment, res = Bundle.main.resourceURL, set = UserDefaults.standard
         let info = { (key: String) in Bundle.main.object(forInfoDictionaryKey: key) as? String }
-        let named = env["ATELIER_APP_NODE"] ?? set.string(forKey: "node") ?? info("AtelierNode")
+        let named = vouched ? nil : env["ATELIER_APP_NODE"] ?? set.string(forKey: "node") ?? info("AtelierNode")
         let node = named.map { URL(fileURLWithPath: $0) } ?? res?.appendingPathComponent("node")
-        let program = (picked ?? env["ATELIER_APP_PROGRAM"] ?? set.string(forKey: "program")).map { URL(fileURLWithPath: $0) } ?? res?.appendingPathComponent("program/cli.js")
+        let program = (picked ?? (vouched ? nil : env["ATELIER_APP_PROGRAM"] ?? set.string(forKey: "program"))).map { URL(fileURLWithPath: $0) } ?? res?.appendingPathComponent("program/cli.js")
         let host = env["ATELIER_APP_HOST"] ?? set.string(forKey: "host") ?? info("AtelierHost")
         guard let n = node, let p = program, let h = host, !h.isEmpty,
               FileManager.default.isExecutableFile(atPath: n.path), FileManager.default.fileExists(atPath: p.path) else { return nil }
         return (n, p, h)
     }
 
-    /// Started with `program` in place of the app's own where one is picked, the app's version named to it.
-    func start(program: String? = nil) -> Bool {
+    /// Whether this app carries its node and its program, is signed with a Developer ID and is whole, as the last start
+    /// of a run found it (`vouch`).
+    private(set) static var vouched = false
+    static func vouch() { vouched = Command.carried(Bundle.main.bundlePath) && Signature.isDeveloperID() }
+    /// The store of the host the app connects to, for an app its signature vouches for alone.
+    static func store() -> Secrets? {
+        guard vouched, let host = places()?.host, let folder = Programs.hostFolder(host) else { return nil }
+        return Secrets(host: folder)
+    }
+
+    /// The switch that keeps node from opening its inspector to whoever signals it.
+    static let quiet = "--disable-sigusr1"
+    /// Whether `node` knows it: one that does not ends before it runs anything.
+    static func isQuiet(_ node: String) -> Bool { Command.ran(node, [quiet, "--version"], env: [:], wait: Command.wait)?.status == 0 }
+
+    /// Started with `program` in place of the app's own where one is picked, the app's version named to it, `secrets` the
+    /// store it may ask.
+    func start(program: String? = nil, secrets: Secrets? = nil) -> Bool {
         guard let at = Run.places(program: program) else { return false }
+        self.secrets = secrets
         process.executableURL = at.node
-        process.arguments = [at.program.path, "connect", "app", "--host", at.host]
-        process.environment = ProcessInfo.processInfo.environment.merging([Programs.shellVariable: Programs.shellVersion]) { $1 }
+        process.arguments = (Run.isQuiet(at.node.path) ? [Run.quiet] : []) + [at.program.path, "connect", "app", "--host", at.host]
+        process.environment = nodeEnvironment(ProcessInfo.processInfo.environment).merging([Programs.shellVariable: Programs.shellVersion]) { $1 }
         process.standardInput = input
         process.standardOutput = output
         output.fileHandleForReading.readabilityHandler = { [weak self] h in
@@ -540,13 +561,24 @@ final class Run {
         while let end = rest.firstIndex(of: 0x0a) {
             let line = rest.subdata(in: rest.startIndex..<end)
             rest.removeSubrange(rest.startIndex...end)
-            if let o = try? JSONSerialization.jsonObject(with: line) as? [String: Any] { said?(o) }
+            guard let o = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else { continue }
+            if o["state"] as? String == "store" { asked(o) } else { said?(o) }
         }
     }
 
-    func say(_ word: String, _ value: Bool = true) {
-        guard process.isRunning, let line = try? JSONSerialization.data(withJSONObject: [word: value]) else { return }
-        input.fileHandleForWriting.write(line + Data([0x0a]))
+    /// An ask of the store, answered to this run's program alone, in the order asked and off the main thread, since the
+    /// system may ask her to unlock the keychain first; nothing of it is handed on.
+    private func asked(_ o: [String: Any]) {
+        Run.stores.async { [secrets] in
+            let answer = Secrets.answer(o, secrets)
+            DispatchQueue.main.async { self.write(["store": answer]) }
+        }
+    }
+
+    func say(_ word: String, _ value: Bool = true) { write([word: value]) }
+    private func write(_ o: [String: Any]) {
+        guard process.isRunning, let line = try? JSONSerialization.data(withJSONObject: o) else { return }
+        try? input.fileHandleForWriting.write(contentsOf: line + Data([0x0a]))
     }
 
     func end() {
@@ -769,6 +801,8 @@ final class Lately: NSObject, NSTableViewDataSource, NSTableViewDelegate {
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var item: NSStatusItem!
     private var run: Run?
+    /// The store of the run started last, nil where this app keeps none.
+    private var store: Secrets?
     private var window: NSWindow?
     private var latelyWindow: NSWindow?
     private var latelyRows: Lately?
@@ -809,10 +843,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let r = Run()
         r.said = { [weak self] o in self?.heard(o) }
         r.over = { [weak self] in self?.over() }
+        Run.vouch()
+        store = Run.store()
         let picked = pickProgram(skip: skip)
         if let v = swapped, picked.trial?.version != v, let at = programPlace() { Programs.refuse(home: at.home, host: at.host, version: v) }
         refreshCommand()
-        guard r.start(program: picked.cli) else { state = "ended"; why = Says.noProgram; show(); menu(); return }
+        guard r.start(program: picked.cli, secrets: store) else { state = "ended"; why = Says.noProgram; show(); menu(); return }
         run = r
         programNow = picked.version
         trial = picked.trial
@@ -935,11 +971,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// The program to start, as Programs.pick picks it beside the app's own: its cli.js where it is a placed one, its
     /// version, its trial where it is tried, its watch where it is the current one. A current one left for not joining is
-    /// said in What your agent did.
+    /// said in What your agent did. Where the store does not give the digests of the programs placed, none of them is
+    /// started and nothing of them is changed.
     private func pickProgram(skip: String? = nil) -> (cli: String?, version: String?, trial: Trial?, watch: Trial?) {
         guard let at = programPlace() else { return (nil, nil, nil, nil) }
         let own = Run.places().flatMap { Programs.versionOf(cli: $0.program.path) }
-        switch Programs.pick(home: at.home, host: at.host, shell: Programs.shellVersion, own: own, skip: skip) {
+        var kept: [String: String]? = nil
+        if let store { do { kept = try store.digests() } catch { return (nil, own, nil, nil) } }
+        switch Programs.pick(home: at.home, host: at.host, shell: Programs.shellVersion, own: own, skip: skip, kept: kept) {
         case .trial(let v): return (Programs.cli(home: at.home, host: at.host, version: v), v, Trial(version: v, before: Programs.current(home: at.home, host: at.host)), nil)
         case .current(let v): return (Programs.cli(home: at.home, host: at.host, version: v), v, nil, Trial(version: v, before: nil))
         case .leftBehind(let v):
@@ -1013,7 +1052,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func heardUpdate(_ o: [String: Any]) {
         guard let at = programPlace() else { return }
         if o["newerShell"] as? Bool == true { newerShell = true; return }
-        if o["placed"] as? Bool == true, let v = o["version"] as? String { Programs.want(home: at.home, host: at.host, version: v) }
+        if o["placed"] as? Bool == true, let v = o["version"] as? String {
+            do {
+                try store?.keep(version: v, tree: o["tree"] as? String ?? "", there: Programs.versions(home: at.home, host: at.host))
+                Programs.want(home: at.home, host: at.host, version: v)
+            } catch { Programs.note(home: at.home, host: at.host, Says.updateRefused(Says.updateNotKept), once: "keep \(v)") }
+        }
         if let why = o["refused"] as? String { Programs.note(home: at.home, host: at.host, Says.updateRefused(why)) }
         if let why = o["failed"] as? String, let v = o["version"] as? String { Programs.note(home: at.home, host: at.host, Says.updateNotFetched(v, why), once: "fetch \(v)") }
     }
@@ -1515,8 +1559,7 @@ func selfCheck() -> Bool {
           "a script of this app's with an older list of verbs is written again, and one up to date is left as it is")
     _ = try? Command.remove(home: home)
 
-    let (programChecks, programFailed) = programsSelfCheck(root: root)
-    checks += programChecks; failed += programFailed
+    for (part, partFailed) in [programsSelfCheck(root: root), storeSelfCheck(root: root)] { checks += part; failed += partFailed }
     print(failed.isEmpty ? "self-check: \(checks) checks held" : "self-check: \(failed.count) of \(checks) failed:\n" + failed.map { "  \($0)" }.joined(separator: "\n"))
     return failed.isEmpty
 }

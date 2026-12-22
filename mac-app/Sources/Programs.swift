@@ -2,8 +2,9 @@
 // (connect-program.js), each in a folder of its own outside the app, one folder for each host. The app alone picks which
 // one starts, checks its tree against the digest recorded beside it before it starts it, gives a newly placed one a bound
 // to join her computer, and goes back to the one before where it does not. The record and the tree lie in a folder of
-// hers, so that check notices damage, never a program running as her, which can write both. Nothing inside the app is
-// ever written.
+// hers, so that check alone notices damage, never a program running as her, which can write both: an app that keeps its
+// secrets in the Keychain (Store.swift) keeps the digest there as its run told it on placing, and holds the tree to that.
+// Nothing inside the app is ever written.
 import CryptoKit
 import Foundation
 
@@ -89,13 +90,14 @@ enum Programs {
     struct Placed: Equatable { let version: String, sha256: String, tree: String, shellAtLeast: String, placedAtMs: Double }
 
     /// The program placed for `host` at `version`, where its record names this host and this version and its tree is the
-    /// one recorded; nil else.
-    static func placed(home: String, host: String, version: String) -> Placed? {
+    /// one recorded and, where the app keeps the digests of what it placed (`kept`), the one kept; nil else.
+    static func placed(home: String, host: String, version: String, kept: [String: String]? = nil) -> Placed? {
         guard isVersion(version), let own = hostFolder(host), let base = dir(home: home, host: host),
               let data = FileManager.default.contents(atPath: "\(base)/\(version)/\(placedFile)"),
               let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               o["host"] as? String == own, o["version"] as? String == version,
               let sum = o["sha256"] as? String, let tree = o["tree"] as? String, let least = o["shellAtLeast"] as? String, let at = o["placedAtMs"] as? Double,
+              kept == nil || kept?[version] == tree,
               treeDigest("\(base)/\(version)/\(programFolder)") == tree else { return nil }
         return Placed(version: version, sha256: sum, tree: tree, shellAtLeast: least, placedAtMs: at)
     }
@@ -164,13 +166,13 @@ enum Programs {
     /// started for is taken away, so the atelier CLI runs the app's own program again; a `next` that cannot be tried is
     /// taken away too.
     enum Pick: Equatable { case trial(String), current(String), floor, leftBehind(String) }
-    static func pick(home: String, host: String, shell: String, own: String? = nil, skip: String? = nil) -> Pick {
+    static func pick(home: String, host: String, shell: String, own: String? = nil, skip: String? = nil, kept: [String: String]? = nil) -> Pick {
         guard let base = dir(home: home, host: host) else { return .floor }
-        let named = current(home: home, host: host), now = named.flatMap { placed(home: home, host: host, version: $0) }
+        let named = current(home: home, host: host), now = named.flatMap { placed(home: home, host: host, version: $0, kept: kept) }
         let dropCurrent = { try? FileManager.default.removeItem(atPath: "\(base)/\(currentFile)"); try? FileManager.default.removeItem(atPath: "\(base)/\(missesFile)") }
         if named != nil, now == nil { dropCurrent() }
         if let n = next(home: home, host: host), n != skip {
-            if n != named, let p = placed(home: home, host: host, version: n), !refusedForGood(home: home, host: host, version: n, sha256: p.sha256), !olderThan(shell, p.shellAtLeast) { return .trial(n) }
+            if n != named, let p = placed(home: home, host: host, version: n, kept: kept), !refusedForGood(home: home, host: host, version: n, sha256: p.sha256), !olderThan(shell, p.shellAtLeast) { return .trial(n) }
             try? FileManager.default.removeItem(atPath: "\(base)/\(nextFile)")
         }
         guard let c = now else { return .floor }
@@ -213,6 +215,11 @@ enum Programs {
         }
         if next(home: home, host: host) == version { try? FileManager.default.removeItem(atPath: "\(base)/\(nextFile)") }
         try? FileManager.default.removeItem(atPath: "\(base)/\(version)")
+    }
+
+    /// The versions whose folders are there.
+    static func versions(home: String, host: String) -> [String] {
+        dir(home: home, host: host).flatMap { try? FileManager.default.contentsOfDirectory(atPath: $0) }?.filter(isVersion) ?? []
     }
 
     /// Every version folder but `keep`, and whatever a placing left half-written, taken away.
@@ -288,6 +295,7 @@ extension Says {
     static func updateBack(_ version: String) -> String { "An update did not connect: back to \(version)" }
     static func updateLeft(_ version: String, _ own: String) -> String { "\(version) did not connect on \(Programs.missesMost) starts in a row: back to \(own)" }
     static func updateNotFetched(_ version: String, _ why: String) -> String { "An update to \(version) waits: \(why)" }
+    static let updateNotKept = "its fingerprint could not be kept in this Mac's Keychain"
     static let ownProgram = "the app's own program"
     static let update = "Update"
 }
@@ -422,6 +430,21 @@ func programsSelfCheck(root: String) -> (Int, [String]) {
     Programs.joined(home: home, host: host, version: "0.32.1", before: "0.32.3")
     if let cli = Programs.cli(home: home, host: host, version: "0.32.1") { try? "changed".write(toFile: cli, atomically: true, encoding: .utf8) }
     check(Programs.pick(home: home, host: host, shell: shell) == .floor && Programs.current(home: home, host: host) == nil, "a tree changed after it was placed is not started, and the pointer goes")
+
+    // an app that keeps the digests of what it placed holds a tree to the one kept, whatever the record beside it says
+    let third = "http://localhost:4200"
+    place("0.32.7", at: third, placedAtMs: 6000)
+    Programs.want(home: home, host: third, version: "0.32.7")
+    let whole = Programs.placed(home: home, host: third, version: "0.32.7")?.tree ?? ""
+    check(Programs.versions(home: home, host: third) == ["0.32.7"] && Programs.pick(home: home, host: third, shell: shell, kept: ["0.32.7": whole]) == .trial("0.32.7"), "a program whose digest is the one kept is tried")
+    if let dir = Programs.cli(home: home, host: third, version: "0.32.7") { try? "changed".write(toFile: dir, atomically: true, encoding: .utf8) }
+    let base = Programs.dir(home: home, host: third)!, forged: [String: Any] = ["host": Programs.hostFolder(third)!, "version": "0.32.7", "sha256": package, "tree": Programs.treeDigest("\(base)/0.32.7/\(Programs.programFolder)")!, "shellAtLeast": "0.0.1", "placedAtMs": 6000.0]
+    fm.createFile(atPath: "\(base)/0.32.7/\(Programs.placedFile)", contents: try! JSONSerialization.data(withJSONObject: forged))
+    check(Programs.pick(home: home, host: third, shell: shell) == .trial("0.32.7"), "changed with its record beside it, the record alone does not tell")
+    Programs.want(home: home, host: third, version: "0.32.7")
+    check(Programs.pick(home: home, host: third, shell: shell, kept: ["0.32.7": whole]) == .floor, "the digest kept does: it is not started")
+    Programs.want(home: home, host: third, version: "0.32.7")
+    check(Programs.pick(home: home, host: third, shell: shell, kept: [:]) == .floor, "nor one whose digest was never kept")
 
     // the atelier CLI against a stand-in app whose node prints the program it was handed and the command named, and says
     // the verbs of the program it was handed: one more for a placed one than for the app's own
