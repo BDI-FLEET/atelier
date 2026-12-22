@@ -62,7 +62,7 @@ changes them, and their file access is judged as above.
 
 **Never after signing.** Nothing inside the app is changed once it is signed: not `Info.plist` (its host), not
 `program/`, not the node, not an icon. Any change breaks the seal ("a sealed resource is missing or invalid") and
-Gatekeeper refuses the app, and the app gives its program nothing from the Keychain. An installer names the host, program
+Gatekeeper refuses the app, and an app signed with a Developer ID then connects nothing and says so. An installer names the host, program
 and node through the app's defaults, never inside it; a signed app that carries its own node and program runs those,
 whatever the defaults name. No `codesign --deep`, `lipo`, `strip` or `install_name_tool` over a signed app. The one change allowed is the
 notary's ticket, which `stapler` adds where the seal expects it. Zip it with `ditto -c -k --keepParent`.

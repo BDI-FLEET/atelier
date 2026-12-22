@@ -1,16 +1,19 @@
 # The Mac's secrets in the Keychain
 
-An app signed with a Developer ID keeps three secrets of its program in her login keychain, and no file of them is left.
-Any other app, and the program run without the app, keeps them in files as before.
+An app signed with a Developer ID keeps three secrets of its program in her login keychain, and once they are moved in no
+file of them is left. Any other app, and the program run without the app, keeps them in files as before.
+
+What it is for: someone who reads the disk or a backup finds none of the three, and copying a file no longer copies them. It
+is not a wall against a program that runs as her: what such a program can still do is below, reading the three among it.
 
 ## What is kept where, under `~/.config/atelier/` (folders 0700, files 0600)
 
 | what | with the store | without it |
 |---|---|---|
-| this Mac's Ed25519 key for the line | item `machine-key` (its 32-byte seed); the public half in `app/<host>/key.pub` | `machine-key/<host>/key` |
-| the line's own sign-in | item `line-signin`, with the host it is for | its entry in `line-signins` |
-| the key the state is sealed with | item `seal.key`; what it seals in `app/<host>/machine.json` | `seal.key`, sealing `machine.json` |
-| the digest of each program placed | item `programs`, the app's own, never given to the program | `placed.json` beside the program |
+| this Mac's Ed25519 key for the line | `machine-key` in the item (its 32-byte seed); the public half in `app/<host>/key.pub` | `machine-key/<host>/key` |
+| the line's own sign-in | `line-signin` in the item, with the host it is for | its entry in `line-signins` |
+| the key the state is sealed with | `seal.key` in the item; what it seals in `app/<host>/machine.json` | `seal.key`, sealing `machine.json` |
+| the digest of each program placed | `programs` in the item, the app's own, never given to the program | `placed.json` beside the program |
 | the CLI's sign-ins | the file `credentials` | the same |
 | the host key of the app's own sshd | the file `session/host` | the same |
 | the host key the vouch named | the file `line/<host>/…/known_hosts`, public | the same |
@@ -18,22 +21,30 @@ Any other app, and the program run without the app, keeps them in files as befor
 The CLI's `credentials` stays a file since `atelier` at a terminal runs without the app. The sshd's host key only answers on
 127.0.0.1.
 
-## The items
+## The item
 
-Generic passwords of the service `cloud.atelier.connect`, account `<the host's folder name>/<name>`, made by the app through
-`SecItemAdd` (`Sources/Store.swift`), never by the `security` command, whose items any program running that command reads.
+One generic password for each host: service `cloud.atelier.connect`, account the host's folder name, holding every value by
+its name (`Sources/Store.swift`), so whoever puts another item in its place puts away what was kept, and gets none of it.
 
-- They lie in the login keychain, the file-based one: it needs no entitlement, where the data-protection keychain needs an
-  application identifier and a provisioning profile. An item trusts the program that made it alone, by its designated
-  requirement: the identifier and the team, the same for every version signed so.
-- They are asked to be readable only while the keychain is unlocked, on this device alone, and never synchronised. The
-  file-based keychain is never synchronised by iCloud and gives nothing while locked, but it is a file: a backup or a move
-  to another Mac carries it, sealed with her login password.
-- An item already there is removed and made new, never written into: another program could have made it for itself to read.
-- The app opens the store only where its own signature is a Developer ID's, whole, every file in it as signed (checked at
-  each start of a run), and it carries its node and its program. It then runs only those two or a program whose digest it
-  kept: what her defaults or the environment name in their place is ignored. An app installed alone, its node and program
-  beside it, has no store: nothing vouches for those two.
+- It lies in the login keychain, opened by its path under the home her account's record names. `HOME`, the default keychain
+  and the list of keychains searched have no say: any program of hers changes those. Where it cannot be opened the app
+  connects nothing and says so.
+- It is the file-based keychain, which needs no entitlement, where the data-protection keychain needs an application
+  identifier and a provisioning profile. iCloud does not carry it and it gives nothing while locked, but it is a file: a
+  backup or a move to another Mac carries it, sealed with her login password.
+- An item gives itself without asking to the program that made it alone, known by its designated requirement: the
+  identifier and the team, the same for every version signed so. Any other program, the `security` command too, makes
+  macOS ask her password; one "Always Allow" to such a question opens the item to that program for good.
+- At every read, and before every write, its access list must name one program and the read must succeed with macOS kept
+  from asking anything, which it does only for this app. Else the item is not used nor written into, and one sentence says
+  so. That stops an item open to others, or made for another program, from being read or filled. **It does not stop one
+  another program made for this app alone**: its access list is the same.
+- The app opens it only where it was built for a team (`build.sh` takes it from the identity), its own signature is that
+  team's Developer ID for this identifier, every file and all code in it is as it was signed, its node is the one that team
+  signed, and the process that asks runs that node. It then runs only the program it carries or one whose digest it kept,
+  for the host it was built for: what her defaults or the environment name in their place is ignored. One no longer as
+  it was signed connects nothing. An app installed alone, its node and program beside it, has no store: nothing vouches
+  for those two.
 
 ## The two sides
 
@@ -46,14 +57,22 @@ The program asks over the wire it shares with the app, one JSON object a line, a
     out  { state: 'store', id, forget: <name> }                          in  { store: { id, done: true } }
 
 `{ id, why }` where it could not be done, `{ id, none: true }` where the app has no store. An app older than 0.32.4 is never
-asked. One that says nothing leaves the run its files, unless this host's secrets are in the store already: the run then
-ends in one sentence, never making new ones beside them.
+asked. Once this host's secrets are in the store, an app that has none, is older, does not answer or cannot open it ends
+the run in one sentence, and nothing is removed or made; before that, the run keeps its files.
 
-**Moved in once** (`connect-kept.js`): each file is read, put, read back, compared, and only then removed. It is not
-overwritten first: APFS writes elsewhere, so that would leave the old bytes as they are. A step that fails leaves its file
-and says one line; the next start tries again. Files found later were written by a run without the store, an older version
-of the program, and take the place of what the store held. Another host's entry in `machine.json` keeps `seal.key` there for
-itself, and this host's is sealed with a key of its own.
+**Moved in once** (`connect-kept.js`), only where the store holds nothing of this host: each secret is put, read back and
+compared, and only when all are is any file removed. It is not overwritten first: APFS writes elsewhere, so that would leave
+the old bytes as they are. A step that fails leaves every file and says one line in What your agent did; the next start
+tries again. Another host's entry in `machine.json` keeps `seal.key` there for itself, and this host's is sealed with a key
+of its own.
+
+**Files found later** never take the place of what the store holds. They are left as they are, and one line says so. An
+older version of the program leaves such files: after going back below 0.32.4 she approves this Mac again, since that
+version finds no key and no sign-in, and on coming forward again the store's own are used, or one more approval asked where
+the host ended that sign-in. The files the older one made stay, a live sign-in in them, until she removes them.
+
+**The state and its seal** belong together: where one is there without the other, both are begun anew and the sign-in is let
+go, so she approves this Mac again.
 
 **The key** is held in the run's memory and offered to ssh by an agent of the run's own (`connect-agent.js`): it lists the
 one key and signs an ssh sign-in by it, and refuses every other request and any other bytes. Its socket (0600, in a folder
@@ -78,24 +97,36 @@ environment, and with `--disable-sigusr1` where it knows it (the pinned 24.24.0 
 
 ## What a process of the same user can still do
 
+- **Read the three secrets, by changing the program's files in the moment between the app's check of them at a start and
+  node's reading of them.** The app checks files and starts node on their path. Whoever ends the run brings about a new
+  start. This is open. Closing it: the app hands node the very bytes it checked, one file on a descriptor or a program inside
+  node itself, for the carried program and a placed one alike.
+- **Remove the item and `app/<host>`, and write files of its own**, or put an item made for this app alone in its place: the
+  next start takes them for hers. It reads none of her secrets, but her Mac may join another person's computer and give it
+  the whole Mac, with nothing asked of her; the app shows another agent's name. macOS lets any program of hers remove an
+  item. Files alone, beside what the store holds, are not taken.
+- Remove the item, or the state: she is asked to approve this Mac again.
+- Put back an earlier copy of `app/<host>/machine.json`: its seal still checks, so a Pause since then is undone.
 - Ask the agent to sign an ssh sign-in in the moments its socket stands, and open such a moment itself, since it can read
   the run's token and ask for a stream as `atelier ssh` does. The agent protocol names no connection, so the agent cannot
-  tell whose sign-in it signs. The key itself is not copied.
+  tell whose sign-in it signs. The key is not copied.
+- Take the one connection of a joining's pipe before ssh does, and with the agent sign in as this Mac on it.
 - Use what the program offers at a terminal: a shell in her own computer, a question to her agent, commands switched off, the
   sign-in signed out.
-- Take the one connection of a joining's pipe before ssh does: it reaches her computer's ssh server and must still sign in.
-- Write files of its own where the program kept them: the next start moves those in, in place of hers. It learns nothing;
-  she would find her Mac signed in as another, or asked to approve it again.
-- Remove the items or the state: she is asked to approve this Mac again.
-- Change the app's or a placed program's files between the app's check at the start and node's reading of them.
+- Move where the program looks for its files, through `HOME`, `XDG_CONFIG_HOME` or `TMPDIR` in the environment the app is
+  started with.
 - Use her terminal's own sign-in (`credentials`), a file as before.
-- Not read an item without macOS asking her, and not attach to the app or its node to read their memory: the hardened runtime
-  refuses it without `get-task-allow`, which neither carries. Someone who reads the disk or a backup finds none of the three
-  in plain. What was on the disk before may stay in older snapshots and backups: a new key (disconnect this Mac, then remove
-  the item `machine-key`) and a new sign-in make those worthless.
+
+What it should not do: attach to the app or its node and read their memory, which the hardened runtime refuses without
+`get-task-allow`, and neither carries it. What was on the disk before may stay in older snapshots and backups: removing the
+item, and approving this Mac again, makes a new key and a new sign-in, and those worthless once the old sign-in is ended on
+her Profile page.
 
 ## Not built
 
+- The program handed to node as the bytes the app checked, the next step: until then the first line above is true.
+- An agent that signs only for her own computer's ssh server: ssh's newer form of a sign-in names the server's key, and it
+  could be held to that.
 - Windows' and Linux's stores, which would answer the same words.
 - A key in the Secure Enclave, signed for by the app: it never leaves the chip, so even the app could not give it away. The
   chip makes P-256 keys only, so the line's key type changes in the contract and on her computer.
