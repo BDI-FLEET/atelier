@@ -19,7 +19,8 @@ rm -rf "$BIN"
 # The rules of the atelier command the app places, checked in a folder of the system's temporary one.
 ATELIER_APP_CHECK=1 ATELIER_APP_CHECK_HOSTS="$HERE/host-folders.json" "$APP/Contents/MacOS/Atelier" || { echo "the app's self-check failed"; exit 1; }
 # SHELL_ONLY=1 builds the app alone, with no program, no node and no host inside: an installer places those beside it and
-# tells the app where they are (its defaults `program`, `node`, `host`). Its archive is written beside it.
+# tells the app where they are (its defaults `program`, `node`, `host`). Its archive is written beside it, but for an app
+# signed by the identity named, archived by mac-app/release.sh once it is notarized.
 if [ -z "${SHELL_ONLY:-}" ]; then
 PACK="$(mktemp -d)"
 ( cd "$ROOT" && node connect-package.js "$PACK" >/dev/null )
@@ -83,5 +84,5 @@ if [ -f "$RES/node" ] && runs_here "$RES/node"; then "$RES/node" "$HERE/node-che
 elif [ -f "$RES/node" ]; then echo "node-check: not run, this Mac runs no $(lipo -archs "$RES/node") program"; fi
 fi
 if [ -n "${ZIP_FOR:-}" ] && [ -z "${SHELL_ONLY:-}" ]; then ditto -c -k --keepParent "$APP" "$OUT/Atelier-$VERSION-$ZIP_FOR.zip"; echo "zipped: $OUT/Atelier-$VERSION-$ZIP_FOR.zip"; fi
-if [ -n "${SHELL_ONLY:-}" ]; then tar -czf "$OUT/atelier-app-$VERSION.tar.gz" -C "$OUT" Atelier.app; echo "archive: $OUT/atelier-app-$VERSION.tar.gz · sha256 $(shasum -a 256 "$OUT/atelier-app-$VERSION.tar.gz" | cut -d" " -f1)"; fi
+if [ -n "${SHELL_ONLY:-}" ] && [ -z "${ATELIER_SIGN_IDENTITY:-}" ]; then tar --no-xattrs --no-mac-metadata -czf "$OUT/atelier-app-$VERSION.tar.gz" -C "$OUT" Atelier.app; echo "archive: $OUT/atelier-app-$VERSION.tar.gz · sha256 $(shasum -a 256 "$OUT/atelier-app-$VERSION.tar.gz" | cut -d" " -f1)"; fi
 echo "built: $APP · atelier $VERSION · host $HOST · $(du -sh "$APP" | cut -f1) · signed $([ -n "${ATELIER_SIGN_IDENTITY:-}" ] && echo "by the identity named" || echo "ad hoc") · $([ -n "${SHELL_ONLY:-}" ] && echo "the app alone" || { [ -n "$NODE_KEY" ] && echo "node of this Mac, not carried" || echo "node carried"; })"
