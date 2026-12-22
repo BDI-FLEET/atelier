@@ -160,15 +160,26 @@ enum Command {
     /// A word for sh, whole whatever it holds.
     static func quoted(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }
 
-    static func script(recorded: String, fixed: [String] = Command.fixed, kept: String? = nil, verbs: [String] = []) -> String {
-        script(places: fixed.map { "\"\($0)\"" } + [quoted(recorded)], kept: kept, verbs: verbs)
+    static func script(recorded: String, fixed: [String] = Command.fixed, kept: String? = nil, verbs: [String] = [], programs: String? = nil, command: String? = nil) -> String {
+        script(places: fixed.map { "\"\($0)\"" } + [quoted(recorded)], kept: kept, verbs: verbs, programs: programs, command: command)
     }
-    /// The script: a first word that is none of `verbs`, the app's program's own, or no first word, goes with every word
-    /// to the first other atelier on the PATH, one that is not this very file however it is reached; else the first of
-    /// `places` (sh words) that holds a node and a cli.js runs them with every word, its help naming the other one's after
-    /// it. The name of the file kept beside it, where there is one, on its third line.
-    static func script(places: [String], kept: String? = nil, verbs: [String] = []) -> String {
-        """
+    /// The script: a first word that is none of `verbs`, the verbs of the program it runs, or no first word, goes with every
+    /// word to the first other atelier on the PATH, one that is not this very file however it is reached; else the first of
+    /// `places` (sh words) that holds a node and a cli.js runs that node with every word, its help naming the other one's
+    /// after it, and with the program the app picked for its host where `programs` names that host's folder and its pointer
+    /// `current` names a version whose program is there (`running`), else with the app's own; `command`, the script's own
+    /// path, named to the program (APP_COMMAND_VARIABLE). The name of the file kept beside it, where there is one, on its
+    /// third line.
+    static func script(places: [String], kept: String? = nil, verbs: [String] = [], programs: String? = nil, command: String? = nil) -> String {
+        let picked = programs.map { """
+                programs=\(quoted($0))
+                if [ -f "$programs/\(Programs.currentFile)" ] && read -r at < "$programs/\(Programs.currentFile)"; then
+                  case $at in '' | .* | *[!0-9.]*) ;; *) [ -f "$programs/$at/\(Programs.programFolder)/cli.js" ] && program="$programs/$at/\(Programs.programFolder)" ;; esac
+                fi
+
+            """ } ?? ""
+        let named = command.map { "ATELIER_APP_COMMAND=\(quoted($0)) " } ?? ""
+        return """
         #!/bin/sh
         \(marker)\(kept.map { "\n" + keptLine + $0 } ?? "")
         verbs=' \(verbs.joined(separator: " ")) '
@@ -181,8 +192,9 @@ enum Command {
         case "$verbs--help -h " in *" $1 "*) ;; *) [ -n "$other" ] && exec "$other" "$@" ;; esac
         for app in \(places.joined(separator: " ")); do
           if [ -x "$app/Contents/Resources/node" ] && [ -f "$app/Contents/Resources/program/cli.js" ]; then
-            case "$1" in help|--help|-h) "$app/Contents/Resources/node" "$app/Contents/Resources/program/cli.js" "$@"; s=$?; [ -n "$other" ] && echo "more verbs: $other help"; exit $s ;; esac
-            exec "$app/Contents/Resources/node" "$app/Contents/Resources/program/cli.js" "$@"
+            program="$app/Contents/Resources/program"
+        \(picked)    case "$1" in help|--help|-h) \(named)"$app/Contents/Resources/node" "$program/cli.js" "$@"; s=$?; [ -n "$other" ] && echo "more verbs: $other help"; exit $s ;; esac
+            \(named)exec "$app/Contents/Resources/node" "$program/cli.js" "$@"
           fi
         done
         echo "atelier: the Atelier app was not found: it is expected in /Applications or in ~/Applications." >&2
@@ -329,20 +341,20 @@ enum Command {
         }
     }
 
-    /// Places the script for the app at `app` where it is not there as it would be written and, as `plan` says, the line
-    /// at the end of each profile, moved there where it is held higher up. A
-    /// file at its place that is not this app's is refused, or with `replace` first moved beside it to a kept name the
-    /// script records, put back where the script cannot be placed; a name already recorded is carried on.
-    static func install(app: String, home: String, plan: Plan, replace: Bool = false, fixed: [String] = Command.fixed) throws -> Placed {
+    /// Places the script for the app at `app`, running the program `programs`' pointer names (`script`), where it is not
+    /// there as it would be written and, as `plan` says, the line at the end of each profile, moved there where it is held
+    /// higher up. A file at its place that is not this app's is refused, or with `replace` first moved beside it to a kept
+    /// name the script records, put back where the script cannot be placed; a name already recorded is carried on.
+    static func install(app: String, home: String, plan: Plan, replace: Bool = false, fixed: [String] = Command.fixed, programs: String? = nil) throws -> Placed {
         let fm = FileManager.default
         let foreign = present(plan.file) && !isOurs(plan.file)
         if !replace && (plan.taken || foreign) { throw Refused.taken(shown(plan.file, home)) }
-        guard let verbs = verbs(app: app) else { throw Refused.noVerbs }
+        guard let verbs = verbs(app: app, program: running(app: app, programs: programs)) else { throw Refused.noVerbs }
         try fm.createDirectory(atPath: bin(home), withIntermediateDirectories: true)
         let kept = foreign ? try keep(home) : recordedKept(home)
         var changed: [String] = []
         do {
-            if try writeScript(app: app, home: home, kept: kept, verbs: verbs, fixed: fixed) { changed.append(plan.file) }
+            if try writeScript(app: app, home: home, kept: kept, verbs: verbs, programs: programs, fixed: fixed) { changed.append(plan.file) }
         } catch {
             if foreign, let kept {
                 if isOurs(plan.file) { try? fm.removeItem(atPath: plan.file) }
@@ -370,25 +382,40 @@ enum Command {
 
     /// The script for the app at `app` written at `home`'s place where what is there is not this app's as it would be
     /// written: → whether it was.
-    static func writeScript(app: String, home: String, kept: String?, verbs: [String], fixed: [String] = Command.fixed) throws -> Bool {
-        let target = file(home), text = script(recorded: app, fixed: fixed, kept: kept.map { ($0 as NSString).lastPathComponent }, verbs: verbs)
+    static func writeScript(app: String, home: String, kept: String?, verbs: [String], programs: String?, fixed: [String] = Command.fixed) throws -> Bool {
+        let target = file(home)
+        let text = script(recorded: app, fixed: fixed, kept: kept.map { ($0 as NSString).lastPathComponent }, verbs: verbs, programs: programs, command: target)
         if isOurs(target) && FileManager.default.contents(atPath: target) == Data(text.utf8) { return false }
         try text.write(toFile: target, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: target)
         return true
     }
 
-    /// This app's script, where it is there, written again for the app at `app` with the verbs its program says now and
-    /// the kept name it records: → whether it was.
-    @discardableResult static func refresh(app: String, home: String, fixed: [String] = Command.fixed) -> Bool {
-        guard isOurs(file(home)), let verbs = verbs(app: app) else { return false }
-        return (try? writeScript(app: app, home: home, kept: recordedKept(home), verbs: verbs, fixed: fixed)) == true
+    /// This app's script, where it is there and the app at `app` carries its node and program from its own place, written
+    /// again where it says anything else: the program `programs`' pointer names now, that program's verbs, and the kept
+    /// name it records. A script an earlier app placed comes to run the program this app picked; a file that is not this
+    /// app's is never written. → whether it was.
+    @discardableResult static func refresh(app: String, home: String, programs: String?, fixed: [String] = Command.fixed) -> Bool {
+        guard isOurs(file(home)), carried(app), !translocated(app), let verbs = verbs(app: app, program: running(app: app, programs: programs)) else { return false }
+        return (try? writeScript(app: app, home: home, kept: recordedKept(home), verbs: verbs, programs: programs, fixed: fixed)) == true
     }
 
-    /// The verbs the program the app at `app` carries says it knows, one a line, each a plain word: nil where it said none
-    /// or anything else within `wait`.
-    static func verbs(app: String, env: [String: String] = ProcessInfo.processInfo.environment, wait: TimeInterval = Command.wait) -> [String]? {
-        guard let said = ran("\(app)/Contents/Resources/node", ["\(app)/Contents/Resources/program/cli.js", "--verbs"], env: env, wait: wait), said.status == 0 else { return nil }
+    /// The program's cli.js the script runs for the app at `app`, by its own rule: the one `programs`' pointer names, where
+    /// its first line is a version of digits and dots whose program is there, else the app's own.
+    static func running(app: String, programs: String?) -> String {
+        let own = "\(app)/Contents/Resources/program/cli.js"
+        guard let programs, let data = FileManager.default.contents(atPath: "\(programs)/\(Programs.currentFile)"),
+              let first = String(data: data, encoding: .utf8)?.components(separatedBy: "\n").dropLast().first?.trimmingCharacters(in: .whitespaces),
+              !first.isEmpty, !first.hasPrefix("."), first.allSatisfy({ $0 == "." || ("0"..."9").contains($0) }) else { return own }
+        let cli = "\(programs)/\(first)/\(Programs.programFolder)/cli.js"
+        var folder: ObjCBool = false
+        return FileManager.default.fileExists(atPath: cli, isDirectory: &folder) && !folder.boolValue ? cli : own
+    }
+
+    /// The verbs `program`, a cli.js run by the node the app at `app` carries, says it knows, one a line, each a plain word:
+    /// nil where it said none or anything else within `wait`.
+    static func verbs(app: String, program: String, env: [String: String] = ProcessInfo.processInfo.environment, wait: TimeInterval = Command.wait) -> [String]? {
+        guard let said = ran("\(app)/Contents/Resources/node", [program, "--verbs"], env: env, wait: wait), said.status == 0 else { return nil }
         let words = said.out.split(separator: "\n").map(String.init)
         return !words.isEmpty && words.allSatisfy({ $0.range(of: "^-{0,2}[a-z][a-z-]*$", options: .regularExpression) != nil }) ? words : nil
     }
@@ -478,22 +505,24 @@ final class Run {
     /// The program, the node that runs it and the host the app connects to: each as the installer set it for this
     /// person (the app's own defaults: `program`, `node`, `host`), else as the app carries it (its Resources and its
     /// Info.plist), a variable of the environment first for a build under trial.
-    static func places() -> (node: URL, program: URL, host: String)? {
+    static func places(program picked: String? = nil) -> (node: URL, program: URL, host: String)? {
         let env = ProcessInfo.processInfo.environment, res = Bundle.main.resourceURL, set = UserDefaults.standard
         let info = { (key: String) in Bundle.main.object(forInfoDictionaryKey: key) as? String }
         let named = env["ATELIER_APP_NODE"] ?? set.string(forKey: "node") ?? info("AtelierNode")
         let node = named.map { URL(fileURLWithPath: $0) } ?? res?.appendingPathComponent("node")
-        let program = (env["ATELIER_APP_PROGRAM"] ?? set.string(forKey: "program")).map { URL(fileURLWithPath: $0) } ?? res?.appendingPathComponent("program/cli.js")
+        let program = (picked ?? env["ATELIER_APP_PROGRAM"] ?? set.string(forKey: "program")).map { URL(fileURLWithPath: $0) } ?? res?.appendingPathComponent("program/cli.js")
         let host = env["ATELIER_APP_HOST"] ?? set.string(forKey: "host") ?? info("AtelierHost")
         guard let n = node, let p = program, let h = host, !h.isEmpty,
               FileManager.default.isExecutableFile(atPath: n.path), FileManager.default.fileExists(atPath: p.path) else { return nil }
         return (n, p, h)
     }
 
-    func start() -> Bool {
-        guard let at = Run.places() else { return false }
+    /// Started with `program` in place of the app's own where one is picked, the app's version named to it.
+    func start(program: String? = nil) -> Bool {
+        guard let at = Run.places(program: program) else { return false }
         process.executableURL = at.node
         process.arguments = [at.program.path, "connect", "app", "--host", at.host]
+        process.environment = ProcessInfo.processInfo.environment.merging([Programs.shellVariable: Programs.shellVersion]) { $1 }
         process.standardInput = input
         process.standardOutput = output
         output.fileHandleForReading.readabilityHandler = { [weak self] h in
@@ -523,6 +552,9 @@ final class Run {
         say("end")
         try? input.fileHandleForWriting.close()
     }
+
+    /// Ended now, whatever it is doing: a tried program that did not join in time.
+    func stop() { if process.isRunning { process.terminate() } }
 }
 
 /// How the app looks, in one place: its marks, its sizes and its colours, each the system's own so it follows light and dark.
@@ -690,7 +722,7 @@ final class Lately: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         rows = lines.map { l in
             let word = l["did"] as? String ?? "", exit = l["exit"] as? Int
             let when = (l["at"] as? String).flatMap { Lately.stamp.date(from: $0) }.map { Lately.shown.string(from: $0) } ?? ""
-            var what = Lately.did[word] ?? word.replacingOccurrences(of: "-", with: " ").capitalized
+            var what = word == "update" ? l["said"] as? String ?? "" : Lately.did[word] ?? word.replacingOccurrences(of: "-", with: " ").capitalized
             if word == "ran", let exit, exit != 0 { what += " · exit \(exit)" }
             let command = l["command"] as? String, folder = l["folder"] as? String
             let about = [command, command != nil ? folder.map { "in \($0)" } : folder].compactMap { $0 }.joined(separator: "   ")
@@ -747,12 +779,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// What her login shell found when last asked: nil before it answered, or where it did not.
     private var commandFound: Command.Seen?
     private var commandAsking = false
+    /// The version of the program started now; the one on trial, with its bound; whether the run let the line go for a
+    /// program placed; whether she ended the run herself; whether her computer told of a program this app is too old for.
+    private var programNow: String?, trial: Trial?, trialTimer: Timer?, swapping = false, endedByHer = false, newerShell = false
 
     func applicationDidFinishLaunching(_ note: Notification) {
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         menu()
         connect()
-        refreshCommand()
         askShell()
         NotificationCenter.default.addObserver(self, selector: #selector(cameBack), name: NSApplication.didBecomeActiveNotification, object: nil)
     }
@@ -765,15 +799,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard run == nil else { return }
         let r = Run()
         r.said = { [weak self] o in self?.heard(o) }
-        r.over = { [weak self] in self?.run = nil; if self?.state != "ended" { self?.state = "none" }; self?.menu() }
-        guard r.start() else { state = "ended"; why = Says.noProgram; show(); menu(); return }
+        r.over = { [weak self] in self?.over() }
+        let picked = pickProgram()
+        refreshCommand()
+        guard r.start(program: picked.cli) else { state = "ended"; why = Says.noProgram; show(); menu(); return }
         run = r
+        programNow = picked.version
+        trial = picked.trial
+        endedByHer = false
+        if trial != nil { armTrial() }
         state = "connecting"
+        menu()
+    }
+
+    private func over() {
+        run = nil
+        disarmTrial()
+        if let t = trial, !endedByHer, t.ended() == .back { goBack(t); return }
+        trial = nil
+        if swapping { swapping = false; connect(); return }
+        if state != "ended" { state = "none" }
         menu()
     }
 
     private func heard(_ o: [String: Any]) {
         guard let s = o["state"] as? String else { return }
+        heardOnTrial(s)
         switch s {
         case "signin": state = s; show(signin: o)
         case "approved": person = o["person"] as? String ?? ""
@@ -787,6 +838,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             askCommandOnce()
         case "did": show(lately: o["lines"] as? [[String: Any]] ?? [])
         case "ended": state = s; why = o["why"] as? String ?? ""; if !why.isEmpty { show() }
+        case "update": heardUpdate(o)
+        case "swap": swapping = true
         default: break
         }
         menu()
@@ -823,6 +876,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if Command.carried(app), !Command.installed(commandFound, home: home) { add(m, Says.commandMenu, #selector(showCommand), "terminal") }
         if Command.placed(home: home) { add(m, Says.commandRemove, #selector(removeCommand), "trash") }
         m.addItem(.separator())
+        m.addItem(withTitle: Says.versions(Programs.shellVersion, programNow), action: nil, keyEquivalent: "")
+        if newerShell { m.addItem(withTitle: Says.newerShell, action: nil, keyEquivalent: "") }
         m.addItem(withTitle: Says.quit, action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         m.delegate = self
         item.menu = m
@@ -850,8 +905,65 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func lately() { run?.say("lately") }
     @objc private func pauseOrResume() { run?.say(paused ? "resume" : "pause") }
-    @objc private func disconnect() { run?.end() }
+    @objc private func disconnect() { endedByHer = true; run?.end() }
     @objc private func front() { NSApp.activate(ignoringOtherApps: true); window?.makeKeyAndOrderFront(nil) }
+
+    // MARK: the program
+
+    /// Her home and the host the app connects to, the two its programs' folder is made from.
+    private func programPlace() -> (home: String, host: String)? { Run.places().map { (Command.home(), $0.host) } }
+
+    /// The program to start, as Programs.pick picks it: its cli.js where it is a placed one, its version, and its trial.
+    private func pickProgram() -> (cli: String?, version: String?, trial: Trial?) {
+        guard let at = programPlace() else { return (nil, nil, nil) }
+        switch Programs.pick(home: at.home, host: at.host, shell: Programs.shellVersion) {
+        case .trial(let v): return (Programs.cli(home: at.home, host: at.host, version: v), v, Trial(version: v, before: Programs.current(home: at.home, host: at.host)))
+        case .current(let v): return (Programs.cli(home: at.home, host: at.host, version: v), v, nil)
+        case .floor: return (nil, Run.places().flatMap { Programs.versionOf(cli: $0.program.path) }, nil)
+        }
+    }
+
+    private func armTrial() {
+        trialTimer?.invalidate()
+        trialTimer = Timer.scheduledTimer(withTimeInterval: Programs.trialSeconds(), repeats: false) { [weak self] _ in self?.run?.stop() }
+    }
+    private func disarmTrial() { trialTimer?.invalidate(); trialTimer = nil }
+
+    private func heardOnTrial(_ s: String) {
+        guard var t = trial else { return }
+        let outcome = t.heard(s)
+        trial = t
+        switch outcome {
+        case .kept:
+            disarmTrial()
+            trial = nil
+            if let at = programPlace() {
+                Programs.joined(home: at.home, host: at.host, version: t.version, before: t.before)
+                Programs.note(home: at.home, host: at.host, Says.updated(t.version))
+            }
+            refreshCommand()
+        case .arm: armTrial()
+        case .disarm: disarmTrial()
+        default: break
+        }
+    }
+
+    /// A tried program that did not join: refused, and the one before it started again.
+    private func goBack(_ t: Trial) {
+        trial = nil
+        guard let at = programPlace() else { return }
+        Programs.refuse(home: at.home, host: at.host, version: t.version)
+        connect()
+        Programs.note(home: at.home, host: at.host, Says.updateBack(programNow ?? "the app's own program"))
+    }
+
+    private func heardUpdate(_ o: [String: Any]) {
+        if o["newerShell"] as? Bool == true { newerShell = true; return }
+        if let why = o["refused"] as? String, let at = programPlace() { Programs.note(home: at.home, host: at.host, Says.updateRefused(why)) }
+    }
+
+    /// The folder of the programs this app picks among for its host, whose pointer the atelier CLI reads.
+    private func programsFolder() -> String? { programPlace().flatMap { Programs.dir(home: $0.home, host: $0.host) } }
 
     // MARK: the window
 
@@ -1055,7 +1167,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let home = Command.home(), app = Bundle.main.bundlePath
         guard !Command.translocated(app) else { drawCommand(.move); return }
         let placed: Command.Placed
-        do { placed = try Command.install(app: app, home: home, plan: Command.plan(commandFound ?? Command.Seen(login: Command.Found(path: [])), home: home, shell: Command.shell()), replace: replace) }
+        do { placed = try Command.install(app: app, home: home, plan: Command.plan(commandFound ?? Command.Seen(login: Command.Found(path: [])), home: home, shell: Command.shell()), replace: replace, programs: programsFolder()) }
         catch { drawCommand(.failed(error.localizedDescription)); menu(); return }
         askShell(version: true) { [weak self] found in self?.drawCommand(.done(found, placed)) }
     }
@@ -1065,12 +1177,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         askShell { _ in }
     }
 
-    /// This app's script, where she has it, brought up to the verbs of the program this app carries, off the main thread.
+    /// This app's script, where she has it, written again for the program the pointer names now and that program's verbs:
+    /// at each start of the run, after the pick that may take a pointer away, and when a tried program is kept. Off the main
+    /// thread, one at a time in the order asked, so the last pointer read is the one written.
     private func refreshCommand() {
-        let app = Bundle.main.bundlePath, home = Command.home()
-        guard Command.carried(app), !Command.translocated(app) else { return }
-        DispatchQueue.global().async { Command.refresh(app: app, home: home) }
+        let app = Bundle.main.bundlePath, home = Command.home(), programs = programsFolder()
+        AppDelegate.commandWrites.async { Command.refresh(app: app, home: home, programs: programs) }
     }
+    private static let commandWrites = DispatchQueue(label: "atelier.command.writes")
 
     @objc func commandLater() { commandWindow?.close(); commandWindow = nil; menu() }
 
@@ -1103,7 +1217,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func show(lately lines: [[String: Any]]) {
         latelyWindow?.close()
-        let rows = Lately(lines)
+        let notes = programPlace().map { Programs.notes(home: $0.home, host: $0.host) } ?? []
+        let rows = Lately((lines + notes).sorted { ($0["at"] as? String ?? "") > ($1["at"] as? String ?? "") })
         latelyRows = rows
         let w = AppDelegate.latelyWindow(rows)
         w.center()
@@ -1323,7 +1438,7 @@ func selfCheck() -> Bool {
 
     try? fm.removeItem(atPath: file)
     fm.createFile(atPath: other, contents: Data("#!/bin/sh\necho \"other $*\"\n".utf8), attributes: [.posixPermissions: 0o755])
-    check(Command.verbs(app: moved) == ["login", "ssh", "ssh-config", "help", "--version", "--verbs"], "the app's program is asked for its verbs")
+    check(Command.verbs(app: moved, program: Command.running(app: moved, programs: nil)) == ["login", "ssh", "ssh-config", "help", "--version", "--verbs"], "the app's program is asked for its verbs")
     check((try? Command.install(app: moved, home: home, plan: Command.plan(none, home: home, shell: "/bin/zsh"), fixed: fixed)) != nil, "Install writes them into the script")
     let otherDir = (other as NSString).deletingLastPathComponent, ourDir = Command.bin(home)
     func atelier(_ folders: String, _ args: [String]) -> String { run("/bin/sh", ["-c", "exec atelier \"$@\"", "atelier"] + args, path: folders).1 }
@@ -1340,10 +1455,12 @@ func selfCheck() -> Bool {
     check(atelier("\(ourDir):\(ourDir)/:\(linkDir):/usr/bin:/bin", ["push", "x"]) == "ours push x\n", "the script never runs itself again, its folder twice on the PATH or a link to it")
     let upToDate = fm.contents(atPath: file)
     try? Command.script(recorded: moved, fixed: fixed, verbs: ["login"]).write(toFile: file, atomically: true, encoding: .utf8)
-    check(Command.refresh(app: moved, home: home, fixed: fixed) && fm.contents(atPath: file) == upToDate && !Command.refresh(app: moved, home: home, fixed: fixed),
+    check(Command.refresh(app: moved, home: home, programs: nil, fixed: fixed) && fm.contents(atPath: file) == upToDate && !Command.refresh(app: moved, home: home, programs: nil, fixed: fixed),
           "a script of this app's with an older list of verbs is written again, and one up to date is left as it is")
     _ = try? Command.remove(home: home)
 
+    let (programChecks, programFailed) = programsSelfCheck(root: root)
+    checks += programChecks; failed += programFailed
     print(failed.isEmpty ? "self-check: \(checks) checks held" : "self-check: \(failed.count) of \(checks) failed:\n" + failed.map { "  \($0)" }.joined(separator: "\n"))
     return failed.isEmpty
 }
