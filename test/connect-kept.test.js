@@ -199,15 +199,13 @@ test("with the seal's key gone from the store what it sealed is let go with the 
   assert.deepEqual([r.kept.at(), r.kept.own() !== null, app.kept.has(SECRETS.signin), runAt(HOST, PERSON).on, readState()[HOST].key], [null, true, false, false, undefined])
 }))
 
-test('a key is made in memory only where there is none, a new one takes its place on her act alone, and one the store did not keep is never used', { skip: SKIP }, own(async (w) => {
+test('a key is made in memory only where there is none, one the store did not keep is never used, and a sign-in is kept and forgotten with its host, never read without the key it was approved with', { skip: SKIP }, own(async (w) => {
   const r = await keptFrom()
   assert.deepEqual([r.kept.own(), r.kept.at()], [null, null])
   const made = await r.kept.make()
   assert.equal((await r.kept.make()).key, made.key)
   assert.equal(keyOfSeed(Buffer.from(r.app.kept.get(SECRETS.key), 'base64'), KEY_COMMENT).key, made.key)
-  const next = await r.kept.again()
-  assert.notEqual(next.key, made.key)
-  assert.equal(fs.readFileSync(appPlace(HOST).pub, 'utf8'), `${next.key}\n`)
+  assert.equal(fs.readFileSync(appPlace(HOST).pub, 'utf8'), `${made.key}\n`)
   assert.ok(!fs.existsSync(keyPlace(HOST).base), 'no key file was ever made')
   await r.kept.keep(HOST, SIGNIN)
   assert.deepEqual([r.kept.at(), JSON.parse(Buffer.from(r.app.kept.get(SECRETS.signin), 'base64'))], [SIGNIN, { [HOST]: SIGNIN }], 'kept with its host')

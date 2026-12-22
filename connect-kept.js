@@ -68,7 +68,7 @@ async function sealHeld(store, host) {
  * What the app's `store` keeps for `host`, the files of a run before it moved in: → { kept }, { files: true } where nothing
  * could be moved and the run keeps files, said by `say`, or { why } where what is kept cannot be used and nothing may run.
  * `kept` = { at() the sign-in, { session, expires, person }, or null, as where the key it was approved with is gone; keep(host, answer) and forget() change it; own() the key,
- * keyOfSeed's, or null; make() the key, made where there is none, again() a new one, each { key, fingerprint } or { why } }.
+ * keyOfSeed's, or null; make() the key, made where there is none, { key, fingerprint } or { why } }.
  */
 export async function keptIn({ store, host, system, say }) {
   let seed = null, own = null, entry = null;
@@ -105,7 +105,8 @@ export async function keptIn({ store, host, system, say }) {
     say(KEPT_SAYS.left(KEPT_SAYS.seal, e.message));
     return { files: true };
   }
-  async function again() {
+  async function make() {
+    if (own) return own;
     const next = crypto.randomBytes(SEED_BYTES), why = await putWhole(store, SECRETS.key, next);
     if (why) return { why: KEPT_SAYS.notKept(KEPT_SAYS.key, why) };
     taken(next);
@@ -124,8 +125,7 @@ export async function keptIn({ store, host, system, say }) {
       await store.forget(SECRETS.signin).catch((e) => say(e.message));
     },
     own: () => own,
-    make: async () => own ?? again(),
-    again,
+    make,
   } };
 }
 
