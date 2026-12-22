@@ -37,8 +37,13 @@ export const REFUSED_FILE = 'refused.json';
 const PLACING = '.placing-';
 const TOP = 'package/';
 
-/** The folder of `host`'s programs under `home`: the one place every path of a placed program comes from. */
-export const programsDir = (home, host) => path.join(home, ...PROGRAMS_PLACE, stayName(host));
+/** The folder of `host`'s programs under `home`: the one place every path of a placed program comes from. A host that is
+ * no http or https address has none, and nothing is ever placed for it. */
+export function programsDir(home, host) {
+  const own = stayName(host);
+  if (!own) throw new Error(`${host} is no address a program is placed for`);
+  return path.join(home, ...PROGRAMS_PLACE, own);
+}
 
 const VERSION = /^\d{1,6}\.\d{1,6}\.\d{1,6}$/;
 const SHA256 = /^[0-9a-f]{64}$/;
@@ -180,7 +185,7 @@ const readJson = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8
 
 /** A placed version of `host` under `home` as the app takes it: its record where it is of this host, of `sha256`, and its tree the one recorded; else null. */
 export function placedAt(home, host, version, sha256) {
-  if (!VERSION.test(version)) return null;
+  if (!VERSION.test(version) || !stayName(host)) return null;
   const dir = path.join(programsDir(home, host), version), placed = readJson(path.join(dir, PLACED_FILE));
   if (!placed || placed.host !== stayName(host) || placed.version !== version || (sha256 && placed.sha256 !== sha256)) return null;
   return placed.tree === treeDigest(path.join(dir, PROGRAM_FOLDER)) ? placed : null;
@@ -221,7 +226,7 @@ export function placeProgram({ home, host, word, bytes, now = Date.now }) {
 }
 
 /** The version the app marked as refused for `host` under `home`, or null. */
-export const refusedVersion = (home, host) => { const r = readJson(path.join(programsDir(home, host), REFUSED_FILE)); return typeof r?.version === 'string' ? r.version : null; };
+export const refusedVersion = (home, host) => { const r = stayName(host) ? readJson(path.join(programsDir(home, host), REFUSED_FILE)) : null; return typeof r?.version === 'string' ? r.version : null; };
 
 /**
  * The run's side of an update, for the run the app started: `told(word)` with the word of each sealed joining's first
@@ -236,7 +241,7 @@ export function programUpdates({ home, host, own, shell, emit, fetcher }) {
   const refusedHere = new Set(), toldNewer = new Set();
   async function told(said) {
     const w = programWordIn(said);
-    if (!w || !shell || busy || w.version === own) return;
+    if (!w || !shell || busy || w.version === own || !stayName(host)) return;
     if (olderThan(shell, w.shellAtLeast)) {
       if (!toldNewer.has(w.version)) { toldNewer.add(w.version); emit({ version: w.version, newerShell: true }); }
       return;
