@@ -112,6 +112,12 @@ test("the agent signs an ssh sign-in by its own key alone, and refuses another k
   } finally { await agent.end() }
 })
 
+test('an agent whose key is gone refuses every request and stands on', { skip: SKIP }, async () => {
+  const own = keyOfSeed(crypto.randomBytes(32), 'atelier'), { link, agent } = agentOf(null)
+  await agent.hold()
+  try { for (const message of [Buffer.from([11]), toSign(own.blob, signIn(own.blob)), Buffer.from([11])]) assert.deepEqual(await asked(link, message), REFUSED) } finally { await agent.end() }
+})
+
 test("the system's ssh with the line's own config signs in through the agent to the system's sshd, is refused by an sshd that takes another key, and offers nothing once the agent is gone", { skip: SKIP }, async () => {
   const me = os.userInfo().username, own = keyOfSeed(crypto.randomBytes(32), 'atelier'), host = made('host'), other = made('other')
   const pub = path.join(TOP, 'key.pub'), known = path.join(TOP, 'known'), keys = path.join(TOP, 'authorized'), conf = path.join(TOP, 'sshd.conf'), config = path.join(TOP, 'config')

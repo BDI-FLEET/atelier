@@ -5,7 +5,7 @@
 // ssh and the kernel's key are stand-ins (machine-door.js); every home and state folder is one of the test's own.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { spawn, spawnSync } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import net from 'node:net'
@@ -32,6 +32,7 @@ import { fakeKeygen, publicLine } from './fake-ssh-keygen.js'
 import { machinesDoor, fakeSsh, sshRuns, vouchOf, LINE_SESSION } from './machine-door.js'
 import { within } from './connect-host.js'
 import { standInApp } from './stand-in-app.js'
+import { ROOT } from './ours.js'
 import { APP_SHELL_VARIABLE, APP_STORE_SINCE, RUN_COMMAND_MS, RUN_OUTPUT_CHARS, RUN_COMMAND_CHARS, SAID_WHY_CHARS } from '../limits.js'
 
 const KEYGEN = '/usr/bin/ssh-keygen', SKIP = process.platform === 'darwin' && fs.existsSync(KEYGEN) ? false : `this is not darwin with ${KEYGEN}`
@@ -176,6 +177,9 @@ test("any other process reads the entry without what is sealed and changes nothi
   assert.deepEqual([e.byApp, e.person, e.key, e.run, e.seal, e.broken, runAt(HOST, PERSON).on], [true, PERSON, undefined, undefined, undefined, undefined, false])
   assert.throws(() => changeEntry(HOST, () => {}), { message: BY_APP })
   changeEntry(OTHER, (x) => { x.machine = MACHINE })
+  // a file in one host's folder that names another host says nothing of it
+  fs.writeFileSync(path.join(fs.mkdtempSync(path.join(path.dirname(appPlace(HOST).dir), 'x')), 'machine.json'), JSON.stringify({ [OTHER]: { person: 'another', running: { sealed: true } } }))
+  assert.deepEqual([byApp(OTHER), readState()[OTHER].machine], [false, MACHINE])
   assert.equal(fs.readFileSync(statePath(HOST), 'utf8'), kept, 'nor by a change of another host\'s')
   // an older version of the program, which knows nothing of the app's file, connected here since: a key, a sign-in and an entry of its own
   fs.renameSync(appPlace(HOST).dir, path.join(w.top, 'aside'))
@@ -220,9 +224,9 @@ test('a key is made in memory only where there is none, one the store did not ke
 }))
 
 /* `atelier connect app` started as the app starts it, in the world `w` with a door of its own whose computer joins it. */
-async function started(w, door, options, env = {}) {
+async function started(w, door, options, env = {}, { cli } = {}) {
   const bin = fakeSsh({ bin: path.join(w.top, 'ssh-bin'), record: path.join(w.top, 'ssh.jsonl') })
-  const child = atelierSpawn(['connect', 'app', '--host', door.url], { PATH: `${bin}:${process.env.PATH}`, ...homeEnv(w), BROWSER: '/usr/bin/true', [APP_SHELL_VARIABLE]: APP_STORE_SINCE, ...env }, { stdio: ['pipe', 'pipe', 'pipe'] })
+  const child = atelierSpawn(['connect', 'app', '--host', door.url], { PATH: `${bin}:${process.env.PATH}`, ...homeEnv(w), BROWSER: '/usr/bin/true', [APP_SHELL_VARIABLE]: APP_STORE_SINCE, ...env }, { stdio: ['pipe', 'pipe', 'pipe'], ...(cli ? { cli } : {}) })
   let err = ''
   child.stderr.on('data', (d) => { err += d })
   child.stdin.on('error', () => {})
@@ -408,6 +412,37 @@ for (const [what, options, env] of [['an app that says it has no store', { store
   }))
 }
 
+/* The last commit of this tree whose program knows no store. */
+const BEFORE = '406b50b'
+const inHistory = spawnSync('git', ['cat-file', '-e', `${BEFORE}^{commit}`], { cwd: ROOT }).status === 0
+test("the program before the store, started by an app that has one, asks it nothing and joins by its files, the next start of this one moves them in, and that older atelier beside it afterwards breaks nothing", { skip: SKIP || (inHistory ? false : `${BEFORE} is not in this checkout's history`) }, own(async (w) => {
+  const older = path.join(w.top, 'older'), door = await machinesDoor({ key: OURS_PEM }), kept = new Map()
+  fs.mkdirSync(older)
+  execFileSync('tar', ['-x', '-C', older], { input: execFileSync('git', ['archive', BEFORE], { cwd: ROOT, maxBuffer: 256 * 1024 * 1024 }) })
+  fs.symlinkSync(fs.realpathSync(path.join(ROOT, 'node_modules')), path.join(older, 'node_modules'))
+  filesOf(door.url)
+  const cli = path.join(older, 'cli.js'), at = keyPlace(door.url)
+  const walked = async (options) => {
+    const bells = door.bells.length, s = await started(w, door, { kept }, {}, options)
+    try {
+      for (const until = Date.now() + 20_000; door.bells.length === bells && Date.now() < until;) await new Promise((r) => setTimeout(r, 20))
+      await s.join()
+      await s.stop()
+      return s.app
+    } finally { s.child.kill('SIGKILL') }
+  }
+  try {
+    const before = await walked({ cli })
+    assert.deepEqual([before.asks, kept.size, byApp(door.url), fs.existsSync(at.file)], [[], 0, false, true])
+    const now = await walked()
+    assert.deepEqual([kept.size, byApp(door.url), fs.existsSync(at.dir), lineSigninAt(door.url)], [3, true, false, null])
+    const state = fs.readFileSync(statePath(door.url), 'utf8')
+    for (const words of [['status'], ['off'], ['forget', 'Documents/invoices'], ['run', 'off']]) await atelierRun(['connect', ...words, '--host', door.url], { PATH: process.env.PATH, ...homeEnv(w) }, '', { cli })
+    assert.equal(fs.readFileSync(statePath(door.url), 'utf8'), state)
+    assert.deepEqual([now, await walked()].map((app) => app.said.some((o) => ['asks', 'signin'].includes(o.state))), [false, false], 'nothing asked of her again')
+  } finally { await door.close() }
+}))
+
 test("an app that has a store and does not answer once this computer's secrets are in it ends the run in one sentence, never on files, and an ad hoc app after it starts afresh with files", { skip: SKIP }, own(async (w) => {
   const door = await machinesDoor({ key: OURS_PEM })
   filesOf(door.url)
@@ -418,7 +453,7 @@ test("an app that has a store and does not answer once this computer's secrets a
     const { why } = await silent.app.heard('the end', (o) => o.state === 'ended')
     assert.equal(why, KEPT_SAYS.notRead(STORE_SAYS.noAnswer))
     assert.ok(byApp(door.url) && !fs.existsSync(keyPlace(door.url).dir), 'nothing changed and nothing made')
-  } finally { silent.child.kill('SIGKILL') }
+  } catch (e) { await door.close(); throw e } finally { silent.child.kill('SIGKILL') }
   const keygen = fakeKeygen({ bin: path.join(w.top, 'ssh-bin'), planFile: path.join(w.top, 'keygen.json'), record: path.join(w.top, 'keygen.jsonl') })
   const none = await started(w, door, { store: false, on: {} }, { ...keygen, PATH: `${path.join(w.top, 'ssh-bin')}:${process.env.PATH}` })
   try {

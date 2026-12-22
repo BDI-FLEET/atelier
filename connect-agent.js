@@ -78,6 +78,7 @@ export function isSignIn(data, blob) {
 
 /* The answer to one request, `message` its type and its body. */
 function answerTo(message, own) {
+  if (!own) return Buffer.from([FAILURE]);
   if (message.length === 1 && message[0] === LIST) return Buffer.concat([Buffer.from([LISTED]), u32(1), str(own.blob), str(own.key.split(' ')[2])]);
   if (message[0] !== SIGN) return Buffer.from([FAILURE]);
   const r = sshReader(message.subarray(1)), blob = r.string(), data = r.string();

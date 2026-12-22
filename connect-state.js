@@ -120,7 +120,7 @@ export function readFileState() {
 function readAppState() {
   let names = [];
   try { names = fs.readdirSync(path.join(credentialsDir(), APP)); } catch {}
-  const s = Object.assign({}, ...names.map((name) => entriesIn(path.join(credentialsDir(), APP, name, STATE))));
+  const s = Object.fromEntries(names.flatMap((name) => Object.entries(entriesIn(path.join(credentialsDir(), APP, name, STATE))).filter(([host]) => stayName(host) === name)));
   for (const [host, e] of Object.entries(s)) {
     if (!isEntry(e)) { delete s[host]; continue; }
     if (app?.host === host) checked(app.key, host, e); else for (const f of [...SEALED, 'seal']) delete e[f];

@@ -538,12 +538,12 @@ final class Run {
     static func isQuiet(_ node: String) -> Bool { Command.ran(node, [quiet, "--version"], env: [:], wait: Command.wait)?.status == 0 }
 
     /// Started with `program` in place of the app's own where one is picked, the app's version named to it, `secrets` the
-    /// store it may ask.
+    /// store it may ask, given only to the pinned node the app carries, which knows the switch.
     func start(program: String? = nil, secrets: Secrets? = nil) -> Bool {
         guard let at = Run.places(program: program) else { return false }
         self.secrets = secrets
         process.executableURL = at.node
-        process.arguments = (Run.isQuiet(at.node.path) ? [Run.quiet] : []) + [at.program.path, "connect", "app", "--host", at.host]
+        process.arguments = (secrets != nil || Run.isQuiet(at.node.path) ? [Run.quiet] : []) + [at.program.path, "connect", "app", "--host", at.host]
         process.environment = nodeEnvironment(ProcessInfo.processInfo.environment).merging([Programs.shellVariable: Programs.shellVersion]) { $1 }
         process.standardInput = input
         process.standardOutput = output
