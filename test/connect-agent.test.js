@@ -118,6 +118,26 @@ test('an agent whose key is gone refuses every request and stands on', { skip: S
   try { for (const message of [Buffer.from([11]), toSign(own.blob, signIn(own.blob)), Buffer.from([11])]) assert.deepEqual(await asked(link, message), REFUSED) } finally { await agent.end() }
 })
 
+test('an agent that cannot be pointed to is not opened, and nothing of it listens on', { skip: SKIP }, async (t) => {
+  const folder = path.join(TOP, 'blocked'), file = path.join(TOP, 'a file'), made = t.mock.method(net, 'createServer')
+  fs.mkdirSync(folder, { mode: 0o700 })
+  fs.writeFileSync(file, '')
+  const agent = keyAgent({ own: () => null, folder, link: path.join(file, 'agent') })
+  for (const time of [1, 2]) await assert.rejects(agent.hold(), { message: AGENT_SAYS.notOpened }, `hold ${time}`)
+  const servers = made.mock.calls.map((c) => c.result)
+  try { assert.deepEqual([servers.map((s) => s.listening), fs.readdirSync(folder)], [[false, false], []]) } finally { for (const s of servers) s.close() }
+})
+
+test('an agent whose old link cannot be taken away is not opened, and is opened once it can be', { skip: SKIP }, async () => {
+  const folder = path.join(TOP, 'held'), holds = path.join(TOP, 'links'), link = path.join(holds, 'agent')
+  for (const d of [folder, holds]) fs.mkdirSync(d, { mode: 0o700 })
+  fs.symlinkSync('/nowhere', link)
+  fs.chmodSync(holds, 0o500)
+  const agent = keyAgent({ own: () => null, folder, link })
+  try { await assert.rejects(agent.hold(), { message: AGENT_SAYS.notOpened }) } finally { fs.chmodSync(holds, 0o700) }
+  try { await agent.hold(); assert.equal(fs.readlinkSync(link), agent.at) } finally { await agent.end() }
+})
+
 test("the system's ssh with the line's own config signs in through the agent to the system's sshd, is refused by an sshd that takes another key, and offers nothing once the agent is gone", { skip: SKIP }, async () => {
   const me = os.userInfo().username, own = keyOfSeed(crypto.randomBytes(32), 'atelier'), host = made('host'), other = made('other')
   const pub = path.join(TOP, 'key.pub'), known = path.join(TOP, 'known'), keys = path.join(TOP, 'authorized'), conf = path.join(TOP, 'sshd.conf'), config = path.join(TOP, 'config')

@@ -95,7 +95,7 @@ function answerTo(message, own) {
 export function keyAgent({ own, folder, link }) {
   const dir = path.join(folder, FOLDER), at = path.join(dir, SOCKET), conns = new Set();
   let holders = 0, server = null, ended = false, chain = Promise.resolve();
-  const gone = () => { fs.rmSync(link, { force: true }); fs.rmSync(dir, { recursive: true, force: true }); };
+  const gone = () => { for (const p of [link, dir]) try { fs.rmSync(p, { recursive: true, force: true }); } catch {} };
 
   function served(c) {
     conns.add(c);
@@ -119,9 +119,11 @@ export function keyAgent({ own, folder, link }) {
     fs.mkdirSync(dir, { mode: 0o700 });
     const s = net.createServer(served);
     await new Promise((ok, no) => { s.once('error', no); s.listen(at, ok); });
-    fs.chmodSync(at, 0o600);
-    fs.mkdirSync(path.dirname(link), { recursive: true, mode: 0o700 });
-    fs.symlinkSync(at, link);
+    try {
+      fs.chmodSync(at, 0o600);
+      fs.mkdirSync(path.dirname(link), { recursive: true, mode: 0o700 });
+      fs.symlinkSync(at, link);
+    } catch (e) { s.close(); throw e; }
     s.unref();
     process.once('exit', gone);
     server = s;

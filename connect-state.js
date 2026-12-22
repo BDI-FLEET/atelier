@@ -37,7 +37,8 @@
  * seal.key as atelier does and seal what it likes, a command run as her among them: runClass refuses a command that
  * names atelier's own places, a help, not a wall.
  * Where the Atelier app keeps this computer's secrets for a host (connect-kept.js), that host's entry lies apart, in a file
- * of the same shape in a folder of its own (appPlace), sealed with a key only the run the app started holds (appHolds):
+ * of the same shape in a folder of its own (appPlace), sealed with a key the app keeps in the Keychain (appHolds). That
+ * seal does not stop a file of an earlier time put back whole, which still checks:
  *
  *   app/<host>/machine.json   the host's entry, in place of the one in machine.json
  *   app/<host>/key.pub        this computer's key for the line, its public half

@@ -408,7 +408,7 @@ export const RUN_KINDS_MOST = 50;
 export const RUN_KIND_CHARS = 200;
 
 /* The most bytes of one line the Atelier app says to the run it started (connect-app.js): a longer one is dropped unread. */
-export const APP_LINE_BYTES = 4096;
+export const APP_LINE_BYTES = 64 * 1024;
 
 /* How long the run the Atelier app started waits for the app to say whether it has a store for this Mac's secrets (connect-store.js): an app older than the word never answers. */
 export const APP_STORE_ASK_MS = 5000;
