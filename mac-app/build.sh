@@ -14,6 +14,8 @@ BIN="$(mktemp -d)"
 for arch in arm64 x86_64; do swiftc -O -target "$arch-apple-macos13.0" -o "$BIN/$arch" "$HERE/Sources/main.swift"; done
 lipo -create -output "$APP/Contents/MacOS/Atelier" "$BIN/arm64" "$BIN/x86_64"
 rm -rf "$BIN"
+# The rules of the atelier command the app places, checked in a folder of the system's temporary one.
+ATELIER_APP_CHECK=1 "$APP/Contents/MacOS/Atelier" || { echo "the app's self-check failed"; exit 1; }
 # SHELL_ONLY=1 builds the app alone, with no program, no node and no host inside: an installer places those beside it and
 # tells the app where they are (its defaults `program`, `node`, `host`). Its archive is written beside it.
 if [ -z "${SHELL_ONLY:-}" ]; then

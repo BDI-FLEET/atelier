@@ -546,6 +546,7 @@ One line per command: what it does, and in the last column one of the four words
 | `atelier publish <collection>` | moves a collection where others can add it from | local |
 | `atelier list` | your collections and what they offer | local |
 | `atelier help` | the list of verbs (also `--help`, `-h`) | local |
+| `atelier --version` | this program's version, as its package.json names it | local |
 
 `attach`, `agent attach`, the `agent` verbs, `files` and the adopt verbs, with what each prints: [docs/CLI.md](docs/CLI.md#a-persons-verbs-beside-the-app).
 

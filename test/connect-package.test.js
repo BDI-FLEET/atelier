@@ -66,7 +66,8 @@ fs.mkdirSync(UNPACKED)
 execFileSync('tar', ['-xzf', made, '-C', UNPACKED, '--strip-components', '1'])
 const HOME = path.join(SCRATCH, 'home')
 fs.mkdirSync(HOME)
-const run = (...args) => atelierSync(args, { PATH: process.env.PATH, HOME, XDG_CONFIG_HOME: path.join(HOME, '.config'), [FIXTURE_HOME]: HOME }, { cli: path.join(UNPACKED, 'cli.js'), cwd: HOME })
+const ENV = { PATH: process.env.PATH, HOME, XDG_CONFIG_HOME: path.join(HOME, '.config'), [FIXTURE_HOME]: HOME }
+const run = (...args) => atelierSync(args, ENV, { cli: path.join(UNPACKED, 'cli.js'), cwd: HOME })
 
 test('the package is a gzip tarball under package/, with ws inside it and none of the app\'s build tools, its package.json naming ws alone, carried', () => {
   assert.equal(path.basename(made), CLI_CONNECT_FILE)
@@ -145,4 +146,13 @@ test('the version the welcome line shows is the one package.json names, in this 
   assert.match(unpacked.screen({ version: unpacked.programVersion(), host: 'https://portal.example', link: 'https://portal.example/activate', code: 'ABCDE-FGHIJ', opened: false, canCopy: false, art: false }), new RegExp(`Welcome to the atelier · ${own.replaceAll('.', '\\.')}`))
   assert.match(read('login.js'), /programVersion\(\)/, 'atelier login reads it through that reader alone')
   assert.equal(/^## (\S+)/m.exec(read('CHANGELOG.md'))?.[1], own, 'a change written in the changelog is written under the version it is published as')
+})
+
+test('atelier --version prints the version package.json names and nothing else, from the tree and from the connect-only copy unpacked, whose usage lists it', () => {
+  const own = JSON.parse(read('package.json')).version
+  const tree = atelierSync(['--version'], ENV, { cwd: HOME })
+  assert.deepEqual([tree.status, tree.stdout, tree.stderr], [0, `${own}\n`, ''])
+  const copy = run('--version')
+  assert.deepEqual([copy.status, copy.stdout, copy.stderr], [0, `${own}\n`, ''])
+  assert.match(run('help').stdout, /^ {2}atelier --version /m)
 })
