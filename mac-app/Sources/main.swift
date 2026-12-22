@@ -74,6 +74,11 @@ enum Says {
     static func commandFindsOther(_ path: String) -> String { "A new terminal window finds \(path) instead of the one this app placed." }
     static let commandFindsNone = "A new terminal window does not find atelier."
     static let commandUnchecked = "Whether a new terminal window finds it could not be checked."
+    static func commandProgramsFind(_ path: String?) -> String { path.map { "A program on this Mac still finds \($0) first." } ?? "A program on this Mac does not find it." }
+    static func commandShadowed(_ other: String?) -> String {
+        (other.map { "This app's atelier command is in place, but a new terminal window finds \($0) first." } ?? "This app's atelier command is in place, but a new terminal window does not find it.")
+            + "\n\nInstall adds the one line below and places nothing else."
+    }
     static let commandLineAdded = "Line added to"
     static let commandFailedTitle = "The atelier command was not changed"
     static func commandFailed(_ why: String) -> String { "It could not be done: \(why)" }
@@ -117,7 +122,7 @@ enum Command {
     /// The places the script looks for the app, in order, before the one recorded when it was placed.
     static let fixed = ["/Applications/Atelier.app", "$HOME/Applications/Atelier.app"]
     /// Every profile a line may have been added to.
-    static let profilesAll = [".zprofile", ".bash_profile", ".bash_login", ".profile"]
+    static let profilesAll = [".zprofile", ".bash_profile", ".bash_login", ".profile", ".zshrc", ".bashrc"]
     /// The defaults' key that says the page was shown on its own once.
     static let asked = "commandAsked"
     /// How long a login shell is given to answer, in seconds.
@@ -128,12 +133,15 @@ enum Command {
     /// The script's line that names the file kept beside it.
     static let keptLine = "# The file that was here before this one is kept beside it as: "
 
-    /// What a login shell found: the folders it looks in, in order, the atelier it runs, and what that said to --version.
+    /// What a shell found: the folders it looks in, in order, the atelier it runs, and what that said to --version.
     struct Found: Equatable { var path: [String]; var atelier: String?; var version: String? = nil }
+    /// What her two shells found: a login shell, as a program on this Mac starts one, and an interactive login shell, as a
+    /// new terminal window starts one, nil where that one did not answer.
+    struct Seen: Equatable { var login: Found; var window: Found? = nil }
 
-    /// What Install would do: the file, the profiles the line goes into (none where it is not needed), and another
-    /// atelier a terminal finds today, with whether this app's would come first.
-    struct Plan { let file: String; let profiles: [String]; let other: String?; let otherAfter: Bool; let taken: Bool; var keptAs: String? = nil }
+    /// What Install would do: the file, the profiles the line goes into (none where it is not needed), another atelier
+    /// a terminal finds today with whether this app's would come first, and whether the file there is this app's already.
+    struct Plan { let file: String; let profiles: [String]; let other: String?; let otherAfter: Bool; let taken: Bool; var keptAs: String? = nil; var ours = false }
 
     /// What Install placed: every file changed, and where the file found at the command's place is kept.
     struct Placed: Equatable { var changed: [String]; var kept: String? = nil }
@@ -177,6 +185,16 @@ enum Command {
         return files
     }
 
+    /// The file an interactive shell of hers reads last: zsh's `.zshrc`, made where it is not there; bash's `.bashrc`
+    /// only where it is there.
+    static func interactive(shell: String, home: String, exists: (String) -> Bool) -> String? {
+        switch (shell as NSString).lastPathComponent {
+        case "zsh": return "\(home)/.zshrc"
+        case "bash": return exists("\(home)/.bashrc") ? "\(home)/.bashrc" : nil
+        default: return nil
+        }
+    }
+
     /// A folder of a PATH as one spelling: `~` as `home`, no trailing slash.
     static func normal(_ path: String, _ home: String) -> String {
         let p = path == "~" ? home : path.hasPrefix("~/") ? home + path.dropFirst(1) : path
@@ -193,6 +211,23 @@ enum Command {
     }
 
     static func isFirst(_ found: Found, home: String) -> Bool { found.atelier.map { normal($0, home) } == normal(file(home), home) }
+
+    /// Whether a new terminal window would still not find this app's first once the login line is in place: its PATH as
+    /// she has it, the folder put before the first folder it shares with the login shell's where the login line is to be
+    /// added, then judged as `needsLine` judges.
+    static func windowNeedsLine(_ seen: Seen, home: String) -> Bool {
+        guard let w = seen.window else { return false }
+        let ours = normal(bin(home), home)
+        var at = w.path.map { normal($0, home) }
+        if needsLine(seen.login, home: home) {
+            let login = Set(seen.login.path.map { normal($0, home) })
+            if let i = at.firstIndex(where: login.contains) { at.insert(ours, at: i) }
+        }
+        guard let mine = at.firstIndex(of: ours) else { return true }
+        guard let other = w.atelier.map({ normal(($0 as NSString).deletingLastPathComponent, home) }), other != ours,
+              let theirs = at.firstIndex(of: other) else { return false }
+        return theirs < mine
+    }
 
     /// What is at `path`, a link itself and never what it points to: nil where nothing is.
     static func kind(_ path: String) -> FileAttributeType? { (try? FileManager.default.attributesOfItem(atPath: path))?[.type] as? FileAttributeType }
@@ -239,8 +274,11 @@ enum Command {
         }
     }
 
-    /// Installed: the file is there, it is this app's script, and her login shell finds it first.
-    static func installed(_ found: Found?, home: String) -> Bool { isOurs(file(home)) && found.map { isFirst($0, home: home) } == true }
+    /// Installed: the file is there, it is this app's script, and both her shells find it first.
+    static func installed(_ seen: Seen?, home: String) -> Bool {
+        guard let seen, let window = seen.window else { return false }
+        return isOurs(file(home)) && isFirst(seen.login, home: home) && isFirst(window, home: home)
+    }
 
     /// Whether anything Install placed is there: the script, or the line in a profile.
     static func placed(home: String) -> Bool {
@@ -249,12 +287,14 @@ enum Command {
         }
     }
 
-    static func plan(_ found: Found, home: String, shell: String, exists: (String) -> Bool = FileManager.default.fileExists) -> Plan {
+    static func plan(_ seen: Seen, home: String, shell: String, exists: (String) -> Bool = FileManager.default.fileExists) -> Plan {
         let target = file(home)
-        let other = found.atelier.flatMap { normal($0, home) == normal(target, home) ? nil : $0 }
+        let other = (seen.window?.atelier ?? seen.login.atelier).flatMap { normal($0, home) == normal(target, home) ? nil : $0 }
         let taken = present(target) && !isOurs(target)
-        return Plan(file: target, profiles: needsLine(found, home: home) ? profiles(shell: shell, home: home, exists: exists) : [],
-                    other: other, otherAfter: other != nil && !needsLine(found, home: home), taken: taken, keptAs: taken ? freeKept(home) : nil)
+        let files = (needsLine(seen.login, home: home) ? profiles(shell: shell, home: home, exists: exists) : [])
+            + (windowNeedsLine(seen, home: home) ? [interactive(shell: shell, home: home, exists: exists)].compactMap { $0 } : [])
+        return Plan(file: target, profiles: files, other: other, otherAfter: other != nil && files.isEmpty, taken: taken,
+                    keptAs: taken ? freeKept(home) : nil, ours: isOurs(target))
     }
 
     /// The text without the line, every other line as it was.
@@ -271,7 +311,8 @@ enum Command {
         }
     }
 
-    /// Places the script for the app at `app` and, as `plan` says, the line in each profile that does not hold it yet. A
+    /// Places the script for the app at `app` where it is not there as it would be written and, as `plan` says, the line
+    /// at the end of each profile, moved there where it is held higher up. A
     /// file at its place that is not this app's is refused, or with `replace` first moved beside it to a kept name the
     /// script records, put back where the script cannot be placed; a name already recorded is carried on.
     static func install(app: String, home: String, plan: Plan, replace: Bool = false, fixed: [String] = Command.fixed) throws -> Placed {
@@ -280,20 +321,29 @@ enum Command {
         if !replace && (plan.taken || foreign) { throw Refused.taken(shown(plan.file, home)) }
         try fm.createDirectory(atPath: bin(home), withIntermediateDirectories: true)
         let kept = foreign ? try keep(home) : recordedKept(home)
-        do {
-            try script(recorded: app, fixed: fixed, kept: kept.map { ($0 as NSString).lastPathComponent }).write(toFile: plan.file, atomically: true, encoding: .utf8)
-            try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: plan.file)
-        } catch {
-            if foreign, let kept {
-                if isOurs(plan.file) { try? fm.removeItem(atPath: plan.file) }
-                _ = moveAlone(kept, plan.file)
+        let text = script(recorded: app, fixed: fixed, kept: kept.map { ($0 as NSString).lastPathComponent })
+        var changed: [String] = []
+        if !(isOurs(plan.file) && fm.contents(atPath: plan.file) == Data(text.utf8)) {
+            do {
+                try text.write(toFile: plan.file, atomically: true, encoding: .utf8)
+                try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: plan.file)
+            } catch {
+                if foreign, let kept {
+                    if isOurs(plan.file) { try? fm.removeItem(atPath: plan.file) }
+                    _ = moveAlone(kept, plan.file)
+                }
+                throw error
             }
-            throw error
+            changed.append(plan.file)
         }
-        var changed = [plan.file]
         for profile in plan.profiles {
-            let data = fm.contents(atPath: profile) ?? Data()
-            if String(decoding: data, as: UTF8.self).components(separatedBy: "\n").contains(line) { continue }
+            var data = fm.contents(atPath: profile) ?? Data()
+            let lines = String(decoding: data, as: UTF8.self).components(separatedBy: "\n")
+            if lines.last(where: { !$0.isEmpty }) == line { continue }
+            if lines.contains(line), let held = String(data: data, encoding: .utf8) {
+                data = Data(without(held).utf8)
+                try data.write(to: URL(fileURLWithPath: profile))
+            }
             if !fm.fileExists(atPath: profile) { fm.createFile(atPath: profile, contents: nil, attributes: [.posixPermissions: 0o644]) }
             let h = try FileHandle(forWritingTo: URL(fileURLWithPath: profile))
             defer { try? h.close() }
@@ -338,11 +388,12 @@ enum Command {
         return Found(path: inner[0].split(separator: ":").map(String.init), atelier: atelier, version: inner.count > 2 && !inner[2].isEmpty ? inner[2] : nil)
     }
 
-    /// Her login shell asked, with no terminal and nothing to read, what it finds: nil where it did not answer within `wait`.
-    static func probe(shell: String, env: [String: String], version: Bool, wait: TimeInterval = Command.wait) -> Found? {
+    /// Her login shell, or with `interactive` the interactive login shell a terminal window starts, asked with no terminal
+    /// and nothing to read what it finds, read between the marks alone: nil where it did not answer within `wait`.
+    static func probe(shell: String, env: [String: String], version: Bool, interactive: Bool = false, wait: TimeInterval = Command.wait) -> Found? {
         let p = Process(), out = Pipe()
         p.executableURL = URL(fileURLWithPath: shell)
-        p.arguments = ["-lc", probeText(version: version)]
+        p.arguments = [interactive ? "-ilc" : "-lc", probeText(version: version)]
         p.environment = env
         p.standardInput = FileHandle.nullDevice
         p.standardOutput = out
@@ -352,9 +403,15 @@ enum Command {
         p.terminationHandler = { _ in ended.signal() }
         do { try p.run() } catch { return nil }
         DispatchQueue.global().async { data = out.fileHandleForReading.readDataToEndOfFile(); read.signal() }
-        if ended.wait(timeout: .now() + wait) == .timedOut { p.terminate(); return nil }
+        if ended.wait(timeout: .now() + wait) == .timedOut { kill(p.processIdentifier, SIGKILL); return nil }
         guard read.wait(timeout: .now() + 1) == .success else { return nil }
         return parse(String(decoding: data, as: UTF8.self))
+    }
+
+    /// Both her shells asked: nil where her login shell did not answer.
+    static func seen(shell: String, env: [String: String], version: Bool, wait: TimeInterval = Command.wait) -> Seen? {
+        guard let login = probe(shell: shell, env: env, version: version, wait: wait) else { return nil }
+        return Seen(login: login, window: probe(shell: shell, env: env, version: version, interactive: true, wait: wait))
     }
 
     /// Whether macOS runs the app from the temporary place it gives a downloaded app until it is moved.
@@ -643,7 +700,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var diskOpened = false
     private var commandWindow: NSWindow?
     /// What her login shell found when last asked: nil before it answered, or where it did not.
-    private var commandFound: Command.Found?
+    private var commandFound: Command.Seen?
     private var commandAsking = false
 
     func applicationDidFinishLaunching(_ note: Notification) {
@@ -859,7 +916,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: the atelier command
 
     /// What the command's page shows: the move asked first, the offer as the plan says, the result after Install, or why it was not done.
-    enum CommandShows { case move, offer(Command.Plan), done(Command.Found?, Command.Placed), failed(String) }
+    enum CommandShows { case move, offer(Command.Plan), done(Command.Seen?, Command.Placed), failed(String) }
 
     static func commandPage(_ shows: CommandShows, home: String) -> Page {
         let folder = Command.shown(Command.bin(home), home)
@@ -872,31 +929,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 + plan.profiles.map { (Says.commandAddedTo(Command.shown($0, home)), Command.line) }
             let other = plan.other.map { Says.commandOther(Command.shown($0, home), folder, first: plan.otherAfter) }
             let lines = (plan.profiles.isEmpty ? Says.commandOnPath(folder) : Says.commandLineNote(folder)) + " " + Says.commandRemoves(line: !plan.profiles.isEmpty, kept: plan.taken)
-            let note = ([lines] + [other].compactMap { $0 }).joined(separator: "\n\n")
-            let body = kept.map { "\(Says.commandTaken(Command.shown(plan.file, home)))\n\n\(Says.commandReplaceWhat($0))" } ?? Says.commandBody
-            return Page(mark: "terminal", title: Says.commandTitle, body: body, note: note, facts: facts,
+            let shadowed = plan.ours && !plan.profiles.isEmpty
+            let note = ([lines] + [shadowed ? nil : other].compactMap { $0 }).joined(separator: "\n\n")
+            let body = kept.map { "\(Says.commandTaken(Command.shown(plan.file, home)))\n\n\(Says.commandReplaceWhat($0))" }
+                ?? (shadowed ? Says.commandShadowed(plan.other.map { Command.shown($0, home) }) : Says.commandBody)
+            return Page(mark: "terminal", title: Says.commandTitle, body: body, note: note, facts: shadowed ? Array(facts.dropFirst()) : facts,
                         buttons: [(Says.notNow, #selector(commandLater)), plan.taken ? (Says.commandReplace, #selector(replaceCommand)) : (Says.commandInstall, #selector(installCommand))])
-        case .done(let found, let placed):
+        case .done(let seen, let placed):
             let said: String
-            if let f = found, Command.isFirst(f, home: home) { said = f.version.map(Says.commandFinds) ?? Says.commandNoAnswer }
-            else if let f = found { said = f.atelier.map { Says.commandFindsOther(Command.shown($0, home)) } ?? Says.commandFindsNone }
+            if let f = seen?.window, Command.isFirst(f, home: home) { said = f.version.map(Says.commandFinds) ?? Says.commandNoAnswer }
+            else if let f = seen?.window { said = f.atelier.map { Says.commandFindsOther(Command.shown($0, home)) } ?? Says.commandFindsNone }
             else { said = Says.commandUnchecked }
-            let first = found.map { Command.isFirst($0, home: home) } == true
+            let programs = seen.flatMap { Command.isFirst($0.login, home: home) ? nil : Says.commandProgramsFind($0.login.atelier.map { Command.shown($0, home) }) }
+            let first = seen.map { s in Command.isFirst(s.login, home: home) && s.window.map { Command.isFirst($0, home: home) } == true } == true
             let kept = placed.kept.map { Command.shown($0, home) }
             let facts = placed.changed.map { ($0 == Command.file(home) ? Says.commandFile : Says.commandLineAdded, Command.shown($0, home)) } + [kept].compactMap { $0.map { (Says.commandKeptAs, $0) } }
             return Page(mark: first ? "checkmark.circle" : "exclamationmark.circle", tint: first ? .systemGreen : .systemOrange, title: Says.commandDoneTitle,
-                        body: ([said] + [kept.map(Says.commandKeptAt)].compactMap { $0 }).joined(separator: "\n\n"), facts: facts, buttons: [(Says.commandDone, #selector(commandLater))])
+                        body: ([[said, programs].compactMap { $0 }.joined(separator: " ")] + [kept.map(Says.commandKeptAt)].compactMap { $0 }).joined(separator: "\n\n"),
+                        facts: facts, buttons: [(Says.commandDone, #selector(commandLater))])
         case .failed(let why):
             return Page(mark: "exclamationmark.circle", tint: .systemOrange, title: Says.commandFailedTitle, body: Says.commandFailed(why), buttons: [(Says.commandDone, #selector(commandLater))])
         }
     }
 
     /// Her login shell asked again, off the main thread, and `then` handed what it found on the main thread.
-    private func askShell(version: Bool = false, then: ((Command.Found?) -> Void)? = nil) {
+    private func askShell(version: Bool = false, then: ((Command.Seen?) -> Void)? = nil) {
         let shell = Command.shell(), env = ProcessInfo.processInfo.environment
         commandAsking = true
         DispatchQueue.global().async { [weak self] in
-            let found = Command.probe(shell: shell, env: env, version: version)
+            let found = Command.seen(shell: shell, env: env, version: version)
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.commandAsking = false
@@ -918,7 +979,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         drawCommand(offer(found))
     }
 
-    private func offer(_ found: Command.Found) -> CommandShows {
+    private func offer(_ found: Command.Seen) -> CommandShows {
         .offer(Command.plan(found, home: Command.home(), shell: Command.shell()))
     }
 
@@ -926,7 +987,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if Command.translocated(Bundle.main.bundlePath) { drawCommand(.move); return }
         askShell { [weak self] found in
             guard let self else { return }
-            self.drawCommand(found.map(self.offer) ?? self.offer(Command.Found(path: [])))
+            self.drawCommand(found.map(self.offer) ?? self.offer(Command.Seen(login: Command.Found(path: []))))
         }
     }
 
@@ -948,7 +1009,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let home = Command.home(), app = Bundle.main.bundlePath
         guard !Command.translocated(app) else { drawCommand(.move); return }
         let placed: Command.Placed
-        do { placed = try Command.install(app: app, home: home, plan: Command.plan(commandFound ?? Command.Found(path: []), home: home, shell: Command.shell()), replace: replace) }
+        do { placed = try Command.install(app: app, home: home, plan: Command.plan(commandFound ?? Command.Seen(login: Command.Found(path: [])), home: home, shell: Command.shell()), replace: replace) }
         catch { drawCommand(.failed(error.localizedDescription)); menu(); return }
         askShell(version: true) { [weak self] found in self?.drawCommand(.done(found, placed)) }
     }
@@ -1039,8 +1100,10 @@ func snapshots(into folder: String) {
 }
 
 /// The command's rules checked in a folder of the system's temporary one, a home made there and a stand-in Atelier.app
-/// whose node says a version: nothing of the person's home, defaults or shell profiles is read or written. → all held.
+/// whose node says a version: nothing of the person's home, defaults or shell profiles is read or written. It runs in a
+/// session of its own, with no terminal, so an interactive shell it asks takes none. → all held.
 func selfCheck() -> Bool {
+    _ = setsid()
     var failed: [String] = [], checks = 0
     func check(_ holds: Bool, _ what: String) { checks += 1; if !holds { failed.append(what) } }
     let fm = FileManager.default
@@ -1092,7 +1155,7 @@ func selfCheck() -> Bool {
 
     let kept = "export KEPT=1"
     try? (kept + "\n").write(toFile: "\(home)/.zprofile", atomically: true, encoding: .utf8)
-    let none = Command.Found(path: ["/usr/bin", "/bin"], atelier: nil)
+    let none = Command.Seen(login: .init(path: ["/usr/bin", "/bin"], atelier: nil))
     let plan = Command.plan(none, home: home, shell: "/bin/zsh")
     let changed = (try? Command.install(app: recorded, home: home, plan: plan, fixed: fixed))?.changed ?? []
     check(changed == [file, "\(home)/.zprofile"], "Install places the file and the line")
@@ -1113,8 +1176,10 @@ func selfCheck() -> Bool {
     let lost = run("/bin/sh", [file, "--version"])
     check(lost.0 == 127 && lost.2.contains("the Atelier app was not found"), "no app: one sentence and 127")
     makeApp(moved)
-    let probed = Command.probe(shell: "/bin/zsh", env: ["HOME": home, "PATH": "/usr/bin:/bin", "SHELL": "/bin/zsh"], version: true, wait: 60)
-    check(probed?.atelier == file && probed?.version == "9.9.9" && Command.installed(probed, home: home), "a login shell finds this app's command first and it answers")
+    let shellEnv = ["HOME": home, "PATH": "/usr/bin:/bin", "SHELL": "/bin/zsh"]
+    let probed = Command.seen(shell: "/bin/zsh", env: shellEnv, version: true, wait: 60)
+    check(probed?.login.atelier == file && probed?.window?.atelier == file && probed?.window?.version == "9.9.9" && Command.installed(probed, home: home),
+          "a login shell and a new terminal window's shell find this app's command first and it answers")
 
     check(Command.plan(none, home: home, shell: "/bin/zsh").taken == false, "this app's own file is not taken")
     check((try? Command.remove(home: home)) == [file, "\(home)/.zprofile"], "Remove takes out the file and the line")
@@ -1173,6 +1238,34 @@ func selfCheck() -> Bool {
     check(said == Says.commandNotMoved(Command.shown(file, home)) && fm.contents(atPath: file) == theirBytes && !Command.present(keptFirst)
           && !fm.fileExists(atPath: "\(home)/.zprofile"), "a move that fails places nothing and says so")
 
+    let zshrc = "\(home)/.zshrc", zprofile = "\(home)/.zprofile"
+    try? fm.removeItem(atPath: file)
+    try? fm.createDirectory(atPath: (other as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+    fm.createFile(atPath: other, contents: Data("#!/bin/sh\necho 0.0.1\n".utf8), attributes: [.posixPermissions: 0o755])
+    let rc = Data("# her own\nexport PATH=\"$HOME/.npm-global/bin:$PATH\"\n".utf8)
+    try? rc.write(to: URL(fileURLWithPath: zshrc))
+    let before = Command.seen(shell: "/bin/zsh", env: shellEnv, version: true, wait: 60)
+    check(before?.window?.atelier == other && before?.login.atelier == nil, "a new terminal window finds the other atelier its interactive file puts first")
+    let bothPlan = before.map { Command.plan($0, home: home, shell: "/bin/zsh") }
+    check(bothPlan?.profiles == [zprofile, zshrc], "the plan adds the line to the interactive file too")
+    _ = bothPlan.flatMap { try? Command.install(app: moved, home: home, plan: $0, fixed: fixed) }
+    let after = Command.seen(shell: "/bin/zsh", env: shellEnv, version: true, wait: 60)
+    check(after?.window?.atelier == file && Command.installed(after, home: home), "after Install a new terminal window finds this app's first")
+    _ = try? Command.remove(home: home)
+    check(fm.contents(atPath: zshrc) == rc && !Command.present(file) && !fm.fileExists(atPath: zprofile), "Remove takes the line out of the interactive file and leaves it byte for byte")
+
+    try? theirBytes.write(to: URL(fileURLWithPath: file))
+    _ = try? Command.install(app: moved, home: home, plan: Command.plan(none, home: home, shell: "/bin/zsh"), replace: true, fixed: fixed)
+    let shadowed = Command.seen(shell: "/bin/zsh", env: shellEnv, version: true, wait: 60)
+    check(shadowed?.login.atelier == file && shadowed?.window?.atelier == other && !Command.installed(shadowed, home: home), "an install a new terminal window does not find first is not installed")
+    let shadowPlan = shadowed.map { Command.plan($0, home: home, shell: "/bin/zsh") }
+    check(shadowPlan?.ours == true && shadowPlan?.taken == false && shadowPlan?.profiles == [zshrc], "it is offered again with the one line for the interactive file")
+    let onePress = shadowPlan.flatMap { try? Command.install(app: moved, home: home, plan: $0, fixed: fixed) }
+    check(onePress?.changed == [zshrc] && onePress?.kept == keptFirst && Command.recordedKept(home) == keptFirst, "one press adds that line alone and the kept file stays recorded")
+    check(Command.installed(Command.seen(shell: "/bin/zsh", env: shellEnv, version: true, wait: 60), home: home), "then both shells find this app's first")
+    _ = try? Command.remove(home: home)
+    check(fm.contents(atPath: file) == theirBytes && fm.contents(atPath: zshrc) == rc && !Command.present(keptFirst), "Remove puts the kept file back and the interactive file byte for byte")
+
     print(failed.isEmpty ? "self-check: \(checks) checks held" : "self-check: \(failed.count) of \(checks) failed:\n" + failed.map { "  \($0)" }.joined(separator: "\n"))
     return failed.isEmpty
 }
@@ -1202,13 +1295,15 @@ func marksPicture() -> NSWindow {
 func commandPictures(_ d: AppDelegate) -> [(String, NSWindow)] {
     let home = "/Users/someone", file = Command.file(home)
     let plain = Command.Plan(file: file, profiles: ["\(home)/.zprofile"], other: nil, otherAfter: false, taken: false)
-    let other = Command.Plan(file: file, profiles: ["\(home)/.zprofile"], other: "\(home)/.npm-global/bin/atelier", otherAfter: false, taken: false)
+    let other = Command.Plan(file: file, profiles: ["\(home)/.zprofile", "\(home)/.zshrc"], other: "\(home)/.npm-global/bin/atelier", otherAfter: false, taken: false)
+    let shadowed = Command.Plan(file: file, profiles: ["\(home)/.zshrc"], other: "\(home)/.npm-global/bin/atelier", otherAfter: false, taken: false, ours: true)
     let kept = "\(Command.bin(home))/\(Command.keptBase)"
     let taken = Command.Plan(file: file, profiles: [], other: nil, otherAfter: false, taken: true, keptAs: kept)
     let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0"
-    let found = Command.Found(path: ["\(home)/.local/bin", "/usr/bin"], atelier: file, version: version)
+    let finds = Command.Found(path: ["\(home)/.local/bin", "/usr/bin"], atelier: file, version: version)
+    let found = Command.Seen(login: finds, window: finds)
     let shows: [(String, AppDelegate.CommandShows)] = [
-        ("command-offer", .offer(plain)), ("command-offer-other", .offer(other)), ("command-move", .move), ("command-taken", .offer(taken)),
+        ("command-offer", .offer(plain)), ("command-offer-other", .offer(other)), ("command-offer-window", .offer(shadowed)), ("command-move", .move), ("command-taken", .offer(taken)),
         ("command-installed", .done(found, .init(changed: [file, "\(home)/.zprofile"]))),
         ("command-replaced", .done(found, .init(changed: [file], kept: kept))),
     ]
