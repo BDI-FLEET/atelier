@@ -156,6 +156,16 @@ test("a word in a frame of the older road, or in any frame but a sealed joining'
     await s.end.next()
     assert.deepEqual(handed, [], 'a frame that is not the first frame of a joining')
   } finally { await s?.stop(); fs.rmSync(v.top, { recursive: true, force: true }) }
+  const x = world()
+  let t
+  try {
+    t = await sealed(x, { joinedSealed: (j) => handed.push(j) })
+    t.end.send({ n: 1, joined: { agent: 'Bayard', pageEntries: 50, folderEntries: 1000 } })
+    await t.end.next()
+    t.end.send({ n: 2, joined: { agent: 'Bayard', pageEntries: 50, folderEntries: 1000, program: wordOf(`${t.door.url}/p/atelier-connect.tgz`) } })
+    await t.end.next()
+    assert.deepEqual(handed.map((j) => j.program), [undefined], 'a later frame of the same joining that carries joined and a word is not handed on')
+  } finally { await t?.stop(); fs.rmSync(x.top, { recursive: true, force: true }) }
 })
 
 test('a package whose bytes are not the sha256 told is refused once with one line, nothing of it placed, and not fetched again in that run', async () => {
