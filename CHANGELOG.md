@@ -2,7 +2,7 @@
 
 Still pre-1.0 — anything in the shell surface (URLs, ctx shape, config schema) can move between minor versions until 1.0. The pace will slow as real users land, but for now: assume any 0.x bump may break a module that hardcoded an internal.
 
-## next
+## 0.32.3
 
 The atelier CLI the Atelier app places holds every verb your computer uses with a host, not only the connecting ones: `atelier computers`, `create`, `remote`, `clone`, `push`, `releases`, `logs`, `ps`, `restart`, `run`, `config`, `data`, `attach`, `agent`, `agents`, `files`, the adopt verbs, `catalog` and `install`, signed in once by `atelier login --host <url>`, with nothing else installed ([docs/CLI.md](./docs/CLI.md#getting-the-command-from-the-host)). The package the host hands its installers is the same one. A bare `atelier`, `start` and the verbs that run or build an instance here (`add`, `update`, `package`, `publish`, `list`) say in one sentence that this copy runs no instance.
 An app already installed gets it by its own update, nothing to download: once the update has connected, the atelier CLI keeps these verbs for itself, so where a full atelier is installed elsewhere on your PATH, `atelier push` and the other verbs above run from the app's program, signed in by the same `atelier login`, and a bare `atelier`, `start` and the instance verbs still go to that one.
