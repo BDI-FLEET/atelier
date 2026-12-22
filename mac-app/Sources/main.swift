@@ -941,7 +941,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func disarmTrial() { trialTimer?.invalidate(); trialTimer = nil }
 
     private func heardOnTrial(_ s: String, agent: String?) {
-        if let sus = suspect, joinedIn(s, agent: agent) {
+        if let sus = suspect, joinedIn(s, agent: agent, by: programNow) {
             suspect = nil
             if Date() <= sus.until, let at = programPlace() {
                 Programs.refuse(home: at.home, host: at.host, version: sus.version)

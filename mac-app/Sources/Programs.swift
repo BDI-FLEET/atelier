@@ -17,6 +17,8 @@ enum Programs {
     static func trialSeconds(_ env: [String: String] = ProcessInfo.processInfo.environment) -> TimeInterval {
         env["ATELIER_APP_TRIAL_S"].flatMap(TimeInterval.init).flatMap { $0 > 0 ? $0 : nil } ?? 120
     }
+    /// The first version of the program that says the word of joining (connect-app.js `joined`).
+    static let joinedWordSince = "0.32.2"
     /// The most lines of updates kept for "What your agent did".
     static let notesMost = 20
 
@@ -180,9 +182,11 @@ enum Programs {
     }
 }
 
-/// Whether a state the run says tells that it joined her computer: its own word, or, from a program before that word, its
-/// agent's name, which a run knows only once joined.
-func joinedIn(_ state: String, agent: String?) -> Bool { state == "joined" || (state == "holds" && !(agent ?? "").isEmpty) }
+/// Whether a state the run of the program at `version` says tells that it joined her computer: its own word, or, from a
+/// program before that word (Programs.joinedWordSince), its agent's name, which such a run reads from the line's record.
+func joinedIn(_ state: String, agent: String?, by version: String?) -> Bool {
+    state == "joined" || (state == "holds" && !(agent ?? "").isEmpty && version.map { Programs.olderThan($0, Programs.joinedWordSince) } == true)
+}
 
 /// A newly placed program on trial: it holds the line and joins her computer within its bound, or the app goes back.
 /// Its clock runs only while nothing waits for her (a sign-in, Connect, a take-over).
@@ -197,7 +201,7 @@ struct Trial: Equatable {
     /// What a state the run says does to the trial.
     mutating func heard(_ state: String, agent: String? = nil) -> Outcome {
         guard !joined else { return .none }
-        if joinedIn(state, agent: agent) { joined = true; return .kept }
+        if joinedIn(state, agent: agent, by: version) { joined = true; return .kept }
         switch state {
         case "signin", "asks", "held": waitsForHer = true; return .disarm
         case "holds": if waitsForHer { waitsForHer = false; return .arm }; return .none
@@ -280,6 +284,9 @@ func programsSelfCheck(root: String) -> (Int, [String]) {
     check(trial.heard("joined") == .kept && trial.ended() == .none, "once joined it is kept")
     var older = Trial(version: "0.32.1", before: nil)
     check(older.heard("holds", agent: "Bayard") == .kept, "a program before the word of joining counts as joined once it names its agent")
+    var newer = Trial(version: "0.32.3", before: nil)
+    check(newer.heard("holds", agent: "Bayard") == .none && newer.ended() == .back && newer.heard("joined") == .kept,
+          "a program that says the word of joining is taken as joined by that word alone, never by an agent's name a run before it left behind")
 
     Programs.joined(home: home, host: host, version: "0.32.3", before: nil)
     check(Programs.current(home: home, host: host) == "0.32.3" && Programs.next(home: home, host: host) == nil && Programs.pick(home: home, host: host, shell: shell) == .current("0.32.3"), "joined: the pointer names it and it is started from then on")
