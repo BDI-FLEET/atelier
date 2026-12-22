@@ -2,6 +2,12 @@
 
 Still pre-1.0 — anything in the shell surface (URLs, ctx shape, config schema) can move between minor versions until 1.0. The pace will slow as real users land, but for now: assume any 0.x bump may break a module that hardcoded an internal.
 
+## 0.32.1
+
+The Atelier app for a Mac offers to install the `atelier` command, so a terminal and a program on this Mac can type `atelier ssh` and `atelier ask`: it says first the one file it places in `~/.local/bin` and the one line it may add to `~/.zprofile`, and its menu removes both again. `atelier --version` prints the version.
+The app carries the brand's mark, four rounded squares, as its icon, on its pages and in the menu bar.
+The menu's first line reads "Connected to" your agent's name, with your name under it.
+
 ## 0.32.0
 
 **A plain ssh from this Mac into your own computer.** While this Mac is connected, `atelier ssh` opens a shell in the workspace of your own computer, and `atelier ssh -- <command>` runs one command there and gives its output and its exit code. `atelier ssh-config` prints the lines for `~/.ssh/config`, so that `ssh my.atelier` works from any program on this Mac. It travels inside the connection this Mac already holds; the computer's SSH server is checked against the key the computer told this Mac, so ssh never asks whether to trust it. A shell and commands only in this version: no scp, no sftp, no forwarding. Nothing of it wakes or disturbs your agent's session.
