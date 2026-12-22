@@ -70,6 +70,8 @@
     "ask.js",
     "tell.js",
     "ssh-proxy.js",
+    "ssh.js",
+    "ssh-config.js",
     "connect-workspace.js",
     "connect-pipe.js",
     "machine-line.js",

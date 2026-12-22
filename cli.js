@@ -42,6 +42,8 @@ const VERBS = new Map([
   ['ask', './ask.js'],
   ['tell', './tell.js'],
   ['ssh-proxy', './ssh-proxy.js'],
+  ['ssh', './ssh.js'],
+  ['ssh-config', './ssh-config.js'],
 ]);
 // `atelier agent attach` is its own client; share, unshare, rules and rm are agent-manage.js; `agent`, `agent new`,
 // `agent primary` are agent.js
@@ -65,6 +67,8 @@ const USAGE = `usage: atelier <verb> [args]
   atelier ask "<question>"      a program here asks your agent a question and prints its answer, while atelier connect holds this computer's line and gives it at Run as me
   atelier tell "<words>"        a program here hands your agent a result, the same way, and waits for no answer
   atelier ssh-proxy             a stream to your own 1:1's computer, its input and output this program's, while atelier connect holds this computer's line: what ssh -o ProxyCommand="atelier ssh-proxy" runs
+  atelier ssh [-- command…]     a shell in your own 1:1's computer, or a command run there, its exit code kept: the system's ssh through that stream, while atelier connect holds this computer's line
+  atelier ssh-config            the block for ~/.ssh/config that lets ssh my.atelier do the same; prints it, writes nothing
   atelier computers             the computers you hold a grant on, and each one's apps by the label clone takes
   atelier create [name]         an app folder with its repository; the remote atelier to your own computer, in a sandbox to its computer (the push makes the app)
   atelier remote <computer>     point this module at a computer (--name <remote>: a second environment)

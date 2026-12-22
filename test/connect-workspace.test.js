@@ -2,7 +2,9 @@
 // its own, beside its own door, in a folder only this user may enter; a program there is let in only with the token of
 // that run as machine.json keeps it, and only while a joining stands whose computer said its bounds, the hello saying
 // `workspace` only then; `atelier ssh-proxy`, run from the connect-only package as packed, pipes its input up a stream and
-// what comes back to its output, and says its computer's refusal on stderr. The door, ssh and the kernel's key are
+// what comes back to its output, and says its computer's refusal on stderr; the workspace's door her computer tells kept by
+// the run, `atelier ssh-config` printing a session that takes it alone, and `atelier ssh` running a command through the
+// system's ssh into a stand-in sshd at the computer's end, its exit code kept. The door, ssh and the kernel's key are
 // stand-ins (machine-door.js); the computer's end of the streams is played here.
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
@@ -11,14 +13,14 @@ import fs from 'node:fs'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { FIXTURE_HOME } from '../connect-home.js'
 import { holdLine } from '../connect-line.js'
 import { keepLineSignin } from '../connect-signin.js'
-import { machineKey } from '../connect-key.js'
+import { machineKey, keyPlace } from '../connect-key.js'
 import { lineKeyOf, MACHINES_DOOR_PATH } from '../machine-line.js'
 import { readState } from '../connect-state.js'
-import { WORKSPACE_SAYS, WORKSPACE_CAN } from '../connect-workspace.js'
+import { WORKSPACE_SAYS, WORKSPACE_CAN, WORKSPACE_ALIAS, WORKSPACE_HOST, workspacePlace } from '../connect-workspace.js'
 import { packConnect } from '../connect-package.js'
 import { ROOT } from './ours.js'
 import { homeEnv, world, atelierRun, PERSON, MACHINE, AT, OURS, OURS_PEM } from './connect-world.js'
@@ -132,4 +134,97 @@ test("atelier ssh-proxy from the packed package sends its input up a stream to t
   const gone = await proxy('anything')
   assert.deepEqual([gone.code, gone.out, gone.err.trim()], [1, '', `atelier ssh-proxy: ${WORKSPACE_SAYS.notHeld}`], 'no run holding the line')
   fs.rmSync(w.top, { recursive: true, force: true })
+})
+
+test("the run keeps the workspace's door her computer tells beside its bounds, its key the one line of a known-hosts file this user's alone and its account in machine.json, and keeps no door not told whole", async () => {
+  const w = world(), key = lineKeyOf(publicLine(crypto.randomBytes(32), 'door')), s = await sealed(w, { workspace: { ...BOUNDS, key, user: 'agent' } })
+  try {
+    const kept = s.running().workDoor
+    assert.deepEqual(kept, { user: 'agent', known: workspacePlace(s.url).known })
+    assert.equal(fs.readFileSync(kept.known, 'utf8'), `${WORKSPACE_ALIAS} ${key}\n`)
+    assert.equal(fs.statSync(kept.known).mode & 0o077, 0, 'this user\'s alone')
+    assert.equal(fs.statSync(path.dirname(kept.known)).mode & 0o077, 0)
+  } finally { await s.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+  const w2 = world(), t = await sealed(w2, { workspace: { ...BOUNDS, key: `${key} root@computer`, user: 'agent' } })
+  try {
+    assert.ok(t.hello.can.includes(WORKSPACE_CAN), 'streams up still taken')
+    assert.equal(t.running().workDoor, undefined, 'a key not in its one form is no door')
+  } finally { await t.stop(); fs.rmSync(w2.top, { recursive: true, force: true }) }
+})
+
+test("atelier ssh-config from the packed package prints a session that takes the told key alone, strictly, logs in as the told account with this computer's line key alone through its own ssh-proxy, and forwards nothing", async () => {
+  const cli = packed(), w = world(), key = lineKeyOf(publicLine(crypto.randomBytes(32), 'door')), s = await sealed(w, { workspace: { ...BOUNDS, key, user: 'agent' } })
+  try {
+    const r = await atelierRun(['ssh-config', '--host', s.url], { PATH: process.env.PATH, ...homeEnv(w) }, '', { cli })
+    assert.equal(r.code, 0, r.err)
+    const set = Object.fromEntries(r.out.trim().split('\n').map((l) => l.trim()).map((l) => [l.split(' ')[0], l.slice(l.indexOf(' ') + 1)]))
+    const proxyFile = path.join(fs.realpathSync(path.dirname(cli)), 'ssh-proxy.js')
+    assert.deepEqual({ Host: set.Host, HostName: set.HostName, User: set.User, HostKeyAlias: set.HostKeyAlias, UserKnownHostsFile: set.UserKnownHostsFile, GlobalKnownHostsFile: set.GlobalKnownHostsFile,
+      StrictHostKeyChecking: set.StrictHostKeyChecking, UpdateHostKeys: set.UpdateHostKeys, IdentityFile: set.IdentityFile, IdentitiesOnly: set.IdentitiesOnly, IdentityAgent: set.IdentityAgent, ProxyCommand: set.ProxyCommand },
+    { Host: WORKSPACE_HOST, HostName: WORKSPACE_ALIAS, User: 'agent', HostKeyAlias: WORKSPACE_ALIAS, UserKnownHostsFile: `"${workspacePlace(s.url).known}"`, GlobalKnownHostsFile: '/dev/null',
+      StrictHostKeyChecking: 'yes', UpdateHostKeys: 'no', IdentityFile: `"${keyPlace(s.url).file}"`, IdentitiesOnly: 'yes', IdentityAgent: 'none',
+      ProxyCommand: [process.execPath, proxyFile, '--host', s.url].map((x) => `'${x}'`).join(' ') }, "the told key and account, this computer's own key, this program's own ssh-proxy by its path")
+    assert.deepEqual([set.ForwardAgent, set.ForwardX11, set.ClearAllForwardings, set.Tunnel, set.PermitLocalCommand, set.ControlMaster, set.RequestTTY], ['no', 'no', 'yes', 'no', 'no', 'no', 'auto'], 'nothing forwarded')
+    assert.deepEqual(fs.readdirSync(path.dirname(workspacePlace(s.url).known)), ['known_hosts'], 'it wrote nothing')
+  } finally { await s.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+  const w2 = world(), t = await sealed(w2, { workspace: BOUNDS })
+  try {
+    const r = await atelierRun(['ssh-config', '--host', t.url], { PATH: process.env.PATH, ...homeEnv(w2) }, '', { cli })
+    assert.deepEqual([r.code, r.out, r.err.trim()], [1, '', `atelier ssh-config: ${WORKSPACE_SAYS.noSession}`], 'a computer that told no door')
+  } finally { await t.stop(); fs.rmSync(w2.top, { recursive: true, force: true }) }
+})
+
+const TOOLS = ['/usr/sbin/sshd', '/usr/bin/ssh', '/usr/bin/ssh-keygen']
+test("atelier ssh from the packed package runs a command through the system's ssh and a stream up into a stand-in sshd at the computer's end, its output and exit code kept", { skip: process.platform !== 'darwin' || !TOOLS.every((f) => fs.existsSync(f)) ? `this is not darwin with ${TOOLS.join(', ')}` : false }, async () => {
+  const cli = packed(), w = world(), me = os.userInfo().username, top = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-ssh-'))), sshds = []
+  const keygen = (file) => assert.equal(execFileSync('/usr/bin/ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-C', '', '-f', file]).length, 0)
+  const pub = (file) => lineKeyOf(fs.readFileSync(`${file}.pub`, 'utf8'))
+  const hostFile = path.join(top, 'host'), keys = path.join(top, 'authorized'), conf = path.join(top, 'sshd.conf'), bin = path.join(top, 'bin')
+  keygen(hostFile)
+  fs.mkdirSync(bin)
+  fs.symlinkSync('/usr/bin/ssh', path.join(bin, 'ssh'))
+  const s = await sealed(w, { workspace: { ...BOUNDS, key: pub(hostFile), user: me } })
+  // this computer's own line key a real one, as atelier connect makes it, the one the stand-in sshd takes
+  const own = keyPlace(s.url).file
+  fs.rmSync(own); fs.rmSync(`${own}.pub`, { force: true })
+  keygen(own)
+  fs.writeFileSync(keys, `${pub(own)}\n`, { mode: 0o600 })
+  fs.writeFileSync(conf, [`HostKey ${hostFile}`, `AuthorizedKeysFile ${keys}`, `AllowUsers ${me}`, 'AuthenticationMethods publickey', 'PasswordAuthentication no', 'KbdInteractiveAuthentication no',
+    'UsePAM no', 'StrictModes no', 'PermitTTY no', 'DisableForwarding yes', 'PidFile none', 'LogLevel QUIET'].join('\n') + '\n', { mode: 0o600 })
+  // the stand-in sshd in inetd mode, one for each connection to a loopback port: a socket on its input, as the system's sshd asks
+  const server = net.createServer({ pauseOnConnect: true }, (c) => { sshds.push(spawn('/usr/sbin/sshd', ['-i', '-f', conf], { stdio: [c, c, 'ignore'], env: { PATH: '/usr/bin:/bin' } })); c.destroy() })
+  await new Promise((r) => server.listen(0, '127.0.0.1', r))
+  // the computer's end of the streams: each stream up a connection to that port, its bytes carried both ways
+  const conns = new Map()
+  void (async () => {
+    for (;;) {
+      const f = await s.end.next().catch(() => null)
+      if (!f) return
+      if (f.open === true) {
+        const c = net.connect(server.address().port, '127.0.0.1')
+        conns.set(f.stream, c)
+        c.on('data', (b) => { for (let i = 0; i < b.length; i += BOUNDS.chunkBytes) s.end.send({ stream: f.stream, data: b.subarray(i, i + BOUNDS.chunkBytes).toString('base64') }) })
+        c.on('close', () => { if (conns.delete(f.stream)) s.end.send({ stream: f.stream, close: true }) })
+        c.on('error', () => {})
+      } else if (typeof f.data === 'string') {
+        const bytes = Buffer.from(f.data, 'base64')
+        conns.get(f.stream)?.write(bytes, () => s.end.send({ stream: f.stream, ack: bytes.length }))
+      } else if (f.close === true) { const c = conns.get(f.stream); conns.delete(f.stream); c?.end() }
+    }
+  })()
+  const env = { ...homeEnv(w), PATH: `${bin}:${process.env.PATH}` }
+  try {
+    const r = await atelierRun(['ssh', '--host', s.url, '--', 'echo "in $(pwd)"; exit 7'], env, '', { cli })
+    assert.deepEqual([r.code, r.out.trim().startsWith('in /')], [7, true], r.err)
+    const wrongKey = fs.readFileSync(workspacePlace(s.url).known, 'utf8')
+    fs.writeFileSync(workspacePlace(s.url).known, `${WORKSPACE_ALIAS} ${lineKeyOf(publicLine(crypto.randomBytes(32), 'x'))}\n`)
+    const refused = await atelierRun(['ssh', '--host', s.url, '--', 'true'], env, '', { cli })
+    assert.equal(refused.code, 255, 'a host key other than the one told is refused, never asked about')
+    fs.writeFileSync(workspacePlace(s.url).known, wrongKey)
+  } finally {
+    await s.stop()
+    await new Promise((r) => server.close(r))
+    for (const child of sshds) if (child.exitCode === null && child.signalCode === null) { child.kill('SIGTERM'); await new Promise((r) => child.once('exit', r)) }
+    fs.rmSync(top, { recursive: true, force: true }); fs.rmSync(w.top, { recursive: true, force: true })
+  }
 })

@@ -45,7 +45,7 @@ import { credentialsDir } from './session.js';
 import { machinesPathOf, doorPathOf, checkVouch, isDoorRefusal, kernelKeyFingerprint, JOINING_ID, SEALED_ONLY, NOT_SEALED } from './machine-line.js';
 import { sealedJoining, SSH_SAYS } from './connect-ssh.js';
 import { sessionRoad } from './connect-sshd.js';
-import { workspaceAt, WORKSPACE_CAN } from './connect-workspace.js';
+import { workspaceAt, keepDoor, WORKSPACE_CAN, WORKSPACE_SAYS } from './connect-workspace.js';
 import { keptKey, KEY_SAYS } from './connect-key.js';
 import { SIGNIN_SAYS } from './connect-signin.js';
 import { askedFolder, givenFolder, reach, wholeWalls, look, copyList, pieceOf, privacyRefused, FOLDER_SAYS } from './connect-folders.js';
@@ -660,7 +660,11 @@ export async function holdLine(o) {
         if (via && runs) told = { via, gave: JSON.stringify(gave) };
         const can = [...gave.can, ...(ssh ? ['run-ssh'] : [])];
         if (says?.joined(f.joined, !!via)) can.splice(can.includes('run-ssh') ? can.length - 1 : can.length, 0, SAYS_CAN);
-        if (work?.joined(f.joined, via)) can.push(WORKSPACE_CAN);
+        if (work?.joined(f.joined, via)) {
+          can.push(WORKSPACE_CAN);
+          const door = work.door();
+          if (door) try { running({ workDoor: keepDoor(host, door) }); } catch { did('refused', null, WORKSPACE_SAYS.noSession); }
+        }
         const on = gave.on;
         answer = { hello: { name: o.name, system, ...(can.length ? { can, on } : {}), ...(ssh ? { ssh } : {}) } };
       } else if ('given' in f) {

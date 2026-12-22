@@ -3,7 +3,7 @@
  *
  *   machine.json   per host: { machine, key, keyFor, door, computer, person, allowed: [{ folder, kind, at, ask?, until? }],
  *                  seen: { <order id>: <ms> }, run?: { on, level, kinds, until, lasts, at, always?, whole?, seal },
- *                  running?: { token, door, pid, since, connected, agent, off?, background?, sealed?, work? }, waiting?: { token, door,
+ *                  running?: { token, door, pid, since, connected, agent, off?, background?, sealed?, work?, workDoor? }, waiting?: { token, door,
  *                  pid, since }, a background waiting to take the line, offAt?, when an off last ended it, seal,
  *                  broken?, set where a seal did not check }
  *   seal.key       the key the entries and her commands' switch are sealed with, made the first time one is sealed
@@ -44,7 +44,8 @@
  * listens on, which answers a token made at random and is gone with the run; `running` and `waiting` keep the token and
  * the door, and a run kept there still runs only while its door answers its token (answers). The line is claimed in one
  * step (claim). `work`, kept by a run that holds the sealed line, is the path of its door for streams up to her workspace
- * (connect-workspace.js), in its door's own folder.
+ * (connect-workspace.js), in its door's own folder; `workDoor`, { user, known }, the workspace's door her computer told:
+ * the account its SSH server takes a session as and the known-hosts file holding its key.
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
