@@ -13,6 +13,7 @@ enum Says {
     static let pausedHead = "Paused"
     static let pausedUnder = "Your agent cannot run anything on this Mac.\nYour own atelier ssh still works, and Disconnect closes both."
     static let noProgram = "The app's own program was not found: install the app again."
+    static let changed = "This copy of Atelier is not as it was signed, so it opens none of this Mac's secrets and connected nothing: download Atelier again from your Profile page."
     static let noKeychain = "Your login keychain, where Atelier keeps this Mac's secrets, could not be opened, so nothing was connected."
     static let open = "Open Atelier…"
     static let lately = "What your agent did…"
@@ -510,23 +511,30 @@ final class Run {
     /// The program, the node that runs it and the host the app connects to: each as the installer set it for this
     /// person (the app's own defaults: `program`, `node`, `host`), else as the app carries it (its Resources and its
     /// Info.plist), a variable of the environment first for a build under trial. An app its signature vouches for
-    /// (`vouched`) runs only what it carries or picked, whatever her defaults or the environment name.
+    /// (`vouched`) runs only what it carries or picked, for the host it was built for, whatever her defaults or the environment name.
     static func places(program picked: String? = nil) -> (node: URL, program: URL, host: String)? {
         let env = ProcessInfo.processInfo.environment, res = Bundle.main.resourceURL, set = UserDefaults.standard
         let info = { (key: String) in Bundle.main.object(forInfoDictionaryKey: key) as? String }
         let named = vouched ? nil : env["ATELIER_APP_NODE"] ?? set.string(forKey: "node") ?? info("AtelierNode")
         let node = named.map { URL(fileURLWithPath: $0) } ?? res?.appendingPathComponent("node")
         let program = (picked ?? (vouched ? nil : env["ATELIER_APP_PROGRAM"] ?? set.string(forKey: "program"))).map { URL(fileURLWithPath: $0) } ?? res?.appendingPathComponent("program/cli.js")
-        let host = env["ATELIER_APP_HOST"] ?? set.string(forKey: "host") ?? info("AtelierHost")
+        let host = vouched ? info("AtelierHost") : env["ATELIER_APP_HOST"] ?? set.string(forKey: "host") ?? info("AtelierHost")
         guard let n = node, let p = program, let h = host, !h.isEmpty,
               FileManager.default.isExecutableFile(atPath: n.path), FileManager.default.fileExists(atPath: p.path) else { return nil }
         return (n, p, h)
     }
 
-    /// Whether this app carries its node and its program, is signed with a Developer ID and is whole, as the last start
-    /// of a run found it (`vouch`).
+    /// Whether this app was built for a team (mac-app/build.sh), is whole and signed with that team's Developer ID, and
+    /// carries its node and its program, as the last start of a run found it (`vouch`).
     private(set) static var vouched = false
-    static func vouch() { vouched = Command.carried(Bundle.main.bundlePath) && Signature.isDeveloperID() }
+    /// Looked at anew; a fault, in the words the app says, for an app built for a team that is no longer as it was signed.
+    static func vouch() throws {
+        vouched = false
+        guard !teamBuiltFor.isEmpty else { return }
+        let carried = Command.carried(Bundle.main.bundlePath)
+        guard Signature.isOurs(team: teamBuiltFor, node: carried ? Bundle.main.bundlePath + "/Contents/Resources/node" : nil) else { throw Shut(why: Says.changed) }
+        vouched = carried
+    }
     /// The store of the host the app connects to, for an app its signature vouches for alone: nil for any other app, and a
     /// fault, in the words the app says, where her login keychain cannot be opened.
     struct Shut: Error { let why: String }
@@ -573,8 +581,9 @@ final class Run {
     /// An ask of the store, answered to this run's program alone, in the order asked and off the main thread, since the
     /// system may ask her to unlock the keychain first; nothing of it is handed on.
     private func asked(_ o: [String: Any]) {
-        Run.stores.async { [secrets] in
-            let answer = Secrets.answer(o, secrets)
+        Run.stores.async { [secrets, pid = process.processIdentifier] in
+            let answer = secrets == nil || Signature.runs(Signature.node(team: teamBuiltFor), pid: pid) ? Secrets.answer(o, secrets)
+                : ["id": o["id"] ?? 0, "why": "the program that asked does not run on Atelier's own node"]
             DispatchQueue.main.async { self.write(["store": answer]) }
         }
     }
@@ -847,8 +856,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let r = Run()
         r.said = { [weak self] o in self?.heard(o) }
         r.over = { [weak self] in self?.over() }
-        Run.vouch()
-        do { store = try Run.store() } catch { state = "ended"; why = (error as? Run.Shut)?.why ?? Says.noKeychain; show(); menu(); return }
+        do { try Run.vouch(); store = try Run.store() } catch { state = "ended"; why = (error as? Run.Shut)?.why ?? Says.noKeychain; show(); menu(); return }
         let picked = pickProgram(skip: skip)
         if let v = swapped, picked.trial?.version != v, let at = programPlace() { Programs.refuse(home: at.home, host: at.host, version: v) }
         refreshCommand()

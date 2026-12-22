@@ -13,7 +13,11 @@ APP="$OUT/Atelier.app"; RES="$APP/Contents/Resources"
 rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS" "$RES/program"
 # The app's own program for both kinds of Mac processor, as one file.
 BIN="$(mktemp -d)"
-for arch in arm64 x86_64; do swiftc -O -target "$arch-apple-macos13.0" -o "$BIN/$arch" "$HERE"/Sources/*.swift; done
+# The team of the Developer ID named, which the app holds its own signature to before it opens her Keychain (Store.swift):
+# none for any other identity, whose app keeps nothing there.
+TEAM="$(printf '%s' "${ATELIER_SIGN_IDENTITY:-}" | sed -nE 's/^Developer ID Application: .* \(([A-Z0-9]{10})\)$/\1/p')"
+echo "let teamBuiltFor = \"$TEAM\"" >| "$BIN/Team.swift"
+for arch in arm64 x86_64; do swiftc -O -target "$arch-apple-macos13.0" -o "$BIN/$arch" "$HERE"/Sources/*.swift "$BIN/Team.swift"; done
 lipo -create -output "$APP/Contents/MacOS/Atelier" "$BIN/arm64" "$BIN/x86_64"
 rm -rf "$BIN"
 # The rules of the atelier command the app places, checked in a folder of the system's temporary one.

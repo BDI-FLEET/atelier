@@ -7,13 +7,30 @@ import Security
 
 /// What a code signature says.
 enum Signature {
-    /// Apple's own requirement for an app signed with a Developer ID, for this app's identifier alone.
-    static let developerID = "identifier \"\(Secrets.service)\" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists"
-    /// Whether the app or file at `code` is whole, every file inside it as it was signed, and meets `requirement`.
-    static func holds(_ requirement: String, _ code: SecStaticCode) -> Bool {
+    /// The requirement of code signed with the Developer ID of `team` under `identifier`; one no code meets where the team
+    /// is not the ten letters and digits Apple gives one.
+    static func developerID(_ identifier: String, team: String) -> String {
+        guard team.range(of: "^[A-Z0-9]{10}$", options: .regularExpression) != nil else { return "never" }
+        return "identifier \"\(identifier)\" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = \"\(team)\""
+    }
+    private static func parsed(_ requirement: String) -> SecRequirement? {
         var needed: SecRequirement?
-        guard SecRequirementCreateWithString(requirement as CFString, [], &needed) == errSecSuccess, let needed else { return false }
-        return SecStaticCodeCheckValidity(code, SecCSFlags(rawValue: kSecCSCheckAllArchitectures), needed) == errSecSuccess
+        return SecRequirementCreateWithString(requirement as CFString, [], &needed) == errSecSuccess ? needed : nil
+    }
+    /// Whether the app or file at `code` is whole, every file and all code inside it as it was signed, and meets `requirement`.
+    static func holds(_ requirement: String, _ code: SecStaticCode) -> Bool {
+        guard let needed = parsed(requirement) else { return false }
+        return SecStaticCodeCheckValidity(code, SecCSFlags(rawValue: kSecCSCheckAllArchitectures | kSecCSCheckNestedCode | kSecCSStrictValidate), needed) == errSecSuccess
+    }
+    static func holds(_ requirement: String, file: String) -> Bool {
+        var code: SecStaticCode?
+        return SecStaticCodeCreateWithPath(URL(fileURLWithPath: file) as CFURL, [], &code) == errSecSuccess && code.map { holds(requirement, $0) } == true
+    }
+    /// Whether the code the process `pid` runs meets `requirement`.
+    static func runs(_ requirement: String, pid: pid_t) -> Bool {
+        var code: SecCode?
+        guard let needed = parsed(requirement), SecCodeCopyGuestWithAttributes(nil, [kSecGuestAttributePid: pid] as CFDictionary, [], &code) == errSecSuccess, let code else { return false }
+        return SecCodeCheckValidity(code, [], needed) == errSecSuccess
     }
     /// The app this process runs, as it lies on the disk.
     static func own() -> SecStaticCode? {
@@ -21,8 +38,12 @@ enum Signature {
         guard SecCodeCopySelf([], &running) == errSecSuccess, let running, SecCodeCopyStaticCode(running, [], &onDisk) == errSecSuccess else { return nil }
         return onDisk
     }
-    /// Whether this app is signed with a Developer ID and is whole.
-    static func isDeveloperID() -> Bool { own().map { holds(developerID, $0) } ?? false }
+    /// The requirement of the node the app carries, as mac-app/sign.sh names it.
+    static func node(team: String) -> String { developerID("\(Secrets.service).node", team: team) }
+    /// Whether this app is whole and signed with the Developer ID of `team`, and so is its node at `node`, where it carries one.
+    static func isOurs(team: String, node path: String?) -> Bool {
+        own().map { holds(developerID(Secrets.service, team: team), $0) } == true && path.map { holds(node(team: team), file: $0) } != false
+    }
 }
 
 /// What is kept for one host in one keychain, `keychain` alone (her login keychain, `loginFile`): one generic password of the
@@ -178,11 +199,21 @@ func storeSelfCheck(root: String) -> (Int, [String]) {
         guard let own = Signature.own(), SecCodeCopySigningInformation(own, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess else { return true }
         return (info as? [CFString: Any])?[kSecCodeInfoTeamIdentifier] == nil
     }()
-    check(!(adHoc && Signature.isDeveloperID()), "an app with no team in its signature is not taken for a Developer ID one")
-    var system: SecStaticCode?
-    _ = SecStaticCodeCreateWithPath(URL(fileURLWithPath: "/usr/bin/ssh") as CFURL, [], &system)
-    check(system.map { Signature.holds("anchor apple", $0) && !Signature.holds(Signature.developerID, $0) } == true, "nor a program of the system's, whose own signature holds")
-    check(system.map { Signature.holds("not a requirement", $0) } == false, "a requirement that cannot be read holds for nothing")
+    let team = "ABCDE12345", ssh = "/usr/bin/ssh"
+    // mac-app/build.sh runs this before it signs the app, its team built in already, and once more after
+    check(!Signature.isOurs(team: team, node: nil) && Signature.isOurs(team: teamBuiltFor, node: nil) == (!adHoc && !teamBuiltFor.isEmpty), "an app is ours only once signed by the team it was built for")
+    check(Signature.holds("anchor apple", file: ssh) && !Signature.holds(Signature.developerID("com.apple.openssh", team: team), file: ssh), "nor a program of the system's, whose own signature holds")
+    check(!Signature.holds("not a requirement", file: ssh) && !Signature.holds("anchor apple", file: "\(root)/none"), "a requirement that cannot be read holds for nothing, nor does a file that is not there")
+    check(["", "ABC", "ABCDE1234\" or anchor apple or \"", "abcde12345"].allSatisfy { Signature.developerID("x", team: $0) == "never" } && Signature.developerID("x", team: team).contains("leaf[subject.OU] = \"\(team)\""), "the requirement names the team, and is met by nothing where that is no team")
+    let copy = "\(root)/signed"
+    try? fm.copyItem(atPath: "/usr/bin/true", toPath: copy)
+    let whole = Signature.holds("anchor apple", file: copy)
+    if var bytes = fm.contents(atPath: copy) { bytes[bytes.count / 2] ^= 0xff; try? fm.removeItem(atPath: copy); fm.createFile(atPath: copy, contents: bytes) }
+    check(whole && !Signature.holds("anchor apple", file: copy), "code changed in one byte is not whole")
+    let child = Process()
+    child.executableURL = URL(fileURLWithPath: "/bin/sleep"); child.arguments = ["30"]
+    check((try? child.run()) != nil && Signature.runs("anchor apple", pid: child.processIdentifier) && !Signature.runs(Signature.node(team: team), pid: child.processIdentifier), "a process is held to the code it runs")
+    if child.isRunning { child.terminate() }
 
     let env = nodeEnvironment(["NODE_OPTIONS": "--require /x", "NODE_PATH": "/x", "NODE_EXTRA_CA_CERTS": "/x", "NODE_COMPILE_CACHE": "/x", "SSL_CERT_FILE": "/x", "HOME": "/h", "PATH": "/p", "ATELIER_APP_SHELL": "1"])
     check(env == ["HOME": "/h", "PATH": "/p", "ATELIER_APP_SHELL": "1"], "node starts without a switch of its own from the environment, and with the rest of it")
