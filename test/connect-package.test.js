@@ -172,7 +172,7 @@ test('unpacked, its atelier connect off runs in a home of its own, and its stayi
   assert.equal(fs.existsSync(plist), false, 'what was set up is removed')
 })
 
-test('the version the welcome line shows is the one package.json names, in this tree and in the connect-only package unpacked, and the changelog\'s newest heading is that version', async () => {
+test('the version the welcome line shows is the one package.json names, in this tree and in the package unpacked, and the changelog\'s newest version heading is that version', async () => {
   const own = JSON.parse(read('package.json')).version
   const unpacked = await import(pathToFileURL(path.join(UNPACKED, 'login-screen.js')).href)
   assert.equal(typeof unpacked.programVersion, 'function', 'one reader of the version, carried in the package')
@@ -183,7 +183,7 @@ test('the version the welcome line shows is the one package.json names, in this 
   assert.equal(/^## (?!next$)(\S+)$/m.exec(read('CHANGELOG.md'))?.[1], own, 'a change written in the changelog is written under the version it is published as, or under next above it')
 })
 
-test('atelier --version prints the version package.json names and nothing else, from the tree and from the connect-only copy unpacked, whose usage lists it', () => {
+test('atelier --version prints the version package.json names and nothing else, from the tree and from the package unpacked, whose usage lists it', () => {
   const own = JSON.parse(read('package.json')).version
   const tree = atelierSync(['--version'], ENV, { cwd: HOME })
   assert.deepEqual([tree.status, tree.stdout, tree.stderr], [0, `${own}\n`, ''])
