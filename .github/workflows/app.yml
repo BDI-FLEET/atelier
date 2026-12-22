@@ -1,35 +1,31 @@
-# The Atelier app for a Mac, built and published as a GitHub release of this repository tagged app-<version> (package.json's
-# version): the app alone (atelier-app-<version>.tar.gz, the one an installer places beside its own node and program), and,
-# where the repository variable ATELIER_APP_HOST names the host it connects to, the whole app for each kind of Mac processor
-# (Atelier-<version>-apple.zip for Apple's chip, Atelier-<version>-intel.zip for Intel's), each carrying the package a
-# person's own computer runs atelier from (connect-package.js) and Node's own build named in mac-app/node.pin, used only when its sha256 is the one pinned there; and that
-# package alone (atelier-connect-<version>.tgz), the program an app already installed fetches and runs in
-# place of the one it carries once a person's own computer says its sha256 (the core's parts.supervisor.machine.program).
-# Every file has its
-# sha256 beside it (<file>.sha256) and in the release's notes. A push that changes neither mac-app/ nor package.json's version
-# builds nothing; a release of a version that exists already has its files replaced, but for the program alone: computers
-# hold its sha256, so it is never replaced, and the job fails before anything is changed where the release holds it with
-# other bytes. The program is packed by the node mac-app/node.pin names. No third-party action and no secret: the job's
-# own token, allowed to write releases and nothing else. So its apps are signed ad hoc: a Developer ID lives in its
-# holder's keychain, which this job cannot hold; an app signed with one and notarized is built on that Mac by
-# mac-app/release.sh, which makes the same files.
+# The program the Atelier app for a Mac runs, packed and published in the GitHub release of this repository tagged
+# app-<version> (package.json's version): the package a person's own computer runs atelier from (connect-package.js) as
+# atelier-connect-<version>.tgz, which an app already installed fetches and runs in place of the one it carries once a
+# person's own computer says its sha256 (the core's parts.supervisor.machine.program), that sha256 beside it
+# (atelier-connect-<version>.tgz.sha256). It is packed by the node mac-app/node.pin names, used only when its sha256 is the
+# one pinned there. Computers hold the program's sha256, so it is never replaced: the job fails, nothing changed, where the
+# release holds it with other bytes. A push that changes neither package.json's version nor mac-app/node.pin packs nothing.
+# The apps a person opens (atelier-app-<version>.tar.gz, Atelier-<version>-apple.zip, Atelier-<version>-intel.zip) come
+# from mac-app/release.sh, run on a Mac that holds the Developer ID they are signed with: this job builds, uploads and
+# replaces none of them. Whichever of the two runs first makes the release and the other adds its files to it, this job
+# leaving the notes of a release already there as they are. No third-party action and no secret: the job's own token,
+# allowed to write releases and nothing else.
 name: app
 
 on:
   push:
     branches: [hosted]
-    paths: ['mac-app/**', 'package.json']
+    paths: ['mac-app/node.pin', 'package.json']
   workflow_dispatch:
 
 jobs:
-  build:
+  program:
     runs-on: macos-15
     permissions:
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      APP_HOST: ${{ vars.ATELIER_APP_HOST }}
       BEFORE: ${{ github.event.before }}
     steps:
       - name: check out the pushed commit
@@ -41,112 +37,73 @@ jobs:
           git -c http.extraheader="$auth" fetch -q --depth=1 origin "$GITHUB_SHA"
           git checkout -q FETCH_HEAD
           if [ "$GITHUB_EVENT_NAME" = push ] && [ -n "$BEFORE" ] && [ "$BEFORE" != 0000000000000000000000000000000000000000 ]; then
-            git -c http.extraheader="$auth" fetch -q --depth=1 origin "$BEFORE" || echo "the commit before the push could not be fetched: the app is built"
+            git -c http.extraheader="$auth" fetch -q --depth=1 origin "$BEFORE" || echo "the commit before the push could not be fetched: the program is packed"
           fi
 
-      - name: decide whether the app changed
+      - name: decide whether the program is packed
         id: changed
         run: |
           set -euo pipefail
           version() { node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(0, "utf8")).version)'; }
           now=$(version < package.json)
-          build=yes
+          pack=yes
           if [ "$GITHUB_EVENT_NAME" = push ] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
             was=$(git show "$BEFORE:package.json" | version)
-            if [ "$was" = "$now" ] && git diff --quiet "$BEFORE" "$GITHUB_SHA" -- mac-app; then build=no; fi
+            if [ "$was" = "$now" ] && git diff --quiet "$BEFORE" "$GITHUB_SHA" -- mac-app/node.pin; then pack=no; fi
           fi
           case $now in *[!0-9.]* | '') echo "package.json's version is not three numbers: $now"; exit 1 ;; esac
           echo "version=$now" >> "$GITHUB_OUTPUT"
-          echo "build=$build" >> "$GITHUB_OUTPUT"
-          if [ "$build" = no ]; then echo "Neither mac-app/ nor package.json's version changed: no app built." >> "$GITHUB_STEP_SUMMARY"; fi
+          echo "pack=$pack" >> "$GITHUB_OUTPUT"
+          if [ "$pack" = no ]; then echo "Neither package.json's version nor mac-app/node.pin changed: no program packed." >> "$GITHUB_STEP_SUMMARY"; fi
 
-      - name: build the app alone
-        if: steps.changed.outputs.build == 'yes'
-        run: |
-          set -euo pipefail
-          SHELL_ONLY=1 bash mac-app/build.sh "" out
-          test -f "out/atelier-app-${{ steps.changed.outputs.version }}.tar.gz"
-
-      - name: fetch the node mac-app/node.pin names, for each kind of Mac processor
-        if: steps.changed.outputs.build == 'yes'
+      - name: fetch the node mac-app/node.pin names, for this runner's kind of processor
+        if: steps.changed.outputs.pack == 'yes'
         run: |
           set -euo pipefail
           pinned() { sed -n "s/^$1=//p" mac-app/node.pin; }
-          node_version=$(pinned version)
-          nodes="$RUNNER_TEMP/nodes"; mkdir -p "$nodes"
-          for chip in arm64 x64; do
-            build="node-v$node_version-darwin-$chip"
-            curl -q -fsS --proto =https -o "$nodes/$build.tar.gz" "https://nodejs.org/dist/v$node_version/$build.tar.gz"
-            got=$(shasum -a 256 "$nodes/$build.tar.gz" | cut -d' ' -f1)
-            [ "$got" = "$(pinned "$chip")" ] || { echo "Node's $build.tar.gz is not the one mac-app/node.pin names: its sha256 is $got"; exit 1; }
-            mkdir "$nodes/$chip"
-            tar -xzf "$nodes/$build.tar.gz" -C "$nodes/$chip" --strip-components 1
-          done
-          echo "PINNED_NODES=$nodes" >> "$GITHUB_ENV"
+          case $(uname -m) in arm64) chip=arm64 ;; *) chip=x64 ;; esac
+          build="node-v$(pinned version)-darwin-$chip"
+          curl -q -fsS --proto =https -o "$RUNNER_TEMP/$build.tar.gz" "https://nodejs.org/dist/v$(pinned version)/$build.tar.gz"
+          got=$(shasum -a 256 "$RUNNER_TEMP/$build.tar.gz" | cut -d' ' -f1)
+          [ "$got" = "$(pinned "$chip")" ] || { echo "Node's $build.tar.gz is not the one mac-app/node.pin names: its sha256 is $got"; exit 1; }
+          mkdir "$RUNNER_TEMP/node"
+          tar -xzf "$RUNNER_TEMP/$build.tar.gz" -C "$RUNNER_TEMP/node" --strip-components 1
+          echo "$RUNNER_TEMP/node/bin" >> "$GITHUB_PATH"
 
       - name: pack the program the app runs, with the pinned node
-        if: steps.changed.outputs.build == 'yes'
+        if: steps.changed.outputs.pack == 'yes'
         run: |
           set -euo pipefail
-          case $(uname -m) in arm64) chip=arm64 ;; *) chip=x64 ;; esac
-          export PATH="$PINNED_NODES/$chip/bin:$PATH"
-          [ -d node_modules/ws ] || npm ci --no-audit --no-fund
-          mkdir out/program
+          npm ci --no-audit --no-fund
+          mkdir -p out/program
           node connect-package.js out/program >/dev/null
           mv out/program/atelier-connect.tgz "out/atelier-connect-${{ steps.changed.outputs.version }}.tgz"
           rmdir out/program
 
-      - name: build the whole app for each kind of Mac processor
-        if: steps.changed.outputs.build == 'yes'
-        run: |
-          set -euo pipefail
-          if [ -z "$APP_HOST" ]; then
-            echo "The repository variable ATELIER_APP_HOST is not set, so only the app alone is published: the whole apps need the host they connect to." >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          case $APP_HOST in https://*) ;; *) echo "ATELIER_APP_HOST is not an https address: $APP_HOST"; exit 1 ;; esac
-          nodes="$PINNED_NODES"
-          export PATH="$nodes/arm64/bin:$PATH"
-          npm ci --no-audit --no-fund
-          for chip in arm64 x64; do
-            case $chip in arm64) kind=apple ;; x64) kind=intel ;; esac
-            NODE_BINARY="$nodes/$chip/bin/node" NODE_LICENSE="$nodes/$chip/LICENSE" ZIP_FOR=$kind bash mac-app/build.sh "$APP_HOST" "out/$kind"
-            mv "out/$kind/Atelier-${{ steps.changed.outputs.version }}-$kind.zip" out/
-          done
-
-      - name: publish the release
-        if: steps.changed.outputs.build == 'yes'
+      - name: publish the program
+        if: steps.changed.outputs.pack == 'yes'
         run: |
           set -euo pipefail
           version=${{ steps.changed.outputs.version }}
           tag="app-$version"
           cd out
           program="atelier-connect-$version.tgz"
-          program_published=no
+          shasum -a 256 "$program" > "$program.sha256"
+          sha=$(cut -d' ' -f1 "$program.sha256")
           published=$(gh release view "$tag" --json assets --jq '.assets[].name' 2>/dev/null || true)
           if printf '%s\n' "$published" | grep -qx "$program"; then
             was="$RUNNER_TEMP/published"; mkdir -p "$was"
             gh release download "$tag" -p "$program" -D "$was"
-            if [ "$(shasum -a 256 < "$was/$program" | cut -d' ' -f1)" != "$(shasum -a 256 < "$program" | cut -d' ' -f1)" ]; then
+            if [ "$(shasum -a 256 < "$was/$program" | cut -d' ' -f1)" != "$sha" ]; then
               echo "$tag holds $program with other bytes already: computers hold its sha256, so it is never replaced. Nothing was changed; publish it under a new version."
               exit 1
             fi
-            program_published=yes
+            echo "$tag holds $program already, with the same bytes: nothing to publish · sha256 $sha" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
           fi
-          files=$(ls atelier-app-"$version".tar.gz atelier-connect-"$version".tgz Atelier-"$version"-*.zip 2>/dev/null || true)
-          notes="The Atelier app for a Mac, $version. Each file's sha256:"
-          for f in $files; do
-            shasum -a 256 "$f" > "$f.sha256"
-            notes="$notes
-          $(cut -d' ' -f1 "$f.sha256")  $f"
-          done
-          if gh release view "$tag" >/dev/null 2>&1; then
-            gh release edit "$tag" --notes "$notes"
-          else
-            gh release create "$tag" --target "$GITHUB_SHA" --title "Atelier app $version" --notes "$notes"
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" --target "$GITHUB_SHA" --title "Atelier app $version" --notes "The Atelier app for a Mac, $version. The program it runs, by its sha256:
+          $sha  $program"
           fi
-          for f in $files; do
-            if [ "$f" = "$program" ]; then [ "$program_published" = yes ] || gh release upload "$tag" "$f" "$f.sha256"
-            else gh release upload "$tag" "$f" "$f.sha256" --clobber; fi
-          done
-          { echo "Published $tag:"; for f in $files; do echo "- $f · sha256 $(cut -d' ' -f1 "$f.sha256")"; done; } >> "$GITHUB_STEP_SUMMARY"
+          gh release upload "$tag" "$program" "$program.sha256"
+          echo "Published in $tag: $program · sha256 $sha" >> "$GITHUB_STEP_SUMMARY"
