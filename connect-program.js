@@ -125,10 +125,15 @@ export async function fetchPackage(address, host, { most = PROGRAM_PACKAGE_BYTES
     if (Number(res.headers.get('content-length')) > most) { try { await res.body.cancel(); } catch {} throw new Error(PROGRAM_SAYS.tooBig); }
     const parts = [];
     let size = 0;
-    for await (const chunk of res.body) {
-      size += chunk.length;
-      if (size > most) throw new Error(PROGRAM_SAYS.tooBig);
-      parts.push(Buffer.from(chunk));
+    try {
+      for await (const chunk of res.body) {
+        size += chunk.length;
+        if (size > most) throw new Error(PROGRAM_SAYS.tooBig);
+        parts.push(Buffer.from(chunk));
+      }
+    } catch (e) {
+      if (e.message === PROGRAM_SAYS.tooBig) throw e;
+      throw new Error(PROGRAM_SAYS.fetch(e.name === 'TimeoutError' || e.name === 'AbortError' ? 'it took too long' : 'it was cut off'));
     }
     return Buffer.concat(parts);
   }

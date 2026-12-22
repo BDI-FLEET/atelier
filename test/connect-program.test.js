@@ -234,6 +234,13 @@ test("a package that could not be downloaded is said once for its version and fe
     assert.deepEqual([u.said, host.gets.length], [[{ version: VERSION, failed: PROGRAM_SAYS.fetch('the answer was 404') }], 2], 'one line for the version, and asked again')
     await u.told(wordOf(`${host.url}/p.tgz`, { version: '7.7.7' }))
     assert.deepEqual(u.said.at(-1), { version: '7.7.7', failed: PROGRAM_SAYS.fetch('the answer was 404') }, 'another version is said again')
+    const cut = (name) => async () => ({ status: 200, headers: new Headers(), body: { cancel: async () => {}, async *[Symbol.asyncIterator]() { yield new Uint8Array(1); throw Object.assign(new Error(`a raw ${name} from ${w.top}`), { name }) } } })
+    for (const [name, why] of [['TimeoutError', 'it took too long'], ['TypeError', 'it was cut off']]) {
+      const t = programUpdates({ home: w.home, host: host.url, own: '0.0.1', shell: SHELL, emit: (o) => t.said.push(o), fetcher: cut(name) })
+      t.said = []
+      await t.told(wordOf(`${host.url}/p.tgz`))
+      assert.deepEqual(t.said, [{ version: VERSION, failed: PROGRAM_SAYS.fetch(why) }], `a body ${why} while it is read is said in its own words, never the system's`)
+    }
   } finally { await host.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
