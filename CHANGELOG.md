@@ -5,6 +5,7 @@ Still pre-1.0 — anything in the shell surface (URLs, ctx shape, config schema)
 ## 0.32.1
 
 The Atelier app for a Mac offers to install the `atelier` command, so a terminal and a program on this Mac can type `atelier ssh` and `atelier ask`: it says first the one file it places in `~/.local/bin` and the one line it may add to `~/.zprofile`, and its menu removes both again. `atelier --version` prints the version.
+Where `~/.local/bin/atelier` is a file that is not the app's, the app says so and offers "Replace it": the file is first moved, as it is, to `~/.local/bin/atelier.before-atelier-app` (numbered where that name is taken), and Remove the atelier command puts it back.
 The app carries the brand's mark, four rounded squares, as its icon, on its pages and in the menu bar.
 The menu's first line reads "Connected to" your agent's name, with your name under it.
 While paused, the menu says what is true: your agent cannot run anything on this Mac, your own `atelier ssh` still works, and Disconnect closes both.
