@@ -334,7 +334,9 @@ async function app() {
   wire.on('lately', () => wire.emit({ state: 'did', lines: lately(host, APP_LATELY_MOST) }));
   holds();
   const dialog = dialogAsker({ system: process.platform, env: process.env });
-  const result = forgetEnded(await backgroundRun({ host, say: (text) => { say(text); holds(); }, signal: ac.signal, pause, moved: async () => false, hold: (door) => holdLine({ ...line, ...signedAs('door', entry),
+  /* Each line the run says, the line's own among them, tells the app again what this computer gives and her agent's name once it joined. */
+  const sayHolds = (text) => { say(text); holds(); };
+  const result = forgetEnded(await backgroundRun({ host, say: sayHolds, signal: ac.signal, pause, moved: async () => false, hold: (door) => holdLine({ ...line, say: sayHolds, ...signedAs('door', entry),
     door, asker: { ...dialog, run: dialog.command }, background: true, looks: (l) => { look = l; } }) }));
   ended_(backgroundEnd(result).why);
 }

@@ -397,6 +397,12 @@ enum Look {
     static let body = NSFont.systemFont(ofSize: 13)
     static let small = NSFont.systemFont(ofSize: 12)
     static let mono = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
+    /// A menu item's title over a smaller grey line, where the system has no subtitle of its own.
+    static func twoLines(_ head: String, _ under: String) -> NSAttributedString {
+        let both = NSMutableAttributedString(string: head, attributes: [.font: NSFont.menuFont(ofSize: 0)])
+        both.append(NSAttributedString(string: "\n" + under, attributes: [.font: NSFont.menuFont(ofSize: NSFont.smallSystemFontSize), .foregroundColor: NSColor.secondaryLabelColor]))
+        return both
+    }
 }
 
 /// A quiet rounded panel behind a few lines: the note under Connect, the code and the keys of a sign-in.
@@ -617,7 +623,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         let top = m.addItem(withTitle: head, action: nil, keyEquivalent: "")
         top.image = Look.mark(mark, 15)
-        if #available(macOS 14.4, *), !under.isEmpty { top.subtitle = under }
+        if !under.isEmpty {
+            if #available(macOS 14.4, *) { top.subtitle = under } else { top.attributedTitle = Look.twoLines(head, under) }
+        }
         m.addItem(.separator())
         if state == "holds" {
             add(m, Says.lately, #selector(lately), "list.bullet")
