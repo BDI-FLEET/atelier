@@ -216,6 +216,12 @@ test("atelier ssh from the packed package runs a command through the system's ss
   try {
     const r = await atelierRun(['ssh', '--host', s.url, '--', 'echo "in $(pwd)"; exit 7'], env, '', { cli })
     assert.deepEqual([r.code, r.out.trim().startsWith('in /')], [7, true], r.err)
+    const option = await atelierRun(['ssh', '--host', s.url, '--', '-oProxyCommand=false'], env, '', { cli })
+    // taken by ssh as its option the line would end at once (255): it reached the far side's shell as a command's word
+    assert.ok(option.code !== 255 && option.code !== 0 && option.err.includes('ProxyCommand=false'), `a word after the host reaches the far side as a command, never ssh's option: ${option.code} ${option.err}`)
+    const forward = await atelierRun(['ssh', '--host', s.url, '--', '-A', 'true'], env, '', { cli })
+    // taken by ssh as its option the far side would run true (0)
+    assert.notEqual(forward.code, 0, `-A after the host is a command's word, never ssh's option: ${forward.err}`)
     const wrongKey = fs.readFileSync(workspacePlace(s.url).known, 'utf8')
     fs.writeFileSync(workspacePlace(s.url).known, `${WORKSPACE_ALIAS} ${lineKeyOf(publicLine(crypto.randomBytes(32), 'x'))}\n`)
     const refused = await atelierRun(['ssh', '--host', s.url, '--', 'true'], env, '', { cli })

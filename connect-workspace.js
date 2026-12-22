@@ -316,7 +316,8 @@ export async function sshIntoWorkspace({ host, person, command, env = process.en
   try {
     fs.writeFileSync(config, s.config, { mode: 0o600 });
     return await new Promise((done) => {
-      const child = spawn(ssh, ['-F', config, WORKSPACE_ALIAS, ...command], { env: sshEnv(env), stdio: 'inherit' });
+      // every word after `--` the far side's, never an option of ssh's, which reads options after the Host too
+      const child = spawn(ssh, ['-F', config, WORKSPACE_ALIAS, ...(command.length ? ['--', ...command] : [])], { env: sshEnv(env), stdio: 'inherit' });
       child.once('error', () => done({ code: 1, err: WORKSPACE_SAYS.noSsh }));
       child.once('exit', (code, signal) => done({ code: code ?? 128 + (os.constants.signals[signal] ?? 0) }));
     });
