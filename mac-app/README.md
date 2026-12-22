@@ -1,0 +1,88 @@
+# The Atelier app for a Mac
+
+| file | what it is |
+|---|---|
+| `Sources/` | the app's own program (Swift): the menu, its pages, the run of the connect program it starts |
+| `build.sh` | builds `Atelier.app`: signed ad hoc, or by the identity `ATELIER_SIGN_IDENTITY` names |
+| `sign.sh` | signs a built app with a named identity, from the inside out, under the hardened runtime, and checks it |
+| `Atelier.entitlements`, `node.entitlements` | what the app's program and the node it carries may do under the hardened runtime |
+| `node-check.mjs` | what a signed node must do from a file outside the app; `build.sh` runs it once the app is signed |
+| `notarize.sh` | has Apple's notary check a signed app, by a keychain profile's name, and staples the ticket |
+| `release.sh` | a release's files built, signed and notarized on a Mac that holds a Developer ID; prints the `gh` line |
+| `node.pin` | the node a whole app carries, by version and sha256 |
+| `host-folders.json` | the hosts' folder names the app's self-check holds to `connect-program.js` |
+
+`.github/workflows/app.yml` builds the same files on GitHub, signed ad hoc: the job cannot hold a Developer ID.
+
+## Signing with a Developer ID
+
+`ATELIER_SIGN_IDENTITY="Developer ID Application: <name> (<TEAMID>)" mac-app/build.sh <host> <folder>` signs through
+`sign.sh`: every Mach-O file inside the app first (today the carried `Contents/Resources/node` alone), each with
+`<its file name>.entitlements` and the identifier `cloud.atelier.connect.<its file name>`, then the app with
+`Atelier.entitlements` and `cloud.atelier.connect`; `--options runtime`, Apple's `--timestamp`, never `--deep`. A
+Mach-O with no entitlements file of its name, or a nested bundle, stops it. It then checks the seal
+(`codesign --verify --strict --deep`), the hardened runtime and the exact entitlements of each part, one team for all,
+a designated requirement that names the identifier and, for a Developer ID, Apple's anchor and the team, and Gatekeeper's
+verdict; `build.sh` runs the signed app's self-check and `node-check.mjs` with the signed node. With no identity named
+the app is signed ad hoc as before. The identity is only named: `codesign` finds it in the keychain.
+
+**Entitlements.** The app's program needs none: it compiles nothing at run time and loads only the system's libraries.
+The node needs `com.apple.security.cs.allow-jit` alone: V8 maps the memory it compiles JavaScript and WebAssembly into
+with `MAP_JIT`, and without the key node dies at its start. Node's own signed build carries five more, which this app
+leaves out: `allow-unsigned-executable-memory` and `disable-executable-page-protection` (writable code memory without
+`MAP_JIT`, which V8 does not ask for), `disable-library-validation` (native addons signed by another team: the app
+carries none), `allow-dyld-environment-variables` (lets `DYLD_INSERT_LIBRARIES` put code into node) and `get-task-allow`
+(lets a process of the same user attach to node and read its memory; Apple's notary refuses it).
+
+## What the signature changes for this app
+
+**A program outside the app.** The hardened runtime decides which compiled code a process may load and which memory may
+become executable; a JavaScript file is data node reads. So the signed node runs a program placed under
+`~/Library/Application Support/Atelier/programs/<host>/<version>/program` as it runs the one inside the app, with no
+further entitlement, a quarantine mark on the file or none. The signature vouches only for what is inside the app; a
+placed program is vouched for by the sha256 her own computer names and by its tree's digest, which the app checks at its
+start (`Programs.swift`). A native addon placed with a program would be refused by library validation.
+
+**Who macOS asks about files.** macOS judges a file access by the process responsible for it. The app starts node,
+node starts her commands and macOS's own sshd, sshd starts the session and its wrapper (node again): none of them is
+started through launchd, so all are expected to be judged as Atelier, and Full Disk Access given to Atelier to cover
+them. A terminal running the `atelier` command the app places is judged as that terminal. macOS keeps a grant against
+the app's designated requirement. An ad hoc app's is its build's own hash, so each update is a stranger and the grant
+and every folder's answer are lost. A Developer ID app's is its identifier and team, the same for every version signed
+with that identity, so the grant is kept across updates. The ad hoc build's grant does not pass to the first signed
+one: she gives it once more after that update, and the old entry in the list can be removed. Not yet seen on a real
+signed build: Full Disk Access covering a command that came by the session road, and the grant kept over an update.
+
+**ssh and sshd.** The connect program runs macOS's own `/usr/bin/ssh`, `/usr/bin/ssh-keygen` and `/usr/sbin/sshd`
+(`connect-home.js`, `connect-sshd.js`), signed by Apple and outside the app: the app's signature neither covers nor
+changes them, and their file access is judged as above.
+
+**Never after signing.** Nothing inside the app is changed once it is signed: not `Info.plist` (its host), not
+`program/`, not the node, not an icon. Any change breaks the seal ("a sealed resource is missing or invalid") and
+Gatekeeper refuses the app. An installer names the host, program and node through the app's defaults, never inside
+it. No `codesign --deep`, `lipo`, `strip` or `install_name_tool` over a signed app. The one change allowed is the
+notary's ticket, which `stapler` adds where the seal expects it. Zip it with `ditto -c -k --keepParent`.
+
+## Her steps, once, when the Apple membership is active
+
+1. In Keychain Access: Keychain Access menu, Certificate Assistant, Request a Certificate From a Certificate Authority;
+   her email, Saved to disk. Its private key stays in her login keychain.
+2. On developer.apple.com: Certificates, Identifiers & Profiles, Certificates, +, Developer ID Application (G2 Sub-CA);
+   upload that request, download `developerID_application.cer`.
+3. At account.apple.com: Sign-In and Security, App-Specific Passwords: make one for the notary.
+4. The three lines, in Terminal:
+
+   ```
+   security import ~/Downloads/developerID_application.cer -k ~/Library/Keychains/login.keychain-db
+   security find-identity -v -p codesigning
+   xcrun notarytool store-credentials atelier-notary --apple-id "<her Apple ID>" --team-id <TEAMID>
+   ```
+
+   The first puts the certificate beside its key. The second lists the identity
+   `Developer ID Application: <name> (<TEAMID>)`, the name `ATELIER_SIGN_IDENTITY` takes (where it is not listed as
+   valid, Apple's intermediate "Developer ID - G2" from apple.com/certificateauthority is added by a double-click). The
+   third asks for the app-specific password at its own prompt and keeps it in her login keychain as the profile
+   `atelier-notary`, the name `ATELIER_NOTARY_PROFILE` takes.
+5. A release: `ATELIER_SIGN_IDENTITY="Developer ID Application: <name> (<TEAMID>)" ATELIER_NOTARY_PROFILE=atelier-notary
+   mac-app/release.sh https://<host> <a new folder>`, then the `gh release create` line it prints. The first signing
+   may ask to let `codesign` use the key: Always Allow.
