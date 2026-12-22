@@ -1009,6 +1009,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if o["newerShell"] as? Bool == true { newerShell = true; return }
         if o["placed"] as? Bool == true, let v = o["version"] as? String { Programs.want(home: at.home, host: at.host, version: v) }
         if let why = o["refused"] as? String { Programs.note(home: at.home, host: at.host, Says.updateRefused(why)) }
+        if let why = o["failed"] as? String, let v = o["version"] as? String { Programs.note(home: at.home, host: at.host, Says.updateNotFetched(v, why), once: "fetch \(v)") }
     }
 
     /// The folder of the programs this app picks among for its host, whose pointer the atelier CLI reads.

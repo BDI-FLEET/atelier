@@ -9,8 +9,9 @@
  * name } (her word on Connect asked), { state: 'held' } (another atelier connect holds this computer's line: her word
  * asked to take it), { state: 'holds', paused, name, agent } (what this computer gives now, and her agent's name once the line said it), { state: 'line', text } (a line the run
  * says), { state: 'did', lines } (the last things done), { state: 'joined' } (a sealed joining's first frame came: her
- * computer and this one are joined), { state: 'update', version, placed | refused | newerShell } (her computer's word of
- * the app's program, connect-program.js: placed and waiting, refused with nothing placed and why, or needing a newer app),
+ * computer and this one are joined), { state: 'update', version, placed | refused | failed | newerShell } (her computer's
+ * word of the app's program, connect-program.js: placed and waiting, refused with nothing placed and why, its package not
+ * downloaded and why, or needing a newer app),
  * { state: 'swap', version } (the line was let go at a quiet moment for the program placed, which the app starts now),
  * { state: 'ended', why }.
  * In: { connect: true | false }, { takeOver: true | false }, { pause: true }, { resume: true }, { lately: true },

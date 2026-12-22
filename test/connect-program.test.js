@@ -225,6 +225,18 @@ test("a package is fetched only from https or the host's own address, every redi
   } finally { await host.close(); await other.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
+test("a package that could not be downloaded is said once for its version and fetched again at the next word, never marked as refused", async () => {
+  const w = world(), host = await packageHost({})
+  try {
+    const u = updatesFor(w.home, host.url)
+    await u.told(wordOf(`${host.url}/p.tgz`))
+    await u.told(wordOf(`${host.url}/p.tgz`))
+    assert.deepEqual([u.said, host.gets.length], [[{ version: VERSION, failed: PROGRAM_SAYS.fetch('the answer was 404') }], 2], 'one line for the version, and asked again')
+    await u.told(wordOf(`${host.url}/p.tgz`, { version: '7.7.7' }))
+    assert.deepEqual(u.said.at(-1), { version: '7.7.7', failed: PROGRAM_SAYS.fetch('the answer was 404') }, 'another version is said again')
+  } finally { await host.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
 test("an older version told is followed down with the same checks, this program's own version is let be, and one needing a newer app is only said", async () => {
   const w = world(), host = await packageHost({ '/p.tgz': PACKAGE })
   try {

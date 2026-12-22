@@ -231,11 +231,15 @@ enum Programs {
               let list = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return [] }
         return list
     }
-    static func note(home: String, host: String, _ said: String, at: Date = Date()) {
+    /// One line more of what the app said of updates; with `once`, not where a line kept already was said once for it.
+    static func note(home: String, host: String, _ said: String, once: String? = nil, at: Date = Date()) {
         guard let base = dir(home: home, host: host) else { return }
+        let kept = notes(home: home, host: host)
+        if let once, kept.contains(where: { $0["once"] as? String == once }) { return }
         try? FileManager.default.createDirectory(atPath: base, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let stamp = ISO8601DateFormatter(); stamp.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let list = (notes(home: home, host: host) + [["at": stamp.string(from: at), "did": "update", "said": said]]).suffix(notesMost)
+        let line: [String: Any] = ["at": stamp.string(from: at), "did": "update", "said": said].merging(once.map { ["once": $0] } ?? [:]) { $1 }
+        let list = (kept + [line]).suffix(notesMost)
         if let data = try? JSONSerialization.data(withJSONObject: Array(list)) { write(String(decoding: data, as: UTF8.self), home: home, host: host, file: notesFile) }
     }
 }
@@ -280,6 +284,7 @@ extension Says {
     static func updateRefused(_ why: String) -> String { "An update was refused: \(why)" }
     static func updateBack(_ version: String) -> String { "An update did not connect: back to \(version)" }
     static func updateLeft(_ version: String, _ own: String) -> String { "\(version) did not connect on \(Programs.missesMost) starts in a row: back to \(own)" }
+    static func updateNotFetched(_ version: String, _ why: String) -> String { "An update to \(version) waits: \(why)" }
     static let ownProgram = "the app's own program"
     static let update = "Update"
 }
@@ -383,6 +388,9 @@ func programsSelfCheck(root: String) -> (Int, [String]) {
     Programs.want(home: home, host: host, version: "0.32.1")
     check(Programs.pick(home: home, host: host, shell: shell) == .trial("0.32.1"), "an older version told is tried: followed down")
     Programs.joined(home: home, host: host, version: "0.32.1", before: "0.32.3")
+    Programs.note(home: home, host: host, "first", once: "fetch 0.32.9")
+    Programs.note(home: home, host: host, "second", once: "fetch 0.32.9")
+    check(Programs.notes(home: home, host: host).filter { $0["once"] as? String == "fetch 0.32.9" }.map { $0["said"] as? String } == ["first"], "a download that failed is said once for its version")
     let left = ((try? fm.contentsOfDirectory(atPath: Programs.dir(home: home, host: host)!)) ?? []).filter(Programs.isVersion).sorted()
     check(left == ["0.32.1", "0.32.3"], "the current one and the one before are kept, no older one: \(left)")
 

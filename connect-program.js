@@ -263,7 +263,8 @@ const sameMark = (a, b) => a !== null && b !== null && a.version === b.version &
  * The run's side of an update, for the run the app started: `told(word)` with the word of each sealed joining's first
  * frame, `ready()` the version placed and waiting to be started, or null. `own` this program's version, `shell` the
  * app's (null where the app did not name it: then nothing is ever placed), `emit(o)` each outcome for the app:
- * { version, placed: true }, { version, refused: why } with nothing placed, { version, newerShell: true }. A version told
+ * { version, placed: true }, { version, refused: why } with nothing placed, { version, failed: why } once a version in
+ * this run where its package could not be downloaded (fetched again at the next word), { version, newerShell: true }. A version told
  * that is this program's, or one refused in this run, is let be. One the app marked as refused (refusalOf) is let be
  * where it was refused PROGRAM_REFUSED_TRIES times, or where the mark was written while this run held the line; a mark
  * this run started with and fewer tries is tried again, at this later start. Any other version or package told clears
@@ -272,7 +273,7 @@ const sameMark = (a, b) => a !== null && b !== null && a.version === b.version &
  */
 export function programUpdates({ home, host, own, shell, emit, fetcher }) {
   let ready = null, readySha = null, busy = false;
-  const refusedHere = new Set(), toldNewer = new Set(), startedWith = refusalOf(home, host);
+  const refusedHere = new Set(), toldNewer = new Set(), failedSaid = new Set(), startedWith = refusalOf(home, host);
   /* Whether the app's mark holds the package `version`, `sha256` back in this run. */
   const heldBack = (version, sha256) => {
     const r = refusalOf(home, host);
@@ -296,7 +297,11 @@ export function programUpdates({ home, host, own, shell, emit, fetcher }) {
       const refuse = (why) => { refusedHere.add(`${w.version} ${w.sha256}`); emit({ version: w.version, refused: why }); };
       if (!fetchableFrom(w.from, host)) return refuse(PROGRAM_SAYS.address);
       let bytes;
-      try { bytes = await fetchPackage(w.from, host, { fetcher }); } catch (e) { if (e.message === PROGRAM_SAYS.address || e.message === PROGRAM_SAYS.tooBig) refuse(e.message); return; }
+      try { bytes = await fetchPackage(w.from, host, { fetcher }); } catch (e) {
+        if (e.message === PROGRAM_SAYS.address || e.message === PROGRAM_SAYS.tooBig) return refuse(e.message);
+        if (!failedSaid.has(w.version)) { failedSaid.add(w.version); emit({ version: w.version, failed: e.message }); }
+        return;
+      }
       if (sha256Of(bytes) !== w.sha256) return refuse(PROGRAM_SAYS.fingerprint);
       try { placeProgram({ home, host, word: w, bytes }); } catch (e) { return refuse(e.message); }
       ready = w.version;
