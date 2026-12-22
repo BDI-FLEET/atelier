@@ -11,6 +11,7 @@ import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import zlib from 'node:zlib'
+import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { holdLine } from '../connect-line.js'
 import { keepLineSignin } from '../connect-signin.js'
@@ -18,10 +19,10 @@ import { machineKey } from '../connect-key.js'
 import { lineKeyOf, MACHINES_DOOR_PATH } from '../machine-line.js'
 import { readState } from '../connect-state.js'
 import { FIXTURE_HOME } from '../connect-home.js'
-import { packConnect } from '../connect-package.js'
+import { packConnect, CONNECT_VERBS, CLIENT_VERBS } from '../connect-package.js'
 import { programVersion } from '../login-screen.js'
-import { programUpdates, programsDir, programsHost, placedAt, treeDigest, fetchableFrom, PROGRAM_SAYS, PROGRAM_FOLDER, PLACED_FILE, REFUSED_FILE, PROGRAMS_PLACE } from '../connect-program.js'
-import { APP_COMMAND_MARKER, APP_COMMAND_VARIABLE, PROGRAM_REFUSED_TRIES } from '../limits.js'
+import { programUpdates, programsDir, programsHost, placedAt, placeProgram, filesOf, treeDigest, fetchableFrom, PROGRAM_SAYS, PROGRAM_FOLDER, PLACED_FILE, REFUSED_FILE, PROGRAMS_PLACE } from '../connect-program.js'
+import { APP_COMMAND_MARKER, APP_COMMAND_VARIABLE, PROGRAM_REFUSED_TRIES, PROGRAM_PACKAGE_BYTES, PROGRAM_UNPACKED_BYTES, PROGRAM_FILES } from '../limits.js'
 import { appCommandOf } from '../connect-workspace.js'
 import { world, line, PERSON, MACHINE, OURS, OURS_PEM, FOLDER, ASK, AT } from './connect-world.js'
 import { within } from './connect-host.js'
@@ -36,7 +37,7 @@ const TREE_DIGEST = '3e27cea9c7ff21c908be857e79ecac44af8c5e97f36ac7796b172c9b3a2
 const hostKey = lineKeyOf(publicLine(crypto.randomBytes(32), 'root@computer'))
 const waitFor = (what, holds) => within((async () => { while (!holds()) await new Promise((r) => setTimeout(r, 5)) })(), what)
 
-/* The real connect-only package of this tree, packed once. */
+/* The real package of this tree the app runs, packed once. */
 const PACKAGE = (() => { const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-pack-')); try { return fs.readFileSync(packConnect(ROOT, dir)) } finally { fs.rmSync(dir, { recursive: true, force: true }) } })()
 const sha = (b) => crypto.createHash('sha256').update(b).digest('hex')
 const wordOf = (from, more = {}) => ({ version: VERSION, from, sha256: sha(PACKAGE), shellAtLeast: SHELL, ...more })
@@ -355,5 +356,35 @@ test("atelier ssh-config names the app's atelier command as its ProxyCommand onl
     fs.writeFileSync(path.join(top, 'other'), '#!/bin/sh\necho theirs\n', { mode: 0o755 })
     assert.equal(appCommandOf({ env: { [APP_COMMAND_VARIABLE]: path.join(top, 'other') }, uid }), null, 'a file not the app\'s')
     assert.ok(fs.readFileSync(path.join(ROOT, 'mac-app', 'Sources', 'main.swift'), 'utf8').includes(JSON.stringify(APP_COMMAND_MARKER)), 'the marker the app writes')
+  } finally { fs.rmSync(top, { recursive: true, force: true }) }
+})
+
+/* A word of the verbs the app writes into its atelier command, as main.swift Command.verbs reads each line. */
+const SCRIPT_VERB = /^-{0,2}[a-z][a-z-]*$/
+
+test("the package of this tree passes the placing code's own reader within its bounds, and the placed tree alone, no node_modules around it, lists every verb it carries and answers a client verb's --help", (t) => {
+  const top = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-placed-')))
+  try {
+    const files = filesOf(PACKAGE)
+    const unpacked = files.reduce((n, f) => n + f.bytes.length, 0)
+    assert.ok(PACKAGE.length <= PROGRAM_PACKAGE_BYTES && unpacked <= PROGRAM_UNPACKED_BYTES && files.length <= PROGRAM_FILES)
+    t.diagnostic(`${PACKAGE.length} bytes packed of ${PROGRAM_PACKAGE_BYTES} · ${unpacked} bytes unpacked of ${PROGRAM_UNPACKED_BYTES} · ${files.length} files of ${PROGRAM_FILES}`)
+    const home = path.join(top, 'home'), host = 'https://portal.example'
+    fs.mkdirSync(home)
+    placeProgram({ home, host, word: wordOf(`${host}/p/atelier-connect.tgz`), bytes: PACKAGE })
+    const program = path.join(programsDir(home, host), VERSION, PROGRAM_FOLDER)
+    for (let at = path.dirname(program); at !== path.dirname(at); at = path.dirname(at)) assert.equal(fs.existsSync(path.join(at, 'node_modules')), false, `no node_modules in ${at}`)
+    const env = { PATH: '/usr/bin:/bin', HOME: home, XDG_CONFIG_HOME: path.join(home, '.config'), [FIXTURE_HOME]: home }
+    const run = (...args) => spawnSync(process.execPath, [path.join(program, 'cli.js'), ...args], { cwd: home, env, encoding: 'utf8' })
+    const verbs = run('--verbs')
+    assert.equal(verbs.status, 0, verbs.stderr)
+    const said = verbs.stdout.split('\n').filter(Boolean)
+    assert.deepEqual([...said].sort(), [...CONNECT_VERBS, ...CLIENT_VERBS, 'help', '--version', '--verbs'].sort())
+    assert.deepEqual(said.filter((w) => !SCRIPT_VERB.test(w)), [], 'every verb a word the app reads')
+    const push = run('push', '--help')
+    assert.equal(push.status, 0, push.stderr)
+    assert.ok(push.stdout.startsWith('usage: atelier push'), push.stdout)
+    const line = spawnSync(process.execPath, ['--input-type=module', '-e', "await import('ws')"], { cwd: program, env, encoding: 'utf8' })
+    assert.equal(line.status, 0, `ws found inside the placed program: ${line.stderr}`)
   } finally { fs.rmSync(top, { recursive: true, force: true }) }
 })
