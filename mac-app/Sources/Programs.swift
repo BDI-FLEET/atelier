@@ -242,13 +242,13 @@ enum Programs {
         return list
     }
     /// One line more of what the app said of updates; with `once`, not where a line kept already was said once for it.
-    static func note(home: String, host: String, _ said: String, once: String? = nil, at: Date = Date()) {
+    static func note(home: String, host: String, _ said: String, once: String? = nil, did: String = "update", at: Date = Date()) {
         guard let base = dir(home: home, host: host) else { return }
         let kept = notes(home: home, host: host)
         if let once, kept.contains(where: { $0["once"] as? String == once }) { return }
         try? FileManager.default.createDirectory(atPath: base, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let stamp = ISO8601DateFormatter(); stamp.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let line: [String: Any] = ["at": stamp.string(from: at), "did": "update", "said": said].merging(once.map { ["once": $0] } ?? [:]) { $1 }
+        let line: [String: Any] = ["at": stamp.string(from: at), "did": did, "said": said].merging(once.map { ["once": $0] } ?? [:]) { $1 }
         let list = (kept + [line]).suffix(notesMost)
         if let data = try? JSONSerialization.data(withJSONObject: Array(list)) { write(String(decoding: data, as: UTF8.self), home: home, host: host, file: notesFile) }
     }

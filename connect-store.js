@@ -23,8 +23,8 @@ export const STORE_SAYS = Object.freeze({
 const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 
 /**
- * The app's store on `wire`: → { store }, { none: true } where the app says it has none, or { silent: true } where it says
- * nothing within `askMs`. `store` = { get(secret) → a Buffer or null, put(secret, bytes), forget(secret) }, each a promise
+ * The app's store on `wire`: → { store }, { none: true } where the app says it has none, { fault } with why where it has one
+ * that it does not open to this run, or { silent: true } where it says nothing within `askMs`. `store` = { get(secret) → a Buffer or null, put(secret, bytes), forget(secret) }, each a promise
  * that fails with a sentence, never with the bytes, where the app could not do it, did not answer within `waitMs`, in
  * which she may be asked to unlock her keychain, or left.
  */
@@ -41,6 +41,7 @@ export async function storeOn(wire, { askMs = APP_STORE_ASK_MS, waitMs = APP_STO
   });
   const there = await ask({}, askMs);
   if (!there) return { silent: true };
+  if (typeof there.why === 'string') return { fault: there.why };
   if (there.done !== true) return { none: true };
   const answered = async (what, held) => {
     const said = await ask(what, waitMs);

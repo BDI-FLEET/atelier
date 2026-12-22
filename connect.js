@@ -61,7 +61,7 @@ import { terminalUi, outsideLine } from './terminal-select.js';
 import { ownForm } from './connect-folders.js';
 import { homeOf } from './connect-home.js';
 import { atTerminal } from './value-in.js';
-import { readState, changeEntry, changeAs, isOwn, allowedNow, allowedOut, lately, logLine, liveAt, runAt, runSwitchedOff, byApp, appPlace, appForgotten, ranInFile } from './connect-state.js';
+import { readState, changeEntry, changeAs, isOwn, allowedNow, allowedOut, lately, logLine, liveAt, runAt, runSwitchedOff, byApp, appPlace } from './connect-state.js';
 import { runGiving, RUN_SYSTEMS, RUN_OFF_SAYS } from './connect-run.js';
 import { backgroundRun, windowRun, movedToThisCopy } from './connect-window.js';
 import { appWire, connectWord, ownRun, APP_SAYS, APP_LATELY_MOST } from './connect-app.js';
@@ -336,21 +336,20 @@ if (sub === 'background') {
   await background().catch(fault);
 }
 
-/* This run's hold of the app's store: { kept }, {} where it keeps files, since the app has none or could not take them, or
- * { why } where nothing may run. An app older than the store is never asked. An app that has one and says nothing leaves
- * this run its files only where nothing of this host is in the store yet. A run with files here since the store was last
- * used is the later one: what the app kept before it is let go, and its files are moved in. */
+/* This run's hold of the app's store: { kept }, {} where it keeps files, or { why } where nothing may run. An app older than
+ * the store is never asked. Where the store was used for this host before, an app that has none, or does not answer for
+ * it, ends the run with nothing changed: it never goes back to files by itself. */
 async function heldByApp(ended_) {
   const shell = process.env[APP_SHELL_VARIABLE], older = !!shell && olderThan(shell, APP_STORE_SINCE);
   const s = older ? { none: true } : await storeOn(wire);
-  if (s.silent && byApp(host)) return { why: KEPT_SAYS.notRead(STORE_SAYS.noAnswer) };
-  if (!s.store) { appForgotten(host); return {}; }
-  if (ranInFile(host)) appForgotten(host);
-  const held = byApp(host) ? null : await liveAt(host, 'running');
-  if (held) await takenOver(held, lineSigninAt(host)?.person?.id, ended_);
-  const r = await keptIn({ store: s.store, host, system: process.platform, say });
-  if (r.files) appForgotten(host);
-  return r;
+  if (s.fault) return { why: KEPT_SAYS.notRead(s.fault) };
+  if (!s.store && byApp(host)) return { why: s.silent ? KEPT_SAYS.notRead(STORE_SAYS.noAnswer) : KEPT_SAYS.otherApp(hostName(host), appPlace(host).dir) };
+  if (!s.store) return {};
+  const told = (text) => { say(text); wire.emit({ state: 'kept', said: text }); };
+  return keptIn({ store: s.store, host, system: process.platform, say: told, before: async () => {
+    const held = await liveAt(host, 'running');
+    if (held) await takenOver(held, lineSigninAt(host)?.person?.id, ended_);
+  } });
 }
 /* The line another atelier connect holds here taken from it on her word, or this run's end. */
 async function takenOver(held, person, ended_) {

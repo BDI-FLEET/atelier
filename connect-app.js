@@ -13,7 +13,7 @@
  * word of the app's program, connect-program.js: placed and waiting, refused with nothing placed and why, its package not
  * downloaded and why, or needing a newer app),
  * { state: 'swap', version } (the line was let go at a quiet moment for the program placed, which the app starts now),
- * { state: 'store', … } (the run asks for one of its secrets, or gives one to keep, connect-store.js), { state: 'ended', why }.
+ * { state: 'kept', said } (what became of files of this computer's secrets, for What your agent did), { state: 'store', … } (the run asks for one of its secrets, or gives one to keep, connect-store.js), { state: 'ended', why }.
  * In: { connect: true | false }, { takeOver: true | false }, { pause: true }, { resume: true }, { lately: true },
  * { end: true }, { store: { id, … } } (the answer to one of those asks). A line that is no JSON object, or says none of these, is dropped.
  */

@@ -35,6 +35,7 @@ enum Says {
     static let takeOver = "Use the app"
     static let leave = "Leave it"
     static let endedTitle = "Not connected"
+    static let kept = "This Mac's secrets"
     static let latelyTitle = "What your agent did on this Mac"
     static let code = "Code", thisKey = "This Mac's key", systemKey = "The system's key"
     static let diskTitle = "Let Atelier read every folder"
@@ -768,9 +769,9 @@ final class Lately: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         rows = lines.map { l in
             let word = l["did"] as? String ?? "", exit = l["exit"] as? Int
             let when = (l["at"] as? String).flatMap { Lately.stamp.date(from: $0) }.map { Lately.shown.string(from: $0) } ?? ""
-            var what = word == "update" ? Says.update : Lately.did[word] ?? word.replacingOccurrences(of: "-", with: " ").capitalized
+            var what = word == "update" ? Says.update : word == "kept" ? Says.kept : Lately.did[word] ?? word.replacingOccurrences(of: "-", with: " ").capitalized
             if word == "ran", let exit, exit != 0 { what += " · exit \(exit)" }
-            let command = l["command"] as? String ?? (word == "update" ? l["said"] as? String : nil), folder = l["folder"] as? String
+            let command = l["command"] as? String ?? (["update", "kept"].contains(word) ? l["said"] as? String : nil), folder = l["folder"] as? String
             let about = [command, command != nil ? folder.map { "in \($0)" } : folder].compactMap { $0 }.joined(separator: "   ")
             return Row(when: when, what: what, about: about, off: Lately.off.contains(word) || (word == "ran" && (exit ?? 0) != 0))
         }
@@ -907,6 +908,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case "did": show(lately: o["lines"] as? [[String: Any]] ?? [])
         case "ended": state = s; why = o["why"] as? String ?? ""; if !why.isEmpty { show() }
         case "update": heardUpdate(o)
+        case "kept": if let at = programPlace(), let said = o["said"] as? String { Programs.note(home: at.home, host: at.host, said, once: said, did: s) }
         case "swap": swapTo = o["version"] as? String
         default: break
         }
