@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- What the node the app carries is allowed under the hardened runtime (mac-app/sign.sh signs Contents/Resources/node with it). -->
+<plist version="1.0">
+<dict>
+  <!-- V8 compiles JavaScript and WebAssembly into memory it maps with MAP_JIT. Without this key the hardened runtime
+       refuses that memory and node dies at its start, before it reads a line of the program: "Failed to reserve virtual
+       memory for CodeRange", or a trap with no message. -->
+  <key>com.apple.security.cs.allow-jit</key>
+  <true/>
+</dict>
+</plist>

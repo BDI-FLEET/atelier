@@ -1,8 +1,10 @@
 #!/bin/bash
-# usage: [NODE_BINARY=<a whole node> NODE_LICENSE=<its licence> [ZIP_FOR=apple|intel]] mac-app/build.sh <the host the app connects to, with its scheme> <the folder the app is built into>
+# usage: [NODE_BINARY=<a whole node> NODE_LICENSE=<its licence> [ZIP_FOR=apple|intel]] [ATELIER_SIGN_IDENTITY=<an identity's name>] mac-app/build.sh <the host the app connects to, with its scheme> <the folder the app is built into>
 # Builds Atelier.app for this Mac's kind of processor: the app's own program compiled, the package a person's own computer
-# runs atelier from (connect-package.js) unpacked inside it, the node that runs this script carried beside it where it can be, signed for this Mac alone (ad hoc). An app for other
-# people is signed with a developer identity and notarized, which this script does not do.
+# runs atelier from (connect-package.js) unpacked inside it, the node that runs this script carried beside it where it can
+# be, signed for this Mac alone (ad hoc), or, where ATELIER_SIGN_IDENTITY names an identity, by that identity under the
+# hardened runtime (mac-app/sign.sh), its self-check and its node checked again once signed. Notarizing is
+# mac-app/notarize.sh's; a release, mac-app/release.sh's.
 set -euo pipefail
 HOST="${1?name the host, with its scheme, or an empty word for an app whose installer names it}"; OUT="${2:?name the folder to build into}"
 HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(dirname "$HERE")"
@@ -32,6 +34,7 @@ if [ -z "${SHELL_ONLY:-}" ]; then
 # NODE_LICENSE its licence beside it: the app then runs on a Mac that has no node of its own.
 NODE="${NODE_BINARY:-$(node -e 'process.stdout.write(require("fs").realpathSync(process.execPath))')}"
 if otool -L "$NODE" | grep -q "libnode"; then NODE_KEY="  <key>AtelierNode</key><string>$NODE</string>"; else cp "$NODE" "$RES/node"; chmod 755 "$RES/node"; fi
+[ -z "$NODE_KEY" ] || [ -z "${ATELIER_SIGN_IDENTITY:-}" ] || { echo "a signed app carries its own node, and $NODE loads its library from beside it: name a whole node in NODE_BINARY"; exit 1; }
 # ZIP_FOR names the kind of Mac processor the carried node is built for (apple: Apple's chip, intel: Intel's), checked
 # against the node itself, and has the whole app zipped by that name.
 if [ -n "${ZIP_FOR:-}" ]; then
@@ -68,7 +71,14 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 $NODE_KEY
 </dict></plist>
 PLIST
+if [ -z "${ATELIER_SIGN_IDENTITY:-}" ]; then
 codesign --force --deep --sign - "$APP" >/dev/null 2>&1
+else
+bash "$HERE/sign.sh" "$APP"
+ATELIER_APP_CHECK=1 ATELIER_APP_CHECK_HOSTS="$HERE/host-folders.json" "$APP/Contents/MacOS/Atelier" || { echo "the signed app's self-check failed"; exit 1; }
+# The signed node runs a file outside the app, as it runs a program placed under Application Support.
+if [ -f "$RES/node" ]; then "$RES/node" "$HERE/node-check.mjs" || { echo "the signed app's node did not run a program from outside the app"; exit 1; }; fi
+fi
 if [ -n "${ZIP_FOR:-}" ] && [ -z "${SHELL_ONLY:-}" ]; then ditto -c -k --keepParent "$APP" "$OUT/Atelier-$VERSION-$ZIP_FOR.zip"; echo "zipped: $OUT/Atelier-$VERSION-$ZIP_FOR.zip"; fi
 if [ -n "${SHELL_ONLY:-}" ]; then tar -czf "$OUT/atelier-app-$VERSION.tar.gz" -C "$OUT" Atelier.app; echo "archive: $OUT/atelier-app-$VERSION.tar.gz · sha256 $(shasum -a 256 "$OUT/atelier-app-$VERSION.tar.gz" | cut -d" " -f1)"; fi
-echo "built: $APP · atelier $VERSION · host $HOST · $(du -sh "$APP" | cut -f1) · $([ -n "${SHELL_ONLY:-}" ] && echo "the app alone" || { [ -n "$NODE_KEY" ] && echo "node of this Mac, not carried" || echo "node carried"; })"
+echo "built: $APP · atelier $VERSION · host $HOST · $(du -sh "$APP" | cut -f1) · signed $([ -n "${ATELIER_SIGN_IDENTITY:-}" ] && echo "by the identity named" || echo "ad hoc") · $([ -n "${SHELL_ONLY:-}" ] && echo "the app alone" || { [ -n "$NODE_KEY" ] && echo "node of this Mac, not carried" || echo "node carried"; })"

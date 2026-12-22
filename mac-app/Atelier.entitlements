@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- What the app's own program (Contents/MacOS/Atelier) is allowed under the hardened runtime: nothing beyond it. It
+     compiles no code at run time, loads only the system's libraries, reads no DYLD variable, and starts its node, the
+     system's shells and their commands as programs of their own, which the hardened runtime does not restrict. Full Disk
+     Access is a grant she gives in System Settings, never an entitlement. -->
+<plist version="1.0">
+<dict>
+</dict>
+</plist>
