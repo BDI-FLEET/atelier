@@ -10,7 +10,9 @@
 # builds nothing; a release of a version that exists already has its files replaced, but for the program alone: computers
 # hold its sha256, so it is never replaced, and the job fails before anything is changed where the release holds it with
 # other bytes. The program is packed by the node mac-app/node.pin names. No third-party action and no secret: the job's
-# own token, allowed to write releases and nothing else.
+# own token, allowed to write releases and nothing else. So its apps are signed ad hoc: a Developer ID lives in its
+# holder's keychain, which this job cannot hold; an app signed with one and notarized is built on that Mac by
+# mac-app/release.sh, which makes the same files.
 name: app
 
 on:
