@@ -57,8 +57,9 @@ The program asks over the wire it shares with the app, one JSON object a line, a
     out  { state: 'store', id, forget: <name> }                          in  { store: { id, done: true } }
 
 `{ id, why }` where it could not be done, `{ id, none: true }` where the app has no store. An app older than 0.32.4 is never
-asked. Once this host's secrets are in the store, an app that has none, is older, does not answer or cannot open it ends
-the run in one sentence, and nothing is removed or made; before that, the run keeps its files.
+asked. One of 0.32.4 or later that does not answer, or cannot open its store, ends the run in one sentence, whatever is in
+it; so does, once `app/<host>` lies there, an app that has no store or is older. Nothing is then removed or made. Else the
+run keeps its files.
 
 **Moved in once** (`connect-kept.js`), only where the store holds nothing of this host: each secret is put, read back and
 compared, and only when all are is any file removed. It is not overwritten first: APFS writes elsewhere, so that would leave

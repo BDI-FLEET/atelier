@@ -413,6 +413,9 @@ export const APP_LINE_BYTES = 64 * 1024;
 /* How long the run the Atelier app started waits for the app to say whether it has a store for this Mac's secrets (connect-store.js): an app older than the word never answers. */
 export const APP_STORE_ASK_MS = 5000;
 
+/* How long an app of a version that has a store may take to say so, looking at the signature of the program that asks first: one silent past it ends the run, which never goes on with files. */
+export const APP_STORE_NAMED_MS = 15_000;
+
 /* The longest one ask of that store may take once the app said it has one: she may be asked to unlock her keychain in it. */
 export const APP_STORE_WAIT_MS = 120_000;
 

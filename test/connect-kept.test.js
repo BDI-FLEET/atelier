@@ -495,7 +495,7 @@ test("atelier ssh beside that run signs in with the system's ssh through the run
   }
 }))
 
-for (const [what, options, env] of [['an app that says it has no store', { store: false }, {}], ['an app older than the store, never asked', { store: null }, { [APP_SHELL_VARIABLE]: '0.32.3' }], ['an app that never answers the word', { store: null }, {}]]) {
+for (const [what, options, env] of [['an app that says it has no store', { store: false }, {}], ['an app older than the store, never asked', { store: null }, { [APP_SHELL_VARIABLE]: '0.32.3' }], ['an app that names no version and never answers the word', { store: null }, { [APP_SHELL_VARIABLE]: '' }]]) {
   test(`${what} leaves the run its files, every one as it was, and the line joins by them as before`, { skip: SKIP }, own(async (w) => {
     const door = await machinesDoor({ key: OURS_PEM })
     filesOf(door.url)
@@ -505,7 +505,7 @@ for (const [what, options, env] of [['an app that says it has no store', { store
       assert.ok(s.runs()[0].config.includes(`IdentityFile "${at.file}"\n  IdentitiesOnly yes\n  IdentityAgent none\n`))
       assert.ok(s.runs()[0].config.includes(`'${lineSigninsPath()}'`), "the relay reads the sign-in's file as before")
       assert.deepEqual([fs.readFileSync(at.file), fs.readFileSync(lineSigninsPath()), fs.readFileSync(sealKeyPath()), byApp(door.url)], [key, signins, seal, false])
-      assert.deepEqual(s.app.asks, env[APP_SHELL_VARIABLE] ? [] : ['there'], 'nothing asked beyond whether there is one')
+      assert.deepEqual(s.app.asks, env[APP_SHELL_VARIABLE] === '0.32.3' ? [] : ['there'], 'nothing asked beyond whether there is one')
       const r = await atelierRun(['ssh-config', '--host', door.url], { PATH: process.env.PATH, ...homeEnv(w) })
       assert.ok(r.out.includes(`IdentityFile "${at.file}"`) && !r.out.includes('--agent'), r.err)
       assert.equal(await s.stop(), 0)
@@ -543,6 +543,16 @@ test("the program before the store, started by an app that has one, asks it noth
     // the real program before, back again: files of its own beside the store, and this one after it goes on with the store's
     assert.deepEqual([now, await walked()].map((app) => app.said.some((o) => ['asks', 'signin'].includes(o.state))), [false, false], 'nothing asked of her again')
   } finally { await door.close() }
+}))
+
+test("an app new enough to have a store that does not answer ends the run in one sentence and never goes on with files, though none of this host's lies apart: a move may be cut short there", { skip: SKIP }, own(async (w) => {
+  const door = await machinesDoor({ key: OURS_PEM })
+  filesOf(door.url)
+  const files = ownFiles(door.url), s = await started(w, door, { store: null })
+  try {
+    assert.equal((await s.app.heard('the end', (o) => o.state === 'ended')).why, KEPT_SAYS.notRead(STORE_SAYS.noAnswer))
+    assert.deepEqual([ownFiles(door.url), byApp(door.url), s.app.said.some((o) => o.state === 'holds')], [files, false, false])
+  } finally { s.child.kill('SIGKILL'); await door.close() }
 }))
 
 test("an app that has a store and does not answer once this computer's secrets are in it ends the run in one sentence, and so does an app with no store, an older one or one whose store is shut, never on files and removing nothing", { skip: SKIP }, own(async (w) => {

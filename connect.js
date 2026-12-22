@@ -72,7 +72,7 @@ import { askRun, WORKSPACE_SAYS } from './connect-workspace.js';
 import { fingerprintOf } from './machine-key.js';
 import { programVersion } from './login-screen.js';
 import { folderPath, notAFolder } from './machine.js';
-import { APP_SHELL_VARIABLE, APP_STORE_SINCE, MACHINE_STATUS_LINES, MACHINE_OFF_WAIT_MS, MACHINE_WATCH_MS, MACHINE_RETRY_FIRST_MS, MACHINE_RETRY_MAX_MS, SAID_LINE_CHARS, SAID_NAME_CHARS, SAID_PATH_CHARS } from './limits.js';
+import { APP_SHELL_VARIABLE, APP_STORE_NAMED_MS, APP_STORE_SINCE, MACHINE_STATUS_LINES, MACHINE_OFF_WAIT_MS, MACHINE_WATCH_MS, MACHINE_RETRY_FIRST_MS, MACHINE_RETRY_MAX_MS, SAID_LINE_CHARS, SAID_NAME_CHARS, SAID_PATH_CHARS } from './limits.js';
 
 /* The program the system starts to keep this computer connected: this package's own launcher. */
 const LAUNCHER = fileURLToPath(new URL('./cli.js', import.meta.url));
@@ -337,13 +337,14 @@ if (sub === 'background') {
 }
 
 /* This run's hold of the app's store: { kept }, {} where it keeps files, or { why } where nothing may run. An app older than
- * the store is never asked. Where the store was used for this host before, an app that has none, or does not answer for
- * it, ends the run with nothing changed: it never goes back to files by itself. */
+ * the store is never asked. An app new enough to have one that does not answer, and, where the store was used for this host
+ * before, any app that has none, ends the run with nothing changed: it never goes back to files by itself. */
 async function heldByApp(ended_) {
   const shell = process.env[APP_SHELL_VARIABLE], older = !!shell && olderThan(shell, APP_STORE_SINCE);
-  const s = older ? { none: true } : await storeOn(wire);
+  const s = older ? { none: true } : await storeOn(wire, shell ? { askMs: APP_STORE_NAMED_MS } : {});
   if (s.fault) return { why: KEPT_SAYS.notRead(s.fault) };
-  if (!s.store && byApp(host)) return { why: s.silent ? KEPT_SAYS.notRead(STORE_SAYS.noAnswer) : KEPT_SAYS.otherApp(hostName(host), appPlace(host).dir) };
+  if (s.silent && (shell || byApp(host))) return { why: KEPT_SAYS.notRead(STORE_SAYS.noAnswer) };
+  if (!s.store && byApp(host)) return { why: KEPT_SAYS.otherApp(hostName(host), appPlace(host).dir) };
   if (!s.store) return {};
   const told = (text) => { say(text); wire.emit({ state: 'kept', said: text }); };
   return keptIn({ store: s.store, host, system: process.platform, say: told, before: async () => {
