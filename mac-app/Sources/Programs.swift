@@ -200,13 +200,14 @@ enum Programs {
         prune(home: home, host: host, keep: [version] + [before].compactMap { $0 })
     }
 
-    /// A tried program did not join: marked with the sha256 of its package as its record names it, one try more where the
-    /// mark is of that package already, else its first; its folder taken away.
+    /// A tried program did not join: marked with the sha256 of its package as its record names it, else as the mark of its
+    /// version knows it, one try more where the mark is of that package already, else its first; its folder taken away.
     static func refuse(home: String, host: String, version: String) {
         guard isVersion(version), let base = dir(home: home, host: host) else { return }
         let record = FileManager.default.contents(atPath: "\(base)/\(version)/\(placedFile)").flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
-        let sha = record?["sha256"] as? String ?? "", before = refusal(home: home, host: host)
-        let tries = before.map { $0.version == version && $0.sha256 == sha ? $0.tries + 1 : 1 } ?? 1
+        let before = refusal(home: home, host: host).flatMap { $0.version == version ? $0 : nil }
+        let sha = record?["sha256"] as? String ?? before?.sha256 ?? ""
+        let tries = before.map { $0.sha256 == sha || $0.sha256.isEmpty ? $0.tries + 1 : 1 } ?? 1
         if let data = try? JSONSerialization.data(withJSONObject: ["version": version, "sha256": sha, "tries": tries] as [String: Any]) {
             write(String(decoding: data, as: UTF8.self), home: home, host: host, file: refusedFile)
         }
@@ -377,6 +378,16 @@ func programsSelfCheck(root: String) -> (Int, [String]) {
         Programs.refuse(home: home, host: host, version: "0.32.4")
     }
     check(Programs.refusal(home: home, host: host)?.tries == Programs.refusedTries, "each try that did not join is counted on the same mark")
+    let marked = Programs.refusal(home: home, host: host)
+    try? fm.removeItem(atPath: "\(Programs.dir(home: home, host: host)!)/\(Programs.refusedFile)")
+    Programs.refuse(home: home, host: host, version: "0.32.4")
+    Programs.refuse(home: home, host: host, version: "0.32.4")
+    check(Programs.refusal(home: home, host: host) == .init(version: "0.32.4", sha256: "", tries: 2), "a version refused with no record readable is counted on its mark all the same")
+    if let m = marked, let data = try? JSONSerialization.data(withJSONObject: ["version": m.version, "sha256": m.sha256, "tries": m.tries] as [String: Any]) {
+        fm.createFile(atPath: "\(Programs.dir(home: home, host: host)!)/\(Programs.refusedFile)", contents: data)
+    }
+    Programs.refuse(home: home, host: host, version: "0.32.4")
+    check(Programs.refusal(home: home, host: host) == .init(version: "0.32.4", sha256: package, tries: Programs.refusedTries + 1), "and a mark that knows its package keeps it")
     place("0.32.4", placedAtMs: 3000)
     Programs.want(home: home, host: host, version: "0.32.4")
     check(Programs.pick(home: home, host: host, shell: shell) == .current("0.32.3"), "refused that many times, the version is not tried again")
