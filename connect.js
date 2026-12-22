@@ -24,6 +24,9 @@
  *   atelier connect logout [--host <url>]           this computer's own sign-in signed out and its line closed; atelier
  *                                                   login's is untouched
  *
+ * Where the Atelier app keeps this computer's secrets for the host (connect-kept.js), status, key, off, forget, run off and
+ * logout ask the run the app started (askRun), and every other one says that the app connects this computer.
+ *
  * Which road (docs/CLI.md, Which road): where this computer holds its own sign-in for the host (connect-signin.js), or
  * held one there since its last atelier connect logout, the machines' door, sealed by SSH, and never anything else; where
  * it holds none and never did, the host's door is asked once with no
@@ -41,9 +44,10 @@
  * changed. The line, its checks and what is kept are connect-line.js, connect-folders.js, connect-state.js and
  * connect-stay.js; this computer's own key is connect-key.js.
  */
+import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { failer, hostOf, sessionAt, machineName, inSandbox } from './ops.js';
-import { lineSigninAt, askLineSignin, forgetLineSignin, lineSignOut, SIGNIN_SAYS } from './connect-signin.js';
+import { lineSigninAt, askLineSignin, lineSignOut, linePerson, SIGNIN_FILE, SIGNIN_SAYS } from './connect-signin.js';
 import { MACHINES_DOOR_PATH, doorPathOf, kernelKeyFingerprint } from './machine-line.js';
 import { openBrowser } from './login-screen.js';
 import { NO_LOGIN_IN_SANDBOX, localTime, credentialsDir, readCredentials, sessionFor, notSignedIn } from './session.js';
@@ -57,14 +61,18 @@ import { terminalUi, outsideLine } from './terminal-select.js';
 import { ownForm } from './connect-folders.js';
 import { homeOf } from './connect-home.js';
 import { atTerminal } from './value-in.js';
-import { readState, changeEntry, changeAs, isOwn, allowedNow, allowedOut, lately, logLine, liveAt, runAt, runSwitchedOff } from './connect-state.js';
+import { readState, changeEntry, changeAs, isOwn, allowedNow, allowedOut, lately, logLine, liveAt, runAt, runSwitchedOff, byApp, appPlace, appForgotten, ranInFile } from './connect-state.js';
 import { runGiving, RUN_SYSTEMS, RUN_OFF_SAYS } from './connect-run.js';
 import { backgroundRun, windowRun, movedToThisCopy } from './connect-window.js';
 import { appWire, connectWord, ownRun, APP_SAYS, APP_LATELY_MOST } from './connect-app.js';
-import { programUpdates } from './connect-program.js';
+import { programUpdates, olderThan } from './connect-program.js';
+import { storeOn, STORE_SAYS } from './connect-store.js';
+import { keptIn, KEPT_SAYS } from './connect-kept.js';
+import { askRun, WORKSPACE_SAYS } from './connect-workspace.js';
+import { fingerprintOf } from './machine-key.js';
 import { programVersion } from './login-screen.js';
 import { folderPath, notAFolder } from './machine.js';
-import { APP_SHELL_VARIABLE, MACHINE_STATUS_LINES, MACHINE_OFF_WAIT_MS, MACHINE_WATCH_MS, MACHINE_RETRY_FIRST_MS, MACHINE_RETRY_MAX_MS, SAID_LINE_CHARS, SAID_NAME_CHARS, SAID_PATH_CHARS } from './limits.js';
+import { APP_SHELL_VARIABLE, APP_STORE_SINCE, MACHINE_STATUS_LINES, MACHINE_OFF_WAIT_MS, MACHINE_WATCH_MS, MACHINE_RETRY_FIRST_MS, MACHINE_RETRY_MAX_MS, SAID_LINE_CHARS, SAID_NAME_CHARS, SAID_PATH_CHARS } from './limits.js';
 
 /* The program the system starts to keep this computer connected: this package's own launcher. */
 const LAUNCHER = fileURLToPath(new URL('./cli.js', import.meta.url));
@@ -96,10 +104,28 @@ const { home } = homeHere;
 const here = { system: process.platform, home };
 const pause = (ms = MACHINE_WATCH_MS) => new Promise((done) => setTimeout(done, ms));
 /* The person this computer acts for at the host: its own sign-in's, else atelier login's. */
-const personHere = () => (lineSigninAt(host) ?? sessionFor(readCredentials(), host))?.person?.id;
+const personHere = () => linePerson(host) ?? sessionFor(readCredentials(), host)?.person?.id;
+/* Whether the Atelier app keeps what this computer gives at the host, so this process asks the app's run. */
+const appKeeps = sub !== 'app' && byApp(host);
+const keeps = () => APP_SAYS.keeps(hostName(host), appPlace(host).dir);
+/* One ask of the app's run: its answer, or this process's end with why there is none. */
+async function askedApp(ask) {
+  const said = await askRun(host, ask);
+  if (!said) fail(APP_SAYS.toApp(hostName(host)), 1);
+  if (said.refused) fail(outsideLine(said.refused, SAID_LINE_CHARS), 1);
+  return said;
+}
 
 if (sub === 'key') {
   if (words.length && !KEY_WORDS.includes(words[0])) fail(`key takes again or nothing\n\n${helpOf(SPEC)}`);
+  if (appKeeps) {
+    if (words[0] === 'again') fail(keeps(), 1);
+    let own = null;
+    try { own = fingerprintOf(fs.readFileSync(appPlace(host).pub, 'utf8')); } catch {}
+    const kernel = (await askRun(host, { ask: 'given' }))?.kernelKey;
+    console.log(`\n  ${own ? KEY_SAYS.kept(hostName(host), own) : KEY_SAYS.none(hostName(host))}${typeof kernel === 'string' ? `\n  ${LINE_SAYS.kernelKey(outsideLine(kernel, SAID_LINE_CHARS))}` : ''}\n`);
+    process.exit(0);
+  }
   if (words[0] === 'again') {
     const r = await keyAgain({ host, env: process.env, system: process.platform, confirm: keyAgainAt(process.stdin, process.stdout) });
     if (r.why) fail(r.why, 1);
@@ -138,7 +164,8 @@ const stayOf = () => ({ system: process.platform, host, home, uid: process.getui
 /* The running atelier connect asked to end through the file it watches, and a background waiting to take its line with
  * it: whether both ended within MACHINE_OFF_WAIT_MS. */
 async function ended(r) {
-  changeEntry(host, (e) => { if (e.running?.token === r.token) e.running.off = r.token; e.offAt = new Date().toISOString(); });
+  if (appKeeps) await askRun(host, { ask: 'off' });
+  else changeEntry(host, (e) => { if (e.running?.token === r.token) e.running.off = r.token; e.offAt = new Date().toISOString(); });
   for (const until = Date.now() + MACHINE_OFF_WAIT_MS; Date.now() < until; await pause()) if (!(await runningHere()) && !(await waitingHere())) return true;
   return false;
 }
@@ -156,28 +183,38 @@ async function stayDown() {
   return stayOff(stayOf());
 }
 
+/* A folder allowed is allowed no more, and her commands are switched off, each a line of the log: → whether it was. */
+function forgotten(folder) {
+  const gone = changeAs(host, personHere(), { gives: false }, (e) => allowedOut(e, (a) => a.folder === folder, here).length > 0);
+  if (gone) logLine(host, 'removed', folder, new Date().toISOString());
+  return gone;
+}
+function runOff(person) {
+  const at = new Date().toISOString(), was = changeAs(host, person, { gives: false }, (e) => runSwitchedOff(e, person, at));
+  if (was) logLine(host, 'run-off', null, at);
+  return was;
+}
+
 if (sub === 'forget') {
   if (words.length !== 1) fail(`forget takes the folder\n\n${helpOf(SPEC)}`);
   const typed = folderPath(words[0]);
   if (typed === null) fail(notAFolder(words[0]));
   const folder = ownForm(typed, here);
-  const gone = changeAs(host, personHere(), { gives: false }, (e) => allowedOut(e, (a) => a.folder === folder, here).length > 0);
-  if (gone) logLine(host, 'removed', folder, new Date().toISOString());
+  const gone = appKeeps ? (await askedApp({ ask: 'forget', folder })).was : forgotten(folder);
   console.log(`\n  ${gone ? LINE_SAYS.removed(folder) : `${typed} was not allowed.`}\n`);
   process.exit(0);
 }
 
 if (sub === 'run') {
   if (words[0] !== 'off') fail(`run takes off: commands are switched on only at a terminal with atelier connect, by typing this computer's name\n\n${helpOf(SPEC)}`);
-  const at = new Date().toISOString(), person = personHere();
-  const was = changeAs(host, person, { gives: false }, (e) => runSwitchedOff(e, person, at));
-  if (was) logLine(host, 'run-off', null, at);
+  const was = appKeeps ? (await askedApp({ ask: 'run off' })).was : runOff(personHere());
   console.log(`\n  ${was ? RUN_OFF_SAYS.off : RUN_OFF_SAYS.notOn}\n`);
   process.exit(0);
 }
 
 if (sub === 'stay') {
   if (!STAY_WORDS.includes(words[0])) fail(`stay takes on, off or status\n\n${helpOf(SPEC)}`);
+  if (words[0] === 'on' && appKeeps) fail(keeps(), 1);
   if (words[0] === 'on' && !lineSigninAt(host)) sessionAt(host, fail);
   const r = await (words[0] === 'on' ? stayUp() : words[0] === 'off' ? stayDown() : stayState(stayOf()));
   if (r.why) fail(r.why, 1);
@@ -193,7 +230,7 @@ if (sub === 'status') {
       : r.connected ? 'The line is open: your computer joins it once it is awake' : 'Running, not connected now: the line is opened again by itself'];
   lines.push(allowed.length ? 'Allowed:' : 'Nothing is allowed.');
   for (const a of allowed) lines.push(`  ${pathOf(a.folder)} · ${a.kind === 'always' ? `always allowed, since ${localTime(a.at)}` : `allowed once, until ${localTime(a.until)}`}`);
-  const run = runAt(host, e.person);
+  const run = appKeeps ? await askRun(host, { ask: 'given' }) ?? {} : runAt(host, e.person);
   if (RUN_SYSTEMS.includes(process.platform)) lines.push(run.on ? 'Commands: on. atelier connect run off switches them off.' : 'Commands: off. You give them by Connect in the Atelier app, or at a terminal with atelier connect.');
   const stays = await stayState(stayOf());
   lines.push(stays.said ?? stays.why);
@@ -204,6 +241,12 @@ if (sub === 'status') {
 }
 
 if (sub === 'logout') {
+  if (appKeeps) {
+    const r = await runningHere(), { said } = await askedApp({ ask: 'logout' });
+    if (r && !(await ended(r))) fail('the running atelier connect did not end: quit the Atelier app', 1);
+    console.log(`\n  ${outsideLine(said, SAID_LINE_CHARS)}\n`);
+    process.exit(0);
+  }
   const r = lineSigninAt(host) ? await runningHere() : null;
   if (r && !(await ended(r))) fail('the running atelier connect did not end: stop it with Ctrl-C in its terminal', 1);
   const out = await lineSignOut({ host });
@@ -219,6 +262,11 @@ if (sub === 'off') {
   fail('the running atelier connect did not end: stop it with Ctrl-C in its terminal', 1);
 }
 
+if (appKeeps) {
+  if (sub === 'background') { say(keeps()); process.exit(0); }
+  fail(keeps(), 1);
+}
+
 /* Set once the background let its line go to a new copy and asked the system to start it: the system's end of this run
  * is then its answer, and this run ends at once, nothing left in hand. */
 let moving = false;
@@ -229,8 +277,8 @@ const line = { host, name: machineName().replace(/\.local$/, ''), system: proces
 /* Which road this run takes: the door's where this computer holds its own sign-in, never another; else as the host's
  * door answers (roadAt), asked again after each wait while nothing answers, said once. → 'door', 'portal', or null once
  * this run was ended. */
-async function road() {
-  if (lineSigninAt(host) || readState()[host]?.sealed === true) return 'door';
+async function road(signins = SIGNIN_FILE) {
+  if (signins.at(host) || readState()[host]?.sealed === true) return 'door';
   for (let wait = MACHINE_RETRY_FIRST_MS, told = false; !ac.signal.aborted; wait = Math.min(wait * 2, MACHINE_RETRY_MAX_MS)) {
     const r = await roadAt(host, doorPathOf({ door: readState()[host]?.door }));
     if (r) return r;
@@ -243,7 +291,7 @@ async function road() {
 const signedAs = (way, entry) => ({ session: entry.session, expires: entry.expires, person: entry.person?.id,
   ...(way === 'door' ? { sealedAt: MACHINES_DOOR_PATH, env: process.env } : {}) });
 /* A line that ended on this computer's own sign-in refused: forgotten, so the next run at a terminal asks it again. */
-const forgetEnded = (result) => { if (result?.lineEnded) forgetLineSignin(host); return result; };
+const forgetEnded = async (result, signins = SIGNIN_FILE) => { if (result?.lineEnded) await signins.forget(host); return result; };
 
 /* The copies of this program the launcher came to start after an update, each looked at once: where the system would
  * start it in this run's place (connect-stay.js moveStarts) the line goes to it at a quiet moment, else that is said in
@@ -275,7 +323,7 @@ async function background() {
   const entry = way === 'door' ? lineSigninAt(host) : sessionFor(readCredentials(), host);
   if (!entry) { say(way === 'door' ? SIGNIN_SAYS.atTerminal(hostName(host)) : notSignedIn(host)); process.exit(0); }
   const dialog = dialogAsker({ system: process.platform, env: process.env });
-  const result = forgetEnded(await backgroundRun({ host, say, signal: ac.signal, pause, moved: movedToNewCopy, hold: (door) => holdLine({ ...line, ...signedAs(way, entry),
+  const result = await forgetEnded(await backgroundRun({ host, say, signal: ac.signal, pause, moved: movedToNewCopy, hold: (door) => holdLine({ ...line, ...signedAs(way, entry),
     door, asker: { ...dialog, run: dialog.command }, background: true, yieldsWhen: newCopyStarts }) }));
   if (result.yielded) process.exit(0);
   const e = backgroundEnd(result);
@@ -288,23 +336,49 @@ if (sub === 'background') {
   await background().catch(fault);
 }
 
+/* This run's hold of the app's store: { kept }, {} where it keeps files, since the app has none or could not take them, or
+ * { why } where nothing may run. An app older than the store is never asked. An app that has one and says nothing leaves
+ * this run its files only where nothing of this host is in the store yet. A run with files here since the store was last
+ * used is the later one: what the app kept before it is let go, and its files are moved in. */
+async function heldByApp(ended_) {
+  const shell = process.env[APP_SHELL_VARIABLE], older = !!shell && olderThan(shell, APP_STORE_SINCE);
+  const s = older ? { none: true } : await storeOn(wire);
+  if (s.silent && byApp(host)) return { why: KEPT_SAYS.notRead(STORE_SAYS.noAnswer) };
+  if (!s.store) { appForgotten(host); return {}; }
+  if (ranInFile(host)) appForgotten(host);
+  const held = byApp(host) ? null : await liveAt(host, 'running');
+  if (held) await takenOver(held, lineSigninAt(host)?.person?.id, ended_);
+  const r = await keptIn({ store: s.store, host, system: process.platform, say });
+  if (r.files) appForgotten(host);
+  return r;
+}
+/* The line another atelier connect holds here taken from it on her word, or this run's end. */
+async function takenOver(held, person, ended_) {
+  if (!isOwn(readState()[host], person)) ended_(APP_SAYS.otherPerson);
+  wire.emit({ state: 'held' });
+  if (await Promise.race([wire.heard('takeOver'), wire.closed]) !== true) ended_(APP_SAYS.notTaken);
+  if (held.background) await stayDown(); else if (!(await ended(held))) ended_(APP_SAYS.notEnded);
+}
 /* The run the Atelier app starts (connect-app.js): this computer's own sign-in asked through the app where none is
  * kept, her word on Connect asked once, which gives her agent this whole computer as her (commands at Run as me, with
  * no wall, in any folder, none asked), then the line held as the background holds it, its dialogs the system's own. Pause switches
- * commands off and Resume on again, each her press in the app; the app's end, or its word, ends the line. */
+ * commands off and Resume on again, each her press in the app; the app's end, or its word, ends the line. Where the app has
+ * a store for this computer's secrets, the run keeps them there (connect-kept.js), else in files. */
 async function app() {
   const ended_ = (why) => { wire.emit({ state: 'ended', ...(why ? { why } : {}) }); process.exit(0); };
   wire.on('end', () => ac.abort());
   wire.closed.then(() => ac.abort());
   ac.signal.addEventListener('abort', () => setTimeout(() => ended_(), MACHINE_OFF_WAIT_MS).unref(), { once: true });
-  const way = await road();
+  const { kept, why } = await heldByApp(ended_), signins = kept ?? SIGNIN_FILE;
+  if (why) ended_(why);
+  const way = await road(signins);
   if (!way) ended_();
   if (way !== 'door') ended_(APP_SAYS.noDoor(hostName(host)));
-  let entry = lineSigninAt(host);
+  let entry = signins.at(host);
   if (!entry) {
-    const own = await machineKey({ host, env: process.env, system: process.platform });
+    const own = kept ? await kept.make() : await machineKey({ host, env: process.env, system: process.platform });
     if (own.why) ended_(own.why);
-    const r = await askLineSignin({ host, name: line.name, key: own.key, signal: ac.signal, open: (link) => openBrowser(link),
+    const r = await askLineSignin({ host, name: line.name, key: own.key, kept: signins, signal: ac.signal, open: (link) => openBrowser(link),
       say: () => {}, asked: (a) => wire.emit({ state: 'signin', ...a }) });
     if (r.why) ended_(r.why);
     keptCompared(host, r.kernelKey);
@@ -325,12 +399,7 @@ async function app() {
   const word = await connectWord({ wire, name: line.name, gives, give });
   if (word !== true) ended_(word === false ? APP_SAYS.declined : APP_SAYS.otherPerson);
   const held = await runningHere();
-  if (held) {
-    if (!isOwn(readState()[host], person)) ended_(APP_SAYS.otherPerson);
-    wire.emit({ state: 'held' });
-    if (await Promise.race([wire.heard('takeOver'), wire.closed]) !== true) ended_(APP_SAYS.notTaken);
-    if (held.background) await stayDown(); else if (!(await ended(held))) ended_(APP_SAYS.notEnded);
-  }
+  if (held) await takenOver(held, person, ended_);
   /* The line's own look at the kept file, while a line holds: Pause ends what holds to her commands at once, and Pause
    * and Resume each reach her computer at once in a new hello (connect-line.js sayAgain). */
   let look = null;
@@ -340,15 +409,29 @@ async function app() {
   /* Her computer's word of the app's program on each sealed joining (connect-program.js): once a version is placed, the
    * line goes to it at a quiet moment (holdLine's quiet: no ask, command, session or stream open) while her computer is
    * joined and she has not paused, and the app starts it. */
-  const updates = programUpdates({ home, host, own: programVersion(), shell: process.env[APP_SHELL_VARIABLE] ?? null, emit: (o) => wire.emit({ state: 'update', ...o }) });
+  const updates = programUpdates({ home, host, own: programVersion(), shell: process.env[APP_SHELL_VARIABLE] ?? null, digests: !!kept, emit: (o) => wire.emit({ state: 'update', ...o }) });
   const swapNow = async () => updates.ready() !== null && gives() && ours()?.joined === true;
   const joinedSealed = (joined) => { wire.emit({ state: 'joined' }); void updates.told(joined.program); };
+  /* What another process of this program asks this run at its door (askRun), since the store is this run's alone. */
+  const asked = async ({ ask, folder }) => {
+    const off = () => changeEntry(host, (e) => { if (e.running?.token === ownToken) e.running.off = ownToken; e.offAt = new Date().toISOString(); });
+    if (ask === 'given') { const { on, level, whole } = runAt(host, person); return { on, level, whole, kernelKey: kernelKeyFingerprint(readState()[host]?.key) }; }
+    if (ask === 'off') { off(); return { ok: true }; }
+    if (ask === 'forget' && typeof folder === 'string') return { was: forgotten(folder) };
+    if (ask === 'run off') { const was = runOff(person); look?.(); holds(); return { was }; }
+    if (ask === 'logout') {
+      const { said } = await lineSignOut({ host, kept });
+      changeEntry(host, (e) => { delete e.sealed; });
+      return { said };
+    }
+    return { refused: WORKSPACE_SAYS.notAnAsk };
+  };
   holds();
   const dialog = dialogAsker({ system: process.platform, env: process.env });
   /* Each line the run says, the line's own among them, tells the app again what this computer gives and her agent's name once it joined. */
   const sayHolds = (text) => { say(text); holds(); };
-  const result = forgetEnded(await backgroundRun({ host, say: sayHolds, signal: ac.signal, pause, moved: async () => updates.ready() !== null, hold: (door) => { ownToken = door.token; return holdLine({ ...line, say: sayHolds, ...signedAs('door', entry),
-    door, asker: { ...dialog, run: dialog.command }, background: true, looks: (l) => { look = l; }, joinedSealed, yieldsWhen: swapNow }); } }));
+  const result = await forgetEnded(await backgroundRun({ host, say: sayHolds, signal: ac.signal, pause, moved: async () => updates.ready() !== null, hold: (door) => { ownToken = door.token; return holdLine({ ...line, say: sayHolds, ...signedAs('door', entry),
+    door, asker: { ...dialog, run: dialog.command }, background: true, looks: (l) => { look = l; }, joinedSealed, yieldsWhen: swapNow, ...(kept ? { kept, asked } : {}) }); } }), signins);
   if (result.yielded) { wire.emit({ state: 'swap', version: updates.ready() }); process.exit(0); }
   ended_(backgroundEnd(result).why);
 }
@@ -440,7 +523,7 @@ if (held && !held.background) {
   await heldSetup();
   process.exit(0);
 }
-const result = forgetEnded(await windowRun({ host, held, stay, heldSetup, say, signal: ac.signal, holdFirst: again, hold: ({ setup, handsOver, yieldsWhen }) => holdLine({
+const result = await forgetEnded(await windowRun({ host, held, stay, heldSetup, say, signal: ac.signal, holdFirst: again, hold: ({ setup, handsOver, yieldsWhen }) => holdLine({
   ...line, ...signedAs(way, entry), handsOver, yieldsWhen,
   confirmKey: again ? keyConfirmedAt(process.stdin, process.stdout) : undefined,
   ...(ui ? { ...(setup ? { give: setupAt(ui, { cwd: process.cwd(), stay, system: process.platform, name: line.name, pick: folderPicker({ system: process.platform, env: process.env }) }) } : {}),

@@ -10,14 +10,14 @@
  * The socket stands only while an ssh of this line may sign in: `hold` opens it, the last release removes it with its
  * folder. It lies in a folder of its own, 0700, in the run's door folder (connect-state.js openDoor), itself 0600, and
  * `link`, one place that stays the same, points to it for as long, since the lines atelier ssh-config prints are written
- * once.
+ * once; a link too long for a program to reach a socket by (reaches) is not one a session is given.
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { KEY_TYPE, fingerprintOf } from './machine-key.js';
-import { AGENT_MESSAGE_BYTES } from './limits.js';
+import { AGENT_MESSAGE_BYTES, SOCKET_PATH_BYTES } from './limits.js';
 
 /* The bytes an Ed25519 private key is made of. */
 export const SEED_BYTES = 32;
@@ -38,6 +38,9 @@ export function sshReader(buf) {
   const num = () => take(4)?.readUInt32BE(0) ?? null;
   return { take, num, string: () => { const n = num(); return n === null ? null : take(n); }, over: () => !short && at === buf.length };
 }
+
+/** Whether a program can reach a socket by the path `p`. */
+export const reaches = (p) => Buffer.byteLength(p) <= SOCKET_PATH_BYTES;
 
 /** The key made of `seed`: → { key, its public line with `comment`, fingerprint, blob, sign(bytes) }. */
 export function keyOfSeed(seed, comment) {
@@ -84,7 +87,7 @@ function answerTo(message, own) {
 }
 
 /**
- * The agent of `own()`, the key now (keyOfSeed), its socket under `folder`, pointed to by `link`: → { hold(), end() }.
+ * The agent of `own()`, the key now (keyOfSeed), its socket `at` under `folder`, pointed to by `link`: → { at, hold(), end() }.
  * `hold()` resolves once the socket stands, with the release that lets it go, and fails with a sentence where it could not be
  * opened; `end()` removes it whoever holds it.
  */
@@ -136,6 +139,7 @@ export function keyAgent({ own, folder, link }) {
     else if ((holders === 0 || ended) && server) shut();
   });
   return {
+    at,
     async hold() {
       holders += 1;
       let let_ = () => { let_ = () => {}; holders -= 1; void settled(); };

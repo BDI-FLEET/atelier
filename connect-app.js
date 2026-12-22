@@ -13,20 +13,22 @@
  * word of the app's program, connect-program.js: placed and waiting, refused with nothing placed and why, its package not
  * downloaded and why, or needing a newer app),
  * { state: 'swap', version } (the line was let go at a quiet moment for the program placed, which the app starts now),
- * { state: 'ended', why }.
+ * { state: 'store', … } (the run asks for one of its secrets, or gives one to keep, connect-store.js), { state: 'ended', why }.
  * In: { connect: true | false }, { takeOver: true | false }, { pause: true }, { resume: true }, { lately: true },
- * { end: true }. A line that is no JSON object, or says none of these, is dropped.
+ * { end: true }, { store: { id, … } } (the answer to one of those asks). A line that is no JSON object, or says none of these, is dropped.
  */
 import readline from 'node:readline';
 import { APP_LINE_BYTES, APP_LATELY_MOST } from './limits.js';
 
-export const APP_IN = Object.freeze(['connect', 'takeOver', 'pause', 'resume', 'lately', 'end']);
+export const APP_IN = Object.freeze(['connect', 'takeOver', 'pause', 'resume', 'lately', 'end', 'store']);
 export const APP_SAYS = Object.freeze({
   noDoor: (host) => `${host} has no door for a computer's own sign-in: the app connects only where it has one`,
   declined: 'not connected: you did not press Connect',
   notTaken: 'not connected: another atelier connect holds this computer, and you left it so',
   notEnded: 'the other atelier connect did not end',
   otherPerson: 'another person is signed in to atelier on this computer',
+  keeps: (name, folder) => `The Atelier app keeps this computer's key and sign-in for ${name} in the Mac's Keychain, so only the app connects this computer there: open the Atelier app and press Connect. If you no longer have the app, remove the folder ${folder} and try again.`,
+  toApp: (name) => `The Atelier app keeps what this computer gives at ${name}, and it is not connected now: open the Atelier app and press Connect, then try again.`,
 });
 export { APP_LATELY_MOST };
 

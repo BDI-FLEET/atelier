@@ -19,6 +19,7 @@ import { credentialsDir, askHost, sentenceOf, hostAnswered, unreachable, ACTIVAT
 import { lineActivation, fingerprintOf } from './machine-key.js';
 import { isLineHeld, kernelKeyFingerprint } from './machine-line.js';
 import { hostName } from './connect-line.js';
+import { readState } from './connect-state.js';
 import { LOGIN_ASK_MS, LOGIN_CODE_MS } from './limits.js';
 
 /* The portal's refusal of a line start while it cannot read the system's key (contract signin.ts LINE_KEY_UNREAD). */
@@ -59,19 +60,27 @@ export function readLineSignins(file = lineSigninsPath()) {
   } catch { return {}; }
 }
 
-/* The line sign-in kept for `host`, { session, expires, person }, or null: an entry whose session is no line sign-in is none. */
-export function lineSigninAt(host, file = lineSigninsPath()) {
-  const e = readLineSignins(file)[host];
+/* The line sign-in for `host` among the entries `kept`, { session, expires, person }, or null: an entry whose session is no line sign-in is none. */
+export function signinIn(kept, host) {
+  const e = isObject(kept) ? kept[host] : null;
   return isObject(e) && isLineHeld(e.session) ? { session: e.session, expires: e.expires, person: isObject(e.person) ? { id: e.person.id, name: e.person.name } : {} } : null;
 }
 
-/* Written whole through a 0600 file renamed into place, its folder 0700: never readable by another user, not for a moment. */
+/* The line sign-in kept for `host` in `file` (signinIn). */
+export const lineSigninAt = (host, file = lineSigninsPath()) => signinIn(readLineSignins(file), host);
+
+/* The id of the person the line at `host` is signed in as: of an entry the app's run keeps (connect-state.js), as that says it. */
+export const linePerson = (host) => { const e = readState()[host]; return e?.byApp ? e.person : lineSigninAt(host)?.person?.id; };
+
+/* Written whole through a 0600 file renamed into place, its folder 0700: never readable by another user, not for a moment;
+ * removed with its last entry. */
 function writeLineSignins(change) {
   const file = lineSigninsPath(), dir = path.dirname(file);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   fs.chmodSync(dir, 0o700);
   const kept = readLineSignins(file);
   change(kept);
+  if (Object.keys(kept).length === 0) { fs.rmSync(file, { force: true }); return; }
   const tmp = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(kept, null, 2) + '\n', { mode: 0o600 });
   fs.chmodSync(tmp, 0o600);
@@ -87,6 +96,9 @@ export function forgetLineSignin(host) {
   if (readLineSignins()[host] !== undefined) writeLineSignins((kept) => { delete kept[host]; });
 }
 
+/* Where a line sign-in is kept: this file, or the store of the app's run (connect-kept.js). */
+export const SIGNIN_FILE = Object.freeze({ at: lineSigninAt, keep: keepLineSignin, forget: forgetLineSignin });
+
 const pause = (ms, signal) => new Promise((done) => {
   const t = setTimeout(done, ms);
   signal?.addEventListener('abort', () => { clearTimeout(t); done(); }, { once: true });
@@ -98,9 +110,9 @@ const pause = (ms, signal) => new Promise((done) => {
  * one not in its form, nothing more is asked and no browser opened; the link, the code and both keys' fingerprints said
  * (`say`), under the labels her page shows them by, and handed apart to `asked` ({ link, code, thisKey, systemKey }), and the link handed to `open` (a browser opener, or nothing), then
  * the host asked every `askMs` until she approved, for as long as the code lives (`codeMs` when the host does not say).
- * → { entry, kernelKey } once kept, `kernelKey` the one she compared, or { why } with nothing kept.
+ * → { entry, kernelKey } once kept in `kept`, `kernelKey` the one she compared, or { why } with nothing kept.
  */
-export async function askLineSignin({ host, name, key, say, asked = () => {}, open = () => false, signal, askMs = LOGIN_ASK_MS, codeMs = LOGIN_CODE_MS }) {
+export async function askLineSignin({ host, name, key, kept = SIGNIN_FILE, say, asked = () => {}, open = () => false, signal, askMs = LOGIN_ASK_MS, codeMs = LOGIN_CODE_MS }) {
   const made = await askHost(host, 'POST', `${ACTIVATE_PATH}/new`, { body: lineActivation({ machine: name, key }), signal });
   if (made.status === 0) return { why: unreachable(host) };
   if (made.status === 503 && made.body?.refused === LINE_KEY_UNREAD) return { why: SIGNIN_SAYS.keyUnread(hostName(host)) };
@@ -123,17 +135,17 @@ export async function askLineSignin({ host, name, key, say, asked = () => {}, op
       await askHost(host, 'POST', LOGOUT_PATH, { session: r.body.session });
       return { why: SIGNIN_SAYS.notALine(hostName(host)) };
     }
-    keepLineSignin(host, r.body);
-    return { entry: lineSigninAt(host), kernelKey };
+    await kept.keep(host, r.body);
+    return { entry: kept.at(host), kernelKey };
   }
   return { why: SIGNIN_SAYS.expired };
 }
 
 /* This computer's own sign-in at `host` signed out at the host with itself, and forgotten here; login's is not touched. → { said }. */
-export async function lineSignOut({ host }) {
-  const entry = lineSigninAt(host);
-  if (!entry) { forgetLineSignin(host); return { said: SIGNIN_SAYS.none(hostName(host)) }; }
+export async function lineSignOut({ host, kept = SIGNIN_FILE }) {
+  const entry = kept.at(host);
+  if (!entry) { await kept.forget(host); return { said: SIGNIN_SAYS.none(hostName(host)) }; }
   await askHost(host, 'POST', LOGOUT_PATH, { session: entry.session });
-  forgetLineSignin(host);
+  await kept.forget(host);
   return { said: SIGNIN_SAYS.signedOut(hostName(host)) };
 }

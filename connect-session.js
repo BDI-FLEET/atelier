@@ -5,7 +5,8 @@
  *
  * It runs nothing while she does not give her whole computer on a joining that stands: commands off (RUN_SAYS.off),
  * another level, the run that started this sshd no longer holding the line, its joining apart, or its door not answering
- * its token (RUN_SAYS.notGiven). Then the command as the run frame runs one at that level (connect-run.js): its word read
+ * its token (RUN_SAYS.notGiven); where the Atelier app keeps what this computer gives (connect-kept.js), that run is asked,
+ * since it alone can check it. Then the command as the run frame runs one at that level (connect-run.js): its word read
  * (runOfSessionWord), classed again (runClass, `whole`), a refused one refused; its working folder any folder of this
  * computer; run as her through her login shell (connect-runner.js) within the run's bounds of that joining; its line in
  * the machine's log as every command's; the session's input closing (her computer ended its ssh) ends its process group
@@ -16,6 +17,7 @@ import fs from 'node:fs';
 import { runOfSessionWord } from './machine-session.js';
 import { RUN_SAYS, runClass, runRefusedSaid, folderPath } from './machine.js';
 import { runAt, runLine, logLine, readState, answers } from './connect-state.js';
+import { askRun } from './connect-workspace.js';
 import { wholeFolder, ownPlaces, COMMAND_SAYS } from './connect-run.js';
 import { runCommand } from './connect-runner.js';
 import { recordedShell } from './login-shell.js';
@@ -36,7 +38,8 @@ export function sessionRecord(file) {
 
 /* Why nothing runs now, or null: her whole computer given on a joining that stands, held by the run that started this sshd. */
 async function notGiven(rec) {
-  const r = runAt(rec.host, rec.person);
+  const r = readState()[rec.host]?.byApp ? await askRun(rec.host, { ask: 'given' }) ?? {} : runAt(rec.host, rec.person);
+  if (r.on === undefined) return NOT_GIVEN;
   if (!r.on) return { refused: RUN_SAYS.off };
   if (r.level !== 'unwalled' || !r.whole) return NOT_GIVEN;
   const line = readState()[rec.host]?.running;

@@ -47,9 +47,11 @@ import { sealedJoining, SSH_SAYS } from './connect-ssh.js';
 import { sessionRoad } from './connect-sshd.js';
 import { workspaceAt, keepDoor, WORKSPACE_CAN, WORKSPACE_SAYS } from './connect-workspace.js';
 import { keptKey, KEY_SAYS } from './connect-key.js';
+import { keyAgent } from './connect-agent.js';
+import { relayHere } from './connect-pipe.js';
 import { SIGNIN_SAYS } from './connect-signin.js';
 import { askedFolder, givenFolder, reach, wholeWalls, look, copyList, pieceOf, privacyRefused, FOLDER_SAYS } from './connect-folders.js';
-import { changeEntry, changeAs, OTHER_PERSON, openDoor, claim, machineAt, allowedNow, allowIn, allowedOut, logLine, lately, readState, statePath } from './connect-state.js';
+import { changeEntry, changeAs, OTHER_PERSON, openDoor, claim, machineAt, allowedNow, allowIn, allowedOut, logLine, lately, readState, statePath, appPlace } from './connect-state.js';
 import { opDone } from './ops.js';
 import { saysAt, SAYS_CAN } from './connect-says.js';
 import { outsideLine } from './terminal-select.js';
@@ -284,7 +286,9 @@ export function givingAt({ host, person, ctx, now = Date.now, run = null }) {
  * the kept file once it watches it, and null once it ended: a change made in this process (the app's Pause) calls it at
  * once rather than wait for the file's next poll. `joinedSealed(joined)`, where given, is handed the first frame of each
  * sealed joining once it was answered, never a later frame of that joining and never a frame of any other road (connect-program.js reads her computer's word of
- * the app's program in it). The line is claimed first, in one step (claim): when another
+ * the app's program in it). `kept`, where the app keeps this computer's secrets (connect-kept.js), is the run's own hold of
+ * them: each joining's ssh then signs in through the run's agent and the pipe is dialled here, and `asked(ask)` answers
+ * another process of this program at the run's door (connect-workspace.js askRun). The line is claimed first, in one step (claim): when another
  * run holds it, nothing else is done; as it ends, what it opened is closed only while no other run holds the line, so a
  * run that lost it never touches the state of the one that took it. Answers { code, why?, held?, lineEnded? } once the
  * line ends for good: 0 ended here (off, or `signal`), 1 the host cannot hold one or another run holds it here (`held`),
@@ -316,15 +320,18 @@ export async function holdLine(o) {
   const says = runs ? saysAt({ settings: o.settings?.says, agent: () => agent ?? '?', given: () => here && !!joining && runs.canUnwalled(),
     send: (f) => { if (!here || !joining) return false; joining.send(f); return true; }, did: (what, chars, why) => logLine(host, what, null, iso(now()), why, chars) }) : null;
   const road = runs ? sessionRoad({ host, person, token: () => runDoor.token, system, home, env: o.env ?? process.env, runs, report: () => report() }) : null;
+  /* The agent of this computer's key, where the app keeps it: it stands while an ssh of the line signs in, never longer. */
+  const agentHere = o.kept ? keyAgent({ own: () => o.kept.own(), folder: runDoor.folder, link: appPlace(host).agent }) : null;
   /* Streams a program here opens up to her workspace (connect-workspace.js), through a door of this run's own, on a sealed line alone. */
-  const work = sealedAt ? workspaceAt({ token: runDoor.token, folder: runDoor.folder, log: (why) => did('refused', null, why), closed: () => void report() }) : null;
+  const work = sealedAt ? workspaceAt({ token: runDoor.token, folder: runDoor.folder, log: (why) => did('refused', null, why), closed: () => void report(),
+    ...(agentHere ? { signsIn: () => agentHere.hold(), asked: o.asked } : {}) }) : null;
   const workDoor = work && (await work.start()) ? work.path : null;
   const claimed = await claim(host, 'running', { token: runDoor.token, door: runDoor.door, pid: process.pid, since: iso(now()), connected: false, agent: null,
     ...(o.background ? { background: true } : {}), ...(sealedAt ? { sealed: true } : {}), ...(workDoor ? { work: workDoor } : {}), ...(o.program ? { program: o.program } : {}) }, (e) => {
     if (e.person !== person) { e.person = person; e.allowed = []; e.seen = {}; servedForgotten(e); }
     e.allowed = (e.allowed ?? []).filter((a) => a.kind === 'always');
   });
-  if (!claimed) { work?.end(); if (ownDoor) runDoor.close(); return { code: 1, why: LINE_SAYS.runsAlready(host), held: true }; }
+  if (!claimed) { work?.end(); await agentHere?.end(); if (ownDoor) runDoor.close(); return { code: 1, why: LINE_SAYS.runsAlready(host), held: true }; }
   says?.start();
   const stop = new AbortController();
   o.signal?.addEventListener('abort', () => stop.abort(), { once: true });
@@ -711,6 +718,18 @@ export async function holdLine(o) {
     says?.apart();
   }
 
+  /* What stands for the key's file and the sign-in's in the ssh of the joining `id`, where the app keeps them: → { own, over()
+   * once ssh signed in, gone() once it ended }, or null where they could not be opened. */
+  async function ownRoad(id) {
+    let signedIn = null, pipe = null;
+    const said = (text) => notice('pipe', text);
+    try {
+      signedIn = await agentHere.hold();
+      pipe = await relayHere({ folder: runDoor.folder, host, door: doorPath, joining: id, session, error: said });
+    } catch { signedIn?.(); return null; }
+    return { own: { identity: appPlace(host).pub, agent: agentHere.at, relay: pipe.words }, over: signedIn, gone: () => { signedIn(); pipe.end(); } };
+  }
+
   /* Computers of hers this run said it would not join without her act, so each is said once; her act on each, asked once. */
   const toldOther = new Set(), actOn = new Map();
   /* A joining the bell said: its vouch checked, her computer pinned or its new key taken, then its ssh started against
@@ -739,10 +758,14 @@ export async function holdLine(o) {
       did('computer-key', null);
       o.say(LINE_SAYS.computerKeyChanged);
     }
-    const own = keptKey({ host, system });
+    const own = o.kept ? o.kept.own() : keptKey({ host, system });
     if (!own?.key) { notice('own key', LINE_SAYS.notJoinedWhy(own?.why ?? KEY_SAYS.none(hostName(host)))); return; }
-    const j = sealedJoining({ host, door: doorPath, joining: id, machine, hostKey: v.key, env: o.env ?? process.env, system });
-    if (j.why) { notice('ssh', j.why); return; }
+    const way = agentHere ? await ownRoad(id) : null;
+    if (agentHere && !way) { notice('ssh', SSH_SAYS.noRelay); return; }
+    if (mine !== joinings || stop.signal.aborted) { way?.gone(); return; }
+    const j = sealedJoining({ host, door: doorPath, joining: id, machine, hostKey: v.key, env: o.env ?? process.env, system, own: way?.own });
+    if (j.why) { way?.gone(); notice('ssh', j.why); return; }
+    void j.ended.then(() => way?.gone());
     joining = j;
     running({ joined: true });
     void (async () => {
@@ -751,6 +774,7 @@ export async function holdLine(o) {
         if (joining !== j) break;
         const isFirst = first;
         first = false;
+        if (isFirst) way?.over();
         if ('stream' in f) { if (work?.has(f.stream)) work.heard(f, j); else road?.heard(f, j); continue; }
         if (isObject(f.joined)) here = f.joined.here === true;
         void onFrame(f, j, isFirst);
@@ -856,7 +880,7 @@ export async function holdLine(o) {
     if (e?.running?.off === runDoor.token) end({ code: 0 });
     else { void report(); runs?.watch(); road?.watch(); sayAgain(); }
   };
-  fs.watchFile(statePath(), { interval: S.watchMs }, watched);
+  fs.watchFile(statePath(host), { interval: S.watchMs }, watched);
   o.looks?.(watched);
 
   /* Whether nothing is in hand: her setup over, no ask waiting for her or asked where she is, no command, session, stream up or copy running. */
@@ -885,10 +909,11 @@ export async function holdLine(o) {
   endJoining();
   await last?.ended;
   await road?.end();
+  await agentHere?.end();
   return finish(ended ?? { code: 0 });
 
   function finish(result) {
-    if (watched) { fs.unwatchFile(statePath(), watched); o.looks?.(null); }
+    if (watched) { fs.unwatchFile(statePath(host), watched); o.looks?.(null); }
     for (const t of timers) clearTimeout(t);
     endJoining();
     queued.splice(0);

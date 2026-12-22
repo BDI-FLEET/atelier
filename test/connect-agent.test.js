@@ -100,7 +100,7 @@ test("the agent signs an ssh sign-in by its own key alone, and refuses another k
       assert.equal(signature.string().toString(), 'ssh-ed25519')
       assert.ok(crypto.verify(null, data, crypto.createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: own.blob.subarray(-32).toString('base64url') }, format: 'jwk' }), signature.string()))
     }
-    const no = [['another key', toSign(another.blob, signIn(another.blob))], ['a sign-in that names another key', toSign(own.blob, signIn(another.blob))], ['other bytes', toSign(own.blob, Buffer.from('a commit'))],
+    const no = [['another key', toSign(another.blob, signIn(another.blob))], ['another key around a sign-in by this one', toSign(another.blob, signIn(own.blob))], ['a sign-in that names another key', toSign(own.blob, signIn(another.blob))], ['other bytes', toSign(own.blob, Buffer.from('a commit'))],
       ['bytes after a sign-in', toSign(own.blob, signIn(own.blob, { after: Buffer.from('more') }))], ['another service', toSign(own.blob, signIn(own.blob, { service: 'ssh-userauth' }))],
       ['a sign-in by password', toSign(own.blob, signIn(own.blob, { method: 'password' }))], ['a file as ssh-keygen -Y signs one', toSign(own.blob, Buffer.concat([Buffer.from('SSHSIG'), str('file'), str(''), str('sha512'), str(crypto.randomBytes(64))]))],
       ['a sign request cut short', Buffer.from([13, 0, 0])], ['adding a key', Buffer.concat([Buffer.from([17]), str('ssh-ed25519')])], ['removing every key', Buffer.from([19])], ['locking it', Buffer.concat([Buffer.from([22]), str('x')])],

@@ -277,6 +277,9 @@ export const MACHINE_WORKSPACE_ASK_BYTES = 1024;
 /* The longest a program has to write that first line once it connected: past it the door hangs up on it. */
 export const MACHINE_WORKSPACE_ASK_MS = 5_000;
 
+/* How long the run's agent stands for an ssh that opened a stream up, whose sign-in comes within MACHINE_SSH_CONNECT_S. */
+export const MACHINE_WORKSPACE_SIGNIN_MS = MACHINE_SSH_CONNECT_S * 1000;
+
 /* How long this machine's own sshd has to listen on its loopback port once started for the session road: past it, it is ended and the road stays shut on that joining. */
 export const MACHINE_SSHD_START_MS = 5000;
 
@@ -415,6 +418,9 @@ export const APP_STORE_WAIT_MS = 120_000;
 
 /* The first version of the Atelier app that answers for a store: an older one is never asked. */
 export const APP_STORE_SINCE = '0.32.4';
+
+/* The longest path of a socket a program can reach, in bytes: macOS's own bound, its end counted out. */
+export const SOCKET_PATH_BYTES = 103;
 
 /* The most bytes of one request the line's own ssh-agent reads (connect-agent.js): a longer one ends its connection. */
 export const AGENT_MESSAGE_BYTES = 16 * 1024;

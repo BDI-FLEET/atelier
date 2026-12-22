@@ -17,7 +17,9 @@
  * `<host>` the host's own folder name (programsHost), every path from the one function programsDir(home,
  * host). `tree` is the digest of the files placed (treeDigest), which the app computes again before it starts that
  * program, so a tree damaged after it was placed is noticed and not started. The record lies beside the tree in a folder
- * of hers, so the digest guards against damage, never against a program running as her, which can write both. The app alone picks which program runs, writes the
+ * of hers, so the digest guards against damage, never against a program running as her, which can write both; it is made
+ * of the package's own bytes and told to the app as well, and an app with a store (connect-store.js) keeps it there and
+ * holds the tree to that. The app alone picks which program runs, writes the
  * pointer `current` once a placed program joined, and marks a version that did not (`refused.json`, with its package's
  * sha256 and how many times): it is fetched and tried again at a later start of the run, PROGRAM_REFUSED_TRIES times in
  * all, then let be until another version or package is told. Nothing inside the app is ever written.
@@ -194,6 +196,13 @@ function filesUnder(dir, at = '') {
   return out;
 }
 
+/* The digest of `files`, [path, the file's bytes read by it], as treeDigest makes it. */
+function digestOf(files) {
+  const h = crypto.createHash('sha256');
+  for (const [rel, bytes] of files.toSorted(([a], [b]) => Buffer.compare(Buffer.from(a), Buffer.from(b)))) h.update(`${rel}\0${sha256Of(bytes())}\n`);
+  return h.digest('hex');
+}
+
 /**
  * The digest of the tree at `dir`: the sha256 of one line `<path>\0<the file's sha256>\n` for each of its files, in the
  * order of their paths' bytes, folders counted by the files in them; null where it holds anything but files and folders.
@@ -202,10 +211,7 @@ function filesUnder(dir, at = '') {
 export function treeDigest(dir) {
   let files;
   try { files = filesUnder(dir); } catch { return null; }
-  if (files === null) return null;
-  const h = crypto.createHash('sha256');
-  for (const rel of files.sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)))) h.update(`${rel}\0${sha256Of(fs.readFileSync(path.join(dir, rel)))}\n`);
-  return h.digest('hex');
+  return files === null ? null : digestOf(files.map((rel) => [rel, () => fs.readFileSync(path.join(dir, rel))]));
 }
 
 const readJson = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
@@ -240,7 +246,7 @@ export function placeProgram({ home, host, word, bytes, now = Date.now }) {
       fs.mkdirSync(path.dirname(at), { recursive: true, mode: 0o755 });
       fs.writeFileSync(at, f.bytes, { flag: 'wx', mode: 0o644 });
     }
-    const placed = { host: programsHost(host), version: word.version, sha256: word.sha256, tree: treeDigest(into), shellAtLeast: word.shellAtLeast, placedAtMs: now() };
+    const placed = { host: programsHost(host), version: word.version, sha256: word.sha256, tree: digestOf(files.map((f) => [f.name, () => f.bytes])), shellAtLeast: word.shellAtLeast, placedAtMs: now() };
     fs.writeFileSync(path.join(placing, PLACED_FILE), `${JSON.stringify(placed)}\n`, { flag: 'wx', mode: 0o644 });
     const dest = path.join(base, word.version);
     fs.rmSync(dest, { recursive: true, force: true });
@@ -269,15 +275,15 @@ const sameMark = (a, b) => a !== null && b !== null && a.version === b.version &
  * The run's side of an update, for the run the app started: `told(word)` with the word of each sealed joining's first
  * frame, `ready()` the version placed and waiting to be started, or null. `own` this program's version, `shell` the
  * app's (null where the app did not name it: then nothing is ever placed), `emit(o)` each outcome for the app:
- * { version, placed: true }, { version, refused: why } with nothing placed, { version, failed: why } once a version in
+ * { version, placed: true, tree } (the digest of its files, told where it was placed now), { version, refused: why } with nothing placed, { version, failed: why } once a version in
  * this run where its package could not be downloaded (fetched again at the next word), { version, newerShell: true }. A version told
  * that is this program's, or one refused in this run, is let be. One the app marked as refused (refusalOf) is let be
  * where it was refused PROGRAM_REFUSED_TRIES times, or where the mark was written while this run held the line; a mark
  * this run started with and fewer tries is tried again, at this later start. Any other version or package told clears
  * the mark. A version placed and whole already is taken again without fetching it, as when a release goes back to the
- * one before.
+ * one before; never where the app keeps the digests itself (`digests`), since only a package fetched now vouches for one.
  */
-export function programUpdates({ home, host, own, shell, emit, fetcher }) {
+export function programUpdates({ home, host, own, shell, emit, fetcher, digests = false }) {
   let ready = null, readySha = null, busy = false;
   const refusedHere = new Set(), toldNewer = new Set(), failedSaid = new Set(), startedWith = refusalOf(home, host);
   /* Whether the app's mark holds the package `version`, `sha256` back in this run. */
@@ -297,7 +303,7 @@ export function programUpdates({ home, host, own, shell, emit, fetcher }) {
     }
     if (refusedHere.has(`${w.version} ${w.sha256}`)) return;
     if (ready === w.version && readySha === w.sha256) return;
-    if (placedAt(home, host, w.version, w.sha256)) { ready = w.version; readySha = w.sha256; emit({ version: w.version, placed: true }); return; }
+    if (!digests && placedAt(home, host, w.version, w.sha256)) { ready = w.version; readySha = w.sha256; emit({ version: w.version, placed: true }); return; }
     busy = true;
     try {
       const refuse = (why) => { refusedHere.add(`${w.version} ${w.sha256}`); emit({ version: w.version, refused: why }); };
@@ -309,10 +315,11 @@ export function programUpdates({ home, host, own, shell, emit, fetcher }) {
         return;
       }
       if (sha256Of(bytes) !== w.sha256) return refuse(PROGRAM_SAYS.fingerprint);
-      try { placeProgram({ home, host, word: w, bytes }); } catch (e) { return refuse(e.message); }
+      let tree;
+      try { ({ tree } = placeProgram({ home, host, word: w, bytes })); } catch (e) { return refuse(e.message); }
       ready = w.version;
       readySha = w.sha256;
-      emit({ version: w.version, placed: true });
+      emit({ version: w.version, placed: true, tree });
     } finally { busy = false; }
   }
   /* The version placed, unless the app's mark holds it back: one it wrote while this run held the line holds it back too. */

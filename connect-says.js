@@ -28,7 +28,8 @@ import path from 'node:path';
 import { UNSEEN, hideSecrets } from './machine.js';
 import { credentialsDir } from './session.js';
 import { readState, runOf, answers, logLine, lineHost } from './connect-state.js';
-import { lineSigninAt } from './connect-signin.js';
+import { linePerson } from './connect-signin.js';
+import { askRun } from './connect-workspace.js';
 import { failer, inSandbox } from './ops.js';
 import { NO_LOGIN_IN_SANDBOX } from './session.js';
 import { readArgs, HOST } from './args.js';
@@ -180,7 +181,7 @@ export function saysAt(o) {
 export async function heldFor(host, person) {
   const e = readState()[host];
   if (!person || !e || e.person !== person || e.running?.sealed !== true || !(await answers(e.running))) return SAYS_HERE.notHeld;
-  const run = runOf(e, person);
+  const run = e.byApp ? await askRun(host, { ask: 'given' }) ?? {} : runOf(e, person);
   return run.on && run.level === 'unwalled' ? null : SAYS_HERE.notGiven;
 }
 
@@ -220,7 +221,7 @@ export async function saysVerb(kind) {
   const text = [...words, ...rest].join(' ');
   if (!text.trim()) fail(SAYS_HERE.usage(kind));
   const host = await lineHost(opts.host, fail, SAYS_HERE.notHeld);
-  const r = await saysCall({ host, person: lineSigninAt(host)?.person?.id, kind, words: text });
+  const r = await saysCall({ host, person: linePerson(host), kind, words: text });
   if (r.out) process.stdout.write(`${r.out}\n`);
   if (r.err) process.stderr.write(`atelier ${kind}: ${r.err}\n`);
   process.exit(r.code);

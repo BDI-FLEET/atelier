@@ -1,0 +1,371 @@
+// This computer's three secrets in the store of the Atelier app (connect-store.js, connect-kept.js), against a stand-in
+// app whose store is a map in memory: the store's words and who gets no answer; the files of a run before it moved in
+// once, a failure at any step leaving its file; and the run the app starts, `atelier connect app` as the app starts it, with
+// a store, with none and with an app older than the word. In every one no line, log or file holds a secret. The door,
+// ssh and the kernel's key are stand-ins (machine-door.js); every home and state folder is one of the test's own.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { spawn, spawnSync } from 'node:child_process'
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
+import { PassThrough } from 'node:stream'
+import { FIXTURE_HOME } from '../connect-home.js'
+import { appWire, APP_SAYS } from '../connect-app.js'
+import { storeOn, SECRETS, STORE_SAYS } from '../connect-store.js'
+import { keptIn, KEPT_SAYS } from '../connect-kept.js'
+import { keyOfSeed, seedIn } from '../connect-agent.js'
+import { KEY_COMMENT, KEY_SAYS, keptKey, keyPlace } from '../connect-key.js'
+import { keepLineSignin, lineSigninAt, lineSigninsPath, SIGNIN_SAYS } from '../connect-signin.js'
+import { appHolds, appPlace, byApp, changeEntry, readState, runAt, runSwitchedOn, sealKeyPath, statePath, BY_APP } from '../connect-state.js'
+import { askRun, WORKSPACE_SAYS } from '../connect-workspace.js'
+import { sessionRun } from '../connect-session.js'
+import { sessionWord } from '../machine-session.js'
+import { heldFor, SAYS_HERE } from '../connect-says.js'
+import { RUN_SAYS } from '../machine.js'
+import { lineKeyOf, LINE_HELD_MARK } from '../machine-line.js'
+import { hostName } from '../connect-line.js'
+import { homeEnv, world, atelierRun, atelierSpawn, PERSON, MACHINE, OURS, OURS_PEM } from './connect-world.js'
+import { fakeKeygen, publicLine } from './fake-ssh-keygen.js'
+import { machinesDoor, fakeSsh, sshRuns, vouchOf, LINE_SESSION } from './machine-door.js'
+import { within } from './connect-host.js'
+import { standInApp } from './stand-in-app.js'
+import { APP_SHELL_VARIABLE, APP_STORE_SINCE, RUN_COMMAND_MS, RUN_OUTPUT_CHARS, RUN_COMMAND_CHARS, SAID_WHY_CHARS } from '../limits.js'
+
+const KEYGEN = '/usr/bin/ssh-keygen', SKIP = process.platform === 'darwin' && fs.existsSync(KEYGEN) ? false : `this is not darwin with ${KEYGEN}`
+const spawnAdd = (sock) => spawn('/usr/bin/ssh-add', ['-L'], { env: { SSH_AUTH_SOCK: sock }, stdio: ['ignore', 'pipe', 'ignore'] })
+const HOST = 'https://atelier.example.com', OTHER = 'http://localhost:4100', EXPIRES = '2099-01-11T10:00:00.000Z', AT = '2026-12-22T10:00:00.000Z'
+const SIGNIN = { session: LINE_SESSION, expires: EXPIRES, person: { id: PERSON, name: 'Ana' } }
+const COMPUTER = 'computer:1a2b3c4d5e6f7a8b', hostKey = lineKeyOf(publicLine(crypto.randomBytes(32), 'root@computer'))
+const BOUNDS = { chunkBytes: 16 * 1024, windowBytes: 256 * 1024, streams: 2 }
+
+/* A wire of the run's with a stand-in app at its other end. */
+function wired(options) {
+  const out = new PassThrough(), back = new PassThrough(), app = standInApp(out, back, options)
+  return { wire: appWire(back, out), app, close: () => back.end() }
+}
+/* What a run with files keeps for `host`: a key ssh-keygen made, a sign-in and an entry with her commands on. → its secrets, as each may be written. */
+function filesOf(host) {
+  const at = keyPlace(host)
+  fs.mkdirSync(at.dir, { recursive: true, mode: 0o700 })
+  fs.chmodSync(at.base, 0o700)
+  assert.equal(spawnSync(KEYGEN, ['-q', '-t', 'ed25519', '-N', '', '-C', KEY_COMMENT, '-f', at.file]).status, 0)
+  keepLineSignin(host, SIGNIN)
+  changeEntry(host, (e) => { Object.assign(e, { machine: MACHINE, person: PERSON, key: OURS_PEM, sealed: true, allowed: [] }); runSwitchedOn(e, AT) })
+  return secretsOf(host)
+}
+/* Every form of a host's secrets a line or a file could hold: the key file's own lines, its seed, the sign-in, the seal's key. */
+function secretsOf(host) {
+  const text = fs.readFileSync(keyPlace(host).file, 'utf8'), seed = seedIn(text), seal = fs.readFileSync(sealKeyPath())
+  return [...text.split('\n').filter((l) => l.length > 40 && !l.startsWith('-')).slice(1), seed.toString('base64').replace(/=+$/, ''), seed.toString('hex'), LINE_SESSION, seal.toString('base64').replace(/=+$/, ''), seal.toString('hex')]
+}
+const assertNone = (text, secrets, what) => { for (const s of secrets) assert.ok(!text.includes(s), `a secret in ${what}`) }
+/* Every file under `dir`, read as bytes, by its path. */
+const filesUnder = (dir) => fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => path.join(e.parentPath, e.name))
+const assertNoFile = (dir, secrets) => { for (const f of filesUnder(dir)) assertNone(fs.readFileSync(f, 'latin1') + fs.readFileSync(f).toString('hex'), secrets, path.relative(dir, f)) }
+
+/* A state folder of the test's own, this process holding no entry of the app's as it starts. */
+function own(run) {
+  return async () => {
+    const before = process.env.XDG_CONFIG_HOME, tmp = process.env.TMPDIR
+    // the short name of the system's temporary folder, so a home made there leaves room for a socket's path, as a real one does
+    process.env.TMPDIR = '/tmp'
+    const w = world()
+    process.env.XDG_CONFIG_HOME = w.config
+    appHolds(null)
+    try { await run(w) } finally { appHolds(null); process.env.XDG_CONFIG_HOME = before; process.env.TMPDIR = tmp; fs.rmSync(w.top, { recursive: true, force: true }) }
+  }
+}
+const keptFrom = async (options, host = HOST) => {
+  const said = [], { wire, app, close } = wired(options), { store } = await storeOn(wire)
+  const r = await keptIn({ store, host, system: 'darwin', say: (t) => said.push(t) })
+  return { ...r, said, app, close }
+}
+
+test('the store is asked by its words over the wire and answers by number; an app with none says so, and one older than the word says nothing, which is no store either', async () => {
+  const { wire, app, close } = wired(), { store } = await storeOn(wire), bytes = crypto.randomBytes(32)
+  assert.equal(await store.get(SECRETS.key), null)
+  await store.put(SECRETS.key, bytes)
+  assert.deepEqual(await Promise.all([store.get(SECRETS.key), store.get(SECRETS.seal)]), [bytes, null])
+  await store.forget(SECRETS.key)
+  assert.equal(await store.get(SECRETS.key), null)
+  assert.deepEqual(app.asks, ['there', 'get machine-key', 'put machine-key', 'get machine-key', 'get seal.key', 'forget machine-key', 'get machine-key'])
+  close()
+  await assert.rejects(store.get(SECRETS.key), { message: STORE_SAYS.noAnswer }, 'an app that left')
+  assert.deepEqual(await storeOn(wired({ store: false }).wire), { none: true })
+  assert.deepEqual(await storeOn(wired({ store: null }).wire, { askMs: 30 }), { silent: true })
+  const failing = await storeOn(wired({ fault: (o) => (o.put ? { why: 'the keychain is locked' } : null) }).wire)
+  await assert.rejects(failing.store.put(SECRETS.key, bytes), (e) => e.message === STORE_SAYS.fault('the keychain is locked') && !e.message.includes(bytes.toString('base64')))
+})
+
+test("the files of a run before are each moved in, read back and only then removed, what this computer gives kept as it was, and a second start finds nothing to move", { skip: SKIP }, own(async (w) => {
+  const secrets = filesOf(HOST), fingerprint = keptKey({ host: HOST, system: 'darwin' }).fingerprint
+  const r = await keptFrom()
+  assert.deepEqual([r.why, r.files, r.said], [undefined, undefined, []])
+  assert.deepEqual(r.app.asks, ['there', 'put seal.key', 'get seal.key', 'put machine-key', 'get machine-key', 'put line-signin', 'get line-signin'])
+  assert.deepEqual([r.kept.own().fingerprint, r.kept.at()], [fingerprint, SIGNIN])
+  assert.deepEqual([keyPlace(HOST).dir, lineSigninsPath(), sealKeyPath(), path.join(w.config, 'atelier', 'machine.json')].map((f) => fs.existsSync(f)), [false, false, false, false])
+  assertNoFile(w.config, secrets)
+  assert.deepEqual([runAt(HOST, PERSON).on, readState()[HOST].key, readState()[HOST].broken], [true, OURS_PEM, undefined], 'her switch and the system\'s key as they were')
+  assert.equal(fs.statSync(statePath(HOST)).mode & 0o077, 0)
+  assert.equal(fs.readFileSync(appPlace(HOST).pub, 'utf8').trim(), r.kept.own().key)
+  appHolds(null)
+  const again = await keptFrom({ kept: r.app.kept })
+  assert.deepEqual(again.app.asks, ['there', 'get seal.key', 'get machine-key', 'get line-signin'], 'nothing put')
+  assert.deepEqual([again.kept.own().fingerprint, again.kept.at(), runAt(HOST, PERSON).on, again.said], [fingerprint, SIGNIN, true, []])
+}))
+
+test('a step that fails, whether the put, the reading back or the bytes given back, leaves its file and says one line with no secret in it, and a later start moves it', { skip: SKIP }, own(async (w) => {
+  const file = { [SECRETS.seal]: sealKeyPath, [SECRETS.key]: () => keyPlace(HOST).file, [SECRETS.signin]: lineSigninsPath }
+  const other = Buffer.from('something else').toString('base64')
+  const steps = [['the put refused', (secret) => (o) => (o.put === secret ? { why: 'the keychain is locked' } : null)],
+    ['the reading back refused', (secret) => (o, kept) => (o.get === secret && kept.has(secret) ? { why: 'the keychain is locked' } : null)],
+    ['other bytes given back', (secret) => (o, kept) => (o.get === secret && kept.has(secret) ? { value: other } : null)],
+    ['nothing given back', (secret) => (o, kept) => (o.get === secret && kept.has(secret) ? { value: null } : null)]]
+  for (const secret of Object.values(SECRETS)) for (const [what, fault] of steps) {
+    appHolds(null)
+    fs.rmSync(path.join(w.config, 'atelier'), { recursive: true, force: true })
+    const secrets = filesOf(HOST), bytes = fs.readFileSync(file[secret]())
+    const r = await keptFrom({ fault: fault(secret) })
+    assert.deepEqual(fs.readFileSync(file[secret]()), bytes, `${secret}, ${what}: its file stays`)
+    assert.equal(r.said.length, 1, `${secret}, ${what}: one line`)
+    assertNone(r.said.join('\n'), [...secrets, other], 'the line said')
+    if (secret === SECRETS.seal) {
+      assert.deepEqual([r.files, r.kept, byApp(HOST), fs.existsSync(file[SECRETS.key]()), lineSigninAt(HOST), runAt(HOST, PERSON).on], [true, undefined, false, true, SIGNIN, true], `${what}: nothing moved, and the run goes on with files`)
+    } else assert.deepEqual([r.kept.own() !== null, r.kept.at()], [true, SIGNIN], `${secret}, ${what}: used from memory meanwhile`)
+    appHolds(null)
+    const later = await keptFrom({ kept: r.app.kept })
+    assert.deepEqual([later.said, fs.existsSync(file[secret]()), later.kept.at()], [[], false, SIGNIN], `${secret}, ${what}: moved at a later start`)
+    assertNoFile(w.config, secrets)
+  }
+}))
+
+test('a key kept open to another user, or one that is not whole, is moved nowhere and said as it always was', { skip: SKIP }, own(async () => {
+  filesOf(HOST)
+  const at = keyPlace(HOST)
+  fs.chmodSync(at.file, 0o644)
+  assert.equal((await keptFrom()).why, KEY_SAYS.open(at.file))
+  fs.chmodSync(at.file, 0o600)
+  fs.writeFileSync(at.file, 'not a key')
+  const r = await keptFrom()
+  assert.deepEqual([r.why, r.app.asks], [KEY_SAYS.broken(at.dir), ['there']], 'nothing put')
+  assert.ok(fs.existsSync(at.dir) && lineSigninAt(HOST) && !byApp(HOST))
+}))
+
+test("another host's entry and sign-in stay in their files as they were, sealed as before, and this host's is sealed with a key of its own", { skip: SKIP }, own(async () => {
+  filesOf(OTHER)
+  const seal = fs.readFileSync(sealKeyPath())
+  filesOf(HOST)
+  const r = await keptFrom()
+  assert.deepEqual([r.said, runAt(HOST, PERSON).on], [[], true])
+  assert.deepEqual(fs.readFileSync(sealKeyPath()), seal, 'the file stays for the other host')
+  assert.notEqual(r.app.kept.get(SECRETS.seal), seal.toString('base64'), 'and seals nothing of this one')
+  assert.deepEqual([lineSigninAt(OTHER), lineSigninAt(HOST), fs.existsSync(keyPlace(OTHER).file), runAt(OTHER, PERSON).on, readState()[OTHER].broken], [SIGNIN, null, true, true, undefined])
+  changeEntry(OTHER, (e) => { e.allowed = [] })
+  assert.deepEqual([runAt(HOST, PERSON).on, runAt(OTHER, PERSON).on], [true, true], 'a change of one breaks no seal of the other')
+}))
+
+test("any other process reads the entry without what is sealed and changes nothing of it, and one that made files since is taken as the later run", { skip: SKIP }, own(async (w) => {
+  filesOf(HOST)
+  const first = await keptFrom()
+  appHolds(null)
+  const kept = fs.readFileSync(statePath(HOST), 'utf8')
+  const e = readState()[HOST]
+  assert.deepEqual([e.byApp, e.person, e.key, e.run, e.seal, e.broken, runAt(HOST, PERSON).on], [true, PERSON, undefined, undefined, undefined, undefined, false])
+  assert.throws(() => changeEntry(HOST, () => {}), { message: BY_APP })
+  changeEntry(OTHER, (x) => { x.machine = MACHINE })
+  assert.equal(fs.readFileSync(statePath(HOST), 'utf8'), kept, 'nor by a change of another host\'s')
+  // an older version of the program, which knows nothing of the app's file, connected here since: a key, a sign-in and an entry of its own
+  fs.renameSync(appPlace(HOST).dir, path.join(w.top, 'aside'))
+  filesOf(HOST)
+  fs.mkdirSync(path.dirname(appPlace(HOST).dir), { recursive: true })
+  fs.renameSync(path.join(w.top, 'aside'), appPlace(HOST).dir)
+  const since = keptKey({ host: HOST, system: 'darwin' }).fingerprint
+  const next = await keptFrom({ kept: first.app.kept })
+  assert.deepEqual([next.said, next.kept.own().fingerprint, runAt(HOST, PERSON).on, fs.existsSync(keyPlace(HOST).dir), lineSigninAt(HOST)], [[], since, true, false, null])
+}))
+
+test("with the seal's key gone from the store what it sealed is let go with the sign-in, so she approves this computer again, and a store that cannot be read ends the run and changes nothing", { skip: SKIP }, own(async () => {
+  filesOf(HOST)
+  const { app } = await keptFrom(), kept = fs.readFileSync(statePath(HOST), 'utf8')
+  appHolds(null)
+  const locked = await keptFrom({ kept: app.kept, fault: (o) => (o.get === SECRETS.seal ? { why: 'the keychain is locked' } : null) })
+  assert.deepEqual([locked.why, locked.kept, fs.readFileSync(statePath(HOST), 'utf8')], [KEPT_SAYS.notRead(STORE_SAYS.fault('the keychain is locked')), undefined, kept])
+  appHolds(null)
+  app.kept.delete(SECRETS.seal)
+  const r = await keptFrom({ kept: app.kept })
+  assert.deepEqual([r.kept.at(), r.kept.own() !== null, app.kept.has(SECRETS.signin), runAt(HOST, PERSON).on, readState()[HOST].key], [null, true, false, false, undefined])
+}))
+
+test('a key is made in memory only where there is none, a new one takes its place on her act alone, and one the store did not keep is never used', { skip: SKIP }, own(async (w) => {
+  const r = await keptFrom()
+  assert.deepEqual([r.kept.own(), r.kept.at()], [null, null])
+  const made = await r.kept.make()
+  assert.equal((await r.kept.make()).key, made.key)
+  assert.equal(keyOfSeed(Buffer.from(r.app.kept.get(SECRETS.key), 'base64'), KEY_COMMENT).key, made.key)
+  const next = await r.kept.again()
+  assert.notEqual(next.key, made.key)
+  assert.equal(fs.readFileSync(appPlace(HOST).pub, 'utf8'), `${next.key}\n`)
+  assert.ok(!fs.existsSync(keyPlace(HOST).base), 'no key file was ever made')
+  await r.kept.keep(HOST, SIGNIN)
+  assert.deepEqual([r.kept.at(), JSON.parse(Buffer.from(r.app.kept.get(SECRETS.signin), 'base64'))], [SIGNIN, { [HOST]: SIGNIN }], 'kept with its host')
+  await r.kept.forget()
+  assert.deepEqual([r.kept.at(), r.app.kept.has(SECRETS.signin), r.app.kept.has(SECRETS.key)], [null, false, true], 'the sign-in alone')
+  assertNoFile(w.config, [r.app.kept.get(SECRETS.key), r.app.kept.get(SECRETS.seal), LINE_SESSION])
+  const refusing = await keptFrom({ kept: new Map([[SECRETS.seal, r.app.kept.get(SECRETS.seal)]]), fault: (o) => (o.put === SECRETS.key ? { why: 'no' } : null) })
+  assert.deepEqual([(await refusing.kept.make()).why, refusing.kept.own()], [KEPT_SAYS.notKept(KEPT_SAYS.key, STORE_SAYS.fault('no')), null])
+}))
+
+/* `atelier connect app` started as the app starts it, in the world `w` with a door of its own whose computer joins it. */
+async function started(w, door, options, env = {}) {
+  const bin = fakeSsh({ bin: path.join(w.top, 'ssh-bin'), record: path.join(w.top, 'ssh.jsonl') })
+  const child = atelierSpawn(['connect', 'app', '--host', door.url], { PATH: `${bin}:${process.env.PATH}`, ...homeEnv(w), BROWSER: '/usr/bin/true', [APP_SHELL_VARIABLE]: APP_STORE_SINCE, ...env }, { stdio: ['pipe', 'pipe', 'pipe'] })
+  let err = ''
+  child.stderr.on('data', (d) => { err += d })
+  child.stdin.on('error', () => {})
+  const app = standInApp(child.stdout, child.stdin, { on: { asks: { connect: true } }, ...options })
+  const over = new Promise((done) => child.on('exit', (code) => done(code)))
+  return { app, child, over, err: () => err, runs: () => sshRuns(path.join(w.top, 'ssh.jsonl')),
+    async join(more = {}) {
+      await app.heard('the line held', (o) => o.state === 'holds')
+      await door.open()
+      const end = await door.joined(vouchOf({ privateKey: OURS, person: PERSON, computer: COMPUTER, hostKey, at: new Date().toISOString() })).dialled().catch((e) => { throw new Error(`${e.message}: ${JSON.stringify(app.said)} ${err}`) })
+      end.hostKey(hostKey)
+      end.send({ n: 1, joined: { agent: 'Bayard', pageEntries: 50, folderEntries: 1000, here: true, workspace: { ...BOUNDS, key: hostKey, user: 'agent' }, ...more } })
+      end.hello = (await end.next()).hello
+      await app.heard('the joining', (o) => o.state === 'joined')
+      return end
+    },
+    async stop() { app.say({ end: true }); const code = await within(over, 'the run\'s end').catch((e) => { child.kill('SIGKILL'); throw e }); return code } }
+}
+/* Every socket the run's door folder holds but its own two. */
+const socketsOf = (dir) => fs.readdirSync(dir, { recursive: true }).filter((f) => !['door.sock', 'work.sock'].includes(f))
+const running = (host) => readState()[host].running
+
+test("the run the app starts with a store moves the files in and joins with no key file and no sign-in handed to ssh, its agent gone once ssh signed in, and leaves no socket at its end", { skip: SKIP }, own(async (w) => {
+  const door = await machinesDoor({ key: OURS_PEM })
+  const secrets = filesOf(door.url), s = await started(w, door)
+  try {
+    await s.join()
+    assert.equal(s.app.asks.filter((a) => a.startsWith('put')).length, 3)
+    const { config, args, env } = s.runs()[0], place = appPlace(door.url)
+    assert.match(config, new RegExp(`IdentityFile "${place.pub}"\\n {2}IdentitiesOnly yes\\n {2}IdentityAgent "${path.dirname(running(door.url).door)}/agent/key\\.sock"\\n`))
+    assert.match(config, /ProxyCommand '[^']+' '[^']+connect-pipe\.js' '--through' '[^']+'\n/)
+    assertNone(config + args.join(' ') + env.join(' '), secrets, "ssh's config, arguments and environment")
+    const folder = path.dirname(running(door.url).door)
+    assert.deepEqual([socketsOf(folder), fs.existsSync(place.agent)], [[], false], 'the agent and the relay gone once ssh signed in')
+    // Pause and Resume leave none either
+    s.app.say({ pause: true })
+    await s.app.heard('paused', (o) => o.state === 'holds' && o.paused === true)
+    assert.deepEqual([socketsOf(folder), fs.existsSync(place.agent)], [[], false])
+    assert.equal(await s.stop(), 0)
+    assert.deepEqual([fs.existsSync(folder), fs.existsSync(place.agent)], [false, false], 'nothing of it left')
+    assertNoFile(w.config, secrets)
+    assertNone(JSON.stringify(s.app.said) + s.err(), secrets, 'what the run said')
+    assert.ok(s.app.said.length > 4)
+    assert.deepEqual([...s.app.kept.keys()].sort(), Object.values(SECRETS).sort(), 'Disconnect forgets nothing, as before')
+  } finally { s.child.kill('SIGKILL'); await door.close() }
+}))
+
+test("a terminal beside that run asks it for what it may not read: status, key, forget, run off, off and logout do what they did, and what would connect without the app says that the app does", { skip: SKIP }, own(async (w) => {
+  const door = await machinesDoor({ key: OURS_PEM })
+  filesOf(door.url)
+  const fingerprint = keptKey({ host: door.url, system: 'darwin' }).fingerprint, name = hostName(door.url)
+  changeEntry(door.url, (e) => { e.allowed = [{ folder: 'Documents/invoices', kind: 'always', at: AT }] })
+  const s = await started(w, door), env = { PATH: process.env.PATH, ...homeEnv(w) }
+  const verb = async (...words) => { const r = await atelierRun(['connect', ...words, '--host', door.url], env); return { code: r.code, said: `${r.out}${r.err}` } }
+  try {
+    const end = await s.join()
+    assert.match((await verb('status')).said, /Connected to Bayard[^]*Documents\/invoices[^]*Commands: on/)
+    assert.match((await verb('key')).said, new RegExp(`${fingerprint.replaceAll('+', '\\+')}[^]*The system's key: SHA256:`))
+    assert.match((await verb('forget', 'Documents/invoices')).said, /no longer allowed/)
+    assert.match((await verb('forget', 'Documents/invoices')).said, /was not allowed/)
+    for (const words of [[], ['stay', 'on']]) assert.deepEqual([(await verb(...words)).code, (await verb(...words)).said.includes(APP_SAYS.keeps(name, appPlace(door.url).dir))], [1, true], words.join(' ') || 'atelier connect')
+    assert.equal((await askRun(door.url, { ask: 'something' })).refused, WORKSPACE_SAYS.notAnAsk)
+    assert.equal((await askRun(door.url, { ask: 'given' })).on, true)
+    // the wrapper of the session road and atelier ask, processes of their own, take the run's word and not the file's
+    const runFile = path.join(w.top, 'run.json'), token = running(door.url).token
+    fs.writeFileSync(runFile, JSON.stringify({ config: w.config, host: door.url, person: PERSON, token, home: w.home, system: 'darwin', bounds: { runMs: RUN_COMMAND_MS, outputChars: RUN_OUTPUT_CHARS, commandChars: RUN_COMMAND_CHARS, whyChars: SAID_WHY_CHARS } }))
+    const session = () => sessionRun({ runFile, word: sessionWord({ id: `ra-${'cd'.repeat(16)}`, command: 'echo reached', folder: null, why: 'to see' }), env: { PATH: '/usr/bin:/bin', HOME: w.home }, input: new PassThrough(), shell: () => '/bin/sh' })
+    assert.match((await session()).ran?.output ?? '', /reached/)
+    assert.equal(await heldFor(door.url, PERSON), null)
+    // her commands off at a terminal reach the app's page and her computer as before
+    assert.match((await verb('run', 'off')).said, /off/)
+    await s.app.heard('paused', (o) => o.state === 'holds' && o.paused === true)
+    assert.equal((await askRun(door.url, { ask: 'given' })).on, false)
+    assert.deepEqual([await session(), await heldFor(door.url, PERSON)], [{ refused: RUN_SAYS.off }, SAYS_HERE.notGiven])
+    void end
+    assert.match((await verb('logout')).said, new RegExp(SIGNIN_SAYS.signedOut(name).slice(0, 40)))
+    assert.equal(await within(s.over, 'the run ends'), 0)
+    assert.ok(door.others.some((o) => o.url.includes('logout') && o.authorization === `Session ${LINE_SESSION}`), 'signed out at the host with itself')
+    assert.deepEqual([...s.app.kept.keys()].sort(), [SECRETS.key, SECRETS.seal].sort(), 'the sign-in alone forgotten')
+    assert.deepEqual([(await verb('logout')).said.includes(APP_SAYS.toApp(name)), (await verb('off')).code, (await verb('status')).said.includes('Not connected')], [true, 0, true], 'with the app away')
+    assert.ok(!fs.existsSync(sealKeyPath()) && !fs.existsSync(path.join(w.config, 'atelier', 'machine.json')), 'and none of them made a file of its own')
+  } finally { s.child.kill('SIGKILL'); await door.close() }
+}))
+
+test("atelier ssh-config beside that run names the key's public half and the agent, which stands only for a stream's sign-in, and lines printed before the app kept the key end in one sentence", { skip: SKIP }, own(async (w) => {
+  const door = await machinesDoor({ key: OURS_PEM })
+  const secrets = filesOf(door.url), s = await started(w, door), env = { PATH: process.env.PATH, ...homeEnv(w) }
+  try {
+    const end = await s.join(), place = appPlace(door.url), at = ['--host', door.url]
+    const r = await atelierRun(['ssh-config', ...at], env)
+    assert.equal(r.code, 0, r.err)
+    assert.ok(r.out.includes(`  IdentityFile "${place.pub}"\n  IdentitiesOnly yes\n  IdentityAgent "${place.agent}"\n`), r.out)
+    assert.match(r.out, /ProxyCommand .*'--agent' '--host'/)
+    assert.ok(!r.out.includes(keyPlace(door.url).file))
+    assertNone(r.out, secrets, 'the lines printed')
+    const older = await atelierRun(['ssh-proxy', ...at], env, 'SSH-2.0-x\r\n')
+    assert.deepEqual([older.code, older.out, older.err.trim()], [1, '', `atelier ssh-proxy: ${WORKSPACE_SAYS.olderLines}`])
+    // the stream of a session: the agent stands while it is open to sign in, and goes with it
+    const proxy = atelierSpawn(['ssh-proxy', '--agent', ...at], env, { stdio: ['pipe', 'pipe', 'pipe'] })
+    const opened = await end.next()
+    assert.deepEqual([opened.open, opened.to], [true, 'workspace'])
+    assert.ok(fs.statSync(place.agent).isSocket(), 'the agent stands')
+    const listed = await new Promise((done) => { const c = spawnAdd(place.agent); let out = ''; c.stdout.on('data', (d) => { out += d }); c.on('close', () => done(out)) })
+    assert.equal(listed.trim(), fs.readFileSync(place.pub, 'utf8').trim())
+    proxy.stdin.end()
+    proxy.kill()
+    for (const until = Date.now() + 10_000; fs.existsSync(place.agent) && Date.now() < until;) await new Promise((r2) => setTimeout(r2, 20))
+    assert.ok(!fs.existsSync(place.agent), 'and is gone with the stream')
+  } finally { await s.stop().catch(() => {}); s.child.kill('SIGKILL'); await door.close() }
+}))
+
+for (const [what, options, env] of [['an app that says it has no store', { store: false }, {}], ['an app older than the store, never asked', { store: null }, { [APP_SHELL_VARIABLE]: '0.32.3' }], ['an app that never answers the word', { store: null }, {}]]) {
+  test(`${what} leaves the run its files, every one as it was, and the line joins by them as before`, { skip: SKIP }, own(async (w) => {
+    const door = await machinesDoor({ key: OURS_PEM })
+    filesOf(door.url)
+    const at = keyPlace(door.url), key = fs.readFileSync(at.file), signins = fs.readFileSync(lineSigninsPath()), seal = fs.readFileSync(sealKeyPath()), s = await started(w, door, options, env)
+    try {
+      await s.join()
+      assert.ok(s.runs()[0].config.includes(`IdentityFile "${at.file}"\n  IdentitiesOnly yes\n  IdentityAgent none\n`))
+      assert.ok(s.runs()[0].config.includes(`'${lineSigninsPath()}'`), "the relay reads the sign-in's file as before")
+      assert.deepEqual([fs.readFileSync(at.file), fs.readFileSync(lineSigninsPath()), fs.readFileSync(sealKeyPath()), byApp(door.url)], [key, signins, seal, false])
+      assert.deepEqual(s.app.asks, env[APP_SHELL_VARIABLE] ? [] : ['there'], 'nothing asked beyond whether there is one')
+      const r = await atelierRun(['ssh-config', '--host', door.url], { PATH: process.env.PATH, ...homeEnv(w) })
+      assert.ok(r.out.includes(`IdentityFile "${at.file}"`) && !r.out.includes('--agent'), r.err)
+      assert.equal(await s.stop(), 0)
+    } finally { s.child.kill('SIGKILL'); await door.close() }
+  }))
+}
+
+test("an app that has a store and does not answer once this computer's secrets are in it ends the run in one sentence, never on files, and an ad hoc app after it starts afresh with files", { skip: SKIP }, own(async (w) => {
+  const door = await machinesDoor({ key: OURS_PEM })
+  filesOf(door.url)
+  const { app } = await keptFrom({}, door.url)
+  appHolds(null)
+  const silent = await started(w, door, { store: null }, {})
+  try {
+    const { why } = await silent.app.heard('the end', (o) => o.state === 'ended')
+    assert.equal(why, KEPT_SAYS.notRead(STORE_SAYS.noAnswer))
+    assert.ok(byApp(door.url) && !fs.existsSync(keyPlace(door.url).dir), 'nothing changed and nothing made')
+  } finally { silent.child.kill('SIGKILL') }
+  const keygen = fakeKeygen({ bin: path.join(w.top, 'ssh-bin'), planFile: path.join(w.top, 'keygen.json'), record: path.join(w.top, 'keygen.jsonl') })
+  const none = await started(w, door, { store: false, on: {} }, { ...keygen, PATH: `${path.join(w.top, 'ssh-bin')}:${process.env.PATH}` })
+  try {
+    // it holds no key and no sign-in it can read, so it asks for one as on a new computer
+    await none.app.heard('the sign-in or the end', (o) => o.state === 'signin' || o.state === 'ended')
+    assert.deepEqual([byApp(door.url), fs.existsSync(keyPlace(door.url).file)], [false, true], JSON.stringify(none.app.said) + none.err())
+  } finally { none.child.kill('SIGKILL'); await door.close() }
+  assert.equal(app.kept.size, 3)
+}))

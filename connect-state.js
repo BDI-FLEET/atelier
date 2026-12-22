@@ -36,6 +36,15 @@
  * careless write, a file put back from elsewhere. What it does not: any program running as this user, which can read
  * seal.key as atelier does and seal what it likes, a command run as her among them: runClass refuses a command that
  * names atelier's own places, a help, not a wall.
+ * Where the Atelier app keeps this computer's secrets for a host (connect-kept.js), that host's entry lies apart, in a file
+ * of the same shape in a folder of its own (appPlace), sealed with a key only the run the app started holds (appHolds):
+ *
+ *   app/<host>/machine.json   the host's entry, in place of the one in machine.json
+ *   app/<host>/key.pub        this computer's key for the line, its public half
+ *   app/<host>/agent          a link to the socket of the run's agent, while an ssh of the line may sign in (connect-agent.js)
+ *
+ * Any other process reads that entry (`byApp`) without its sealed fields and never writes it: it asks the run
+ * (connect-workspace.js askRun). An older version of this program knows nothing of the file, so it never breaks its seal.
  * machine.json is written whole through a temp file renamed into place, under a lock every writer takes, so a folder
  * forgotten in one terminal is never lost to a write in another.
  *
@@ -56,12 +65,24 @@ import { credentialsDir, resolveHost, severalHosts } from './session.js';
 import { newMachineId, MACHINE_DIDS, RUN_DIDS, RUN_LEVELS, RUN_LEVEL_START, cutToLine } from './machine.js';
 import { outsideLine } from './terminal-select.js';
 import { ownForm } from './connect-folders.js';
+import { stayName } from './connect-stay.js';
 import { SAID_PATH_CHARS, SAID_HOST_CHARS, MACHINE_LOG_BYTES, MACHINE_LOCK_STALE_MS, MACHINE_LOCK_TRY_MS, MACHINE_TOKEN_BYTES, MACHINE_DOOR_MS, RUN_SEAL_KEY_BYTES } from './limits.js';
 
-export const statePath = () => path.join(credentialsDir(), 'machine.json');
+const STATE = 'machine.json', APP = 'app';
+const filePath = () => path.join(credentialsDir(), STATE);
+/* Where the entry of `host` that the app's run keeps lies, with what goes with it. */
+export function appPlace(host) {
+  const dir = path.join(credentialsDir(), APP, stayName(host));
+  return { dir, state: path.join(dir, STATE), pub: path.join(dir, 'key.pub'), agent: path.join(dir, 'agent') };
+}
+/* The host whose entry the app's run keeps and this process is that run, with the key it is sealed with; null in any other process. */
+let app = null;
+export const appHolds = (host, key) => { app = host === null ? null : { host, key }; };
+/* The file the entry of `host` lies in, machine.json where no host is named. */
+export const statePath = (host) => (host !== undefined && byApp(host) ? appPlace(host).state : filePath());
 export const logPath = () => path.join(credentialsDir(), 'connect.log');
 export const sealKeyPath = () => path.join(credentialsDir(), 'seal.key');
-const lockPath = () => `${statePath()}.lock`;
+const lockPath = () => `${filePath()}.lock`;
 
 /* The fields of an entry sealed together (connect-state.js header), each by its place, held or not. */
 export const SEALED = Object.freeze(['key', 'keyFor', 'door', 'computer', 'seen', 'run']);
@@ -87,14 +108,29 @@ function checked(key, host, e) {
   e.broken = true;
 }
 
-export function readState() {
-  let s;
-  try { s = JSON.parse(fs.readFileSync(statePath(), 'utf8')); } catch { return {}; }
-  if (!isEntry(s)) return {};
-  const key = sealKey();
+const entriesIn = (file) => { try { const s = JSON.parse(fs.readFileSync(file, 'utf8')); return isEntry(s) ? s : {}; } catch { return {}; } };
+
+/* The entries of machine.json. */
+export function readFileState() {
+  const s = entriesIn(filePath()), key = sealKey();
   for (const [host, e] of Object.entries(s)) if (isEntry(e)) checked(key, host, e);
   return s;
 }
+/* The entries the app's run keeps, each `byApp`: checked where this process is that run, else without what is sealed. */
+function readAppState() {
+  let names = [];
+  try { names = fs.readdirSync(path.join(credentialsDir(), APP)); } catch {}
+  const s = Object.assign({}, ...names.map((name) => entriesIn(path.join(credentialsDir(), APP, name, STATE))));
+  for (const [host, e] of Object.entries(s)) {
+    if (!isEntry(e)) { delete s[host]; continue; }
+    if (app?.host === host) checked(app.key, host, e); else for (const f of [...SEALED, 'seal']) delete e[f];
+    e.byApp = true;
+  }
+  return s;
+}
+/* Whether the entry of `host` is the app's run's to keep. */
+export const byApp = (host) => app?.host === host || Object.hasOwn(readAppState(), host);
+export const readState = () => ({ ...readFileState(), ...readAppState() });
 
 const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
@@ -110,20 +146,62 @@ function lock() {
 }
 const unlock = () => fs.rmSync(lockPath(), { recursive: true, force: true });
 
-/* `change(entry, state)` on the host's entry, under the lock, then the file written whole; answers what `change` answered. */
+/* `state` written whole into `file`, each entry sealed with `key`. */
+function writeState(file, state, key) {
+  for (const [at, e] of Object.entries(state)) if (isEntry(e)) { delete e.byApp; e.seal = entrySeal(key, at, e); }
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(state, null, 2) + '\n', { mode: 0o600 });
+  fs.chmodSync(tmp, 0o600);
+  fs.renameSync(tmp, file);
+}
+
+/* What a change to an entry the app's run keeps says in any other process. */
+export const BY_APP = 'the Atelier app keeps what this computer gives at that host: open the app and press Connect, then try again';
+
+/* `change(entry, state)` on the host's entry, under the lock, then the file written whole; answers what `change` answered.
+ * Throws for an entry the app's run keeps where this process is not that run. */
 export function changeEntry(host, change) {
   lock();
   try {
-    const state = readState();
+    const apart = byApp(host);
+    if (apart && app?.host !== host) throw new Error(BY_APP);
+    const state = apart ? { [host]: readAppState()[host] ?? { byApp: true } } : readFileState();
     const entry = state[host] && typeof state[host] === 'object' ? state[host] : (state[host] = {});
     const answer = change(entry, state);
-    for (const [at, e] of Object.entries(state)) if (isEntry(e)) e.seal = entrySeal(sealKey({ make: true }), at, e);
-    const file = statePath(), tmp = `${file}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(state, null, 2) + '\n', { mode: 0o600 });
-    fs.chmodSync(tmp, 0o600);
-    fs.renameSync(tmp, file);
+    if (apart) fs.mkdirSync(appPlace(host).dir, { recursive: true, mode: 0o700 });
+    writeState(statePath(host), state, apart ? app.key : sealKey({ make: true }));
     return answer;
   } finally { unlock(); }
+}
+
+/* Whether a run of the line at `host` kept its state in machine.json: its entry there holds this machine's id or the system's key, which no other act makes. */
+export const ranInFile = (host) => { const e = readFileState()[host]; return isEntry(e) && (e.machine !== undefined || e.key !== undefined); };
+
+/* seal.key removed where machine.json holds no entry it seals. */
+export const sealKeyIdle = () => { if (Object.keys(entriesIn(filePath())).length === 0) fs.rmSync(sealKeyPath(), { force: true }); };
+
+/* Whether another host's entry than `host`'s lies in machine.json, sealed with seal.key as it is. */
+export const othersInFile = (host) => Object.keys(entriesIn(filePath())).some((h) => h !== host);
+
+/* The entry of `host` moved out of machine.json into the app's run's own file, whatever was there, sealed with `key`, which
+ * this process holds from then on, her commands' switch in it with it where its own seal checked; machine.json and seal.key are removed with their last entry. */
+export function movedToApp(host, key) {
+  lock();
+  try {
+    const { [host]: entry = {}, ...rest } = readFileState(), on = sealKey();
+    if (on && entry.run?.seal && sealed(on, entry, entry.run)) entry.run.seal = sealOf(key, entry, entry.run);
+    appHolds(host, key);
+    fs.mkdirSync(appPlace(host).dir, { recursive: true, mode: 0o700 });
+    writeState(appPlace(host).state, { [host]: entry }, key);
+    if (Object.keys(rest).length) writeState(filePath(), rest, sealKey({ make: true }));
+    else for (const file of [filePath(), sealKeyPath()]) fs.rmSync(file, { force: true });
+  } finally { unlock(); }
+}
+
+/* What the app's run kept for `host` in files removed: its entry, the public half of the key and the link to the agent. */
+export function appForgotten(host) {
+  if (app?.host === host) app = null;
+  fs.rmSync(appPlace(host).dir, { recursive: true, force: true });
 }
 
 /* Whether `entry` is `person`'s: the person the line at its host was last signed in as, or no one yet. */
@@ -190,7 +268,7 @@ export function allowedOut(entry, out, ctx) {
 
 /* The key the entries and her commands' switch are sealed with, or null where none was made; `make` makes one where
  * there is none. */
-function sealKey({ make = false } = {}) {
+export function sealKey({ make = false } = {}) {
   try { const k = fs.readFileSync(sealKeyPath()); if (k.length === RUN_SEAL_KEY_BYTES) return k; } catch {}
   if (!make) return null;
   fs.mkdirSync(credentialsDir(), { recursive: true, mode: 0o700 });
@@ -199,6 +277,8 @@ function sealKey({ make = false } = {}) {
   fs.renameSync(tmp, sealKeyPath());
   return k;
 }
+/* The key the switch in `entry` is sealed with: seal.key, or for an entry the app's run keeps the one this run holds, null in any other process. */
+const keyFor = (entry, how) => (entry.byApp ? app?.key ?? null : sealKey(how));
 const sealOf = (key, entry, r) => crypto.createHmac('sha256', key)
   .update(JSON.stringify([entry.person, entry.machine ?? null, r.on, r.level, r.kinds, r.until, r.lasts, r.at, ...(r.always === true ? [['always', true]] : []),
     ...(r.whole === true ? [['whole', true]] : [])])).digest('hex');
@@ -214,7 +294,7 @@ const isRecord = (r) => r.on === true && RUN_LEVELS.includes(r.level) && Array.i
 export function runOf(entry, person) {
   const r = entry?.run, off = { on: false, level: RUN_LEVEL_START, kinds: [], until: null, lasts: null, always: false, whole: false, at: typeof r?.at === 'string' ? r.at : null };
   if (!entry || entry.person !== person || !r || typeof r !== 'object' || !isRecord(r)) return off;
-  const key = sealKey();
+  const key = keyFor(entry);
   return key && sealed(key, entry, r) ? { on: true, level: r.level, kinds: [...r.kinds], until: r.until, lasts: r.lasts, always: r.always === true, whole: r.whole === true, at: r.at } : off;
 }
 export const runAt = (host, person) => runOf(readState()[host], person);
@@ -226,13 +306,13 @@ export const runAt = (host, person) => runOf(readState()[host], person);
 export function runSwitchedOn(entry, at) {
   entry.machine ??= newMachineId();
   const r = { on: true, level: RUN_LEVEL_START, kinds: [], until: null, lasts: null, at };
-  entry.run = { ...r, seal: sealOf(sealKey({ make: true }), entry, r) };
+  entry.run = { ...r, seal: sealOf(keyFor(entry, { make: true }), entry, r) };
 }
 /* Her commands, still on, given `change` ({ level?, until?, lasts?, kinds?, always? }) at `at`, sealed again; nothing
  * changed where they are off. A change that names a level keeps allow everything always only where it says `always`
  * itself; one that names none keeps it as it was. → whether they were changed. */
 export function runChanged(entry, person, change, at) {
-  const now = runOf(entry, person), key = sealKey();
+  const now = runOf(entry, person), key = keyFor(entry);
   if (!now.on || !key) return false;
   const { always: kept, whole: wide, ...rest } = change, always = 'level' in change ? kept === true : now.always, whole = 'level' in change ? wide === true : now.whole;
   const r = { on: true, level: now.level, kinds: now.kinds, until: now.until, lasts: now.lasts, ...rest, at, ...(always ? { always: true } : {}), ...(whole ? { whole: true } : {}) };
