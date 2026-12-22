@@ -76,8 +76,11 @@ codesign --force --deep --sign - "$APP" >/dev/null 2>&1
 else
 bash "$HERE/sign.sh" "$APP"
 ATELIER_APP_CHECK=1 ATELIER_APP_CHECK_HOSTS="$HERE/host-folders.json" "$APP/Contents/MacOS/Atelier" || { echo "the signed app's self-check failed"; exit 1; }
-# The signed node runs a file outside the app, as it runs a program placed under Application Support.
-if [ -f "$RES/node" ]; then "$RES/node" "$HERE/node-check.mjs" || { echo "the signed app's node did not run a program from outside the app"; exit 1; }; fi
+# The signed node runs a file outside the app, as it runs a program placed under Application Support, where this Mac can
+# run a program of the node's kind of processor.
+runs_here() { local a; for a in $(lipo -archs "$1"); do arch -"$a" /usr/bin/true 2>/dev/null && return 0; done; return 1; }
+if [ -f "$RES/node" ] && runs_here "$RES/node"; then "$RES/node" "$HERE/node-check.mjs" || { echo "the signed app's node did not run a program from outside the app"; exit 1; }
+elif [ -f "$RES/node" ]; then echo "node-check: not run, this Mac runs no $(lipo -archs "$RES/node") program"; fi
 fi
 if [ -n "${ZIP_FOR:-}" ] && [ -z "${SHELL_ONLY:-}" ]; then ditto -c -k --keepParent "$APP" "$OUT/Atelier-$VERSION-$ZIP_FOR.zip"; echo "zipped: $OUT/Atelier-$VERSION-$ZIP_FOR.zip"; fi
 if [ -n "${SHELL_ONLY:-}" ]; then tar -czf "$OUT/atelier-app-$VERSION.tar.gz" -C "$OUT" Atelier.app; echo "archive: $OUT/atelier-app-$VERSION.tar.gz · sha256 $(shasum -a 256 "$OUT/atelier-app-$VERSION.tar.gz" | cut -d" " -f1)"; fi
