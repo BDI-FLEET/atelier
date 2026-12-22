@@ -2,6 +2,11 @@
 
 Still pre-1.0 — anything in the shell surface (URLs, ctx shape, config schema) can move between minor versions until 1.0. The pace will slow as real users land, but for now: assume any 0.x bump may break a module that hardcoded an internal.
 
+## 0.32.2
+
+**The Atelier app for a Mac brings its own program up to date, and your own computer vouches for every update.** Your computer says, inside the sealed connection only it and this Mac hold, which version of the program to run, where its package is and the package's fingerprint. The app's run fetches it (from an https address or your atelier only, within a size and a time), keeps it only when its fingerprint matches, and unpacks only plain files inside it. It is kept outside the app, in `~/Library/Application Support/Atelier/programs/<your atelier>/<version>/`, one folder for each atelier, so the app itself never changes and macOS asks nothing again. The swap happens only while nothing runs: no command, no `atelier ssh` session, no stream. Otherwise it waits, or comes at the app's next start. The app checks the program's files before it starts it, gives a new one two minutes to connect, and otherwise goes back to the one before and does not try that version again. It follows a release rolled back too. "What your agent did" says "Updated to <version>", "An update was refused: its fingerprint did not match" or "An update did not connect: back to <version>". The menu names the app's and the program's versions, and where an update needs a newer app it says "A new version of Atelier is ready: download it from your Profile page".
+The atelier CLI and the lines `atelier ssh-config` prints run the program the app picked, through a small pointer the app writes, and the app's own program when there is none; the verbs the atelier CLI keeps for itself, before it hands the others to another atelier on your PATH, are that program's, written in again whenever the app starts or keeps an update.
+
 ## 0.32.1
 
 The Atelier app for a Mac offers to install the atelier CLI, so a terminal and a program on this Mac can type `atelier ssh` and `atelier ask`: it says first the one file it places in `~/.local/bin` and the one line it may add to `~/.zprofile`, and its menu removes both again. `atelier --version` prints the version.
