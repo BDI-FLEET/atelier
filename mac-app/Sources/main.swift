@@ -13,6 +13,7 @@ enum Says {
     static let pausedHead = "Paused"
     static let pausedUnder = "Your agent cannot run anything on this Mac.\nYour own atelier ssh still works, and Disconnect closes both."
     static let noProgram = "The app's own program was not found: install the app again."
+    static let noKeychain = "Your login keychain, where Atelier keeps this Mac's secrets, could not be opened, so nothing was connected."
     static let open = "Open Atelier…"
     static let lately = "What your agent did…"
     static let pause = "Pause"
@@ -526,10 +527,13 @@ final class Run {
     /// of a run found it (`vouch`).
     private(set) static var vouched = false
     static func vouch() { vouched = Command.carried(Bundle.main.bundlePath) && Signature.isDeveloperID() }
-    /// The store of the host the app connects to, for an app its signature vouches for alone.
-    static func store() -> Secrets? {
+    /// The store of the host the app connects to, for an app its signature vouches for alone: nil for any other app, and a
+    /// fault, in the words the app says, where her login keychain cannot be opened.
+    struct Shut: Error { let why: String }
+    static func store() throws -> Secrets? {
         guard vouched, let host = places()?.host, let folder = Programs.hostFolder(host) else { return nil }
-        return Secrets(host: folder)
+        guard let keychain = Secrets.open(Secrets.loginFile()) else { throw Shut(why: Says.noKeychain) }
+        return Secrets(host: folder, keychain: keychain)
     }
 
     /// The switch that keeps node from opening its inspector to whoever signals it.
@@ -844,7 +848,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         r.said = { [weak self] o in self?.heard(o) }
         r.over = { [weak self] in self?.over() }
         Run.vouch()
-        store = Run.store()
+        do { store = try Run.store() } catch { state = "ended"; why = (error as? Run.Shut)?.why ?? Says.noKeychain; show(); menu(); return }
         let picked = pickProgram(skip: skip)
         if let v = swapped, picked.trial?.version != v, let at = programPlace() { Programs.refuse(home: at.home, host: at.host, version: v) }
         refreshCommand()

@@ -25,14 +25,28 @@ enum Signature {
     static func isDeveloperID() -> Bool { own().map { holds(developerID, $0) } ?? false }
 }
 
-/// The items of one host in a keychain: generic passwords of one service, each account `<the host's folder name>/<name>`,
-/// in the login keychain (`keychain` nil, the one a new item goes to), whose items trust the program that made them alone.
+/// The items of one host in one keychain, `keychain` alone (her login keychain, `login`): generic passwords of one service,
+/// each account `<the host's folder name>/<name>`, whose items trust the program that made them alone.
 struct Secrets {
     static let service = "cloud.atelier.connect"
     /// The secrets the program may ask for (connect-store.js SECRETS), and the one the app keeps for itself: the digests of the programs placed.
     static let asked = ["machine-key", "line-signin", "seal.key"], programs = "programs"
     let host: String
-    var keychain: SecKeychain? = nil
+    let keychain: SecKeychain
+
+    /// The file of her login keychain, under the home the system's own record of her account names: neither `HOME`, nor
+    /// the keychain set as the default, nor the list of keychains searched, which any program of hers changes, has a say.
+    static func loginFile() -> String? {
+        guard let me = getpwuid(getuid()), let home = me.pointee.pw_dir else { return nil }
+        return String(cString: home) + "/Library/Keychains/login.keychain-db"
+    }
+    /// The keychain in `file`, nil where there is none to open.
+    static func open(_ file: String?) -> SecKeychain? {
+        var opened: SecKeychain?, status = SecKeychainStatus()
+        guard let file, FileManager.default.fileExists(atPath: file), SecKeychainOpen(file, &opened) == errSecSuccess, let opened,
+              SecKeychainGetStatus(opened, &status) == errSecSuccess else { return nil }
+        return opened
+    }
 
     struct Fault: Error, LocalizedError {
         let status: OSStatus
@@ -43,7 +57,7 @@ struct Secrets {
         [kSecClass: kSecClassGenericPassword, kSecAttrService: Secrets.service, kSecAttrAccount: "\(host)/\(name)", kSecUseDataProtectionKeychain: false]
     }
     private func found(_ name: String) -> [CFString: Any] {
-        item(name).merging(keychain.map { [kSecMatchSearchList: [$0]] } ?? [:]) { $1 }
+        item(name).merging([kSecMatchSearchList: [keychain]]) { $1 }
     }
 
     /// The bytes kept as `name`, nil where nothing is.
@@ -59,9 +73,9 @@ struct Secrets {
     /// another program may have made it for itself to read.
     func put(_ name: String, _ value: Data) throws {
         try forget(name)
-        let made = item(name).merging([kSecValueData: value, kSecAttrLabel: "Atelier (\(host))", kSecAttrSynchronizable: false,
+        let made = item(name).merging([kSecUseKeychain: keychain, kSecValueData: value, kSecAttrLabel: "Atelier (\(host))", kSecAttrSynchronizable: false,
                                        kSecAttrAccessible: kSecAttrAccessibleWhenUnlockedThisDeviceOnly]) { $1 }
-        let status = SecItemAdd(made.merging(keychain.map { [kSecUseKeychain: $0] } ?? [:]) { $1 } as CFDictionary, nil)
+        let status = SecItemAdd(made as CFDictionary, nil)
         guard status == errSecSuccess else { throw Fault(status: status) }
     }
 
@@ -140,6 +154,7 @@ func storeSelfCheck(root: String) -> (Int, [String]) {
     let env = nodeEnvironment(["NODE_OPTIONS": "--require /x", "NODE_PATH": "/x", "NODE_EXTRA_CA_CERTS": "/x", "NODE_COMPILE_CACHE": "/x", "SSL_CERT_FILE": "/x", "HOME": "/h", "PATH": "/p", "ATELIER_APP_SHELL": "1"])
     check(env == ["HOME": "/h", "PATH": "/p", "ATELIER_APP_SHELL": "1"], "node starts without a switch of its own from the environment, and with the rest of it")
 
+    let mine = Secrets.loginFile()
     let home = "\(root)/keychain-home", file = "\(root)/throwaway.keychain", before = getenv("HOME").map { String(cString: $0) }
     let hers = searched(), back = { if let before { setenv("HOME", before, 1) } else { unsetenv("HOME") } }
     try? fm.createDirectory(atPath: home, withIntermediateDirectories: true)
@@ -147,6 +162,7 @@ func storeSelfCheck(root: String) -> (Int, [String]) {
     defer { back() }
     let empty = searched()
     guard empty.allSatisfy({ $0.hasPrefix("/Library/Keychains/") }) else { check(false, "the check's own home does not hold, so no keychain was made: \(empty)"); return (checks, failed) }
+    check(mine != nil && Secrets.loginFile() == mine && mine?.hasPrefix(home) == false && mine?.hasSuffix("/Library/Keychains/login.keychain-db") == true, "her login keychain is the one of her account, whatever HOME names")
     SecKeychainSetUserInteractionAllowed(false)
     defer { SecKeychainSetUserInteractionAllowed(true) }
     var made: SecKeychain?
@@ -154,6 +170,7 @@ func storeSelfCheck(root: String) -> (Int, [String]) {
     guard SecKeychainCreate(file, UInt32(password.utf8.count), password, false, nil, &made) == errSecSuccess, let made else { check(false, "a throwaway keychain is made"); return (checks, failed) }
     defer { SecKeychainDelete(made) }
 
+    check(Secrets.open("\(root)/none.keychain") == nil && Secrets.open(nil) == nil && Secrets.open(file) != nil, "a keychain that is not there is not opened, never another in its place")
     let one = Secrets(host: "atelier.example.com", keychain: made), two = Secrets(host: "localhost-4100", keychain: made)
     let value = Data("a secret of the check\u{0}\n".utf8), other = Data([0, 1, 2, 255])
     check((try? one.get("machine-key")) == .some(nil), "nothing kept yet is nothing, not a fault")
