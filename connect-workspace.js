@@ -18,7 +18,8 @@
  * workspace's own, its host key and its account), the run keeps it for the verbs below: the key in a known-hosts file of
  * its own under atelier's state folder (workspace/<host>/), the account and that file's path in machine.json as
  * `workDoor`. `atelier ssh [command…]` runs the system's ssh with a config of its own written for that run alone, removed
- * after it: the stream up as its ProxyCommand (this program's own ssh-proxy by its path and the node that runs it), the
+ * after it: the stream up as its ProxyCommand (this program's own ssh-proxy by its path and the node that runs it, or,
+ * run through the Atelier app's atelier command, that command's ssh-proxy, whatever program the app runs now), the
  * account told, that known-hosts file and no other (strict, nothing learned or written back), this computer's own line
  * key alone (no agent, no other way to sign in), no forwarding of any kind, no keepalive of its own (the line has its
  * own, and her computer ends a session quiet past its time), a terminal where one is at hand; its words and
@@ -44,7 +45,7 @@ import { failer, inSandbox } from './ops.js';
 import { NO_LOGIN_IN_SANDBOX } from './session.js';
 import { readArgs, HOST } from './args.js';
 import { outsideLine } from './terminal-select.js';
-import { MACHINE_STREAM_CHUNK_BYTES, MACHINE_STREAM_WINDOW_BYTES, MACHINE_WORKSPACE_STREAMS, MACHINE_WORKSPACE_ASK_BYTES, MACHINE_WORKSPACE_ASK_MS, SAID_HOST_CHARS } from './limits.js';
+import { MACHINE_STREAM_CHUNK_BYTES, MACHINE_STREAM_WINDOW_BYTES, MACHINE_WORKSPACE_STREAMS, MACHINE_WORKSPACE_ASK_BYTES, MACHINE_WORKSPACE_ASK_MS, SAID_HOST_CHARS, APP_COMMAND_VARIABLE, APP_COMMAND_MARKER } from './limits.js';
 
 /* The word of the hello that this machine opens streams up to her workspace. */
 export const WORKSPACE_CAN = 'workspace';
@@ -298,16 +299,31 @@ export function workspaceSshConfig({ name, user, known, identity, proxy, nowhere
 }
 
 /**
+ * The Atelier app's atelier command this run was started through, where it names itself in APP_COMMAND_VARIABLE: a whole
+ * path to a plain file, never a link, owned by `uid`, which no one else may change, holding the app's marker line. It runs
+ * the program the app picked, so a ProxyCommand naming it keeps working after an update; else null.
+ */
+export function appCommandOf({ env, uid }) {
+  const at = env?.[APP_COMMAND_VARIABLE];
+  if (typeof at !== 'string' || !path.isAbsolute(at) || !Number.isInteger(uid)) return null;
+  try {
+    const st = fs.lstatSync(at);
+    if (!st.isFile() || st.uid !== uid || (st.mode & 0o022) !== 0) return null;
+    return fs.readFileSync(at, 'utf8').split('\n').includes(APP_COMMAND_MARKER) ? at : null;
+  } catch { return null; }
+}
+
+/**
  * What a session into the workspace of `host` is made of, for `person`, from the run that holds the sealed line: → { config
  * (its text for the Host `name`) } or { err }, the sentence why none. `node` the node the stream up runs on.
  */
-export async function workspaceSession({ host, person, name, node = process.execPath }) {
+export async function workspaceSession({ host, person, name, node = process.execPath, env = process.env, uid = process.getuid?.() }) {
   const e = readState()[host];
   if (!person || !e || e.person !== person || e.running?.sealed !== true || !(await answers(e.running))) return { err: WORKSPACE_SAYS.notHeld };
   const d = e.running.workDoor;
   // read again, never taken as the record says it: an account of one word, this host's own known-hosts file, the run's own door
   if (!workOf(e.running) || !d || typeof d.user !== 'string' || !SESSION_USER.test(d.user) || d.known !== workspacePlace(host).known || !fs.existsSync(d.known)) return { err: WORKSPACE_SAYS.noSession };
-  const identity = keyPlace(host).file, proxy = [node, SSH_PROXY, '--host', host];
+  const command = appCommandOf({ env, uid }), identity = keyPlace(host).file, proxy = command ? [command, 'ssh-proxy', '--host', host] : [node, SSH_PROXY, '--host', host];
   for (const place of [identity, d.known, ...proxy]) if (UNSAFE.test(place)) return { err: WORKSPACE_SAYS.unsafe(place) };
   return { config: workspaceSshConfig({ name, user: d.user, known: d.known, identity, proxy }) };
 }

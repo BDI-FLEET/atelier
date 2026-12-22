@@ -282,7 +282,9 @@ export function givingAt({ host, person, ctx, now = Date.now, run = null }) {
  * place. `background` marks the run as one the system started, `program` the copy of the program it runs (its cli.js), kept with it. `door` is this run's door
  * (connect-state.js openDoor), opened here when not given. `looks(look)`, where given, is handed the line's own look at
  * the kept file once it watches it, and null once it ended: a change made in this process (the app's Pause) calls it at
- * once rather than wait for the file's next poll. The line is claimed first, in one step (claim): when another
+ * once rather than wait for the file's next poll. `joinedSealed(joined)`, where given, is handed the first frame of each
+ * sealed joining once it was answered, and never a frame of any other road (connect-program.js reads her computer's word of
+ * the app's program in it). The line is claimed first, in one step (claim): when another
  * run holds it, nothing else is done; as it ends, what it opened is closed only while no other run holds the line, so a
  * run that lost it never touches the state of the one that took it. Answers { code, why?, held?, lineEnded? } once the
  * line ends for good: 0 ended here (off, or `signal`), 1 the host cannot hold one or another run holds it here (`held`),
@@ -689,6 +691,7 @@ export async function holdLine(o) {
     }
     await up(f.n, answer, via);
     if (isObject(f.joined) && answer?.hello?.can?.includes(WORKSPACE_CAN)) work?.said(via);
+    if (isObject(f.joined) && sealedAt && via) o.joinedSealed?.(f.joined);
     if (!('copy' in f) || f.end === true) await report();
   }
 

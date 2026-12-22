@@ -1,0 +1,288 @@
+// The program the Atelier app runs, brought up to date on her own computer's word (connect-program.js, connect-line.js
+// joinedSealed): the word read from a sealed joining's first frame alone, the package fetched from the host's own address
+// or https, its sha256 compared before anything of it is read, unpacked only as plain files and folders inside it,
+// placed in a folder of its own for its host, and the line let go to it only at a quiet moment. The door, ssh, the host's
+// package and her home are stand-ins in the system's temporary folder; nothing of the person running the tests is read.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import http from 'node:http'
+import os from 'node:os'
+import path from 'node:path'
+import zlib from 'node:zlib'
+import { fileURLToPath } from 'node:url'
+import { holdLine } from '../connect-line.js'
+import { keepLineSignin } from '../connect-signin.js'
+import { machineKey } from '../connect-key.js'
+import { lineKeyOf, MACHINES_DOOR_PATH } from '../machine-line.js'
+import { readState } from '../connect-state.js'
+import { stayName } from '../connect-stay.js'
+import { FIXTURE_HOME } from '../connect-home.js'
+import { packConnect } from '../connect-package.js'
+import { programVersion } from '../login-screen.js'
+import { programUpdates, programsDir, placedAt, treeDigest, fetchableFrom, PROGRAM_SAYS, PROGRAM_FOLDER, PLACED_FILE, REFUSED_FILE, PROGRAMS_PLACE } from '../connect-program.js'
+import { APP_COMMAND_MARKER, APP_COMMAND_VARIABLE } from '../limits.js'
+import { appCommandOf } from '../connect-workspace.js'
+import { world, line, PERSON, MACHINE, OURS, OURS_PEM, FOLDER, ASK, AT } from './connect-world.js'
+import { within } from './connect-host.js'
+import { fakeKeygen, publicLine } from './fake-ssh-keygen.js'
+import { machinesDoor, fakeSsh, vouchOf, LINE_SESSION } from './machine-door.js'
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const COMPUTER = 'computer:1a2b3c4d5e6f7a8b', EXPIRES = '2027-01-11T10:00:00.000Z', SHELL = '0.32.2'
+const VERSION = programVersion()
+/* The digest of the tree of three files below, the one the app's self-check holds for the same tree (main.swift). */
+const TREE_DIGEST = '3e27cea9c7ff21c908be857e79ecac44af8c5e97f36ac7796b172c9b3a2e3ac3'
+const hostKey = lineKeyOf(publicLine(crypto.randomBytes(32), 'root@computer'))
+const waitFor = (what, holds) => within((async () => { while (!holds()) await new Promise((r) => setTimeout(r, 5)) })(), what)
+
+/* The real connect-only package of this tree, packed once. */
+const PACKAGE = (() => { const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-pack-')); try { return fs.readFileSync(packConnect(ROOT, dir)) } finally { fs.rmSync(dir, { recursive: true, force: true }) } })()
+const sha = (b) => crypto.createHash('sha256').update(b).digest('hex')
+const wordOf = (from, more = {}) => ({ version: VERSION, from, sha256: sha(PACKAGE), shellAtLeast: SHELL, ...more })
+
+/* A gzip of ustar entries, each { name, type, bytes, link }, as a hostile package would hold them. */
+function tarOf(entries) {
+  const blocks = entries.flatMap(({ name, type = '0', bytes = Buffer.alloc(0), link = '' }) => {
+    const h = Buffer.alloc(512)
+    h.write(name, 0, 100, 'latin1'); h.write('0000644\0', 100); h.write('0000000\0', 108); h.write('0000000\0', 116)
+    h.write(`${bytes.length.toString(8).padStart(11, '0')}\0`, 124); h.write('00000000000\0', 136); h.write(' '.repeat(8), 148)
+    h.write(type, 156); h.write(link, 157, 100, 'latin1'); h.write('ustar\0', 257); h.write('00', 263)
+    h.write(`${h.reduce((s, b) => s + b, 0).toString(8).padStart(6, '0')}\0 `, 148)
+    return [h, bytes, Buffer.alloc((512 - (bytes.length % 512)) % 512)]
+  })
+  return zlib.gzipSync(Buffer.concat([...blocks, Buffer.alloc(1024)]))
+}
+const MANIFEST = { name: 'package/package.json', bytes: Buffer.from(JSON.stringify({ version: VERSION })) }
+const CLI = { name: 'package/cli.js', bytes: Buffer.from('console.log(1)\n') }
+
+/* A stand-in host that hands out `files` by path and counts each GET: { url, gets, close }. */
+async function packageHost(files) {
+  const gets = []
+  const server = http.createServer((req, res) => {
+    gets.push(req.url)
+    const f = files[req.url]
+    if (typeof f === 'function') return f(req, res)
+    if (!f) { res.writeHead(404); return res.end() }
+    res.writeHead(200, { 'content-length': f.length }); res.end(f)
+  })
+  await new Promise((r) => server.listen(0, '127.0.0.1', r))
+  return { url: `http://127.0.0.1:${server.address().port}`, gets, close: () => new Promise((r) => server.close(r)) }
+}
+
+/* The run's side of an update in a home of the test's own, every outcome it says kept. */
+function updatesFor(home, host, { own = '0.0.1', shell = SHELL } = {}) {
+  const said = []
+  return { said, ...programUpdates({ home, host, own, shell, emit: (o) => said.push(o) }) }
+}
+const leftIn = (home, host) => { try { return fs.readdirSync(programsDir(home, host)) } catch { return [] } }
+
+/* One run of the sealed line with `held` handed to holdLine, the package served by the door at /p/atelier-connect.tgz. */
+async function sealed(w, held = {}) {
+  process.env.XDG_CONFIG_HOME = w.config
+  const door = await machinesDoor({ key: OURS_PEM, files: { '/p/atelier-connect.tgz': PACKAGE } })
+  fs.mkdirSync(path.join(w.config, 'atelier'), { recursive: true })
+  fs.writeFileSync(path.join(w.config, 'atelier', 'machine.json'), JSON.stringify({ [door.url]: { machine: MACHINE } }))
+  keepLineSignin(door.url, { session: LINE_SESSION, expires: EXPIRES, person: { id: PERSON, name: 'Ana' } })
+  const keygen = fakeKeygen({ bin: path.join(w.top, 'keygen'), planFile: path.join(w.top, 'keygen.json'), record: path.join(w.top, 'keygen.jsonl') })
+  assert.equal((await machineKey({ host: door.url, env: { ...keygen, [FIXTURE_HOME]: w.home }, system: 'darwin' })).why, undefined)
+  const bin = fakeSsh({ bin: path.join(w.top, 'ssh-bin'), record: path.join(w.top, 'ssh.jsonl') })
+  const ac = new AbortController(), clock = { at: AT + 30_000 }
+  const done = holdLine({ host: door.url, sealedAt: MACHINES_DOOR_PATH, session: LINE_SESSION, expires: EXPIRES, person: PERSON, name: 'Ana\'s MacBook', system: 'darwin', home: w.home,
+    say: () => {}, signal: ac.signal, now: () => clock.at, env: { PATH: bin, [FIXTURE_HOME]: w.home }, settings: { retryFirstMs: 10, retryMaxMs: 40, watchMs: 20, yieldLookMs: 20 }, ...held })
+  await door.open()
+  const end = await door.joined(vouchOf({ privateKey: OURS, person: PERSON, computer: COMPUTER, hostKey, at: new Date(clock.at).toISOString() })).dialled()
+  end.hostKey(hostKey)
+  return { door, end, done, stop: async () => { ac.abort(); const r = await within(done, 'the line ended'); await door.close(); return r } }
+}
+
+test("her computer's word on a sealed joining has the host's own package fetched, checked against its sha256, placed whole for that host, and the line let go to it at a quiet moment", async () => {
+  const w = world()
+  let updates, s
+  try {
+    s = await sealed(w, { joinedSealed: (j) => void updates.told(j.program), yieldsWhen: async () => updates.ready() !== null })
+    updates = updatesFor(w.home, s.door.url)
+    const word = wordOf(`${s.door.url}/p/atelier-connect.tgz`)
+    s.end.send({ n: 1, joined: { agent: 'Bayard', pageEntries: 50, folderEntries: 1000, here: true, program: word } })
+    assert.deepEqual((await s.end.next()).hello.name, 'Ana\'s MacBook', 'the hello goes first, the package after it')
+    assert.deepEqual(await within(s.done, 'the line let go'), { code: 0, yielded: true })
+    assert.deepEqual(updates.said, [{ version: VERSION, placed: true }])
+    const placed = placedAt(w.home, s.door.url, VERSION, word.sha256)
+    assert.ok(placed, 'placed, its record and its tree as recorded')
+    assert.equal(placed.host, stayName(s.door.url))
+    const dir = path.join(w.home, ...PROGRAMS_PLACE, stayName(s.door.url), VERSION)
+    assert.equal(fs.readFileSync(path.join(dir, PROGRAM_FOLDER, 'cli.js'), 'utf8'), fs.readFileSync(path.join(ROOT, 'cli.js'), 'utf8'))
+    assert.ok(fs.existsSync(path.join(dir, PROGRAM_FOLDER, 'node_modules', 'ws', 'package.json')), 'the package whole, ws inside it')
+    assert.deepEqual(leftIn(w.home, s.door.url), [VERSION], 'nothing half-written beside it')
+    assert.equal(readState()[s.door.url]?.running, undefined, 'the line let go: the run the app starts next takes it')
+  } finally { await s?.door.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('while an ask of hers is open the placed program waits, and the line goes to it only once nothing is in hand', async () => {
+  const w = world()
+  let updates, s, joined = null, answer
+  const herAnswer = new Promise((r) => { answer = r })
+  try {
+    s = await sealed(w, { joinedSealed: (j) => { joined = j }, yieldsWhen: async () => updates.ready() !== null, asker: { folder: () => herAnswer } })
+    updates = updatesFor(w.home, s.door.url)
+    s.end.send({ n: 1, joined: { agent: 'Bayard', pageEntries: 50, folderEntries: 1000, here: true, program: wordOf(`${s.door.url}/p/atelier-connect.tgz`) } })
+    await s.end.next()
+    await waitFor('the first frame handed on', () => joined !== null)
+    s.end.send({ n: 2, ask: { id: ASK, folder: FOLDER, why: 'to read your invoices' } })
+    await s.end.next()
+    await updates.told(joined.program)
+    assert.equal(updates.ready(), VERSION, 'placed')
+    const settled = await Promise.race([s.done.then(() => 'ended'), new Promise((r) => setTimeout(() => r('waits'), 400))])
+    assert.equal(settled, 'waits', 'an ask of hers in hand: the line is not let go')
+    answer('no')
+    assert.deepEqual(await within(s.done, 'the line let go once quiet'), { code: 0, yielded: true })
+  } finally { answer?.('no'); await s?.door.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test("a word in a frame of the older road, or in any frame but a sealed joining's first, is never handed on", async () => {
+  const w = world()
+  const handed = []
+  const h = await line(w, { held: { joinedSealed: (j) => handed.push(j) } })
+  try {
+    await h.host.send({ joined: { agent: 'Bayard', pageEntries: 50, folderEntries: 1000, program: wordOf(`${h.host.url}/p/atelier-connect.tgz`) } })
+    assert.deepEqual(handed, [], 'the portal\'s road carries no word of the app\'s program')
+  } finally { await h.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+  const v = world()
+  let s
+  try {
+    s = await sealed(v, { joinedSealed: (j) => handed.push(j) })
+    s.end.send({ n: 1, given: {}, program: wordOf(`${s.door.url}/p/atelier-connect.tgz`) })
+    await s.end.next()
+    assert.deepEqual(handed, [], 'a frame that is not the first frame of a joining')
+  } finally { await s?.stop(); fs.rmSync(v.top, { recursive: true, force: true }) }
+})
+
+test('a package whose bytes are not the sha256 told is refused once with one line, nothing of it placed, and not fetched again in that run', async () => {
+  const w = world(), host = await packageHost({ '/p.tgz': PACKAGE })
+  try {
+    const u = updatesFor(w.home, host.url)
+    const word = wordOf(`${host.url}/p.tgz`, { sha256: 'f'.repeat(64) })
+    await u.told(word)
+    await u.told(word)
+    assert.deepEqual(u.said, [{ version: VERSION, refused: PROGRAM_SAYS.fingerprint }])
+    assert.equal(u.ready(), null)
+    assert.deepEqual(leftIn(w.home, host.url), [], 'nothing placed, nothing half-written')
+    assert.deepEqual(host.gets, ['/p.tgz'], 'fetched once')
+  } finally { await host.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('a package holding a name outside it, an absolute path, a link of either kind or another version is refused whole, even with its sha256 right', async () => {
+  const w = world()
+  const hostile = {
+    '/up.tgz': tarOf([MANIFEST, CLI, { name: 'package/../escaped.js', bytes: Buffer.from('x') }]),
+    '/deep.tgz': tarOf([MANIFEST, CLI, { name: 'package/a/../../escaped.js', bytes: Buffer.from('x') }]),
+    '/absolute.tgz': tarOf([MANIFEST, CLI, { name: '/tmp/escaped.js', bytes: Buffer.from('x') }]),
+    '/symlink.tgz': tarOf([MANIFEST, CLI, { name: 'package/out', type: '2', link: '../../../../outside' }]),
+    '/hardlink.tgz': tarOf([MANIFEST, CLI, { name: 'package/out', type: '1', link: '/etc/hosts' }]),
+    '/pax.tgz': tarOf([{ name: 'package/x', type: 'x', bytes: Buffer.from('30 path=../../../escaped.js\n') }, MANIFEST, CLI]),
+    '/other.tgz': tarOf([{ name: 'package/package.json', bytes: Buffer.from(JSON.stringify({ version: '9.9.9' })) }, CLI]),
+  }
+  const host = await packageHost(hostile)
+  try {
+    for (const [at, bytes] of Object.entries(hostile)) {
+      const u = updatesFor(w.home, host.url)
+      await u.told(wordOf(`${host.url}${at}`, { sha256: sha(bytes) }))
+      assert.equal(u.said.length, 1, at)
+      assert.ok(u.said[0].refused && u.said[0].refused !== PROGRAM_SAYS.fingerprint, `${at}: ${JSON.stringify(u.said[0])}`)
+      assert.equal(u.ready(), null, at)
+      assert.deepEqual(leftIn(w.home, host.url), [], `${at}: nothing placed`)
+    }
+    assert.equal(fs.existsSync(path.join(w.home, ...PROGRAMS_PLACE, 'escaped.js')) || fs.existsSync(path.join(os.tmpdir(), 'escaped.js')) || fs.existsSync(path.join(w.top, 'outside', 'escaped.js')), false, 'nothing written outside')
+  } finally { await host.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test("a package is fetched only from https or the host's own address, every redirect held to the same, and a word not whole is let be", async () => {
+  const w = world(), other = await packageHost({ '/p.tgz': PACKAGE })
+  const host = await packageHost({ '/away': (req, res) => { res.writeHead(302, { location: `${other.url}/p.tgz` }); res.end() } })
+  try {
+    assert.equal(fetchableFrom(`${host.url}/p.tgz`, host.url), true)
+    assert.equal(fetchableFrom('https://github.com/x/y.tgz', host.url), true)
+    assert.equal(fetchableFrom(`${other.url}/p.tgz`, host.url), false, 'plain http to another origin')
+    const u = updatesFor(w.home, host.url)
+    await u.told(wordOf(`${other.url}/p.tgz`))
+    await u.told(wordOf(`${host.url}/away`, { version: '7.7.7' }))
+    assert.deepEqual(u.said.map((x) => x.refused), [PROGRAM_SAYS.address, PROGRAM_SAYS.address])
+    assert.deepEqual(other.gets, [], 'nothing asked of an address that is not allowed')
+    for (const wrong of [{ ...wordOf(`${host.url}/p.tgz`), version: '../x' }, { ...wordOf(`${host.url}/p.tgz`), more: 1 }, 'x', null]) await u.told(wrong)
+    assert.equal(u.said.length, 2, 'a word not of its shape says nothing and fetches nothing')
+  } finally { await host.close(); await other.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test("an older version told is followed down with the same checks, this program's own version is let be, and one needing a newer app is only said", async () => {
+  const w = world(), host = await packageHost({ '/p.tgz': PACKAGE })
+  try {
+    const same = updatesFor(w.home, host.url, { own: VERSION })
+    await same.told(wordOf(`${host.url}/p.tgz`))
+    assert.deepEqual([same.said, host.gets], [[], []], 'its own version: nothing')
+    const newer = updatesFor(w.home, host.url, { own: '99.0.0' })
+    await newer.told(wordOf(`${host.url}/p.tgz`, { shellAtLeast: '99.0.0' }))
+    assert.deepEqual([newer.said, host.gets], [[{ version: VERSION, newerShell: true }], []], 'an app too old: said, nothing fetched')
+    const noShell = updatesFor(w.home, host.url, { own: '99.0.0', shell: null })
+    await noShell.told(wordOf(`${host.url}/p.tgz`))
+    assert.deepEqual([noShell.said, host.gets], [[], []], 'an app that names no version picks no placed program: nothing placed for it')
+    const down = updatesFor(w.home, host.url, { own: '99.0.0' })
+    await down.told(wordOf(`${host.url}/p.tgz`))
+    assert.deepEqual(down.said, [{ version: VERSION, placed: true }], 'followed down')
+    assert.ok(placedAt(w.home, host.url, VERSION, sha(PACKAGE)))
+  } finally { await host.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test("a program placed for one host is never taken for another, a tree changed after it was placed is not taken, and a version the app refused is not fetched until another is told", async () => {
+  const w = world(), host = await packageHost({ '/p.tgz': PACKAGE }), elsewhere = 'https://other.example.org'
+  try {
+    const u = updatesFor(w.home, host.url)
+    await u.told(wordOf(`${host.url}/p.tgz`))
+    assert.ok(placedAt(w.home, host.url, VERSION, sha(PACKAGE)))
+    assert.equal(placedAt(w.home, elsewhere, VERSION), null, 'nothing placed for the other host')
+    fs.cpSync(path.join(programsDir(w.home, host.url), VERSION), path.join(programsDir(w.home, elsewhere), VERSION), { recursive: true })
+    assert.equal(placedAt(w.home, elsewhere, VERSION), null, 'a copy into the other host\'s folder still names its own host')
+    const cli = path.join(programsDir(w.home, host.url), VERSION, PROGRAM_FOLDER, 'cli.js')
+    fs.appendFileSync(cli, '\n// changed\n')
+    assert.equal(placedAt(w.home, host.url, VERSION, sha(PACKAGE)), null, 'a changed tree is not the one placed')
+    fs.writeFileSync(path.join(programsDir(w.home, host.url), REFUSED_FILE), JSON.stringify({ version: VERSION }))
+    const again = updatesFor(w.home, host.url)
+    await again.told(wordOf(`${host.url}/p.tgz`))
+    assert.deepEqual([again.said, host.gets.length], [[], 1], 'the version the app refused is let be')
+    await again.told(wordOf(`${host.url}/p.tgz`, { version: '7.7.7' }))
+    assert.equal(fs.existsSync(path.join(programsDir(w.home, host.url), REFUSED_FILE)), false, 'another version told clears the mark')
+  } finally { await host.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test("the tree's digest is the one the app computes, file by file in the order of their names' bytes, and a link in the tree has none", () => {
+  const top = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-tree-'))
+  try {
+    fs.mkdirSync(path.join(top, 'node_modules', 'ws'), { recursive: true })
+    fs.writeFileSync(path.join(top, 'cli.js'), 'one\n')
+    fs.writeFileSync(path.join(top, 'Z.js'), 'two\n')
+    fs.writeFileSync(path.join(top, 'node_modules', 'ws', 'index.js'), 'three\n')
+    // the same three files and digest the app's self-check holds (main.swift selfCheck, Programs.treeDigest)
+    assert.equal(treeDigest(top), TREE_DIGEST)
+    fs.symlinkSync('/etc/hosts', path.join(top, 'link'))
+    assert.equal(treeDigest(top), null)
+  } finally { fs.rmSync(top, { recursive: true, force: true }) }
+})
+
+test("atelier ssh-config names the app's atelier command as its ProxyCommand only when run through it, a file of the app's own that no one else may change", () => {
+  const top = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-command-')), uid = process.getuid()
+  try {
+    const file = path.join(top, 'atelier')
+    fs.writeFileSync(file, `#!/bin/sh\n${APP_COMMAND_MARKER}\n`, { mode: 0o755 })
+    assert.equal(appCommandOf({ env: { [APP_COMMAND_VARIABLE]: file }, uid }), file)
+    assert.equal(appCommandOf({ env: {}, uid }), null)
+    assert.equal(appCommandOf({ env: { [APP_COMMAND_VARIABLE]: 'atelier' }, uid }), null, 'a path not whole')
+    fs.chmodSync(file, 0o777)
+    assert.equal(appCommandOf({ env: { [APP_COMMAND_VARIABLE]: file }, uid }), null, 'one anyone may change')
+    fs.chmodSync(file, 0o755)
+    fs.symlinkSync(file, path.join(top, 'link'))
+    assert.equal(appCommandOf({ env: { [APP_COMMAND_VARIABLE]: path.join(top, 'link') }, uid }), null, 'a link')
+    fs.writeFileSync(path.join(top, 'other'), '#!/bin/sh\necho theirs\n', { mode: 0o755 })
+    assert.equal(appCommandOf({ env: { [APP_COMMAND_VARIABLE]: path.join(top, 'other') }, uid }), null, 'a file not the app\'s')
+    assert.ok(fs.readFileSync(path.join(ROOT, 'mac-app', 'Sources', 'main.swift'), 'utf8').includes(JSON.stringify(APP_COMMAND_MARKER)), 'the marker the app writes')
+  } finally { fs.rmSync(top, { recursive: true, force: true }) }
+})

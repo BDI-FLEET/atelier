@@ -46,6 +46,7 @@
     "connect-line.js",
     "login-shell.js",
     "connect-app.js",
+    "connect-program.js",
     "connect-folders.js",
     "connect-state.js",
     "connect-terminal.js",

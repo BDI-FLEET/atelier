@@ -61,8 +61,10 @@ import { readState, changeEntry, changeAs, isOwn, allowedNow, allowedOut, lately
 import { runGiving, RUN_SYSTEMS, RUN_OFF_SAYS } from './connect-run.js';
 import { backgroundRun, windowRun, movedToThisCopy } from './connect-window.js';
 import { appWire, connectWord, APP_SAYS, APP_LATELY_MOST } from './connect-app.js';
+import { programUpdates } from './connect-program.js';
+import { programVersion } from './login-screen.js';
 import { folderPath, notAFolder } from './machine.js';
-import { MACHINE_STATUS_LINES, MACHINE_OFF_WAIT_MS, MACHINE_WATCH_MS, MACHINE_RETRY_FIRST_MS, MACHINE_RETRY_MAX_MS, SAID_LINE_CHARS, SAID_NAME_CHARS, SAID_PATH_CHARS } from './limits.js';
+import { APP_SHELL_VARIABLE, MACHINE_STATUS_LINES, MACHINE_OFF_WAIT_MS, MACHINE_WATCH_MS, MACHINE_RETRY_FIRST_MS, MACHINE_RETRY_MAX_MS, SAID_LINE_CHARS, SAID_NAME_CHARS, SAID_PATH_CHARS } from './limits.js';
 
 /* The program the system starts to keep this computer connected: this package's own launcher. */
 const LAUNCHER = fileURLToPath(new URL('./cli.js', import.meta.url));
@@ -332,12 +334,19 @@ async function app() {
   wire.on('pause', () => { run.off(); look?.(); holds(); });
   wire.on('resume', () => { give(); look?.(); holds(); });
   wire.on('lately', () => wire.emit({ state: 'did', lines: lately(host, APP_LATELY_MOST) }));
+  /* Her computer's word of the app's program on each sealed joining (connect-program.js): once a version is placed, the
+   * line goes to it at a quiet moment (holdLine's quiet: no ask, command, session or stream open) while her computer is
+   * joined and she has not paused, and the app starts it. */
+  const updates = programUpdates({ home, host, own: programVersion(), shell: process.env[APP_SHELL_VARIABLE] ?? null, emit: (o) => wire.emit({ state: 'update', ...o }) });
+  const swapNow = async () => updates.ready() !== null && gives() && readState()[host]?.running?.joined === true;
+  const joinedSealed = (joined) => { wire.emit({ state: 'joined' }); void updates.told(joined.program); };
   holds();
   const dialog = dialogAsker({ system: process.platform, env: process.env });
   /* Each line the run says, the line's own among them, tells the app again what this computer gives and her agent's name once it joined. */
   const sayHolds = (text) => { say(text); holds(); };
-  const result = forgetEnded(await backgroundRun({ host, say: sayHolds, signal: ac.signal, pause, moved: async () => false, hold: (door) => holdLine({ ...line, say: sayHolds, ...signedAs('door', entry),
-    door, asker: { ...dialog, run: dialog.command }, background: true, looks: (l) => { look = l; } }) }));
+  const result = forgetEnded(await backgroundRun({ host, say: sayHolds, signal: ac.signal, pause, moved: async () => updates.ready() !== null, hold: (door) => holdLine({ ...line, say: sayHolds, ...signedAs('door', entry),
+    door, asker: { ...dialog, run: dialog.command }, background: true, looks: (l) => { look = l; }, joinedSealed, yieldsWhen: swapNow }) }));
+  if (result.yielded) { wire.emit({ state: 'swap', version: updates.ready() }); process.exit(0); }
   ended_(backgroundEnd(result).why);
 }
 if (sub === 'app') await app().catch((e) => { wire.emit({ state: 'ended', why: e.message }); process.exit(1); });

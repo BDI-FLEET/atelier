@@ -58,9 +58,10 @@ function framesIn(buf) {
  * machine dials the pipe: `end.hostKey(line)` shows the host key ssh is to check, `end.send(obj)` writes a frame down
  * as a JSON line, `end.next()` resolves with the next line the machine wrote up, `end.text()` sends a text message.
  * `status` answers the bell with a status of the test's own; `key`, the kernel's key the portal answers the line
- * sign-in with (GET /api/machine/key), `names` naming the door's path beside it; `others` lists every other call, by its method, address and sign-in.
+ * sign-in with (GET /api/machine/key), `names` naming the door's path beside it; `files`, the bytes a GET of each path
+ * answers, as the host hands out a package; `others` lists every other call, by its method, address and sign-in.
  */
-export async function machinesDoor({ door = '/machines', status = null, key = null, names = false } = {}) {
+export async function machinesDoor({ door = '/machines', status = null, key = null, names = false, files = {} } = {}) {
   const bells = [], reports = [], pipes = [], others = []
   let bell = null, waiting = null, onBell = null
   const sockets = new Set()
@@ -91,6 +92,7 @@ export async function machinesDoor({ door = '/machines', status = null, key = nu
       reports.push(JSON.parse(raw))
       return send(200, { ok: true })
     }
+    if (req.method === 'GET' && Object.hasOwn(files, req.url)) { res.writeHead(200, { 'content-type': 'application/gzip', 'content-length': files[req.url].length }); return res.end(files[req.url]) }
     others.push({ method: req.method, url: req.url, authorization: req.headers.authorization ?? null })
     send(404, { refused: 'no such route' })
   })
