@@ -781,8 +781,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var commandAsking = false
     /// The version of the program started now; the one on trial, with its bound; a tried one that did not join, refused
     /// only once the one before it joins by `until`; the version the run let the line go for; whether she ended the run
-    /// herself; whether her computer told of a program this app is too old for.
+    /// herself; whether her computer told of a program this app is too old for. The current program started, watched
+    /// for whether it joins within the same bound, its miss counted and the run left as it is where it does not.
     private var programNow: String?, trial: Trial?, trialTimer: Timer?, suspect: (version: String, until: Date)?, swapTo: String?, endedByHer = false, newerShell = false
+    private var watch: Trial?, watchTimer: Timer?
 
     func applicationDidFinishLaunching(_ note: Notification) {
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -812,8 +814,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         run = r
         programNow = picked.version
         trial = picked.trial
+        watch = picked.watch
         endedByHer = false
         if trial != nil { armTrial() }
+        if watch != nil { armWatch() }
         state = "connecting"
         menu()
     }
@@ -821,6 +825,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func over() {
         run = nil
         disarmTrial()
+        if let w = watch, !endedByHer, w.ended() == .back { missed(w) }
+        watch = nil; disarmWatch()
         let tried = trial, swapped = swapTo
         trial = nil; swapTo = nil; suspect = nil
         if let t = tried, !endedByHer, t.ended() == .back {
@@ -924,14 +930,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Her home and the host the app connects to, the two its programs' folder is made from.
     private func programPlace() -> (home: String, host: String)? { Run.places().map { (Command.home(), $0.host) } }
 
-    /// The program to start, as Programs.pick picks it: its cli.js where it is a placed one, its version, and its trial.
-    private func pickProgram(skip: String? = nil) -> (cli: String?, version: String?, trial: Trial?) {
-        guard let at = programPlace() else { return (nil, nil, nil) }
-        switch Programs.pick(home: at.home, host: at.host, shell: Programs.shellVersion, skip: skip) {
-        case .trial(let v): return (Programs.cli(home: at.home, host: at.host, version: v), v, Trial(version: v, before: Programs.current(home: at.home, host: at.host)))
-        case .current(let v): return (Programs.cli(home: at.home, host: at.host, version: v), v, nil)
-        case .floor: return (nil, Run.places().flatMap { Programs.versionOf(cli: $0.program.path) }, nil)
+    /// The program to start, as Programs.pick picks it beside the app's own: its cli.js where it is a placed one, its
+    /// version, its trial where it is tried, its watch where it is the current one. A current one left for not joining is
+    /// said in What your agent did.
+    private func pickProgram(skip: String? = nil) -> (cli: String?, version: String?, trial: Trial?, watch: Trial?) {
+        guard let at = programPlace() else { return (nil, nil, nil, nil) }
+        let own = Run.places().flatMap { Programs.versionOf(cli: $0.program.path) }
+        switch Programs.pick(home: at.home, host: at.host, shell: Programs.shellVersion, own: own, skip: skip) {
+        case .trial(let v): return (Programs.cli(home: at.home, host: at.host, version: v), v, Trial(version: v, before: Programs.current(home: at.home, host: at.host)), nil)
+        case .current(let v): return (Programs.cli(home: at.home, host: at.host, version: v), v, nil, Trial(version: v, before: nil))
+        case .leftBehind(let v):
+            Programs.note(home: at.home, host: at.host, Says.updateLeft(v, own ?? Says.ownProgram))
+            return (nil, own, nil, nil)
+        case .floor: return (nil, own, nil, nil)
         }
+    }
+
+    private func armWatch() {
+        watchTimer?.invalidate()
+        watchTimer = Timer.scheduledTimer(withTimeInterval: Programs.trialSeconds(), repeats: false) { [weak self] _ in
+            guard let self, let w = self.watch else { return }
+            self.missed(w)
+        }
+    }
+    private func disarmWatch() { watchTimer?.invalidate(); watchTimer = nil }
+    /// The current program `w` did not join within its bound on this start: counted once, and no longer watched.
+    private func missed(_ w: Trial) {
+        watch = nil; disarmWatch()
+        if let at = programPlace() { Programs.missed(home: at.home, host: at.host, version: w.version) }
     }
 
     private func armTrial() {
@@ -946,6 +972,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if Date() <= sus.until, let at = programPlace() {
                 Programs.refuse(home: at.home, host: at.host, version: sus.version)
                 Programs.note(home: at.home, host: at.host, Says.updateBack(programNow ?? Says.ownProgram))
+            }
+        }
+        if var w = watch {
+            let outcome = w.heard(s, agent: agent)
+            watch = w
+            switch outcome {
+            case .kept:
+                watch = nil; disarmWatch()
+                if let at = programPlace() { Programs.reached(home: at.home, host: at.host, version: w.version) }
+            case .arm: armWatch()
+            case .disarm: disarmWatch()
+            default: break
             }
         }
         guard var t = trial else { return }

@@ -11,7 +11,7 @@ enum Programs {
     static var shellVersion: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0" }
     /// Where the programs are kept under a home, as connect-program.js PROGRAMS_PLACE says it.
     static let place = ["Library", "Application Support", "Atelier", "programs"]
-    static let programFolder = "program", placedFile = "placed.json", currentFile = "current", nextFile = "next", refusedFile = "refused.json", notesFile = "notes.json"
+    static let programFolder = "program", placedFile = "placed.json", currentFile = "current", nextFile = "next", refusedFile = "refused.json", notesFile = "notes.json", missesFile = "misses.json"
     /// How long a newly placed program has to join her computer once it holds the line, in seconds: a variable of the
     /// environment first, for the self-check.
     static func trialSeconds(_ env: [String: String] = ProcessInfo.processInfo.environment) -> TimeInterval {
@@ -124,23 +124,50 @@ enum Programs {
         return r.version == version && (r.sha256.isEmpty || r.sha256 == sha256) && r.tries >= refusedTries
     }
 
+    /// The most starts in a row on which the current program may not join her computer within its bound, while nothing
+    /// waited for her, before the app leaves it for its own program.
+    static let missesMost = 3
+    /// The current program `version` did not join on one more start: counted in `misses.json`, its count begun again for
+    /// another version.
+    static func missed(home: String, host: String, version: String) {
+        guard let base = dir(home: home, host: host) else { return }
+        let o = FileManager.default.contents(atPath: "\(base)/\(missesFile)").flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        let count = (o?["version"] as? String == version ? o?["count"] as? Int ?? 0 : 0) + 1
+        if let data = try? JSONSerialization.data(withJSONObject: ["version": version, "count": count] as [String: Any]) { write(String(decoding: data, as: UTF8.self), home: home, host: host, file: missesFile) }
+    }
+    /// The starts in a row on which the current program `version` did not join.
+    static func misses(home: String, host: String, version: String) -> Int {
+        guard let base = dir(home: home, host: host), let data = FileManager.default.contents(atPath: "\(base)/\(missesFile)"),
+              let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any], o["version"] as? String == version else { return 0 }
+        return o["count"] as? Int ?? 0
+    }
+    /// The program `version` joined: its count of starts that did not is taken away.
+    static func reached(home: String, host: String, version: String) {
+        guard let base = dir(home: home, host: host), misses(home: home, host: host, version: version) > 0 else { return }
+        try? FileManager.default.removeItem(atPath: "\(base)/\(missesFile)")
+    }
+
     /// Which program starts: the version told and placed (`next`), where it is not the current one, its package was not
-    /// refused for good (refusedForGood),
-    /// is not `skip`, its tree is the one recorded and it asks for no newer app (tried, `.trial`); else the current one
-    /// where its tree is still the one recorded; else the one the app carries (`.floor`). A pointer naming a tree that is no
-    /// longer the one recorded is taken away, so the atelier command runs the app's own program again; a `next` that cannot
-    /// be tried is taken away too.
-    enum Pick: Equatable { case trial(String), current(String), floor }
-    static func pick(home: String, host: String, shell: String, skip: String? = nil) -> Pick {
+    /// refused for good (refusedForGood), is not `skip`, its tree is the one recorded and it asks for no newer app (tried,
+    /// `.trial`); else the current one where its tree is still the one recorded, the app's own program (`own`, its version)
+    /// is not newer and it joined on one of its last missesMost starts; else the one the app carries (`.floor`, or
+    /// `.leftBehind` with the current one's version where it was left for not joining). A pointer the current one is not
+    /// started for is taken away, so the atelier CLI runs the app's own program again; a `next` that cannot be tried is
+    /// taken away too.
+    enum Pick: Equatable { case trial(String), current(String), floor, leftBehind(String) }
+    static func pick(home: String, host: String, shell: String, own: String? = nil, skip: String? = nil) -> Pick {
         guard let base = dir(home: home, host: host) else { return .floor }
         let named = current(home: home, host: host), now = named.flatMap { placed(home: home, host: host, version: $0) }
-        if named != nil, now == nil { try? FileManager.default.removeItem(atPath: "\(base)/\(currentFile)") }
+        let dropCurrent = { try? FileManager.default.removeItem(atPath: "\(base)/\(currentFile)"); try? FileManager.default.removeItem(atPath: "\(base)/\(missesFile)") }
+        if named != nil, now == nil { dropCurrent() }
         if let n = next(home: home, host: host), n != skip {
             if n != named, let p = placed(home: home, host: host, version: n), !refusedForGood(home: home, host: host, version: n, sha256: p.sha256), !olderThan(shell, p.shellAtLeast) { return .trial(n) }
             try? FileManager.default.removeItem(atPath: "\(base)/\(nextFile)")
         }
-        if let c = now, !olderThan(shell, c.shellAtLeast) { return .current(c.version) }
-        return .floor
+        guard let c = now else { return .floor }
+        if let own, olderThan(c.version, own) { dropCurrent(); return .floor }
+        if misses(home: home, host: host, version: c.version) >= missesMost { dropCurrent(); return .leftBehind(c.version) }
+        return olderThan(shell, c.shellAtLeast) ? .floor : .current(c.version)
     }
 
     /// The version told and placed, kept as the one to try next.
@@ -245,6 +272,7 @@ extension Says {
     static func updated(_ version: String) -> String { "Updated to \(version)" }
     static func updateRefused(_ why: String) -> String { "An update was refused: \(why)" }
     static func updateBack(_ version: String) -> String { "An update did not connect: back to \(version)" }
+    static func updateLeft(_ version: String, _ own: String) -> String { "\(version) did not connect on \(Programs.missesMost) starts in a row: back to \(own)" }
     static let ownProgram = "the app's own program"
     static let update = "Update"
 }
@@ -344,6 +372,19 @@ func programsSelfCheck(root: String) -> (Int, [String]) {
     let left = ((try? fm.contentsOfDirectory(atPath: Programs.dir(home: home, host: host)!)) ?? []).filter(Programs.isVersion).sorted()
     check(left == ["0.32.1", "0.32.3"], "the current one and the one before are kept, no older one: \(left)")
 
+    check(Programs.pick(home: home, host: host, shell: shell, own: "0.32.2") == .floor && Programs.current(home: home, host: host) == nil,
+          "the app's own program newer than the current one is started in its place, and the pointer goes")
+    Programs.joined(home: home, host: host, version: "0.32.1", before: "0.32.3")
+    for _ in 1..<Programs.missesMost { Programs.missed(home: home, host: host, version: "0.32.1") }
+    check(Programs.pick(home: home, host: host, shell: shell, own: "0.0.1") == .current("0.32.1"), "a current one that did not join on fewer starts than the most is started again")
+    Programs.reached(home: home, host: host, version: "0.32.1")
+    Programs.missed(home: home, host: host, version: "0.32.1")
+    check(Programs.pick(home: home, host: host, shell: shell, own: "0.0.1") == .current("0.32.1"), "a start on which it joined clears the count")
+    for _ in 1..<Programs.missesMost { Programs.missed(home: home, host: host, version: "0.32.1") }
+    check(Programs.pick(home: home, host: host, shell: shell, own: "0.0.1") == .leftBehind("0.32.1") && Programs.current(home: home, host: host) == nil,
+          "a current one that did not join on that many starts in a row is left for the app's own program, and the pointer goes")
+    check(Programs.pick(home: home, host: host, shell: shell, own: "0.0.1") == .floor, "and the count goes with it")
+    Programs.joined(home: home, host: host, version: "0.32.1", before: "0.32.3")
     if let cli = Programs.cli(home: home, host: host, version: "0.32.1") { try? "changed".write(toFile: cli, atomically: true, encoding: .utf8) }
     check(Programs.pick(home: home, host: host, shell: shell) == .floor && Programs.current(home: home, host: host) == nil, "a tree changed after it was placed is not started, and the pointer goes")
 
