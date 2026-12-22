@@ -1,7 +1,7 @@
-// The connect-only package (connect-package.js): every file atelier login, whoami, logout and connect reach, cli.js, and
-// ws carried inside it, so a computer installs it by unpacking it with node's own build beside it, no npm and nothing
-// fetched. Unpacked into a folder with nothing around it, its cli.js runs those verbs and says of any other one that it
-// is not in this copy.
+// The package a person's own computer runs atelier from (connect-package.js): every file the verbs that sign it in, connect
+// it and work with a host reach, cli.js, and ws carried inside it, so a computer installs it by unpacking it with node's
+// own build beside it, no npm and nothing fetched. Unpacked into a folder with nothing around it, its cli.js runs those
+// verbs and says of a bare atelier, start and every verb that runs an instance that this copy runs none.
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
@@ -11,7 +11,7 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 import { ROOT, read } from './ours.js'
-import { CONNECT_VERBS, connectFiles, packConnect } from '../connect-package.js'
+import { CONNECT_VERBS, CLIENT_VERBS, SUB_FILES, verbFiles, connectFiles, packConnect } from '../connect-package.js'
 import { CLI_CONNECT_FILE } from '../cli-package.js'
 import { WRAPPER } from '../connect-sshd.js'
 import { FIXTURE_HOME } from '../connect-home.js'
@@ -21,16 +21,26 @@ const SCRATCH = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-connect-package-'
 after(() => fs.rmSync(SCRATCH, { recursive: true, force: true }))
 
 const OF_THE_APP = ['server.js', 'build.js', 'gate.js', 'module-serve.js', 'client.jsx', 'discovery.js']
+const CARRIED_VERBS = [...CONNECT_VERBS, ...CLIENT_VERBS]
+/* The words that run or build an instance on this computer, each with the file of ours cli.js hands it to. */
+const INSTANCE_VERBS = ['add', 'update', 'package', 'publish', 'list']
+const INSTANCE_FILES = ['server.js', 'discovery.js', ...INSTANCE_VERBS.map((verb) => `${verb}.js`)]
 const NOT_CARRIED = ['esbuild', 'react', 'react-dom', 'tailwindcss', '@tailwindcss/node', '@tailwindcss/oxide']
 
-test("the connect-only package holds exactly the files esbuild reaches from login, whoami, logout and connect, and from the session road's wrapper sshd starts, and cli.js", async () => {
-  const verbs = [...read('cli.js').matchAll(/\['([a-z][a-z-]*)', '\.\/([a-z-]+\.js)'\]/g)].filter(([, verb]) => CONNECT_VERBS.includes(verb))
-  assert.deepEqual(verbs.map(([, verb, file]) => [verb, file]), CONNECT_VERBS.map((verb) => [verb, `${verb}.js`]), 'each verb is its own file in cli.js')
+test("the package holds exactly the files esbuild reaches from every verb it carries and from the session road's wrapper sshd starts, and cli.js, and none of them imports a package", async () => {
+  const cli = read('cli.js')
+  const verbs = [...cli.matchAll(/\['([a-z][a-z-]*)', '\.\/([a-z-]+\.js)'\]/g)].filter(([, verb]) => CARRIED_VERBS.includes(verb))
+  assert.deepEqual(verbs.map(([, verb, file]) => `${verb} ${file}`).sort(), CARRIED_VERBS.filter((verb) => !SUB_FILES[verb]).map((verb) => `${verb} ${verb}.js`).sort(), 'each verb is its own file in cli.js')
+  for (const [verb, subs] of Object.entries(SUB_FILES)) for (const f of [`${verb}.js`, ...subs]) assert.ok(cli.includes(`'./${f}'`), `cli.js hands ${verb} to ${f}`)
+  const named = [...new Set([...cli.matchAll(/'\.\/([a-z-]+\.js)'/g)].map(([, f]) => f))]
+  assert.deepEqual(named.filter((f) => !connectFiles(ROOT).includes(f)).sort(), [...INSTANCE_FILES].sort(), 'every file cli.js hands a word to is carried, but those that run or build an instance')
   const { metafile } = await build({
-    entryPoints: [...CONNECT_VERBS.map((verb) => `${verb}.js`), path.basename(WRAPPER)], absWorkingDir: ROOT, bundle: true, platform: 'node', format: 'esm', packages: 'external',
+    entryPoints: [...verbFiles(), path.basename(WRAPPER)], absWorkingDir: ROOT, bundle: true, platform: 'node', format: 'esm', packages: 'external',
     write: false, outdir: SCRATCH, metafile: true, logLevel: 'silent',
   })
   assert.deepEqual(connectFiles(ROOT), ['cli.js', ...Object.keys(metafile.inputs)].sort())
+  const imported = Object.values(metafile.inputs).flatMap((input) => input.imports.filter((i) => i.external && !i.path.startsWith('node:')).map((i) => i.path))
+  assert.deepEqual(imported, [], 'no file the package carries imports a package')
 })
 
 /* A tree of its own to pack, beside the real one: ours copied, and ws's folder copied so a test may change it. */
@@ -58,6 +68,13 @@ test('the ws files the package carries are its own list: a file of ws\'s folder 
   for (const tree of [extra, linked, short]) assert.deepEqual(fs.readdirSync(path.join(tree, 'out')), [], 'and makes none')
 })
 
+test('a file a carried verb reaches that imports a package the package does not carry stops the pack, naming the file and the package, and makes none', () => {
+  const importing = treeOf('importing')
+  fs.appendFileSync(path.join(importing, 'push.js'), "\nawait import('react')\n")
+  assert.throws(() => packConnect(importing, path.join(importing, 'out')), /push\.js, which a verb the package carries reaches, imports react, which the package does not carry/)
+  assert.deepEqual(fs.readdirSync(path.join(importing, 'out')), [])
+})
+
 const DEST = path.join(SCRATCH, 'made')
 fs.mkdirSync(DEST)
 const made = packConnect(ROOT, DEST)
@@ -80,11 +97,11 @@ test('the package is a gzip tarball under package/, with ws inside it and none o
   assert.deepEqual([pkg.name, pkg.version, pkg.type, pkg.bin, pkg.dependencies, pkg.bundleDependencies], [own.name, own.version, 'module', { atelier: 'cli.js' }, { ws: own.dependencies.ws }, ['ws']])
 })
 
-test('unpacked into a folder with nothing around it, its cli.js lists the connect verbs alone and runs whoami and connect status, ws found inside it', () => {
+test('unpacked into a folder with nothing around it, its cli.js lists every verb it carries and none that runs an instance, and runs whoami and connect status, ws found inside it', () => {
   const help = run('help')
   assert.equal(help.status, 0, help.stderr)
-  for (const verb of CONNECT_VERBS) assert.match(help.stdout, new RegExp(`^  atelier ${verb} `, 'm'))
-  assert.doesNotMatch(help.stdout, /^ {2}atelier (push|clone|attach|agent|files|create) /m)
+  for (const verb of CARRIED_VERBS) assert.match(help.stdout, new RegExp(`^  atelier ${verb} `, 'm'))
+  assert.doesNotMatch(help.stdout, new RegExp(`^ {2}atelier (${INSTANCE_VERBS.join('|')}|<module>) `, 'm'))
   assert.doesNotMatch(help.stdout, /^ {2}atelier {2,}run the instance/m)
   const whoami = run('whoami', '--host', 'https://portal.example')
   assert.equal(whoami.status, 3, whoami.stderr)
@@ -96,16 +113,34 @@ test('unpacked into a folder with nothing around it, its cli.js lists the connec
   assert.equal(line.status, 0, line.stderr)
 })
 
-test('a verb that is not in this copy, a module word and a bare start are each refused with one sentence and the copy\'s own usage, exit 2', () => {
-  for (const args of [['push'], ['agent'], ['start'], ['notes']]) {
+test('unpacked, every verb it carries answers its --help from its own files, and so does each sub-verb cli.js hands to a file of its own', (t) => {
+  const subs = { agent: ['attach', 'share', 'unshare', 'rules', 'rm'] }
+  for (const words of CARRIED_VERBS.flatMap((verb) => [[verb], ...(subs[verb] ?? []).map((sub) => [verb, sub])])) {
+    const r = run(...words, '--help')
+    assert.doesNotMatch(r.stderr, /ERR_MODULE_NOT_FOUND|Cannot find/, words.join(' '))
+    assert.equal(r.status, 0, `atelier ${words.join(' ')} --help: ${r.stderr}`)
+    assert.ok(r.stdout.startsWith(`usage: atelier ${words.join(' ')}`), `atelier ${words.join(' ')} --help: ${r.stdout}`)
+  }
+  t.diagnostic(`${CARRIED_VERBS.length} verbs carried · ${fs.statSync(made).size} bytes · ${connectFiles(ROOT).length} files of ours`)
+})
+
+test('unpacked, a bare atelier, start and every verb that runs or builds an instance are each answered by one sentence that this copy runs no instance here, exit 2, and a word that is no verb by its usage', () => {
+  for (const args of [[], ['start'], ...INSTANCE_VERBS.map((verb) => [verb])]) {
     const r = run(...args)
     assert.equal(r.status, 2, `${args} ${r.stderr}`)
-    assert.ok(r.stderr.includes(`"${args[0]}" is not in this copy of atelier`), r.stderr)
-    assert.match(r.stderr, /^ {2}atelier connect /m)
+    assert.equal(r.stdout, '')
+    assert.equal(r.stderr.trim(), `atelier: this copy of atelier works with a host from this computer and runs no instance on it${args.length ? `, so "atelier ${args[0]}" is not in it` : ''}: atelier help lists what it holds`)
   }
-  const bare = run()
-  assert.equal(bare.status, 0, bare.stderr)
-  assert.match(bare.stdout, /^ {2}atelier login /m)
+  const other = run('notes')
+  assert.equal(other.status, 2, other.stderr)
+  assert.ok(other.stderr.includes('"notes" is not a verb of this copy of atelier'), other.stderr)
+  assert.match(other.stderr, /^ {2}atelier push /m)
+})
+
+test('the package is the same bytes when the same tree is packed again', () => {
+  const again = path.join(SCRATCH, 'again')
+  fs.mkdirSync(again)
+  assert.ok(fs.readFileSync(packConnect(ROOT, again)).equals(fs.readFileSync(made)))
 })
 
 /* What atelier connect reaches beside its own file: the setup at a terminal, the system's dialog, staying connected, the
@@ -145,7 +180,7 @@ test('the version the welcome line shows is the one package.json names, in this 
   assert.equal(JSON.parse(fs.readFileSync(path.join(UNPACKED, 'package.json'), 'utf8')).version, own)
   assert.match(unpacked.screen({ version: unpacked.programVersion(), host: 'https://portal.example', link: 'https://portal.example/activate', code: 'ABCDE-FGHIJ', opened: false, canCopy: false, art: false }), new RegExp(`Welcome to the atelier · ${own.replaceAll('.', '\\.')}`))
   assert.match(read('login.js'), /programVersion\(\)/, 'atelier login reads it through that reader alone')
-  assert.equal(/^## (\S+)/m.exec(read('CHANGELOG.md'))?.[1], own, 'a change written in the changelog is written under the version it is published as')
+  assert.equal(/^## (?!next$)(\S+)$/m.exec(read('CHANGELOG.md'))?.[1], own, 'a change written in the changelog is written under the version it is published as, or under next above it')
 })
 
 test('atelier --version prints the version package.json names and nothing else, from the tree and from the connect-only copy unpacked, whose usage lists it', () => {
@@ -157,10 +192,10 @@ test('atelier --version prints the version package.json names and nothing else, 
   assert.match(run('help').stdout, /^ {2}atelier --version /m)
 })
 
-test('atelier --verbs prints the verbs its own usage lists, one a line: the connect-only copy unpacked its connect verbs, help and the two flags and never push, the tree every verb', () => {
+test('atelier --verbs prints the verbs its own usage lists, one a line: the package unpacked every verb it carries, help and the two flags and none that runs an instance, the tree every verb', () => {
   const copy = run('--verbs')
   assert.equal(copy.status, 0, copy.stderr)
-  assert.deepEqual(copy.stdout.split('\n').filter(Boolean).sort(), [...CONNECT_VERBS, 'help', '--version', '--verbs'].sort())
+  assert.deepEqual(copy.stdout.split('\n').filter(Boolean).sort(), [...CARRIED_VERBS, 'help', '--version', '--verbs'].sort())
   const tree = atelierSync(['--verbs'], ENV, { cwd: HOME })
   assert.equal(tree.status, 0, tree.stderr)
   for (const verb of [...CONNECT_VERBS, 'push', 'attach', 'agent', 'files', 'catalog', 'install', 'run', 'logs', 'help', '--version']) assert.match(tree.stdout, new RegExp(`^${verb}$`, 'm'))

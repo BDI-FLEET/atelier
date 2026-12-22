@@ -5,8 +5,9 @@
  * The verbs are reserved words for standalone mode: a module literally named `add` can still be run with
  * `node server.js add`. A word that is no verb and no module folder here prints the usage and exits 2.
  *
- * A copy that holds only some of the files, the connect-only package (connect-package.js), lists the verbs whose files it
- * holds, a bare `atelier` its usage; a verb, a module or the server whose file it lacks is said to be not in this copy.
+ * A copy without the server, the package a person's own computer runs (connect-package.js), lists the verbs whose files
+ * it holds; a bare `atelier`, `start`, and a verb whose file it lacks are each answered by one sentence, that this copy
+ * runs no instance here, and any other word by one that it is no verb of this copy, with its usage.
  */
 import fs from 'node:fs';
 const VERBS = new Map([
@@ -118,6 +119,8 @@ async function isModuleHere(word) {
 /* Whether this copy holds a file of its own. */
 const here = (file) => fs.existsSync(new URL(file, import.meta.url));
 const SERVER = './server.js';
+/* What a copy without the server says of a bare `atelier`, `start` or a verb whose file it lacks. */
+const noInstance = (word) => `atelier: this copy of atelier works with a host from this computer and runs no instance on it${word === undefined ? '' : `, so "atelier ${word}" is not in it`}: atelier help lists what it holds`;
 const OWN = ['help', '--version', '--verbs'];
 const wordOfLine = (line) => /^ {2}atelier(?: ([a-z-][a-z-]*))?/.exec(line)?.[1];
 /* The file a line of the usage needs: its verb's, agent.js for the agent's, the server's for the instance's and a module's; none for help and the flags. */
@@ -131,18 +134,19 @@ const usageHere = () => USAGE.split('\n').filter((line, i) => { const file = fil
 const verbsHere = () => [...new Set(usageHere().split('\n').slice(1).map(wordOfLine).filter(Boolean))];
 const word = process.argv[2];
 const verb = VERBS.get(word);
-const needs = word === undefined || word === 'start' ? SERVER : word === 'agent' ? './agent.js' : verb ?? SERVER;
+const needs = word === undefined || word === 'start' ? SERVER : word === 'agent' ? AGENT.get(process.argv[3]) ?? './agent.js' : verb ?? SERVER;
 if (word === '--version') {
   console.log((await import('./login-screen.js')).programVersion());
   process.exit(0);
 } else if (word === '--verbs') {
   console.log(verbsHere().join('\n'));
   process.exit(0);
-} else if (word === 'help' || word === '--help' || word === '-h' || (word === undefined && !here(SERVER))) {
+} else if (word === 'help' || word === '--help' || word === '-h') {
   console.log(usageHere());
   process.exit(0);
 } else if (!here(needs)) {
-  console.error(`\natelier: "${word}" is not in this copy of atelier, which connects this computer\n\n${usageHere()}\n`);
+  const known = word === undefined || word === 'start' || word === 'agent' || VERBS.has(word);
+  console.error(known ? `\n${noInstance(word)}\n` : `\natelier: "${word}" is not a verb of this copy of atelier\n\n${usageHere()}\n`);
   process.exit(2);
 } else if (word !== undefined && word !== 'start' && word !== 'agent' && !verb && !(await isModuleHere(word))) {
   console.error(`\natelier: "${word}" is not a verb${/^[A-Za-z0-9_.-]+(\/[A-Za-z0-9_.-]+)?$/.test(word) ? ', nor a module folder here' : ''}\n\n${USAGE}\n`);

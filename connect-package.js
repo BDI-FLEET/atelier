@@ -1,9 +1,10 @@
-/* atelier · the connect-only package: what a person's own computer needs to be connected, and nothing of the app's own
- * tools. It holds cli.js, every file of ours `atelier login`, `whoami`, `logout`, `connect` with its sub-verbs, `ask`, `tell`, `ssh-proxy`, `ssh` and `ssh-config` reach
- * through their imports, followed at each pack so a file a verb comes to import is carried with it, a package.json of its
- * own, the licence, and ws, the one package those files import beside node's own modules, carried inside it under
- * node_modules by a list of its files the pack checks against its folder: a computer installs it by unpacking it, beside
- * a node of its own, with no npm and nothing fetched.
+/* atelier · the package a person's own computer runs atelier from (the Atelier app carries it unpacked, the host's
+ * installers fetch it): every verb that computer uses with a host, and none that runs or builds an instance. It holds
+ * cli.js, every file of ours the verbs of CONNECT_VERBS and CLIENT_VERBS reach through their imports, followed at each pack
+ * so a file a verb comes to import is carried with it, a package.json of its own, the licence, and ws carried inside it
+ * under node_modules by a list of its files the pack checks against its folder, the one package a carried file may import
+ * beside node's own modules: a computer installs it by unpacking it, beside a node of its own, with no npm and nothing
+ * fetched.
  *
  * Made from a tree whose dependencies are installed (`node connect-package.js <folder>`, where the image keeps the full
  * package), as CLI_CONNECT_FILE: a gzip tarball under `package/`, as npm packs one, its entries in order and every date
@@ -12,13 +13,18 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { createRequire } from 'node:module';
+import { createRequire, isBuiltin } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { CLI_CONNECT_FILE } from './cli-package.js';
 
-/** The verbs the package carries, each its own file named by it, as cli.js maps it. */
+/** The verbs that sign this computer in and connect it, each its own file named by it, as cli.js maps it. */
 export const CONNECT_VERBS = Object.freeze(['login', 'whoami', 'logout', 'connect', 'ask', 'tell', 'ssh-proxy', 'ssh', 'ssh-config']);
-/** The one package the verbs import beside node's own modules. */
+/** The verbs this computer uses with a host beside those, each its own file named by it, as cli.js maps it. */
+export const CLIENT_VERBS = Object.freeze(['computers', 'create', 'remote', 'clone', 'push', 'releases', 'logs', 'ps', 'restart', 'run', 'config', 'data',
+  'attach', 'agent', 'agents', 'files', 'artifacts', 'apps', 'memory', 'catalog', 'install']);
+/** The files of a verb's sub-verbs that cli.js hands to a file of their own, beside the verb's own. */
+export const SUB_FILES = Object.freeze({ agent: Object.freeze(['agent-attach.js', 'agent-manage.js']) });
+/** The one package a carried file may import beside node's own modules. */
 const CARRIED = 'ws';
 /** Every file of its folder, by its path there, as the package carries it (what node loads of it, its licence, its
  * package.json) or leaves it out (its readme, what a browser loads): a file on neither list stops the pack. */
@@ -31,19 +37,30 @@ const TOP = 'package';
 /* A relative import, static or dynamic, of a file beside the one that names it, or a program it names beside itself to be
  * started on its own (its URL made from import.meta.url), as sshd starts the session road's wrapper. */
 const IMPORTED = /(?:\bfrom\s*|\bimport\s*\(?\s*)['"](\.\/[^'"]+)['"]|\bnew URL\(\s*['"](\.\/[^'"]+\.js)['"]\s*,\s*import\.meta\.url\s*\)/g;
+/* An import, static or dynamic, of a package: a name that is neither a path nor one of node's own modules. */
+const PACKAGE_IMPORTED = /(?:\bfrom\s*|\bimport\s*\(?\s*)['"]((?!node:)[^./'"][^'"]*)['"]/g;
+const packageOf = (name) => name.split('/').slice(0, name.startsWith('@') ? 2 : 1).join('/');
+
+/** The files the verbs the package carries are, each verb's own and its sub-verbs'. */
+export const verbFiles = () => [...CONNECT_VERBS, ...CLIENT_VERBS].flatMap((verb) => [`${verb}.js`, ...(SUB_FILES[verb] ?? [])]);
 
 /** Every file of ours in the package, by its name in `root`, sorted: cli.js, the verbs and every file they reach; cli.js
- * named by one of them is carried, never followed, since it names every verb of the app. */
+ * named by one of them is carried, never followed, since it names every verb of the app. A file it reaches that imports a
+ * package other than node's own and the one carried stops the pack, naming both. */
 export function connectFiles(root) {
   const seen = new Set([ENTRY]);
   const follow = (file) => {
     if (seen.has(file)) return;
     const at = path.join(root, file);
-    if (!fs.existsSync(at)) throw new Error(`${file} is imported by a verb atelier connect carries, and is not in ${root}`);
+    if (!fs.existsSync(at)) throw new Error(`${file} is imported by a verb the package carries, and is not in ${root}`);
     seen.add(file);
-    for (const [, imported, started] of fs.readFileSync(at, 'utf8').matchAll(IMPORTED)) follow(path.posix.normalize(path.posix.join(path.posix.dirname(file), imported ?? started)));
+    const text = fs.readFileSync(at, 'utf8');
+    for (const [, name] of text.matchAll(PACKAGE_IMPORTED)) {
+      if (!isBuiltin(name) && packageOf(name) !== CARRIED) throw new Error(`${file}, which a verb the package carries reaches, imports ${packageOf(name)}, which the package does not carry`);
+    }
+    for (const [, imported, started] of text.matchAll(IMPORTED)) follow(path.posix.normalize(path.posix.join(path.posix.dirname(file), imported ?? started)));
   };
-  CONNECT_VERBS.forEach((verb) => follow(`${verb}.js`));
+  verbFiles().forEach(follow);
   return [...seen].sort();
 }
 
@@ -52,7 +69,7 @@ export function connectFiles(root) {
 const filesUnder = (dir, at = '') => fs.readdirSync(path.join(dir, at), { withFileTypes: true }).flatMap((e) => {
   const rel = path.posix.join(at, e.name);
   if (e.isDirectory()) return filesUnder(dir, rel);
-  if (!e.isFile()) throw new Error(`${rel} in ${dir} is not a file, so no connect-only package is made`);
+  if (!e.isFile()) throw new Error(`${rel} in ${dir} is not a file, so no package is made`);
   return [rel];
 });
 
@@ -61,16 +78,16 @@ const filesUnder = (dir, at = '') => fs.readdirSync(path.join(dir, at), { withFi
 function carriedFiles(dir) {
   const there = filesUnder(dir);
   const unknown = there.filter((f) => !CARRIED_FILES.includes(f) && !LEFT_OUT.includes(f));
-  if (unknown.length) throw new Error(`${unknown.join(', ')} in ${dir} is on no list of the connect-only package, so none is made: name it in CARRIED_FILES or LEFT_OUT`);
+  if (unknown.length) throw new Error(`${unknown.join(', ')} in ${dir} is on no list of the package, so none is made: name it in CARRIED_FILES or LEFT_OUT`);
   const missing = CARRIED_FILES.filter((f) => !there.includes(f));
-  if (missing.length) throw new Error(`${missing.join(', ')} is not in ${dir}, so no connect-only package is made`);
+  if (missing.length) throw new Error(`${missing.join(', ')} is not in ${dir}, so no package is made`);
   return [...CARRIED_FILES].sort();
 }
 
 /* The package.json of the package: the tree's name, version, licence and engines, cli.js as `atelier`, ws alone, carried. */
 function manifestOf(own, carriedVersion) {
   const { name, version, license, engines, homepage, repository } = own;
-  return { name, version, type: 'module', description: 'atelier connect: this computer connected to your atelier, and its sign-in.', bin: { atelier: ENTRY },
+  return { name, version, type: 'module', description: 'atelier for your own computer: signed in, connected to your atelier, and every verb it uses with a host.', bin: { atelier: ENTRY },
     license, engines, homepage, repository, dependencies: { [CARRIED]: carriedVersion }, bundleDependencies: [CARRIED] };
 }
 
@@ -103,10 +120,10 @@ function tarball(entries) {
 }
 
 /**
- * The connect-only package of the tree at `root`, written into `dest` as CLI_CONNECT_FILE (a file beside it first, then
- * moved into its name, so a reader never meets half of one). → its path. A verb's import that is not in the tree, a tree
- * without ws installed, a ws of another version than the tree's package.json names, or a folder of ws that holds other
- * files than its lists name, makes none and says so.
+ * The package of the tree at `root`, written into `dest` as CLI_CONNECT_FILE (a file beside it first, then moved into its
+ * name, so a reader never meets half of one). → its path. A verb's import that is not in the tree or is a package it does
+ * not carry, a tree without ws installed, a ws of another version than the tree's package.json names, or a folder of ws
+ * that holds other files than its lists name, makes none and says so.
  */
 export function packConnect(root, dest) {
   const own = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
@@ -128,7 +145,7 @@ export function packConnect(root, dest) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const dest = process.argv[2];
   if (!dest || !fs.statSync(dest, { throwIfNoEntry: false })?.isDirectory()) {
-    console.error('usage: node connect-package.js <folder>: the connect-only package of this tree, written into that folder');
+    console.error("usage: node connect-package.js <folder>: the package a person's own computer runs atelier from, made of this tree and written into that folder");
     process.exit(2);
   }
   console.log(packConnect(path.dirname(fileURLToPath(import.meta.url)), dest));
