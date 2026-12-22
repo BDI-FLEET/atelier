@@ -11,7 +11,7 @@ enum Programs {
     static var shellVersion: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0" }
     /// Where the programs are kept under a home, as connect-program.js PROGRAMS_PLACE says it.
     static let place = ["Library", "Application Support", "Atelier", "programs"]
-    static let programFolder = "program", placedFile = "placed.json", currentFile = "current", refusedFile = "refused.json", notesFile = "notes.json"
+    static let programFolder = "program", placedFile = "placed.json", currentFile = "current", nextFile = "next", refusedFile = "refused.json", notesFile = "notes.json"
     /// How long a newly placed program has to join her computer once it holds the line, in seconds: a variable of the
     /// environment first, for the self-check.
     static func trialSeconds(_ env: [String: String] = ProcessInfo.processInfo.environment) -> TimeInterval {
@@ -101,24 +101,32 @@ enum Programs {
         return isVersion(first) ? first : nil
     }
     static func current(home: String, host: String) -> String? { versionIn(home, host, currentFile) }
+    /// The version her computer told and the run placed, waiting to be tried.
+    static func next(home: String, host: String) -> String? { versionIn(home, host, nextFile) }
     static func refused(home: String, host: String) -> String? { versionIn(home, host, refusedFile) }
 
-    /// Which program starts: a placed one newer by its placing than the current, never refused, its tree as recorded and
-    /// not asking for a newer app (tried, `.trial`); else the current one where its tree is still the one recorded; else
-    /// the one the app carries (`.floor`). A pointer naming a tree that is no longer the one recorded is taken away, so the
-    /// atelier command runs the app's own program again.
+    /// Which program starts: the version told and placed (`next`), where it is not the current one, was never refused,
+    /// is not `skip`, its tree is the one recorded and it asks for no newer app (tried, `.trial`); else the current one
+    /// where its tree is still the one recorded; else the one the app carries (`.floor`). A pointer naming a tree that is no
+    /// longer the one recorded is taken away, so the atelier command runs the app's own program again; a `next` that cannot
+    /// be tried is taken away too.
     enum Pick: Equatable { case trial(String), current(String), floor }
-    static func pick(home: String, host: String, shell: String) -> Pick {
-        guard let base = dir(home: home, host: host), let names = try? FileManager.default.contentsOfDirectory(atPath: base) else { return .floor }
-        let valid = names.filter(isVersion).compactMap { placed(home: home, host: host, version: $0) }
-        let named = current(home: home, host: host), now = valid.first { $0.version == named }
+    static func pick(home: String, host: String, shell: String, skip: String? = nil) -> Pick {
+        guard let base = dir(home: home, host: host) else { return .floor }
+        let named = current(home: home, host: host), now = named.flatMap { placed(home: home, host: host, version: $0) }
         if named != nil, now == nil { try? FileManager.default.removeItem(atPath: "\(base)/\(currentFile)") }
-        let refusedOne = refused(home: home, host: host)
-        let newer = valid.filter { $0.version != named && $0.version != refusedOne && !olderThan(shell, $0.shellAtLeast) && $0.placedAtMs > (now?.placedAtMs ?? 0) }
-            .max { $0.placedAtMs < $1.placedAtMs }
-        if let n = newer { return .trial(n.version) }
+        if let n = next(home: home, host: host), n != skip {
+            if n != named, n != refused(home: home, host: host), let p = placed(home: home, host: host, version: n), !olderThan(shell, p.shellAtLeast) { return .trial(n) }
+            try? FileManager.default.removeItem(atPath: "\(base)/\(nextFile)")
+        }
         if let c = now, !olderThan(shell, c.shellAtLeast) { return .current(c.version) }
         return .floor
+    }
+
+    /// The version told and placed, kept as the one to try next.
+    static func want(home: String, host: String, version: String) {
+        guard isVersion(version) else { return }
+        write("\(version)\n", home: home, host: host, file: nextFile)
     }
 
     /// A file of `host`'s folder written whole: beside it first, then moved into its name.
@@ -132,6 +140,7 @@ enum Programs {
     /// A tried program joined: it is the current one, and of the others only the one before it is kept.
     static func joined(home: String, host: String, version: String, before: String?) {
         write("\(version)\n", home: home, host: host, file: currentFile)
+        if next(home: home, host: host) == version, let base = dir(home: home, host: host) { try? FileManager.default.removeItem(atPath: "\(base)/\(nextFile)") }
         prune(home: home, host: host, keep: [version] + [before].compactMap { $0 })
     }
 
@@ -139,6 +148,7 @@ enum Programs {
     static func refuse(home: String, host: String, version: String) {
         guard isVersion(version), let base = dir(home: home, host: host) else { return }
         if let data = try? JSONSerialization.data(withJSONObject: ["version": version]) { write(String(decoding: data, as: UTF8.self), home: home, host: host, file: refusedFile) }
+        if next(home: home, host: host) == version { try? FileManager.default.removeItem(atPath: "\(base)/\(nextFile)") }
         try? FileManager.default.removeItem(atPath: "\(base)/\(version)")
     }
 
@@ -170,6 +180,10 @@ enum Programs {
     }
 }
 
+/// Whether a state the run says tells that it joined her computer: its own word, or, from a program before that word, its
+/// agent's name, which a run knows only once joined.
+func joinedIn(_ state: String, agent: String?) -> Bool { state == "joined" || (state == "holds" && !(agent ?? "").isEmpty) }
+
 /// A newly placed program on trial: it holds the line and joins her computer within its bound, or the app goes back.
 /// Its clock runs only while nothing waits for her (a sign-in, Connect, a take-over).
 struct Trial: Equatable {
@@ -181,17 +195,19 @@ struct Trial: Equatable {
 
     enum Outcome: Equatable { case none, arm, disarm, kept, back }
     /// What a state the run says does to the trial.
-    mutating func heard(_ state: String) -> Outcome {
+    mutating func heard(_ state: String, agent: String? = nil) -> Outcome {
         guard !joined else { return .none }
+        if joinedIn(state, agent: agent) { joined = true; return .kept }
         switch state {
-        case "joined": joined = true; return .kept
         case "signin", "asks", "held": waitsForHer = true; return .disarm
         case "holds": if waitsForHer { waitsForHer = false; return .arm }; return .none
         default: return .none
         }
     }
-    /// The run ended, or its bound passed, before it joined: back. After it joined, nothing.
-    func ended() -> Outcome { joined ? .none : .back }
+    /// The run ended, or its bound passed, before it joined and while nothing waited for her: back, the one before it
+    /// started, and the version refused only once that one joins within the same bound. Joined, or ended while she was
+    /// asked something: no verdict.
+    func ended() -> Outcome { joined || waitsForHer ? .none : .back }
 }
 
 /// What the app says of its program and its updates.
@@ -201,6 +217,8 @@ extension Says {
     static func updated(_ version: String) -> String { "Updated to \(version)" }
     static func updateRefused(_ why: String) -> String { "An update was refused: \(why)" }
     static func updateBack(_ version: String) -> String { "An update did not connect: back to \(version)" }
+    static let ownProgram = "the app's own program"
+    static let update = "Update"
 }
 
 /// The rules of picking, checking and going back checked in `root`, a folder of the system's temporary one: a home made
@@ -242,62 +260,101 @@ func programsSelfCheck(root: String) -> (Int, [String]) {
     let shell = "0.32.2"
     check(Programs.pick(home: home, host: host, shell: shell) == .floor, "nothing placed: the app's own program")
     place("0.32.3", placedAtMs: 1000, least: shell)
-    check(Programs.pick(home: home, host: host, shell: shell) == .trial("0.32.3"), "a program placed and not yet current is tried")
+    check(Programs.pick(home: home, host: host, shell: shell) == .floor, "a program placed but never told and placed by the run is not tried")
+    Programs.want(home: home, host: host, version: "0.32.3")
+    check(Programs.pick(home: home, host: host, shell: shell) == .trial("0.32.3"), "the version told and placed is tried")
+    check(Programs.pick(home: home, host: host, shell: shell, skip: "0.32.3") == .floor, "but not as the one before a trial that did not join")
     check(Programs.pick(home: home, host: other, shell: shell) == .floor, "a program placed for one host is never started for another")
     if let a = Programs.dir(home: home, host: host), let b = Programs.dir(home: home, host: other) {
         try? fm.createDirectory(atPath: b, withIntermediateDirectories: true)
         try? fm.copyItem(atPath: "\(a)/0.32.3", toPath: "\(b)/0.32.3")
+        try? fm.copyItem(atPath: "\(a)/\(Programs.nextFile)", toPath: "\(b)/\(Programs.nextFile)")
     }
     check(Programs.pick(home: home, host: other, shell: shell) == .floor, "nor a copy of it in another host's folder, whose record names its own host")
     check(Programs.pick(home: home, host: host, shell: "0.32.1") == .floor, "never by an app older than it asks: it says a new app is ready instead")
+    Programs.want(home: home, host: host, version: "0.32.3")
 
     var trial = Trial(version: "0.32.3", before: nil)
-    check(trial.heard("holds") == .none && trial.heard("asks") == .disarm && trial.heard("holds") == .arm, "the bound waits while she is asked something")
+    check(trial.heard("holds", agent: "") == .none && trial.heard("asks") == .disarm && trial.ended() == .none && trial.heard("holds") == .arm, "the bound waits while she is asked something, and no verdict comes while she is")
     check(trial.ended() == .back, "a run that ends or runs out of its bound before it joined goes back")
     check(trial.heard("joined") == .kept && trial.ended() == .none, "once joined it is kept")
+    var older = Trial(version: "0.32.1", before: nil)
+    check(older.heard("holds", agent: "Bayard") == .kept, "a program before the word of joining counts as joined once it names its agent")
 
     Programs.joined(home: home, host: host, version: "0.32.3", before: nil)
-    check(Programs.current(home: home, host: host) == "0.32.3" && Programs.pick(home: home, host: host, shell: shell) == .current("0.32.3"), "joined: the pointer names it and it is started from then on")
+    check(Programs.current(home: home, host: host) == "0.32.3" && Programs.next(home: home, host: host) == nil && Programs.pick(home: home, host: host, shell: shell) == .current("0.32.3"), "joined: the pointer names it and it is started from then on")
     place("0.32.4", placedAtMs: 2000)
-    check(Programs.pick(home: home, host: host, shell: shell) == .trial("0.32.4"), "a newer one placed is tried")
+    Programs.want(home: home, host: host, version: "0.32.4")
+    check(Programs.pick(home: home, host: host, shell: shell) == .trial("0.32.4"), "a newer one told is tried")
     Programs.refuse(home: home, host: host, version: "0.32.4")
     check(Programs.refused(home: home, host: host) == "0.32.4" && Programs.pick(home: home, host: host, shell: shell) == .current("0.32.3"), "one that did not join is refused, and the one before it starts again")
     place("0.32.4", placedAtMs: 3000)
+    Programs.want(home: home, host: host, version: "0.32.4")
     check(Programs.pick(home: home, host: host, shell: shell) == .current("0.32.3"), "the version refused is not tried again")
+    place("0.32.5", placedAtMs: 3500)
+    Programs.want(home: home, host: host, version: "0.32.5")
+    Programs.joined(home: home, host: host, version: "0.32.5", before: "0.32.3")
+    Programs.want(home: home, host: host, version: "0.32.3")
+    check(Programs.pick(home: home, host: host, shell: shell) == .trial("0.32.3"), "the one before, kept, is tried again when it is told: a release rolled back to it is followed down")
+    Programs.joined(home: home, host: host, version: "0.32.3", before: "0.32.5")
     place("0.32.1", placedAtMs: 4000)
-    check(Programs.pick(home: home, host: host, shell: shell) == .trial("0.32.1"), "an older version placed after it is tried: a release rolled back is followed down")
+    Programs.want(home: home, host: host, version: "0.32.1")
+    check(Programs.pick(home: home, host: host, shell: shell) == .trial("0.32.1"), "an older version told is tried: followed down")
     Programs.joined(home: home, host: host, version: "0.32.1", before: "0.32.3")
     let left = ((try? fm.contentsOfDirectory(atPath: Programs.dir(home: home, host: host)!)) ?? []).filter(Programs.isVersion).sorted()
     check(left == ["0.32.1", "0.32.3"], "the current one and the one before are kept, no older one: \(left)")
 
     if let cli = Programs.cli(home: home, host: host, version: "0.32.1") { try? "changed".write(toFile: cli, atomically: true, encoding: .utf8) }
-    check(Programs.pick(home: home, host: host, shell: shell) == .trial("0.32.3") && Programs.current(home: home, host: host) == nil, "a tree changed after it was placed is not started, the pointer goes, and the one before it is tried")
+    check(Programs.pick(home: home, host: host, shell: shell) == .floor && Programs.current(home: home, host: host) == nil, "a tree changed after it was placed is not started, and the pointer goes")
 
-    // the atelier command against a stand-in app whose node prints the program it was handed and the command named
+    // the atelier CLI against a stand-in app whose node prints the program it was handed and the command named, and says
+    // the verbs of the program it was handed: one more for a placed one than for the app's own
     let app = "\(root)/Pick/Atelier.app", file = Command.file(home), programs = Programs.dir(home: home, host: host)!
+    let own = "\(app)/Contents/Resources/program/cli.js", ownVerbs = ["ssh-config", "help"]
     try? fm.createDirectory(atPath: "\(app)/Contents/Resources/program", withIntermediateDirectories: true)
-    fm.createFile(atPath: "\(app)/Contents/Resources/node", contents: Data("#!/bin/sh\necho \"$1 $ATELIER_APP_COMMAND\"\n".utf8), attributes: [.posixPermissions: 0o755])
-    fm.createFile(atPath: "\(app)/Contents/Resources/program/cli.js", contents: Data())
+    let node = "#!/bin/sh\nif [ \"$2\" = --verbs ]; then printf '%s\\n' \(ownVerbs.joined(separator: " ")); [ \"$1\" = \(Command.quoted(own)) ] || echo newer; exit 0; fi\necho \"$1 $ATELIER_APP_COMMAND\"\n"
+    fm.createFile(atPath: "\(app)/Contents/Resources/node", contents: Data(node.utf8), attributes: [.posixPermissions: 0o755])
+    fm.createFile(atPath: own, contents: Data())
     try? fm.createDirectory(atPath: Command.bin(home), withIntermediateDirectories: true)
-    try? Command.script(recorded: app, fixed: [], programs: programs, command: file).write(toFile: file, atomically: true, encoding: .utf8)
+    try? Command.script(recorded: app, fixed: [], verbs: ownVerbs, programs: programs, command: file).write(toFile: file, atomically: true, encoding: .utf8)
     try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file)
-    func ran() -> String {
+    func ran(_ word: String = "ssh-config", path: String = "/usr/bin:/bin") -> String {
         let p = Process(), out = Pipe()
-        p.executableURL = URL(fileURLWithPath: "/bin/sh"); p.arguments = [file, "ssh-config"]
-        p.environment = ["HOME": home, "PATH": "/usr/bin:/bin"]; p.standardOutput = out; p.standardError = FileHandle.nullDevice
+        p.executableURL = URL(fileURLWithPath: "/bin/sh"); p.arguments = [file, word]
+        p.environment = ["HOME": home, "PATH": path]; p.standardOutput = out; p.standardError = FileHandle.nullDevice
         guard (try? p.run()) != nil else { return "" }
         let o = out.fileHandleForReading.readDataToEndOfFile(); p.waitUntilExit()
         return String(decoding: o, as: UTF8.self).trimmingCharacters(in: .newlines)
     }
-    let own = "\(app)/Contents/Resources/program/cli.js"
     check(ran() == "\(own) \(file)", "no pointer: the app's own program, the command naming itself")
-    place("0.32.5", placedAtMs: 5000)
-    Programs.joined(home: home, host: host, version: "0.32.5", before: nil)
-    check(ran() == "\(programs)/0.32.5/program/cli.js \(file)", "the pointer: the program the app picked")
-    try? fm.removeItem(atPath: "\(programs)/0.32.5")
+    place("0.32.6", placedAtMs: 5000)
+    Programs.joined(home: home, host: host, version: "0.32.6", before: nil)
+    let picked = "\(programs)/0.32.6/program/cli.js"
+    check(ran() == "\(picked) \(file)", "the pointer: the program the app picked")
+
+    let otherDir = "\(root)/programs-other", withOther = "\(Command.bin(home)):\(otherDir):/usr/bin:/bin"
+    try? fm.createDirectory(atPath: otherDir, withIntermediateDirectories: true)
+    fm.createFile(atPath: "\(otherDir)/atelier", contents: Data("#!/bin/sh\necho \"other $*\"\n".utf8), attributes: [.posixPermissions: 0o755])
+    check(ran("newer", path: withOther) == "other newer", "a verb the listed verbs lack goes to the other atelier on the PATH first")
+    check(Command.running(app: app, programs: programs) == picked && Command.refresh(app: app, home: home, programs: programs, fixed: [])
+          && ran("newer", path: withOther) == "\(picked) \(file)", "written again, the script lists the verbs of the program the pointer names, so its own verb stays with it")
+    check(ran("push", path: withOther) == "other push", "a verb the picked program does not know still goes to the other atelier")
+    try? fm.removeItem(atPath: "\(programs)/0.32.6")
     check(ran() == "\(own) \(file)", "a pointer whose folder is gone: the app's own program")
+    check(Command.refresh(app: app, home: home, programs: programs, fixed: []) && ran("newer", path: withOther) == "other newer", "written again, the script lists the app's own program's verbs")
     try? "../../x\n".write(toFile: "\(programs)/\(Programs.currentFile)", atomically: true, encoding: .utf8)
-    check(ran() == "\(own) \(file)", "a pointer that is not a version: the app's own program")
+    check(ran() == "\(own) \(file)" && Command.running(app: app, programs: programs) == own, "a pointer that is not a version: the app's own program, and its verbs listed")
     check(Command.isOurs(file), "the command is still this app's")
+
+    // an atelier CLI an earlier app placed is rewritten to run the picked program; a file that is not this app's never
+    try? Command.script(recorded: app, fixed: []).write(toFile: file, atomically: true, encoding: .utf8)
+    let refreshed = Command.refresh(app: app, home: home, programs: programs, fixed: [])
+    let now = (try? String(contentsOfFile: file, encoding: .utf8)) ?? ""
+    check(refreshed && now == Command.script(recorded: app, fixed: [], verbs: ownVerbs, programs: programs, command: file) && !Command.refresh(app: app, home: home, programs: programs, fixed: []),
+          "an earlier script of this app's is rewritten once, as this app writes it now")
+    check((try? fm.attributesOfItem(atPath: file)[.posixPermissions] as? Int) == 0o755, "and it still runs")
+    let theirs = "#!/bin/sh\necho theirs\n"
+    try? theirs.write(toFile: file, atomically: true, encoding: .utf8)
+    check(!Command.refresh(app: app, home: home, programs: programs, fixed: []) && (try? String(contentsOfFile: file, encoding: .utf8)) == theirs, "a file there that is not this app's is never rewritten")
     return (checks, failed)
 }

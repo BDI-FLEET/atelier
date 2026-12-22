@@ -722,9 +722,9 @@ final class Lately: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         rows = lines.map { l in
             let word = l["did"] as? String ?? "", exit = l["exit"] as? Int
             let when = (l["at"] as? String).flatMap { Lately.stamp.date(from: $0) }.map { Lately.shown.string(from: $0) } ?? ""
-            var what = word == "update" ? l["said"] as? String ?? "" : Lately.did[word] ?? word.replacingOccurrences(of: "-", with: " ").capitalized
+            var what = word == "update" ? Says.update : Lately.did[word] ?? word.replacingOccurrences(of: "-", with: " ").capitalized
             if word == "ran", let exit, exit != 0 { what += " · exit \(exit)" }
-            let command = l["command"] as? String, folder = l["folder"] as? String
+            let command = l["command"] as? String ?? (word == "update" ? l["said"] as? String : nil), folder = l["folder"] as? String
             let about = [command, command != nil ? folder.map { "in \($0)" } : folder].compactMap { $0 }.joined(separator: "   ")
             return Row(when: when, what: what, about: about, off: Lately.off.contains(word) || (word == "ran" && (exit ?? 0) != 0))
         }
@@ -779,9 +779,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// What her login shell found when last asked: nil before it answered, or where it did not.
     private var commandFound: Command.Seen?
     private var commandAsking = false
-    /// The version of the program started now; the one on trial, with its bound; whether the run let the line go for a
-    /// program placed; whether she ended the run herself; whether her computer told of a program this app is too old for.
-    private var programNow: String?, trial: Trial?, trialTimer: Timer?, swapping = false, endedByHer = false, newerShell = false
+    /// The version of the program started now; the one on trial, with its bound; a tried one that did not join, refused
+    /// only once the one before it joins by `until`; the version the run let the line go for; whether she ended the run
+    /// herself; whether her computer told of a program this app is too old for.
+    private var programNow: String?, trial: Trial?, trialTimer: Timer?, suspect: (version: String, until: Date)?, swapTo: String?, endedByHer = false, newerShell = false
 
     func applicationDidFinishLaunching(_ note: Notification) {
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -791,16 +792,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NotificationCenter.default.addObserver(self, selector: #selector(cameBack), name: NSApplication.didBecomeActiveNotification, object: nil)
     }
 
-    func applicationWillTerminate(_ note: Notification) { run?.end() }
+    func applicationWillTerminate(_ note: Notification) { endedByHer = true; run?.end() }
 
     // MARK: the run
 
-    @objc private func connect() {
+    @objc private func connect() { start() }
+
+    /// The run started with the program Programs.pick picks, `skip` never tried; a version the run let the line go for
+    /// that is not then tried is refused, so the two never disagree in a loop.
+    private func start(skip: String? = nil, swapped: String? = nil) {
         guard run == nil else { return }
         let r = Run()
         r.said = { [weak self] o in self?.heard(o) }
         r.over = { [weak self] in self?.over() }
-        let picked = pickProgram()
+        let picked = pickProgram(skip: skip)
+        if let v = swapped, picked.trial?.version != v, let at = programPlace() { Programs.refuse(home: at.home, host: at.host, version: v) }
         refreshCommand()
         guard r.start(program: picked.cli) else { state = "ended"; why = Says.noProgram; show(); menu(); return }
         run = r
@@ -815,16 +821,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func over() {
         run = nil
         disarmTrial()
-        if let t = trial, !endedByHer, t.ended() == .back { goBack(t); return }
-        trial = nil
-        if swapping { swapping = false; connect(); return }
+        let tried = trial, swapped = swapTo
+        trial = nil; swapTo = nil; suspect = nil
+        if let t = tried, !endedByHer, t.ended() == .back {
+            suspect = (t.version, Date().addingTimeInterval(Programs.trialSeconds()))
+            start(skip: t.version)
+            return
+        }
+        if let v = swapped, !endedByHer { start(swapped: v); return }
         if state != "ended" { state = "none" }
         menu()
     }
 
     private func heard(_ o: [String: Any]) {
         guard let s = o["state"] as? String else { return }
-        heardOnTrial(s)
+        heardOnTrial(s, agent: o["agent"] as? String)
         switch s {
         case "signin": state = s; show(signin: o)
         case "approved": person = o["person"] as? String ?? ""
@@ -839,7 +850,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case "did": show(lately: o["lines"] as? [[String: Any]] ?? [])
         case "ended": state = s; why = o["why"] as? String ?? ""; if !why.isEmpty { show() }
         case "update": heardUpdate(o)
-        case "swap": swapping = true
+        case "swap": swapTo = o["version"] as? String
         default: break
         }
         menu()
@@ -914,9 +925,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func programPlace() -> (home: String, host: String)? { Run.places().map { (Command.home(), $0.host) } }
 
     /// The program to start, as Programs.pick picks it: its cli.js where it is a placed one, its version, and its trial.
-    private func pickProgram() -> (cli: String?, version: String?, trial: Trial?) {
+    private func pickProgram(skip: String? = nil) -> (cli: String?, version: String?, trial: Trial?) {
         guard let at = programPlace() else { return (nil, nil, nil) }
-        switch Programs.pick(home: at.home, host: at.host, shell: Programs.shellVersion) {
+        switch Programs.pick(home: at.home, host: at.host, shell: Programs.shellVersion, skip: skip) {
         case .trial(let v): return (Programs.cli(home: at.home, host: at.host, version: v), v, Trial(version: v, before: Programs.current(home: at.home, host: at.host)))
         case .current(let v): return (Programs.cli(home: at.home, host: at.host, version: v), v, nil)
         case .floor: return (nil, Run.places().flatMap { Programs.versionOf(cli: $0.program.path) }, nil)
@@ -929,9 +940,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     private func disarmTrial() { trialTimer?.invalidate(); trialTimer = nil }
 
-    private func heardOnTrial(_ s: String) {
+    private func heardOnTrial(_ s: String, agent: String?) {
+        if let sus = suspect, joinedIn(s, agent: agent) {
+            suspect = nil
+            if Date() <= sus.until, let at = programPlace() {
+                Programs.refuse(home: at.home, host: at.host, version: sus.version)
+                Programs.note(home: at.home, host: at.host, Says.updateBack(programNow ?? Says.ownProgram))
+            }
+        }
         guard var t = trial else { return }
-        let outcome = t.heard(s)
+        let outcome = t.heard(s, agent: agent)
         trial = t
         switch outcome {
         case .kept:
@@ -948,18 +966,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    /// A tried program that did not join: refused, and the one before it started again.
-    private func goBack(_ t: Trial) {
-        trial = nil
-        guard let at = programPlace() else { return }
-        Programs.refuse(home: at.home, host: at.host, version: t.version)
-        connect()
-        Programs.note(home: at.home, host: at.host, Says.updateBack(programNow ?? "the app's own program"))
-    }
-
     private func heardUpdate(_ o: [String: Any]) {
+        guard let at = programPlace() else { return }
         if o["newerShell"] as? Bool == true { newerShell = true; return }
-        if let why = o["refused"] as? String, let at = programPlace() { Programs.note(home: at.home, host: at.host, Says.updateRefused(why)) }
+        if o["placed"] as? Bool == true, let v = o["version"] as? String { Programs.want(home: at.home, host: at.host, version: v) }
+        if let why = o["refused"] as? String { Programs.note(home: at.home, host: at.host, Says.updateRefused(why)) }
     }
 
     /// The folder of the programs this app picks among for its host, whose pointer the atelier CLI reads.
