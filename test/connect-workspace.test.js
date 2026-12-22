@@ -157,7 +157,11 @@ test("atelier ssh-config from the packed package prints a session that takes the
   try {
     const r = await atelierRun(['ssh-config', '--host', s.url], { PATH: process.env.PATH, ...homeEnv(w) }, '', { cli })
     assert.equal(r.code, 0, r.err)
-    const set = Object.fromEntries(r.out.trim().split('\n').map((l) => l.trim()).map((l) => [l.split(' ')[0], l.slice(l.indexOf(' ') + 1)]))
+    const said = r.out.trim().split('\n'), comments = said.filter((l) => l.startsWith('#'))
+    assert.ok(comments.length > 0 && said.findIndex((l) => !l.startsWith('#')) === comments.length, 'what it means said first, as comments')
+    assert.match(comments.join(' '), /agent/, 'it says the far end is the workspace\'s own user, as her agent')
+    assert.match(comments.join(' '), /FIRST/, 'it says the block goes first in ~/.ssh/config')
+    const set = Object.fromEntries(said.filter((l) => !l.startsWith('#')).map((l) => l.trim()).map((l) => [l.split(' ')[0], l.slice(l.indexOf(' ') + 1)]))
     const proxyFile = path.join(fs.realpathSync(path.dirname(cli)), 'ssh-proxy.js')
     assert.deepEqual({ Host: set.Host, HostName: set.HostName, User: set.User, HostKeyAlias: set.HostKeyAlias, UserKnownHostsFile: set.UserKnownHostsFile, GlobalKnownHostsFile: set.GlobalKnownHostsFile,
       StrictHostKeyChecking: set.StrictHostKeyChecking, UpdateHostKeys: set.UpdateHostKeys, IdentityFile: set.IdentityFile, IdentitiesOnly: set.IdentitiesOnly, IdentityAgent: set.IdentityAgent, ProxyCommand: set.ProxyCommand },

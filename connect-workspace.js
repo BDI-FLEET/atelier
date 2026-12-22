@@ -50,6 +50,13 @@ import { MACHINE_STREAM_CHUNK_BYTES, MACHINE_STREAM_WINDOW_BYTES, MACHINE_WORKSP
 export const WORKSPACE_CAN = 'workspace';
 /* The name ssh knows the workspace's door by, in its config and its known-hosts file alike, and the name ssh-config prints for it. */
 export const WORKSPACE_ALIAS = 'atelier-workspace', WORKSPACE_HOST = 'my.atelier';
+/* What the block `atelier ssh-config` prints says first, as comments: where it goes, and whose the far end is. */
+export const SSH_CONFIG_NOTE = Object.freeze([
+  '# A shell in the workspace of your own computer (atelier ssh-config). Put this block FIRST in ~/.ssh/config, above any',
+  '# "Host *", so nothing there adds forwarding to it.',
+  '# The far end runs as the workspace\'s own user, the same user as your agent: what you type and see there can be read',
+  '# and changed by programs in that workspace. Never forward an SSH agent, or anything else, into it.',
+]);
 /* This program's own ssh-proxy, by its path. */
 export const SSH_PROXY = fileURLToPath(new URL('./ssh-proxy.js', import.meta.url));
 /* The door's socket, in the run's door folder, its name no longer than the run's own door's. */
@@ -348,5 +355,5 @@ export async function sshConfigVerb() {
   const host = hostOf(opts.host, fail);
   const s = await workspaceSession({ host, person: lineSigninAt(host)?.person?.id, name: WORKSPACE_HOST });
   if (s.err) fail(s.err, 1);
-  process.stdout.write(s.config);
+  process.stdout.write(`${SSH_CONFIG_NOTE.join('\n')}\n${s.config}`);
 }

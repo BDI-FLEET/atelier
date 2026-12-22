@@ -491,3 +491,15 @@ It works only while a run of `atelier connect` holds the sealed line for the per
 **How the verb reaches the run** is the file it watches, as the other verbs do: under `credentialsDir()`, a folder `says/` that only this user may enter (a folder, no link, her own, no rights for anyone else, checked at every use), `<ref>.ask` written whole (`{ kind, words }`, mode 0600), which the run takes by renaming it, and `<ref>.said` (`{ said }`, `{ told: true }` or `{ away }`) which the verb reads and removes; words not taken within `MACHINE_SAYS_TAKE_MS` are taken back and the verb says no run holds the line. A file left unread past `MACHINE_SAYS_KEPT_MS` is removed by the run.
 
 **On the line** (sealed joinings alone): her computer's first frame says its bounds, `joined.says` `{ wordsChars, answerChars, answerWaitMs }`, and only then, while her agent is given this computer, does the hello say `says` after `run-whole`; to a computer that said none, nothing is ever sent. Up, unasked and with no `n`: `{ says: { ref, kind: 'ask' | 'tell', words } }`. Down: `{ n, heard: { ref, said } | { ref, told: true } | { ref, away } }`, answered `{ n, ok: true }`.
+
+### A shell in her own computer
+
+`atelier ssh` opens a shell in the workspace of her own 1:1, or runs one command there (`atelier ssh -- ls -la`), its output and exit code hers; `atelier ssh-config` prints the same as a block for `~/.ssh/config`, so `ssh my.atelier` does it too, and writes nothing (`connect-workspace.js`). Both work only while a run of `atelier connect` holds the sealed line for the person this computer is signed in as, and her computer told the door of its workspace on it: the system's ssh goes through a stream up that line (`atelier ssh-proxy`), signs in with this computer's own line key alone, and takes the one host key her computer told, never asking. There is no copy of files and no forwarding of any kind.
+
+Say it plainly: the far end of this session runs as the workspace's own user, the same user as her agent. What she types and sees there can be read and changed by programs in that workspace. Never forward an SSH agent, or anything else, into it, and put the `atelier ssh-config` block first in `~/.ssh/config`, above any `Host *`, so nothing there adds forwarding to it.
+
+```
+$ atelier ssh
+$ atelier ssh -- 'cd files && ls'
+$ atelier ssh-config >> ~/.ssh/config.atelier   # then put it first in ~/.ssh/config
+```
