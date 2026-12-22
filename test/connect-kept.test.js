@@ -211,6 +211,9 @@ test('a key is made in memory only where there is none, a new one takes its plac
   assert.ok(!fs.existsSync(keyPlace(HOST).base), 'no key file was ever made')
   await r.kept.keep(HOST, SIGNIN)
   assert.deepEqual([r.kept.at(), JSON.parse(Buffer.from(r.app.kept.get(SECRETS.signin), 'base64'))], [SIGNIN, { [HOST]: SIGNIN }], 'kept with its host')
+  // the key's item removed by hand: the sign-in was approved with that key, so she is asked again
+  const without = await keptFrom({ kept: new Map([...r.app.kept].filter(([name]) => name !== SECRETS.key)) })
+  assert.deepEqual([without.kept.own(), without.kept.at()], [null, null])
   await r.kept.forget()
   assert.deepEqual([r.kept.at(), r.app.kept.has(SECRETS.signin), r.app.kept.has(SECRETS.key)], [null, false, true], 'the sign-in alone')
   assertNoFile(w.config, [r.app.kept.get(SECRETS.key), r.app.kept.get(SECRETS.seal), LINE_SESSION])

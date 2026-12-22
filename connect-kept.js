@@ -67,7 +67,7 @@ async function sealHeld(store, host) {
 /**
  * What the app's `store` keeps for `host`, the files of a run before it moved in: → { kept }, { files: true } where nothing
  * could be moved and the run keeps files, said by `say`, or { why } where what is kept cannot be used and nothing may run.
- * `kept` = { at() the sign-in, { session, expires, person }, or null; keep(host, answer) and forget() change it; own() the key,
+ * `kept` = { at() the sign-in, { session, expires, person }, or null, as where the key it was approved with is gone; keep(host, answer) and forget() change it; own() the key,
  * keyOfSeed's, or null; make() the key, made where there is none, again() a new one, each { key, fingerprint } or { why } }.
  */
 export async function keptIn({ store, host, system, say }) {
@@ -112,7 +112,7 @@ export async function keptIn({ store, host, system, say }) {
     return own;
   }
   return { kept: {
-    at: () => entry,
+    at: () => (own ? entry : null),
     async keep(_, answer) {
       entry = signinIn({ [host]: answer }, host);
       const why = await putWhole(store, SECRETS.signin, signinBytes(host, entry));

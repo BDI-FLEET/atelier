@@ -3,6 +3,7 @@
 | file | what it is |
 |---|---|
 | `Sources/` | the app's own program (Swift): the menu, its pages, the run of the connect program it starts |
+| `KEYCHAIN.md` | what a signed app keeps in her Keychain for its program (`Sources/Store.swift`), and what that does not stop |
 | `build.sh` | builds `Atelier.app`: signed ad hoc, or by the identity `ATELIER_SIGN_IDENTITY` names |
 | `sign.sh` | signs a built app with a named identity, from the inside out, under the hardened runtime, and checks it |
 | `Atelier.entitlements`, `node.entitlements` | what the app's program and the node it carries may do under the hardened runtime |
@@ -43,7 +44,7 @@ become executable; a JavaScript file is data node reads. So the signed node runs
 `~/Library/Application Support/Atelier/programs/<host>/<version>/program` as it runs the one inside the app, with no
 further entitlement, a quarantine mark on the file or none. The signature vouches only for what is inside the app; a
 placed program is vouched for by the sha256 her own computer names and by its tree's digest, which the app checks at its
-start (`Programs.swift`). A native addon placed with a program would be refused by library validation.
+start (`Programs.swift`), a signed app against the digest it kept in the Keychain when it was placed. A native addon placed with a program would be refused by library validation.
 
 **Who macOS asks about files.** macOS judges a file access by the process responsible for it. The app starts node,
 node starts her commands and macOS's own sshd, sshd starts the session and its wrapper (node again): none of them is
@@ -61,8 +62,9 @@ changes them, and their file access is judged as above.
 
 **Never after signing.** Nothing inside the app is changed once it is signed: not `Info.plist` (its host), not
 `program/`, not the node, not an icon. Any change breaks the seal ("a sealed resource is missing or invalid") and
-Gatekeeper refuses the app. An installer names the host, program and node through the app's defaults, never inside
-it. No `codesign --deep`, `lipo`, `strip` or `install_name_tool` over a signed app. The one change allowed is the
+Gatekeeper refuses the app, and the app gives its program nothing from the Keychain. An installer names the host, program
+and node through the app's defaults, never inside it; a signed app that carries its own node and program runs those,
+whatever the defaults name. No `codesign --deep`, `lipo`, `strip` or `install_name_tool` over a signed app. The one change allowed is the
 notary's ticket, which `stapler` adds where the seal expects it. Zip it with `ditto -c -k --keepParent`.
 
 ## Her steps, once, when the Apple membership is active

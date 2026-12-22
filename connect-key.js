@@ -9,7 +9,8 @@
  * shape (machine-key.js), then moved into place in one step, so a key is kept whole or not at all, and two runs making it
  * at once keep one. A new one is made only by her act at a terminal, the host's name typed (keyAgain), as the system's
  * key is taken (connect-line.js hostTypedAt). On Windows a mode says nothing of who may read a file: there the key is
- * kept in her own profile, as her sign-in is, and no mode is checked.
+ * kept in her own profile, as her sign-in is, and no mode is checked. Where the Atelier app keeps the key none of this is
+ * there: connect-kept.js.
  */
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
