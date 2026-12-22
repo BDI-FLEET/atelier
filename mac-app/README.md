@@ -106,9 +106,11 @@ notary's ticket, which `stapler` adds where the seal expects it. Zip it with `di
 5. Unzip and open `Atelier-<version>-apple.zip` from that folder, then run the printed `gh` lines in order. Where one
    fails, run it and those after it again: never build again for it, since an app signed again has other bytes and is
    refused. A line answered "already exists" has its file on the release: go on to the next. (`--publish` before the
-   host builds and runs those lines in one go.) The two addresses that never change,
+   host builds and runs those lines in one go.) The last line marks the
+   release latest: run it only once every file is on it. The two addresses that never change,
    `https://github.com/<owner>/<repository>/releases/latest/download/Atelier-apple.zip` and `…/Atelier-intel.zip`, give
-   the newest app once these lines have run, and answer 404 from step 1, which makes the new release, until then.
+   the release before until then, and a release left without that line never takes them. For a version older than the
+   latest there is no such line, so they stay with the later one.
 6. Put the version and the two sha256 printed last (the app alone, the program) in the core's `services.yaml`, at the keys
    printed beside them.
 

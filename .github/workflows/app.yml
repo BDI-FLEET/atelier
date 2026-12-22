@@ -8,7 +8,9 @@
 # The apps a person opens (atelier-app-<version>.tar.gz, Atelier-<version>-apple.zip, Atelier-<version>-intel.zip) come
 # from mac-app/release.sh, run on a Mac that holds the Developer ID they are signed with: this job builds, uploads and
 # replaces none of them. Whichever of the two runs first makes the release and the other adds its files to it, this job
-# leaving the notes of a release already there as they are. No third-party action and no secret: the job's own token,
+# leaving the notes of a release already there as they are. A release made here holds the program alone, so it is not
+# marked latest, and the mark of one already there is left as it is: mac-app/release.sh sets it once the apps are on it, so
+# the addresses under releases/latest/download always find them. No third-party action and no secret: the job's own token,
 # allowed to write releases and nothing else.
 name: app
 
@@ -102,7 +104,7 @@ jobs:
             exit 0
           fi
           if ! gh release view "$tag" >/dev/null 2>&1; then
-            gh release create "$tag" --target "$GITHUB_SHA" --title "Atelier app $version" --notes "The Atelier app for a Mac, $version. The program it runs, by its sha256:
+            gh release create "$tag" --latest=false --target "$GITHUB_SHA" --title "Atelier app $version" --notes "The Atelier app for a Mac, $version. The program it runs, by its sha256:
           $sha  $program"
           fi
           gh release upload "$tag" "$program" "$program.sha256"

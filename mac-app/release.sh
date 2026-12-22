@@ -7,7 +7,9 @@
 # and the program (atelier-connect-<version>.tgz), which .github/workflows/app.yml publishes too, each file's sha256
 # beside it (<file>.sha256) and in the release's notes (notes.md). Each whole app is there a second time, byte for byte,
 # under a name no version changes (Atelier-apple.zip, Atelier-intel.zip), so one address always gives the latest
-# release's: https://github.com/<owner>/<repository>/releases/latest/download/Atelier-apple.zip. It ends by the `gh` lines that make the release where
+# release's: https://github.com/<owner>/<repository>/releases/latest/download/Atelier-apple.zip. A release is made not
+# latest and marked so by the last line alone, once every file is on it, and never where the latest one is of a later
+# version: until then that address gives the release before. It ends by the `gh` lines that make the release where
 # there is none and add each file to it, and runs them only with --publish.
 #
 # A file already on the release is never replaced: with the same bytes it is left there and said, with other bytes nothing
@@ -93,6 +95,17 @@ look() {
     MADE_AT=""; ON_IT=""
   fi
 }
+# Whether this version may be marked latest: 1 and one sentence where the release marked so now is of a later version of the
+# app; anything but an answer or "release not found" is refused.
+may_be_latest() {
+  local now=""
+  if gh release view -R "$REPO" --json tagName --jq .tagName >| "$WORK/latest" 2>| "$WORK/latest.err"; then now="$(cat "$WORK/latest")"
+  else grep -q "release not found" "$WORK/latest.err" || refuse "which release GitHub marks latest could not be told: $(cat "$WORK/latest.err")"; fi
+  printf '%s' "$now" | grep -Eq '^app-[0-9]+\.[0-9]+\.[0-9]+$' || return 0
+  [ "$(printf '%s\n' "${now#app-}" "$VERSION" | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)" = "$VERSION" ] && return 0
+  echo "$TAG is not marked latest: $now, a later version, is, and the two lasting addresses stay with it"
+  return 1
+}
 on_it() { printf '%s\n' "$ON_IT" | grep -Fxq "$1"; }
 # Whether the release still takes the file at $1: 0 where it holds none of its name, 1 where it holds the same bytes, and
 # refused where it holds others.
@@ -167,7 +180,7 @@ look
 [ -z "$MADE_AT" ] || [ "$MADE_AT" = "$COMMIT" ] || echo "the release $TAG was made at $MADE_AT; these apps are built from $COMMIT"
 LINES="$WORK/lines.sh"
 line() { local word out=""; for word in "$@"; do out="$out$(printf '%q' "$word") "; done; echo "${out% }"; }
-echo "$(line gh release view "$TAG" -R "$REPO") >/dev/null 2>&1 || $(line gh release create "$TAG" -R "$REPO" --target "$COMMIT" --title "Atelier app $VERSION" --notes-file "$OUT/notes.md")" >| "$LINES"
+echo "$(line gh release view "$TAG" -R "$REPO") >/dev/null 2>&1 || $(line gh release create "$TAG" -R "$REPO" --latest=false --target "$COMMIT" --title "Atelier app $VERSION" --notes-file "$OUT/notes.md")" >| "$LINES"
 UPLOADS=()
 for f in "${FILES[@]}"; do UPLOADS+=("$f" "$f.sha256"); done
 for one in "${UPLOADS[@]}" "${LASTING[@]}"; do
@@ -175,12 +188,21 @@ for one in "${UPLOADS[@]}" "${LASTING[@]}"; do
   else echo "$one is on the release $TAG already with the same bytes: left as it is"; fi
 done
 line gh release edit "$TAG" -R "$REPO" --notes-file "$OUT/notes.md" >> "$LINES"
+echo
+MARK=""
+if may_be_latest; then MARK="$(line gh release edit "$TAG" -R "$REPO" --latest)"; fi
 
 echo
 if [ -n "$PUBLISH" ]; then echo "publishing $TAG by these lines; where one fails, run it and those after it again (gh replaces no file):"
 else echo "Nothing is published. To publish $TAG, run these lines, in order (gh replaces no file):"; fi
-echo; sed 's/^/  /' "$LINES"
-[ -z "$PUBLISH" ] || { echo; bash -euo pipefail "$LINES"; echo "published: $TAG"; }
+echo; { cat "$LINES"; [ -z "$MARK" ] || echo "$MARK"; } | sed 's/^/  /'
+if [ -n "$PUBLISH" ]; then
+  echo; bash -euo pipefail "$LINES" || refuse "a line failed, so $TAG is not marked latest and the two lasting addresses give the release before: run that line and those after it again"
+  if [ -n "$MARK" ] && may_be_latest; then bash -c "$MARK" || refuse "every file is on $TAG, but it was not marked latest, so the two lasting addresses give the release before: run the last line again"; fi
+  echo "published: $TAG"
+elif [ -n "$MARK" ]; then
+  echo; echo "Run the last line only once every file is on the release: it marks $TAG latest, and until then https://github.com/$REPO/releases/latest/download/$(lasting apple) and $(lasting intel) give the release before."
+fi
 say_files
 echo
 echo "The core pins, at version $VERSION:"
