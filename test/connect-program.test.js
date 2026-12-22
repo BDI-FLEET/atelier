@@ -72,9 +72,9 @@ async function packageHost(files) {
 }
 
 /* The run's side of an update in a home of the test's own, every outcome it says kept. */
-function updatesFor(home, host, { own = '0.0.1', shell = SHELL } = {}) {
+function updatesFor(home, host, { own = '0.0.1', shell = SHELL, digests } = {}) {
   const said = []
-  return { said, ...programUpdates({ home, host, own, shell, emit: (o) => said.push(o) }) }
+  return { said, ...programUpdates({ home, host, own, shell, digests, emit: (o) => said.push(o) }) }
 }
 /* The mark the app writes when the version told did not join: `tries` times so far, for the package of this tree. */
 const markRefused = (home, host, tries, more = {}) => fs.writeFileSync(path.join(programsDir(home, host), REFUSED_FILE), JSON.stringify({ version: VERSION, sha256: sha(PACKAGE), tries, ...more }))
@@ -109,7 +109,7 @@ test("her computer's word on a sealed joining has the host's own package fetched
     s.end.send({ n: 1, joined: { agent: 'Bayard', pageEntries: 50, folderEntries: 1000, here: true, program: word } })
     assert.deepEqual((await s.end.next()).hello.name, 'Ana\'s MacBook', 'the hello goes first, the package after it')
     assert.deepEqual(await within(s.done, 'the line let go'), { code: 0, yielded: true })
-    assert.deepEqual(updates.said, [{ version: VERSION, placed: true }])
+    assert.deepEqual(updates.said, [{ version: VERSION, placed: true, tree: treeDigest(path.join(programsDir(w.home, s.door.url), VERSION, PROGRAM_FOLDER)) }], 'told with the digest of its files')
     const placed = placedAt(w.home, s.door.url, VERSION, word.sha256)
     assert.ok(placed, 'placed, its record and its tree as recorded')
     assert.equal(placed.host, programsHost(s.door.url))
@@ -259,11 +259,20 @@ test("an older version told is followed down with the same checks, this program'
     assert.deepEqual([noShell.said, host.gets], [[], []], 'an app that names no version picks no placed program: nothing placed for it')
     const down = updatesFor(w.home, host.url, { own: '99.0.0' })
     await down.told(wordOf(`${host.url}/p.tgz`))
-    assert.deepEqual(down.said, [{ version: VERSION, placed: true }], 'followed down')
+    const tree = treeDigest(path.join(programsDir(w.home, host.url), VERSION, PROGRAM_FOLDER))
+    assert.deepEqual(down.said, [{ version: VERSION, placed: true, tree }], 'followed down')
     assert.ok(placedAt(w.home, host.url, VERSION, sha(PACKAGE)))
     const kept = updatesFor(w.home, host.url, { own: '99.0.0' })
     await kept.told(wordOf(`${host.url}/p.tgz`))
     assert.deepEqual([kept.said, kept.ready(), host.gets.length], [[{ version: VERSION, placed: true }], VERSION, 1], 'the one before, kept whole, taken again without fetching')
+    // where the app keeps the digests itself, one whose tree and record were both written over is never vouched for: it is fetched again
+    const dir = path.join(programsDir(w.home, host.url), VERSION), record = JSON.parse(fs.readFileSync(path.join(dir, PLACED_FILE), 'utf8'))
+    fs.writeFileSync(path.join(dir, PROGRAM_FOLDER, 'cli.js'), 'changed')
+    fs.writeFileSync(path.join(dir, PLACED_FILE), JSON.stringify({ ...record, tree: treeDigest(path.join(dir, PROGRAM_FOLDER)) }))
+    assert.ok(placedAt(w.home, host.url, VERSION, sha(PACKAGE)), 'the record beside it does not tell')
+    const held = updatesFor(w.home, host.url, { own: '99.0.0', digests: true })
+    await held.told(wordOf(`${host.url}/p.tgz`))
+    assert.deepEqual([held.said, host.gets.length, treeDigest(path.join(dir, PROGRAM_FOLDER))], [[{ version: VERSION, placed: true, tree }], 2, tree])
     markRefused(w.home, host.url, 1)
     assert.equal(kept.ready(), null, 'refused by the app while it waited: the line is not let go to it')
   } finally { await host.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
@@ -300,7 +309,7 @@ test("a version the app refused fewer times than its tries is fetched again by a
     markRefused(w.home, host.url, 1)
     const later = updatesFor(w.home, host.url)
     await later.told(wordOf(`${host.url}/p.tgz`))
-    assert.deepEqual([later.said, later.ready(), host.gets.length], [[{ version: VERSION, placed: true }], VERSION, 1], 'a later start tries it again')
+    assert.deepEqual([later.said, later.ready(), host.gets.length], [[{ version: VERSION, placed: true, tree: treeDigest(path.join(programsDir(w.home, host.url), VERSION, PROGRAM_FOLDER)) }], VERSION, 1], 'a later start tries it again')
     fs.rmSync(path.join(programsDir(w.home, host.url), REFUSED_FILE))
     const under = updatesFor(w.home, host.url)
     markRefused(w.home, host.url, 1)
