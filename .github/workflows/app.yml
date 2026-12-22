@@ -7,8 +7,10 @@
 # place of the one it carries once a person's own computer says its sha256 (the core's parts.supervisor.machine.program).
 # Every file has its
 # sha256 beside it (<file>.sha256) and in the release's notes. A push that changes neither mac-app/ nor package.json's version
-# builds nothing; a release of a version that exists already has its files replaced. No third-party action and no secret:
-# the job's own token, allowed to write releases and nothing else.
+# builds nothing; a release of a version that exists already has its files replaced, but for the program alone: computers
+# hold its sha256, so it is never replaced, and the job fails before anything is changed where the release holds it with
+# other bytes. The program is packed by the node mac-app/node.pin names. No third-party action and no secret: the job's
+# own token, allowed to write releases and nothing else.
 name: app
 
 on:
@@ -63,10 +65,29 @@ jobs:
           SHELL_ONLY=1 bash mac-app/build.sh "" out
           test -f "out/atelier-app-${{ steps.changed.outputs.version }}.tar.gz"
 
-      - name: pack the program the app runs
+      - name: fetch the node mac-app/node.pin names, for each kind of Mac processor
         if: steps.changed.outputs.build == 'yes'
         run: |
           set -euo pipefail
+          pinned() { sed -n "s/^$1=//p" mac-app/node.pin; }
+          node_version=$(pinned version)
+          nodes="$RUNNER_TEMP/nodes"; mkdir -p "$nodes"
+          for chip in arm64 x64; do
+            build="node-v$node_version-darwin-$chip"
+            curl -q -fsS --proto =https -o "$nodes/$build.tar.gz" "https://nodejs.org/dist/v$node_version/$build.tar.gz"
+            got=$(shasum -a 256 "$nodes/$build.tar.gz" | cut -d' ' -f1)
+            [ "$got" = "$(pinned "$chip")" ] || { echo "Node's $build.tar.gz is not the one mac-app/node.pin names: its sha256 is $got"; exit 1; }
+            mkdir "$nodes/$chip"
+            tar -xzf "$nodes/$build.tar.gz" -C "$nodes/$chip" --strip-components 1
+          done
+          echo "PINNED_NODES=$nodes" >> "$GITHUB_ENV"
+
+      - name: pack the program the app runs, with the pinned node
+        if: steps.changed.outputs.build == 'yes'
+        run: |
+          set -euo pipefail
+          case $(uname -m) in arm64) chip=arm64 ;; *) chip=x64 ;; esac
+          export PATH="$PINNED_NODES/$chip/bin:$PATH"
           [ -d node_modules/ws ] || npm ci --no-audit --no-fund
           mkdir out/program
           node connect-package.js out/program >/dev/null
@@ -82,17 +103,7 @@ jobs:
             exit 0
           fi
           case $APP_HOST in https://*) ;; *) echo "ATELIER_APP_HOST is not an https address: $APP_HOST"; exit 1 ;; esac
-          pinned() { sed -n "s/^$1=//p" mac-app/node.pin; }
-          node_version=$(pinned version)
-          nodes="$RUNNER_TEMP/nodes"; mkdir -p "$nodes"
-          for chip in arm64 x64; do
-            build="node-v$node_version-darwin-$chip"
-            curl -q -fsS --proto =https -o "$nodes/$build.tar.gz" "https://nodejs.org/dist/v$node_version/$build.tar.gz"
-            got=$(shasum -a 256 "$nodes/$build.tar.gz" | cut -d' ' -f1)
-            [ "$got" = "$(pinned "$chip")" ] || { echo "Node's $build.tar.gz is not the one mac-app/node.pin names: its sha256 is $got"; exit 1; }
-            mkdir "$nodes/$chip"
-            tar -xzf "$nodes/$build.tar.gz" -C "$nodes/$chip" --strip-components 1
-          done
+          nodes="$PINNED_NODES"
           export PATH="$nodes/arm64/bin:$PATH"
           npm ci --no-audit --no-fund
           for chip in arm64 x64; do
@@ -108,6 +119,17 @@ jobs:
           version=${{ steps.changed.outputs.version }}
           tag="app-$version"
           cd out
+          program="atelier-connect-$version.tgz"
+          program_published=no
+          if gh release view "$tag" --json assets --jq '.assets[].name' 2>/dev/null | grep -qx "$program"; then
+            was="$RUNNER_TEMP/published"; mkdir -p "$was"
+            gh release download "$tag" -p "$program" -D "$was"
+            if [ "$(shasum -a 256 < "$was/$program" | cut -d' ' -f1)" != "$(shasum -a 256 < "$program" | cut -d' ' -f1)" ]; then
+              echo "$tag holds $program with other bytes already: computers hold its sha256, so it is never replaced. Nothing was changed; publish it under a new version."
+              exit 1
+            fi
+            program_published=yes
+          fi
           files=$(ls atelier-app-"$version".tar.gz atelier-connect-"$version".tgz Atelier-"$version"-*.zip 2>/dev/null || true)
           notes="The Atelier app for a Mac, $version. Each file's sha256:"
           for f in $files; do
@@ -120,5 +142,8 @@ jobs:
           else
             gh release create "$tag" --target "$GITHUB_SHA" --title "Atelier app $version" --notes "$notes"
           fi
-          for f in $files; do gh release upload "$tag" "$f" "$f.sha256" --clobber; done
+          for f in $files; do
+            if [ "$f" = "$program" ]; then [ "$program_published" = yes ] || gh release upload "$tag" "$f" "$f.sha256"
+            else gh release upload "$tag" "$f" "$f.sha256" --clobber; fi
+          done
           { echo "Published $tag:"; for f in $files; do echo "- $f · sha256 $(cut -d' ' -f1 "$f.sha256")"; done; } >> "$GITHUB_STEP_SUMMARY"
