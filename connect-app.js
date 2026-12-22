@@ -29,6 +29,10 @@ export const APP_SAYS = Object.freeze({
 });
 export { APP_LATELY_MOST };
 
+/* The line's record as the app's run reads it for the app: what this run's own claim wrote (its door's `token`), else
+ * null, so her agent's name and the joining a run killed before it left behind are never told as this run's. */
+export const ownRun = (running, token) => (typeof token === 'string' && running?.token === token ? running : null);
+
 /* The wire to the app over `input` and `output`: → { emit(object), heard(word) → a promise of that word's next value,
  * on(word, fn), closed (a promise, once the app's end of it closed) }. */
 export function appWire(input, output, now = Date.now) {

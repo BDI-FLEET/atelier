@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { PassThrough } from 'node:stream'
-import { appWire, connectWord, APP_IN } from '../connect-app.js'
+import { appWire, connectWord, ownRun, APP_IN } from '../connect-app.js'
 import { APP_LINE_BYTES } from '../limits.js'
 
 const tick = () => new Promise((done) => setImmediate(done))
@@ -50,4 +50,12 @@ test("this computer is given to her agent only once the app said connect true it
   const input = new PassThrough(), output = new PassThrough()
   assert.equal(await connectWord({ wire: appWire(input, output), name: 'mac', gives: () => true, give: () => assert.fail('given before') }), true)
   assert.equal(output.read(), null)
+})
+
+test("the app's run tells her agent's name and the line's joining only from the record its own claim wrote, never from one a run killed before it left behind", () => {
+  const left = { token: 'a-run-killed-before', door: '/tmp/x', agent: 'Bayard', joined: true }
+  assert.equal(ownRun(left, 'this-run'), null, "an earlier run's record: no agent, so a tried program is never taken as joined by it")
+  assert.equal(ownRun(left, null), null, 'before this run claimed the line')
+  const own = { ...left, token: 'this-run' }
+  assert.equal(ownRun(own, 'this-run'), own)
 })
