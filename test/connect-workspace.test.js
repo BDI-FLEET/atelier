@@ -165,6 +165,7 @@ test("atelier ssh-config from the packed package prints a session that takes the
       StrictHostKeyChecking: 'yes', UpdateHostKeys: 'no', IdentityFile: `"${keyPlace(s.url).file}"`, IdentitiesOnly: 'yes', IdentityAgent: 'none',
       ProxyCommand: [process.execPath, proxyFile, '--host', s.url].map((x) => `'${x}'`).join(' ') }, "the told key and account, this computer's own key, this program's own ssh-proxy by its path")
     assert.deepEqual([set.ForwardAgent, set.ForwardX11, set.ClearAllForwardings, set.Tunnel, set.PermitLocalCommand, set.ControlMaster, set.RequestTTY], ['no', 'no', 'yes', 'no', 'no', 'no', 'auto'], 'nothing forwarded')
+    assert.deepEqual([set.ServerAliveInterval, set.ServerAliveCountMax], [undefined, undefined], 'no keepalive of its own, whose bytes would keep a forgotten session busy at her computer')
     assert.deepEqual(fs.readdirSync(path.dirname(workspacePlace(s.url).known)), ['known_hosts'], 'it wrote nothing')
   } finally { await s.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
   const w2 = world(), t = await sealed(w2, { workspace: BOUNDS })

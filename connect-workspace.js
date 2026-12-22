@@ -20,7 +20,8 @@
  * `workDoor`. `atelier ssh [command…]` runs the system's ssh with a config of its own written for that run alone, removed
  * after it: the stream up as its ProxyCommand (this program's own ssh-proxy by its path and the node that runs it), the
  * account told, that known-hosts file and no other (strict, nothing learned or written back), this computer's own line
- * key alone (no agent, no other way to sign in), no forwarding of any kind, a terminal where one is at hand; its words and
+ * key alone (no agent, no other way to sign in), no forwarding of any kind, no keepalive of its own (the line has its
+ * own, and her computer ends a session quiet past its time), a terminal where one is at hand; its words and
  * its exit code are ssh's. `atelier ssh-config` prints the same as a block for ~/.ssh/config, and writes nothing.
  */
 import crypto from 'node:crypto';
@@ -279,8 +280,6 @@ export function workspaceSshConfig({ name, user, known, identity, proxy, nowhere
     '  RequestTTY auto',
     '  ControlMaster no',
     '  ControlPath none',
-    `  ServerAliveInterval ${MACHINE_SSH.aliveS}`,
-    `  ServerAliveCountMax ${MACHINE_SSH.aliveCount}`,
     `  ConnectTimeout ${MACHINE_SSH.connectS}`,
     '',
   ].join('\n');
