@@ -5,7 +5,9 @@
 # (atelier-app-<version>.tar.gz) and the whole app for each kind of Mac processor (Atelier-<version>-apple.zip,
 # -intel.zip), signed by the identity named (mac-app/sign.sh) and notarized by the profile named (mac-app/notarize.sh),
 # and the program (atelier-connect-<version>.tgz), which .github/workflows/app.yml publishes too, each file's sha256
-# beside it (<file>.sha256) and in the release's notes (notes.md). It ends by the `gh` lines that make the release where
+# beside it (<file>.sha256) and in the release's notes (notes.md). Each whole app is there a second time, byte for byte,
+# under a name no version changes (Atelier-apple.zip, Atelier-intel.zip), so one address always gives the latest
+# release's: https://github.com/<owner>/<repository>/releases/latest/download/Atelier-apple.zip. It ends by the `gh` lines that make the release where
 # there is none and add each file to it, and runs them only with --publish.
 #
 # A file already on the release is never replaced: with the same bytes it is left there and said, with other bytes nothing
@@ -75,7 +77,9 @@ VERSION="$(node -e 'process.stdout.write(require(process.argv[1]).version)' "$RO
 case "$VERSION" in *[!0-9.]* | '') refuse "package.json's version is not three numbers: $VERSION" ;; esac
 TAG="app-$VERSION"; ALONE="atelier-app-$VERSION.tar.gz"; PROGRAM="atelier-connect-$VERSION.tgz"
 whole() { echo "Atelier-$VERSION-$1.zip"; }
+lasting() { echo "Atelier-$1.zip"; }
 FILES=("$ALONE" "$PROGRAM" "$(whole apple)" "$(whole intel)")
+LASTING=("$(lasting apple)" "$(lasting intel)")
 
 WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT
 sha() { shasum -a 256 "$1" | cut -d' ' -f1; }
@@ -114,6 +118,9 @@ takes "$WORK/$PROGRAM.sha256" || true
 for f in "$ALONE" "$(whole apple)" "$(whole intel)"; do
   ! on_it "$f" && ! on_it "$f.sha256" || refuse "$f or its sha256 is on the release $TAG already, and an app signed again has other bytes: add what the release lacks from the folder that app was built in, by the lines printed then, or publish under a new version"
 done
+for f in "${LASTING[@]}"; do
+  ! on_it "$f" || refuse "$f is on the release $TAG already, and an app signed again has other bytes: publish under a new version"
+done
 
 mkdir -p "$OUT"; OUT="$(cd "$OUT" && pwd)"
 mv "$WORK/$PROGRAM" "$OUT/"
@@ -131,6 +138,8 @@ for chip in arm64 x64; do
   NODE_BINARY="$NODES/$chip/bin/node" NODE_LICENSE="$NODES/$chip/LICENSE" ZIP_FOR=$kind bash "$HERE/build.sh" "$HOST" "$WORK/$kind"
   notarize "$WORK/$kind/$(whole $kind)"
   mv "$WORK/$kind/$(whole $kind)" "$OUT/"
+  cp "$OUT/$(whole $kind)" "$OUT/$(lasting $kind)"
+  cmp -s "$OUT/$(whole $kind)" "$OUT/$(lasting $kind)" || refuse "$(lasting $kind) is not a whole copy of $(whole $kind)"
 done
 
 cd "$OUT"
@@ -142,9 +151,11 @@ for f in "${FILES[@]}"; do
   shasum -a 256 "$f" >| "$f.sha256"
   echo "    $(sha "$f")  $f" >> notes.md
 done
+for f in "${LASTING[@]}"; do echo "    $(sha "$f")  $f" >> notes.md; done
+{ echo; echo "$(lasting apple) equals $(whole apple) and $(lasting intel) equals $(whole intel), byte for byte: the same apps under names no version changes."; } >> notes.md
 say_files() {
   echo; echo "$TAG, $SIGNED, in $OUT:"
-  for f in "${FILES[@]}"; do echo "  $(sha "$f")  $f"; done
+  for f in "${FILES[@]}" "${LASTING[@]}"; do echo "  $(sha "$f")  $f"; done
 }
 if [ -n "$TRIAL" ]; then
   say_files; echo; echo "A TRIAL: none of these files may be published."
@@ -157,11 +168,11 @@ look
 LINES="$WORK/lines.sh"
 line() { local word out=""; for word in "$@"; do out="$out$(printf '%q' "$word") "; done; echo "${out% }"; }
 echo "$(line gh release view "$TAG" -R "$REPO") >/dev/null 2>&1 || $(line gh release create "$TAG" -R "$REPO" --target "$COMMIT" --title "Atelier app $VERSION" --notes-file "$OUT/notes.md")" >| "$LINES"
-for f in "${FILES[@]}"; do
-  for one in "$f" "$f.sha256"; do
-    if takes "$OUT/$one"; then line gh release upload "$TAG" -R "$REPO" "$OUT/$one" >> "$LINES"
-    else echo "$one is on the release $TAG already with the same bytes: left as it is"; fi
-  done
+UPLOADS=()
+for f in "${FILES[@]}"; do UPLOADS+=("$f" "$f.sha256"); done
+for one in "${UPLOADS[@]}" "${LASTING[@]}"; do
+  if takes "$OUT/$one"; then line gh release upload "$TAG" -R "$REPO" "$OUT/$one" >> "$LINES"
+  else echo "$one is on the release $TAG already with the same bytes: left as it is"; fi
 done
 line gh release edit "$TAG" -R "$REPO" --notes-file "$OUT/notes.md" >> "$LINES"
 
