@@ -37,8 +37,10 @@ const TOP = 'package';
 /* A relative import, static or dynamic, of a file beside the one that names it, or a program it names beside itself to be
  * started on its own (its URL made from import.meta.url), as sshd starts the session road's wrapper. */
 const IMPORTED = /(?:\bfrom\s*|\bimport\s*\(?\s*)['"](\.\/[^'"]+)['"]|\bnew URL\(\s*['"](\.\/[^'"]+\.js)['"]\s*,\s*import\.meta\.url\s*\)/g;
-/* An import, static or dynamic, of a package: a name that is neither a path nor one of node's own modules. */
-const PACKAGE_IMPORTED = /(?:\bfrom\s*|\bimport\s*\(?\s*)['"]((?!node:)[^./'"][^'"]*)['"]/g;
+/* An import, static or dynamic, of a package or of one of node's own modules by its bare name: a quoted name of a
+ * package's form, its scope and its path inside it where it has them, so a quoted word after `from` that is no such name
+ * (a list's next item) is none. */
+const PACKAGE_IMPORTED = /(?:\bfrom\s*|\bimport\s*\(?\s*)['"]((?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*(?:\/[A-Za-z0-9._@\/-]*)?)['"]/g;
 const packageOf = (name) => name.split('/').slice(0, name.startsWith('@') ? 2 : 1).join('/');
 
 /** The files the verbs the package carries are, each verb's own and its sub-verbs'. */

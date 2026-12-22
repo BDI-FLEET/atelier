@@ -75,6 +75,30 @@ test('a file a carried verb reaches that imports a package the package does not 
   assert.deepEqual(fs.readdirSync(path.join(importing, 'out')), [])
 })
 
+test("a word that only looks like an import in a carried file, a quoted list holding 'from' or an import's name in a sentence, packs, and a real import beside it still stops the pack", () => {
+  const words = treeOf('words')
+  fs.appendFileSync(path.join(words, 'whoami.js'), "\nconst KEYS = ['version', 'from', 'sha256']\n/* an import's name, said in a sentence: 'the one beside it' */\nexport const keysSaid = KEYS\n")
+  assert.equal(path.basename(packConnect(words, path.join(words, 'out'))), CLI_CONNECT_FILE)
+  fs.appendFileSync(path.join(words, 'whoami.js'), "\nexport { createElement } from 'react'\n")
+  fs.rmSync(path.join(words, 'out', CLI_CONNECT_FILE))
+  assert.throws(() => packConnect(words, path.join(words, 'out')), /whoami\.js, which a verb the package carries reaches, imports react, which the package does not carry/)
+})
+
+/* The files that hold this computer's line and its own key: no verb that works with a host as the person reaches them. */
+const LINE_FILES = ['machine-key.js', 'connect-key.js', 'connect-signin.js', 'machine-line.js']
+
+test("no client verb, nor login, whoami or logout, reaches a file of this computer's line or its own key, nor cli.js, through any import, so each acts with atelier login's sign-in alone", async () => {
+  for (const verb of [...CLIENT_VERBS, 'login', 'whoami', 'logout']) {
+    const { metafile } = await build({
+      entryPoints: [`${verb}.js`, ...(SUB_FILES[verb] ?? [])], absWorkingDir: ROOT, bundle: true, platform: 'node', format: 'esm', packages: 'external',
+      write: false, outdir: SCRATCH, metafile: true, logLevel: 'silent',
+    })
+    const reached = Object.keys(metafile.inputs)
+    assert.ok(reached.includes(`${verb}.js`), verb)
+    assert.deepEqual(reached.filter((f) => LINE_FILES.includes(f) || f === 'cli.js'), [], `atelier ${verb}`)
+  }
+})
+
 const DEST = path.join(SCRATCH, 'made')
 fs.mkdirSync(DEST)
 const made = packConnect(ROOT, DEST)
