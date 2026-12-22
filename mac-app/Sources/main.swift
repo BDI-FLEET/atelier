@@ -44,24 +44,24 @@ enum Says {
     static let diskOpen = "Open System Settings"
     static let diskDone = "Done"
     static let diskMenu = "Let Atelier read every folder…"
-    static let commandMenu = "Install the atelier command…"
-    static let commandRemove = "Remove the atelier command"
-    static let commandTitle = "Install the atelier command"
+    static let commandMenu = "Install the atelier CLI…"
+    static let commandRemove = "Remove the atelier CLI"
+    static let commandTitle = "Install the atelier CLI"
     static let commandBody = "With it, a terminal on this Mac knows atelier: atelier ssh opens a shell in your own computer, atelier ask asks your agent a question, and a program on this Mac can do the same.\n\nInstall places one small file in a folder of your own, with no administrator password. The file runs the program inside this app, so it keeps working when the app is updated."
     static let commandFile = "The file"
     static func commandAddedTo(_ profile: String) -> String { "Added to \(profile)" }
     static func commandLineNote(_ folder: String) -> String { "The line puts \(folder) first among the folders a new terminal looks in, and its comment names Atelier. Nothing else on your Mac is changed." }
     static func commandOnPath(_ folder: String) -> String { "A new terminal already looks in \(folder) first, so nothing else on your Mac is changed." }
     static func commandRemoves(line: Bool, kept: Bool) -> String {
-        "Remove the atelier command, in the menu, takes " + (line ? "the file and the line" : "the file") + " out again" + (kept ? " and puts the kept file back." : ".")
+        "Remove the atelier CLI, in the menu, takes " + (line ? "the file and the line" : "the file") + " out again" + (kept ? " and puts the kept file back." : ".")
     }
     static func commandOtherVerbs(_ other: String) -> String { "Verbs this app does not have, such as atelier push, still go to \(other)." }
     static let commandNoVerbs = "the app's own program did not say which verbs it knows, so nothing was placed."
     static func commandOther(_ found: String, _ folder: String, first: Bool) -> String {
         "A terminal finds another atelier today, at \(found). It is left as it is. " + (first ? "The one this app places is found first, since \(folder) comes before it." : "The one this app places is found first only if \(folder) comes before it: the line puts it there.")
     }
-    static let commandMove = "Move Atelier into your Applications folder, then install the command."
-    static let commandMoveWhy = "macOS runs an app from a temporary place until it is moved into Applications, and a command placed now could not find the app later."
+    static let commandMove = "Move Atelier into your Applications folder, then install the atelier CLI."
+    static let commandMoveWhy = "macOS runs an app from a temporary place until it is moved into Applications, and the atelier CLI placed now could not find the app later."
     static func commandTaken(_ file: String) -> String { "There is already a file at \(file), and it is not this app's." }
     static func commandReplaceWhat(_ kept: String) -> String { "Replace it moves that file, as it is, to \(kept), and places this app's in its place." }
     static let commandKeptAs = "Kept as"
@@ -70,19 +70,19 @@ enum Says {
     static func commandNotRestored(_ kept: String, _ file: String) -> String { "the file kept at \(kept) could not be moved back to \(file), and it is still there as it was." }
     static let commandInstall = "Install"
     static let commandReplace = "Replace it"
-    static let commandDoneTitle = "The atelier command is installed"
+    static let commandDoneTitle = "The atelier CLI is installed"
     static func commandFinds(_ version: String) -> String { "A new terminal window now finds atelier \(version)." }
-    static let commandNoAnswer = "A new terminal window now finds the atelier command, but it gave no version: the Atelier app it runs was not found."
+    static let commandNoAnswer = "A new terminal window now finds the atelier CLI, but it gave no version: the Atelier app it runs was not found."
     static func commandFindsOther(_ path: String) -> String { "A new terminal window finds \(path) instead of the one this app placed." }
     static let commandFindsNone = "A new terminal window does not find atelier."
     static let commandUnchecked = "Whether a new terminal window finds it could not be checked."
     static func commandProgramsFind(_ path: String?) -> String { path.map { "A program on this Mac still finds \($0) first." } ?? "A program on this Mac does not find it." }
     static func commandShadowed(_ other: String?) -> String {
-        (other.map { "This app's atelier command is in place, but a new terminal window finds \($0) first." } ?? "This app's atelier command is in place, but a new terminal window does not find it.")
+        (other.map { "This app's atelier CLI is in place, but a new terminal window finds \($0) first." } ?? "This app's atelier CLI is in place, but a new terminal window does not find it.")
             + "\n\nInstall adds the one line below and places nothing else."
     }
     static let commandLineAdded = "Line added to"
-    static let commandFailedTitle = "The atelier command was not changed"
+    static let commandFailedTitle = "The atelier CLI was not changed"
     static func commandFailed(_ why: String) -> String { "It could not be done: \(why)" }
     static let commandDone = "Done"
 }
