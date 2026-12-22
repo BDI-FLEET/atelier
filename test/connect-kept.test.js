@@ -8,6 +8,8 @@ import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
+import net from 'node:net'
+import os from 'node:os'
 import path from 'node:path'
 import { PassThrough } from 'node:stream'
 import { FIXTURE_HOME } from '../connect-home.js'
@@ -227,7 +229,7 @@ async function started(w, door, options, env = {}) {
   const over = new Promise((done) => child.on('exit', (code) => done(code)))
   return { app, child, over, err: () => err, runs: () => sshRuns(path.join(w.top, 'ssh.jsonl')),
     async join(more = {}) {
-      await app.heard('the line held', (o) => o.state === 'holds')
+      if (!app.held) app.held = await app.heard('the line held', (o) => o.state === 'holds')
       await door.open()
       const end = await door.joined(vouchOf({ privateKey: OURS, person: PERSON, computer: COMPUTER, hostKey, at: new Date().toISOString() })).dialled().catch((e) => { throw new Error(`${e.message}: ${JSON.stringify(app.said)} ${err}`) })
       end.hostKey(hostKey)
@@ -329,6 +331,62 @@ test("atelier ssh-config beside that run names the key's public half and the age
     for (const until = Date.now() + 10_000; fs.existsSync(place.agent) && Date.now() < until;) await new Promise((r2) => setTimeout(r2, 20))
     assert.ok(!fs.existsSync(place.agent), 'and is gone with the stream')
   } finally { await s.stop().catch(() => {}); s.child.kill('SIGKILL'); await door.close() }
+}))
+
+test("atelier ssh beside that run signs in with the system's ssh through the run's agent to a real sshd at the computer's end, paused or not, and is refused by one that takes another key", { skip: SKIP || (fs.existsSync('/usr/sbin/sshd') ? false : 'no sshd here') }, own(async (w) => {
+  const door = await machinesDoor({ key: OURS_PEM }), me = os.userInfo().username, sshds = [], conns = new Map()
+  filesOf(door.url)
+  const hostFile = path.join(w.top, 'host'), keys = path.join(w.top, 'authorized'), conf = path.join(w.top, 'sshd.conf'), bin = path.join(w.top, 'real')
+  assert.equal(spawnSync(KEYGEN, ['-q', '-t', 'ed25519', '-N', '', '-C', '', '-f', hostFile]).status, 0)
+  fs.writeFileSync(keys, fs.readFileSync(`${keyPlace(door.url).file}.pub`), { mode: 0o600 })
+  fs.writeFileSync(conf, [`HostKey ${hostFile}`, `AuthorizedKeysFile ${keys}`, `AllowUsers ${me}`, 'AuthenticationMethods publickey', 'PasswordAuthentication no', 'KbdInteractiveAuthentication no',
+    'UsePAM no', 'StrictModes no', 'PermitTTY no', 'DisableForwarding yes', 'PidFile none', 'LogLevel QUIET'].join('\n') + '\n', { mode: 0o600 })
+  fs.mkdirSync(bin)
+  fs.symlinkSync('/usr/bin/ssh', path.join(bin, 'ssh'))
+  const server = net.createServer({ pauseOnConnect: true }, (c) => { sshds.push(spawn('/usr/sbin/sshd', ['-i', '-f', conf], { stdio: [c, c, 'ignore'], env: { PATH: '/usr/bin:/bin' } })); c.destroy() })
+  await new Promise((r) => server.listen(0, '127.0.0.1', r))
+  const s = await started(w, door), workspace = { ...BOUNDS, key: lineKeyOf(fs.readFileSync(`${hostFile}.pub`, 'utf8')), user: me }
+  /* The computer's end of the streams: each one up a connection to that sshd, its bytes carried both ways. */
+  const carry = async (end) => {
+    for (;;) {
+      const f = await end.next().catch(() => null)
+      if (!f) return
+      if (f.open === true) {
+        const c = net.connect(server.address().port, '127.0.0.1')
+        conns.set(f.stream, c)
+        c.on('data', (b) => { for (let i = 0; i < b.length; i += BOUNDS.chunkBytes) end.send({ stream: f.stream, data: b.subarray(i, i + BOUNDS.chunkBytes).toString('base64') }) })
+        c.on('close', () => { if (conns.delete(f.stream)) end.send({ stream: f.stream, close: true }) })
+        c.on('error', () => {})
+      } else if (typeof f.data === 'string') {
+        const bytes = Buffer.from(f.data, 'base64')
+        conns.get(f.stream)?.write(bytes, () => end.send({ stream: f.stream, ack: bytes.length }))
+      } else if (f.close === true) { const c = conns.get(f.stream); conns.delete(f.stream); c?.end() }
+    }
+  }
+  const ssh = () => atelierRun(['ssh', '--host', door.url, '--', 'echo reached; exit 7'], { ...homeEnv(w), PATH: `${bin}:${process.env.PATH}` })
+  try {
+    void carry(await s.join({ workspace }))
+    const first = await ssh()
+    assert.deepEqual([first.code, first.out], [7, 'reached\n'], first.err)
+    assert.ok(!fs.existsSync(appPlace(door.url).agent), 'the agent gone with the session')
+    // paused, the line stands again at once with nothing given, and her own shell still works
+    s.app.say({ pause: true })
+    await s.app.heard('paused', (o) => o.state === 'holds' && o.paused === true)
+    for (const until = Date.now() + 10_000; door.bells.length < 2 && Date.now() < until;) await new Promise((r) => setTimeout(r, 20))
+    s.app.said.length = 0
+    void carry(await s.join({ workspace }))
+    const paused = await ssh()
+    assert.deepEqual([paused.code, paused.out], [7, 'reached\n'], paused.err)
+    fs.writeFileSync(keys, `${publicLine(crypto.randomBytes(32))}\n`)
+    const no = await ssh()
+    assert.deepEqual([no.code, no.out], [255, ''], 'an sshd that takes another key')
+  } finally {
+    await s.stop().catch(() => {})
+    s.child.kill('SIGKILL')
+    await door.close()
+    await new Promise((r) => server.close(r))
+    for (const child of sshds) if (child.exitCode === null && child.signalCode === null) { child.kill('SIGTERM'); await new Promise((r) => child.once('exit', r)) }
+  }
 }))
 
 for (const [what, options, env] of [['an app that says it has no store', { store: false }, {}], ['an app older than the store, never asked', { store: null }, { [APP_SHELL_VARIABLE]: '0.32.3' }], ['an app that never answers the word', { store: null }, {}]]) {
