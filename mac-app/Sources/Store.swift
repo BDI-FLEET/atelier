@@ -116,8 +116,7 @@ func nodeEnvironment(_ env: [String: String]) -> [String: String] {
 func storeSelfCheck(root: String) -> (Int, [String]) {
     var failed: [String] = [], checks = 0
     func check(_ holds: Bool, _ what: String) { checks += 1; if !holds { failed.append("store: \(what)") } }
-    let fm = FileManager.default, hers = NSHomeDirectoryForUser(NSUserName()) ?? NSHomeDirectory()
-    let list = "\(hers)/Library/Preferences/com.apple.security.plist", listBefore = fm.contents(atPath: list)
+    let fm = FileManager.default
     func searched() -> [String] {
         var all: CFArray?
         guard SecKeychainCopySearchList(&all) == errSecSuccess, let all = all as? [SecKeychain] else { return ["unread"] }
@@ -142,9 +141,10 @@ func storeSelfCheck(root: String) -> (Int, [String]) {
     check(env == ["HOME": "/h", "PATH": "/p", "ATELIER_APP_SHELL": "1"], "node starts without a switch of its own from the environment, and with the rest of it")
 
     let home = "\(root)/keychain-home", file = "\(root)/throwaway.keychain", before = getenv("HOME").map { String(cString: $0) }
+    let hers = searched(), back = { if let before { setenv("HOME", before, 1) } else { unsetenv("HOME") } }
     try? fm.createDirectory(atPath: home, withIntermediateDirectories: true)
     setenv("HOME", home, 1)
-    defer { if let before { setenv("HOME", before, 1) } else { unsetenv("HOME") } }
+    defer { back() }
     let empty = searched()
     guard empty.allSatisfy({ $0.hasPrefix("/Library/Keychains/") }) else { check(false, "the check's own home does not hold, so no keychain was made: \(empty)"); return (checks, failed) }
     SecKeychainSetUserInteractionAllowed(false)
@@ -197,6 +197,7 @@ func storeSelfCheck(root: String) -> (Int, [String]) {
     check((try? one.digests()) == nil && (Secrets.answer(["id": 4, "get": "seal.key"], one)["why"] as? String).map { !$0.contains("secret of the check") } == true, "a locked keychain is a fault, never taken for nothing kept")
     SecKeychainUnlock(made, UInt32(password.utf8.count), password, true)
 
-    check(fm.contents(atPath: list) == listBefore, "her own list of keychains is as it was")
+    back()
+    check(!hers.isEmpty && searched() == hers, "her own list of keychains is as it was")
     return (checks, failed)
 }
