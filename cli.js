@@ -101,6 +101,7 @@ const USAGE = `usage: atelier <verb> [args]
   atelier publish <collection>  move a collection somewhere others can add it from
   atelier list                  your collections and what they offer
   atelier --version             this program's version
+  atelier --verbs               the verbs this copy knows, one a line
   atelier help                  this`;
 /**
  * A word that is no verb is a module of this folder only when a module folder of that name is here (`<id>/`, or
@@ -117,18 +118,25 @@ async function isModuleHere(word) {
 /* Whether this copy holds a file of its own. */
 const here = (file) => fs.existsSync(new URL(file, import.meta.url));
 const SERVER = './server.js';
-/* The file a line of the usage needs: its verb's, agent.js for the agent's, the server's for the instance's and a module's; none for help and --version. */
+const OWN = ['help', '--version', '--verbs'];
+const wordOfLine = (line) => /^ {2}atelier(?: ([a-z-][a-z-]*))?/.exec(line)?.[1];
+/* The file a line of the usage needs: its verb's, agent.js for the agent's, the server's for the instance's and a module's; none for help and the flags. */
 function fileOfLine(line) {
-  const word = /^ {2}atelier(?: ([a-z-][a-z-]*))?/.exec(line)?.[1];
-  return word === 'help' || word === '--version' ? null : word === 'agent' ? './agent.js' : VERBS.get(word) ?? SERVER;
+  const word = wordOfLine(line);
+  return OWN.includes(word) ? null : word === 'agent' ? './agent.js' : VERBS.get(word) ?? SERVER;
 }
 /* The usage of this copy: the lines whose files it holds. */
 const usageHere = () => USAGE.split('\n').filter((line, i) => { const file = fileOfLine(line); return i === 0 || file === null || here(file); }).join('\n');
+/* The verbs of this copy, each once: the first word of each line of its usage. */
+const verbsHere = () => [...new Set(usageHere().split('\n').slice(1).map(wordOfLine).filter(Boolean))];
 const word = process.argv[2];
 const verb = VERBS.get(word);
 const needs = word === undefined || word === 'start' ? SERVER : word === 'agent' ? './agent.js' : verb ?? SERVER;
 if (word === '--version') {
   console.log((await import('./login-screen.js')).programVersion());
+  process.exit(0);
+} else if (word === '--verbs') {
+  console.log(verbsHere().join('\n'));
   process.exit(0);
 } else if (word === 'help' || word === '--help' || word === '-h' || (word === undefined && !here(SERVER))) {
   console.log(usageHere());

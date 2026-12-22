@@ -547,6 +547,7 @@ One line per command: what it does, and in the last column one of the four words
 | `atelier list` | your collections and what they offer | local |
 | `atelier help` | the list of verbs (also `--help`, `-h`) | local |
 | `atelier --version` | this program's version, as its package.json names it | local |
+| `atelier --verbs` | the verbs this copy knows, one a line: what the Atelier app writes into the atelier CLI it places, so a verb it lacks goes on to another atelier | local |
 
 `attach`, `agent attach`, the `agent` verbs, `files` and the adopt verbs, with what each prints: [docs/CLI.md](docs/CLI.md#a-persons-verbs-beside-the-app).
 

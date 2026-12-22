@@ -156,3 +156,12 @@ test('atelier --version prints the version package.json names and nothing else, 
   assert.deepEqual([copy.status, copy.stdout, copy.stderr], [0, `${own}\n`, ''])
   assert.match(run('help').stdout, /^ {2}atelier --version /m)
 })
+
+test('atelier --verbs prints the verbs its own usage lists, one a line: the connect-only copy unpacked its connect verbs, help and the two flags and never push, the tree every verb', () => {
+  const copy = run('--verbs')
+  assert.equal(copy.status, 0, copy.stderr)
+  assert.deepEqual(copy.stdout.split('\n').filter(Boolean).sort(), [...CONNECT_VERBS, 'help', '--version', '--verbs'].sort())
+  const tree = atelierSync(['--verbs'], ENV, { cwd: HOME })
+  assert.equal(tree.status, 0, tree.stderr)
+  for (const verb of [...CONNECT_VERBS, 'push', 'attach', 'agent', 'files', 'catalog', 'install', 'run', 'logs', 'help', '--version']) assert.match(tree.stdout, new RegExp(`^${verb}$`, 'm'))
+})
