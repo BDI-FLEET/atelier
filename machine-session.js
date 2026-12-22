@@ -2,17 +2,27 @@
  * (contract/machine-session.ts).
  *
  * The CLI cannot import the core, so this file carries its copy of what the streams read: a stream's id, the one place a
- * stream this machine opens goes, and the one word her computer's ssh asks this machine's own sshd to run, the run as its
+ * stream this machine opens goes, the workspace's door her computer tells, and the one word her computer's ssh asks this machine's own sshd to run, the run as its
  * frame would carry it. The core's contract/machine-atelier.test.ts holds each copy to the contract itself.
  *
  * Kept free of packages (node builtins and machine.js).
  */
 import { RUN_ASK_ID } from './machine.js';
+import { lineKeyOf } from './machine-line.js';
 
 /* A stream by the id the side that opens it gives it: idShape('st'), one space on a joining for the streams of both sides. */
 export const STREAM_ID = /^st-[0-9a-f]{8}(?:[0-9a-f]{24})?$/;
 /* Where a stream this machine opens goes: the workspace of her own 1:1 on the computer the joining reached. */
 export const STREAM_TO = Object.freeze(['workspace']);
+/* The account an SSH server takes a session as, as a computer names it: one word of letters, digits, `_`, `.` and `-`, not starting with `-`, at most 64. */
+export const SESSION_USER = /^[A-Za-z0-9_.][A-Za-z0-9_.-]{0,63}$/;
+/* The workspace's door her computer tells beside its bounds ({ key, user }: the host key of the SSH server that answers a
+ * stream up there, a line key in its one form, and the account it takes the session as), or null where it tells none whole. */
+export function workspaceDoorOf(w) {
+  if (!w || typeof w !== 'object' || Array.isArray(w)) return null;
+  const k = lineKeyOf(w.key);
+  return k !== null && k === w.key && typeof w.user === 'string' && SESSION_USER.test(w.user) ? Object.freeze({ key: k, user: w.user }) : null;
+}
 
 /* The keys of a run as its frame carries it (MachineRun `run`), in the order the word writes them. */
 const RUN_KEYS = Object.freeze(['id', 'command', 'folder', 'why']);
