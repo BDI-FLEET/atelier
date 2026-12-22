@@ -134,7 +134,7 @@ enum Command {
     /// A word for sh, whole whatever it holds.
     static func quoted(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }
 
-    static func script(recorded: String) -> String { script(places: fixed.map { "\"\($0)\"" } + [quoted(recorded)]) }
+    static func script(recorded: String, fixed: [String] = Command.fixed) -> String { script(places: fixed.map { "\"\($0)\"" } + [quoted(recorded)]) }
     /// The script: the first of `places` (sh words) that holds a node and a cli.js runs them with every word it was given.
     static func script(places: [String]) -> String {
         """
@@ -209,11 +209,11 @@ enum Command {
     }
 
     /// Places the script for the app at `app` and, as `plan` says, the line in each profile that does not hold it yet: → every file changed.
-    static func install(app: String, home: String, plan: Plan) throws -> [String] {
+    static func install(app: String, home: String, plan: Plan, fixed: [String] = Command.fixed) throws -> [String] {
         let fm = FileManager.default
         if plan.taken || (fm.fileExists(atPath: plan.file) && !isOurs(plan.file)) { throw Refused.taken(shown(plan.file, home)) }
         try fm.createDirectory(atPath: bin(home), withIntermediateDirectories: true)
-        try script(recorded: app).write(toFile: plan.file, atomically: true, encoding: .utf8)
+        try script(recorded: app, fixed: fixed).write(toFile: plan.file, atomically: true, encoding: .utf8)
         try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: plan.file)
         var changed = [plan.file]
         for profile in plan.profiles {
@@ -260,7 +260,7 @@ enum Command {
     }
 
     /// Her login shell asked, with no terminal and nothing to read, what it finds: nil where it did not answer within `wait`.
-    static func probe(shell: String, env: [String: String], version: Bool) -> Found? {
+    static func probe(shell: String, env: [String: String], version: Bool, wait: TimeInterval = Command.wait) -> Found? {
         let p = Process(), out = Pipe()
         p.executableURL = URL(fileURLWithPath: shell)
         p.arguments = ["-lc", probeText(version: version)]
@@ -984,10 +984,11 @@ func selfCheck() -> Bool {
     check(Command.without("a\n\(Command.line)\n\(Command.line) x\nb\n") == "a\n\(Command.line) x\nb\n", "only the exact line is taken out")
     check(Command.translocated("/private/var/folders/x/T/AppTranslocation/A1/d/Atelier.app") && !Command.translocated("/Applications/Atelier.app"), "the temporary place is told")
 
-    let recorded = "\(root)/A b's/Atelier.app"
-    func makeApp(_ at: String) {
+    let recorded = "\(root)/A b's/Atelier.app", first = "\(root)/Applications/Atelier.app"
+    let fixed = [first, "$HOME/Applications/Atelier.app"]
+    func makeApp(_ at: String, _ version: String = "9.9.9") {
         try? fm.createDirectory(atPath: "\(at)/Contents/Resources/program", withIntermediateDirectories: true)
-        fm.createFile(atPath: "\(at)/Contents/Resources/node", contents: Data("#!/bin/sh\n[ \"$2\" = --version ] && echo 9.9.9\n".utf8), attributes: [.posixPermissions: 0o755])
+        fm.createFile(atPath: "\(at)/Contents/Resources/node", contents: Data("#!/bin/sh\n[ \"$2\" = --version ] && echo \(version)\n".utf8), attributes: [.posixPermissions: 0o755])
         fm.createFile(atPath: "\(at)/Contents/Resources/program/cli.js", contents: Data())
     }
     makeApp(recorded)
@@ -1007,14 +1008,17 @@ func selfCheck() -> Bool {
     try? (kept + "\n").write(toFile: "\(home)/.zprofile", atomically: true, encoding: .utf8)
     let none = Command.Found(path: ["/usr/bin", "/bin"], atelier: nil)
     let plan = Command.plan(none, home: home, shell: "/bin/zsh")
-    let changed = (try? Command.install(app: recorded, home: home, plan: plan)) ?? []
+    let changed = (try? Command.install(app: recorded, home: home, plan: plan, fixed: fixed)) ?? []
     check(changed == [file, "\(home)/.zprofile"], "Install places the file and the line")
-    _ = try? Command.install(app: recorded, home: home, plan: plan)
+    _ = try? Command.install(app: recorded, home: home, plan: plan, fixed: fixed)
     let profile = (try? String(contentsOfFile: "\(home)/.zprofile", encoding: .utf8)) ?? ""
     check(profile == "\(kept)\n\(Command.line)\n", "the line is added once, after what was there")
     check(Command.isOurs(file) && (try? fm.attributesOfItem(atPath: file)[.posixPermissions] as? Int) == 0o755, "the file is this app's script and runs")
     let atRecorded = run("/bin/sh", [file, "--version"])
     check(atRecorded.0 == 0 && atRecorded.1 == "9.9.9\n", "the script runs the recorded app's node with its program and her words")
+    makeApp(first, "1.1.1")
+    check(run("/bin/sh", [file, "--version"]).1 == "1.1.1\n", "the script takes the app in its first place before the recorded one")
+    try? fm.removeItem(atPath: first)
     let moved = "\(home)/Applications/Atelier.app"
     try? fm.createDirectory(atPath: "\(home)/Applications", withIntermediateDirectories: true)
     try? fm.moveItem(atPath: recorded, toPath: moved)
@@ -1023,20 +1027,20 @@ func selfCheck() -> Bool {
     let lost = run("/bin/sh", [file, "--version"])
     check(lost.0 == 127 && lost.2.contains("the Atelier app was not found"), "no app: one sentence and 127")
     makeApp(moved)
-    let probed = Command.probe(shell: "/bin/zsh", env: ["HOME": home, "PATH": "/usr/bin:/bin", "SHELL": "/bin/zsh"], version: true)
+    let probed = Command.probe(shell: "/bin/zsh", env: ["HOME": home, "PATH": "/usr/bin:/bin", "SHELL": "/bin/zsh"], version: true, wait: 60)
     check(probed?.atelier == file && probed?.version == "9.9.9" && Command.installed(probed, home: home), "a login shell finds this app's command first and it answers")
 
     check(Command.plan(none, home: home, shell: "/bin/zsh").taken == false, "this app's own file is not taken")
     check((try? Command.remove(home: home)) == [file, "\(home)/.zprofile"], "Remove takes out the file and the line")
     check(!fm.fileExists(atPath: file) && (try? String(contentsOfFile: "\(home)/.zprofile", encoding: .utf8)) == "\(kept)\n", "what was there before is kept as it was")
     try? fm.removeItem(atPath: "\(home)/.zprofile")
-    _ = try? Command.install(app: moved, home: home, plan: plan)
+    _ = try? Command.install(app: moved, home: home, plan: plan, fixed: fixed)
     _ = try? Command.remove(home: home)
     check(!fm.fileExists(atPath: "\(home)/.zprofile"), "a profile Install made is gone with its line")
 
     let theirs = "#!/bin/sh\necho theirs\n"
     fm.createFile(atPath: file, contents: Data(theirs.utf8))
-    let refused = (try? Command.install(app: moved, home: home, plan: Command.plan(none, home: home, shell: "/bin/zsh"))) == nil
+    let refused = (try? Command.install(app: moved, home: home, plan: Command.plan(none, home: home, shell: "/bin/zsh"), fixed: fixed)) == nil
     check(refused && (try? String(contentsOfFile: file, encoding: .utf8)) == theirs, "a file there that is not this app's is never replaced")
     _ = try? Command.remove(home: home)
     check(fm.fileExists(atPath: file), "nor removed")
@@ -1071,9 +1075,11 @@ func commandPictures(_ d: AppDelegate) -> [(String, NSWindow)] {
     let home = "/Users/someone", file = Command.file(home)
     let plain = Command.Plan(file: file, profiles: ["\(home)/.zprofile"], other: nil, otherAfter: false, taken: false)
     let other = Command.Plan(file: file, profiles: ["\(home)/.zprofile"], other: "\(home)/.npm-global/bin/atelier", otherAfter: false, taken: false)
-    let found = Command.Found(path: ["\(home)/.local/bin", "/usr/bin"], atelier: file, version: "0.32.1")
+    let taken = Command.Plan(file: file, profiles: [], other: nil, otherAfter: false, taken: true)
+    let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0"
+    let found = Command.Found(path: ["\(home)/.local/bin", "/usr/bin"], atelier: file, version: version)
     let shows: [(String, AppDelegate.CommandShows)] = [
-        ("command-offer", .offer(plain)), ("command-offer-other", .offer(other)), ("command-move", .move),
+        ("command-offer", .offer(plain)), ("command-offer-other", .offer(other)), ("command-move", .move), ("command-taken", .offer(taken)),
         ("command-installed", .done(found, [file, "\(home)/.zprofile"])),
     ]
     return shows.map { name, s in (name, AppDelegate.window(AppDelegate.commandPage(s, home: home).view(target: d), title: Says.name)) }
