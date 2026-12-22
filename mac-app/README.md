@@ -8,11 +8,13 @@
 | `Atelier.entitlements`, `node.entitlements` | what the app's program and the node it carries may do under the hardened runtime |
 | `node-check.mjs` | what a signed node must do from a file outside the app; `build.sh` runs it once the app is signed |
 | `notarize.sh` | has Apple's notary check a signed app, by a keychain profile's name, and staples the ticket |
-| `release.sh` | a release's files built, signed and notarized on a Mac that holds a Developer ID; prints the `gh` line |
+| `release.sh` | a release's files built, signed and notarized on a Mac that holds a Developer ID; prints the `gh` lines that publish them, and runs them with `--publish` |
 | `node.pin` | the node a whole app carries, by version and sha256 |
 | `host-folders.json` | the hosts' folder names the app's self-check holds to `connect-program.js` |
 
-`.github/workflows/app.yml` builds the same files on GitHub, signed ad hoc: the job cannot hold a Developer ID.
+Two things fill the GitHub release `app-<version>`, in either order, and neither replaces a file already there:
+`.github/workflows/app.yml` the program alone (`atelier-connect-<version>.tgz`), at the push of a new version to `hosted`,
+since that job cannot hold a Developer ID; `release.sh` the apps a person opens, and the program where it is not there yet.
 
 ## Signing with a Developer ID
 
@@ -83,6 +85,27 @@ notary's ticket, which `stapler` adds where the seal expects it. Zip it with `di
    valid, Apple's intermediate "Developer ID - G2" from apple.com/certificateauthority is added by a double-click). The
    third asks for the app-specific password at its own prompt and keeps it in her login keychain as the profile
    `atelier-notary`, the name `ATELIER_NOTARY_PROFILE` takes.
-5. A release: `ATELIER_SIGN_IDENTITY="Developer ID Application: <name> (<TEAMID>)" ATELIER_NOTARY_PROFILE=atelier-notary
-   mac-app/release.sh https://<host> <a new folder>`, then the `gh release create` line it prints. The first signing
-   may ask to let `codesign` use the key: Always Allow.
+
+## Her steps for a release, in order
+
+1. Push the new version to `hosted`. GitHub's job publishes the program; nothing waits for it.
+2. In a clean checkout of that commit with its packages installed (`npm ci`): `git fetch origin`.
+3. Have the folder `NODE_DIST` names: `arm64/` and `x64/`, each with `bin/node` and `LICENSE` out of Node's archive for the
+   version in `node.pin`, whose sha256 (`shasum -a 256 <archive>`) is the one there. The same folder serves until
+   `node.pin` changes.
+4. Build, sign and notarize. It prints the lines that publish and publishes nothing:
+
+   ```
+   export ATELIER_SIGN_IDENTITY="Developer ID Application: <name> (<TEAMID>)" ATELIER_NOTARY_PROFILE=atelier-notary NODE_DIST=<that folder>
+   mac-app/release.sh https://<host> <a new folder>
+   ```
+
+   The first signing may ask to let `codesign` use the key: Always Allow. A refusal says what to do.
+5. Unzip and open `Atelier-<version>-apple.zip` from that folder, then run the printed `gh` lines in order. Where one
+   fails, run it and those after it again: never build again for it, since an app signed again has other bytes and is
+   refused. (`--publish` before the host builds and runs those lines in one go.)
+6. Put the version and the two sha256 printed last (the app alone, the program) in the core's `services.yaml`, at the keys
+   printed beside them.
+
+To try it without publishing: `ATELIER_RELEASE_TRIAL=1 NODE_DIST=<that folder> mac-app/release.sh https://<host> <a new
+folder>`. It needs no identity, no profile and no push.
