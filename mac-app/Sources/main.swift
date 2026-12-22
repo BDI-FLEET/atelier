@@ -355,21 +355,43 @@ enum Look {
         NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: size, weight: weight))
     }
     static let connected = "link.circle.fill", away = "link.circle", paused = "pause.circle", working = "circle.dotted"
-    /// Atelier's own mark, a trestle, as the points of its outline in a square of `markBox`, its top left the origin.
-    static let markBox: CGFloat = 64
-    static let markPoints: [(CGFloat, CGFloat)] = [(12, 12), (52, 12), (60, 52), (44, 52), (40, 28), (24, 28), (20, 52), (4, 52)]
-    /// The mark for the menu bar, a template image the system colours: whole where `filled`, else its outline alone.
+    /// Atelier's own mark, four rounded squares two by two, as icon.svg draws it: each square's top left in a box of
+    /// `markBox`, its colour, and its weight when the mark is drawn in one colour.
+    static let markBox: CGFloat = 24, markSquare: CGFloat = 8, markRound: CGFloat = 2
+    static let markSquares: [(x: CGFloat, y: CGFloat, colour: NSColor, weight: CGFloat)] = [
+        (3, 3, rgb(0xF2ECE0), 1), (13, 3, rgb(0x837C6F), 0.45), (3, 13, rgb(0x837C6F), 0.45), (13, 13, rgb(0xE6C178), 1),
+    ]
+    /// The dark ground the mark sits on in the app's icon, and on its pages.
+    static let markGround = rgb(0x211E1A)
+    static func rgb(_ hex: Int) -> NSColor {
+        NSColor(srgbRed: CGFloat(hex >> 16 & 0xFF) / 255, green: CGFloat(hex >> 8 & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
+    }
+    /// The mark's squares as paths in a square of `side`, the four of them filling `fill` of it, centred.
+    static func markPaths(_ side: CGFloat, fill: CGFloat) -> [NSBezierPath] {
+        let k = side * fill / (markBox - 2 * 3), at = (side - k * (markBox - 2 * 3)) / 2 - 3 * k
+        return markSquares.map { NSBezierPath(roundedRect: NSRect(x: at + $0.x * k, y: at + $0.y * k, width: markSquare * k, height: markSquare * k), xRadius: markRound * k, yRadius: markRound * k) }
+    }
+    /// The mark for the menu bar, a template image the system colours: the two grey squares lighter so it reads in one
+    /// colour; whole where `filled`, else the squares' outlines alone.
     static func ownMark(_ side: CGFloat, filled: Bool) -> NSImage {
         let image = NSImage(size: NSSize(width: side, height: side), flipped: true) { _ in
-            let k = side / markBox, path = NSBezierPath()
-            for (i, p) in markPoints.enumerated() { let at = NSPoint(x: p.0 * k, y: p.1 * k); if i == 0 { path.move(to: at) } else { path.line(to: at) } }
-            path.close()
-            NSColor.black.set()
-            if filled { path.fill() } else { path.lineWidth = side / 13; path.lineJoinStyle = .miter; path.stroke() }
+            for (path, square) in zip(markPaths(side, fill: 0.9), markSquares) {
+                NSColor.black.withAlphaComponent(square.weight).set()
+                if filled { path.fill() } else { path.lineWidth = side / 16; path.stroke() }
+            }
             return true
         }
         image.isTemplate = true
         return image
+    }
+    /// The mark in its own colours on its dark rounded ground, as the app's icon draws it: for the pages, in both themes.
+    static func ownMarkColoured(_ side: CGFloat) -> NSImage {
+        NSImage(size: NSSize(width: side, height: side), flipped: true) { _ in
+            markGround.set()
+            NSBezierPath(roundedRect: NSRect(x: 0, y: 0, width: side, height: side), xRadius: side * 0.225, yRadius: side * 0.225).fill()
+            for (path, square) in zip(markPaths(side, fill: 0.66), markSquares) { square.colour.set(); path.fill() }
+            return true
+        }
     }
     static let title = NSFont.systemFont(ofSize: 20, weight: .semibold)
     static let body = NSFont.systemFont(ofSize: 13)
@@ -397,6 +419,8 @@ final class Panel: NSView {
 /// One page of the app's window: a mark, a title, what it says, a quiet panel where it has one, and its buttons.
 struct Page {
     var mark: String, tint: NSColor = .controlAccentColor
+    /// Atelier's own mark in place of `mark`.
+    var own = false
     var title: String, body: String
     var note: String? = nil
     var facts: [(String, String)] = []
@@ -404,8 +428,8 @@ struct Page {
 
     func view(target: AnyObject) -> NSView {
         let icon = NSImageView()
-        icon.image = Look.mark(mark, Look.markSize, .light)
-        icon.contentTintColor = tint
+        icon.image = own ? Look.ownMarkColoured(Look.markSize) : Look.mark(mark, Look.markSize, .light)
+        if !own { icon.contentTintColor = tint }
         let head = NSTextField(wrappingLabelWithString: title)
         head.font = Look.title
         let text = NSTextField(wrappingLabelWithString: body)
@@ -644,12 +668,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var signinLink: URL?
 
     static func signinPage(_ o: [String: Any]) -> Page {
-        Page(mark: "person.badge.key", title: Says.signinTitle, body: Says.signinBody,
+        Page(mark: "person.badge.key", own: true, title: Says.signinTitle, body: Says.signinBody,
              facts: [(Says.code, o["code"] as? String ?? ""), (Says.thisKey, o["thisKey"] as? String ?? ""), (Says.systemKey, o["systemKey"] as? String ?? "")],
              buttons: [(Says.signinOpen, #selector(openSignin))])
     }
     static func asksPage(_ mac: String) -> Page {
-        Page(mark: "laptopcomputer.and.arrow.down", title: Says.asksTitle(mac), body: Says.asksBody, note: Says.asksNote,
+        Page(mark: "laptopcomputer.and.arrow.down", own: true, title: Says.asksTitle(mac), body: Says.asksBody, note: Says.asksNote,
              buttons: [(Says.notNow, #selector(declined)), (Says.connect, #selector(agreed))])
     }
     static func heldPage() -> Page {
@@ -907,7 +931,7 @@ func snapshots(into folder: String) {
             AppDelegate.redraw(w, AppDelegate.diskPage(.given).view(target: d))
             return w
         }()),
-    ] + commandPictures(d)
+    ] + commandPictures(d) + [("marks", marksPicture())]
     for look in [NSAppearance.Name.aqua, .darkAqua] {
         for (name, w) in pages {
             w.appearance = NSAppearance(named: look)
@@ -1011,6 +1035,27 @@ func selfCheck() -> Bool {
 
     print(failed.isEmpty ? "self-check: \(checks) checks held" : "self-check: \(failed.count) of \(checks) failed:\n" + failed.map { "  \($0)" }.joined(separator: "\n"))
     return failed.isEmpty
+}
+
+/// Atelier's marks side by side: the menu bar's, connected and not, at its size and larger, as the theme tints them;
+/// the pages' mark; the app's icon at the sizes the Finder shows it.
+func marksPicture() -> NSWindow {
+    func shown(_ image: NSImage, _ side: CGFloat, tinted: Bool) -> NSImageView {
+        let v = NSImageView(image: image)
+        v.imageScaling = .scaleProportionallyUpOrDown
+        if tinted { v.contentTintColor = .labelColor }
+        v.widthAnchor.constraint(equalToConstant: side).isActive = true
+        v.heightAnchor.constraint(equalToConstant: side).isActive = true
+        return v
+    }
+    let icon = Bundle.main.url(forResource: "Atelier", withExtension: "icns").flatMap(NSImage.init(contentsOf:)) ?? NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath)
+    let row = NSStackView(views: [shown(Look.ownMark(18, filled: true), 18, tinted: true), shown(Look.ownMark(18, filled: false), 18, tinted: true),
+        shown(Look.ownMark(54, filled: true), 54, tinted: true), shown(Look.ownMark(54, filled: false), 54, tinted: true),
+        shown(Look.ownMarkColoured(Look.markSize), Look.markSize, tinted: false)] + [16, 32, 64, 128].map { shown(icon, $0, tinted: false) })
+    row.spacing = 24
+    row.alignment = .centerY
+    row.edgeInsets = NSEdgeInsets(top: 48, left: 32, bottom: 32, right: 32)
+    return AppDelegate.window(row, title: Says.name)
 }
 
 /// The command's page in each of its states, for a home of no one, nothing asked of a shell.
