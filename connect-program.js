@@ -17,15 +17,16 @@
  * `<host>` the host's own folder name (connect-stay.js stayName), every path from the one function programsDir(home,
  * host). `tree` is the digest of the files placed (treeDigest), which the app computes again before it starts that
  * program, so a tree changed after it was placed is never started. The app alone picks which program runs, writes the
- * pointer `current` once a placed program joined, and marks a version that did not (`refused.json`), which is never
- * fetched again until another version is told. Nothing inside the app is ever written.
+ * pointer `current` once a placed program joined, and marks a version that did not (`refused.json`, with its package's
+ * sha256 and how many times): it is fetched and tried again at a later start of the run, PROGRAM_REFUSED_TRIES times in
+ * all, then let be until another version or package is told. Nothing inside the app is ever written.
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { stayName } from './connect-stay.js';
-import { PROGRAM_PACKAGE_BYTES, PROGRAM_UNPACKED_BYTES, PROGRAM_FILES, PROGRAM_FETCH_MS, PROGRAM_REDIRECTS } from './limits.js';
+import { PROGRAM_PACKAGE_BYTES, PROGRAM_UNPACKED_BYTES, PROGRAM_FILES, PROGRAM_FETCH_MS, PROGRAM_REDIRECTS, PROGRAM_REFUSED_TRIES } from './limits.js';
 
 /* Where the programs are kept under a home, one folder for each host. */
 export const PROGRAMS_PLACE = Object.freeze(['Library', 'Application Support', 'Atelier', 'programs']);
@@ -225,34 +226,51 @@ export function placeProgram({ home, host, word, bytes, now = Date.now }) {
   }
 }
 
-/** The version the app marked as refused for `host` under `home`, or null. */
-export const refusedVersion = (home, host) => { const r = stayName(host) ? readJson(path.join(programsDir(home, host), REFUSED_FILE)) : null; return typeof r?.version === 'string' ? r.version : null; };
+/**
+ * The app's mark of a version told that did not join (`refused.json`): { version, sha256, tries }, the sha256 of its
+ * package as placed ('' where none was readable), how many times it did not join so far; null where there is none.
+ */
+export function refusalOf(home, host) {
+  const r = stayName(host) ? readJson(path.join(programsDir(home, host), REFUSED_FILE)) : null;
+  if (typeof r?.version !== 'string') return null;
+  return { version: r.version, sha256: typeof r.sha256 === 'string' ? r.sha256 : '', tries: Number.isInteger(r.tries) && r.tries > 0 ? r.tries : PROGRAM_REFUSED_TRIES };
+}
+/* Whether the mark `r` is of the package `version`, `sha256`: a mark with no sha256 is of every package of its version. */
+const markOf = (r, version, sha256) => r !== null && r.version === version && (r.sha256 === '' || r.sha256 === sha256);
+const sameMark = (a, b) => a !== null && b !== null && a.version === b.version && a.sha256 === b.sha256 && a.tries === b.tries;
 
 /**
  * The run's side of an update, for the run the app started: `told(word)` with the word of each sealed joining's first
  * frame, `ready()` the version placed and waiting to be started, or null. `own` this program's version, `shell` the
  * app's (null where the app did not name it: then nothing is ever placed), `emit(o)` each outcome for the app:
  * { version, placed: true }, { version, refused: why } with nothing placed, { version, newerShell: true }. A version told
- * that is this program's, one the app marked as refused, or one refused in this run is let be; any other version told
- * clears that mark. A version placed and whole already is taken again without fetching it, as when a release goes back
- * to the one before.
+ * that is this program's, or one refused in this run, is let be. One the app marked as refused (refusalOf) is let be
+ * where it was refused PROGRAM_REFUSED_TRIES times, or where the mark was written while this run held the line; a mark
+ * this run started with and fewer tries is tried again, at this later start. Any other version or package told clears
+ * the mark. A version placed and whole already is taken again without fetching it, as when a release goes back to the
+ * one before.
  */
 export function programUpdates({ home, host, own, shell, emit, fetcher }) {
-  let ready = null, busy = false;
-  const refusedHere = new Set(), toldNewer = new Set();
+  let ready = null, readySha = null, busy = false;
+  const refusedHere = new Set(), toldNewer = new Set(), startedWith = refusalOf(home, host);
+  /* Whether the app's mark holds the package `version`, `sha256` back in this run. */
+  const heldBack = (version, sha256) => {
+    const r = refusalOf(home, host);
+    return markOf(r, version, sha256) && (r.tries >= PROGRAM_REFUSED_TRIES || !sameMark(r, startedWith));
+  };
   async function told(said) {
     const w = programWordIn(said);
     if (!w || !shell || busy || !stayName(host)) return;
-    const refused = refusedVersion(home, host);
-    if (refused !== null && refused !== w.version) fs.rmSync(path.join(programsDir(home, host), REFUSED_FILE), { force: true });
-    if (w.version === own || refused === w.version) return;
+    const mark = refusalOf(home, host);
+    if (mark !== null && !markOf(mark, w.version, w.sha256)) fs.rmSync(path.join(programsDir(home, host), REFUSED_FILE), { force: true });
+    if (w.version === own || heldBack(w.version, w.sha256)) return;
     if (olderThan(shell, w.shellAtLeast)) {
       if (!toldNewer.has(w.version)) { toldNewer.add(w.version); emit({ version: w.version, newerShell: true }); }
       return;
     }
     if (refusedHere.has(`${w.version} ${w.sha256}`)) return;
-    if (ready === w.version) return;
-    if (placedAt(home, host, w.version, w.sha256)) { ready = w.version; emit({ version: w.version, placed: true }); return; }
+    if (ready === w.version && readySha === w.sha256) return;
+    if (placedAt(home, host, w.version, w.sha256)) { ready = w.version; readySha = w.sha256; emit({ version: w.version, placed: true }); return; }
     busy = true;
     try {
       const refuse = (why) => { refusedHere.add(`${w.version} ${w.sha256}`); emit({ version: w.version, refused: why }); };
@@ -262,9 +280,10 @@ export function programUpdates({ home, host, own, shell, emit, fetcher }) {
       if (sha256Of(bytes) !== w.sha256) return refuse(PROGRAM_SAYS.fingerprint);
       try { placeProgram({ home, host, word: w, bytes }); } catch (e) { return refuse(e.message); }
       ready = w.version;
+      readySha = w.sha256;
       emit({ version: w.version, placed: true });
     } finally { busy = false; }
   }
-  /* The version placed, unless the app refused it since: a mark it wrote while this run held the line holds it back too. */
-  return { told, ready: () => (ready !== null && refusedVersion(home, host) !== ready ? ready : null) };
+  /* The version placed, unless the app's mark holds it back: one it wrote while this run held the line holds it back too. */
+  return { told, ready: () => (ready !== null && !heldBack(ready, readySha) ? ready : null) };
 }

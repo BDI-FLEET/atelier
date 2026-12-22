@@ -98,16 +98,34 @@ enum Programs {
     private static func versionIn(_ home: String, _ host: String, _ file: String) -> String? {
         guard let base = dir(home: home, host: host), let data = FileManager.default.contents(atPath: "\(base)/\(file)") else { return nil }
         let text = String(decoding: data, as: UTF8.self)
-        if file == refusedFile { return ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["version"] as? String }
         let first = text.split(separator: "\n").first.map(String.init) ?? ""
         return isVersion(first) ? first : nil
     }
     static func current(home: String, host: String) -> String? { versionIn(home, host, currentFile) }
     /// The version her computer told and the run placed, waiting to be tried.
     static func next(home: String, host: String) -> String? { versionIn(home, host, nextFile) }
-    static func refused(home: String, host: String) -> String? { versionIn(home, host, refusedFile) }
 
-    /// Which program starts: the version told and placed (`next`), where it is not the current one, was never refused,
+    /// The mark of a version told that did not join (`refused.json`, connect-program.js refusalOf): its version, the sha256
+    /// of its package as placed ("" where none was readable, which is of every package of that version), and how many times
+    /// it did not join so far.
+    struct Refusal: Equatable { let version: String, sha256: String, tries: Int }
+    /// How many times a version told that did not join is tried, each at a later start of the run, before it is let be
+    /// until another version or package is told (limits.js PROGRAM_REFUSED_TRIES).
+    static let refusedTries = 3
+    static func refusal(home: String, host: String) -> Refusal? {
+        guard let base = dir(home: home, host: host), let data = FileManager.default.contents(atPath: "\(base)/\(refusedFile)"),
+              let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let v = o["version"] as? String else { return nil }
+        let tries = (o["tries"] as? Int).flatMap { $0 > 0 ? $0 : nil } ?? refusedTries
+        return Refusal(version: v, sha256: o["sha256"] as? String ?? "", tries: tries)
+    }
+    /// Whether the package `version`, `sha256` did not join as many times as it is tried.
+    static func refusedForGood(home: String, host: String, version: String, sha256: String) -> Bool {
+        guard let r = refusal(home: home, host: host) else { return false }
+        return r.version == version && (r.sha256.isEmpty || r.sha256 == sha256) && r.tries >= refusedTries
+    }
+
+    /// Which program starts: the version told and placed (`next`), where it is not the current one, its package was not
+    /// refused for good (refusedForGood),
     /// is not `skip`, its tree is the one recorded and it asks for no newer app (tried, `.trial`); else the current one
     /// where its tree is still the one recorded; else the one the app carries (`.floor`). A pointer naming a tree that is no
     /// longer the one recorded is taken away, so the atelier command runs the app's own program again; a `next` that cannot
@@ -118,7 +136,7 @@ enum Programs {
         let named = current(home: home, host: host), now = named.flatMap { placed(home: home, host: host, version: $0) }
         if named != nil, now == nil { try? FileManager.default.removeItem(atPath: "\(base)/\(currentFile)") }
         if let n = next(home: home, host: host), n != skip {
-            if n != named, n != refused(home: home, host: host), let p = placed(home: home, host: host, version: n), !olderThan(shell, p.shellAtLeast) { return .trial(n) }
+            if n != named, let p = placed(home: home, host: host, version: n), !refusedForGood(home: home, host: host, version: n, sha256: p.sha256), !olderThan(shell, p.shellAtLeast) { return .trial(n) }
             try? FileManager.default.removeItem(atPath: "\(base)/\(nextFile)")
         }
         if let c = now, !olderThan(shell, c.shellAtLeast) { return .current(c.version) }
@@ -146,10 +164,16 @@ enum Programs {
         prune(home: home, host: host, keep: [version] + [before].compactMap { $0 })
     }
 
-    /// A tried program did not join: marked refused, its folder taken away.
+    /// A tried program did not join: marked with the sha256 of its package as its record names it, one try more where the
+    /// mark is of that package already, else its first; its folder taken away.
     static func refuse(home: String, host: String, version: String) {
         guard isVersion(version), let base = dir(home: home, host: host) else { return }
-        if let data = try? JSONSerialization.data(withJSONObject: ["version": version]) { write(String(decoding: data, as: UTF8.self), home: home, host: host, file: refusedFile) }
+        let record = FileManager.default.contents(atPath: "\(base)/\(version)/\(placedFile)").flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        let sha = record?["sha256"] as? String ?? "", before = refusal(home: home, host: host)
+        let tries = before.map { $0.version == version && $0.sha256 == sha ? $0.tries + 1 : 1 } ?? 1
+        if let data = try? JSONSerialization.data(withJSONObject: ["version": version, "sha256": sha, "tries": tries] as [String: Any]) {
+            write(String(decoding: data, as: UTF8.self), home: home, host: host, file: refusedFile)
+        }
         if next(home: home, host: host) == version { try? FileManager.default.removeItem(atPath: "\(base)/\(nextFile)") }
         try? FileManager.default.removeItem(atPath: "\(base)/\(version)")
     }
@@ -293,11 +317,20 @@ func programsSelfCheck(root: String) -> (Int, [String]) {
     place("0.32.4", placedAtMs: 2000)
     Programs.want(home: home, host: host, version: "0.32.4")
     check(Programs.pick(home: home, host: host, shell: shell) == .trial("0.32.4"), "a newer one told is tried")
+    let package = String(repeating: "a", count: 64)
     Programs.refuse(home: home, host: host, version: "0.32.4")
-    check(Programs.refused(home: home, host: host) == "0.32.4" && Programs.pick(home: home, host: host, shell: shell) == .current("0.32.3"), "one that did not join is refused, and the one before it starts again")
+    check(Programs.refusal(home: home, host: host) == .init(version: "0.32.4", sha256: package, tries: 1) && Programs.pick(home: home, host: host, shell: shell) == .current("0.32.3"),
+          "one that did not join is marked with its package and its first try, and the one before it starts again")
+    for tries in 2...Programs.refusedTries {
+        place("0.32.4", placedAtMs: 3000)
+        Programs.want(home: home, host: host, version: "0.32.4")
+        check(Programs.pick(home: home, host: host, shell: shell) == .trial("0.32.4"), "refused fewer times than its tries (\(tries - 1)): told and placed again at a later start, it is tried again")
+        Programs.refuse(home: home, host: host, version: "0.32.4")
+    }
+    check(Programs.refusal(home: home, host: host)?.tries == Programs.refusedTries, "each try that did not join is counted on the same mark")
     place("0.32.4", placedAtMs: 3000)
     Programs.want(home: home, host: host, version: "0.32.4")
-    check(Programs.pick(home: home, host: host, shell: shell) == .current("0.32.3"), "the version refused is not tried again")
+    check(Programs.pick(home: home, host: host, shell: shell) == .current("0.32.3"), "refused that many times, the version is not tried again")
     place("0.32.5", placedAtMs: 3500)
     Programs.want(home: home, host: host, version: "0.32.5")
     Programs.joined(home: home, host: host, version: "0.32.5", before: "0.32.3")

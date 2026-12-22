@@ -22,7 +22,7 @@ import { FIXTURE_HOME } from '../connect-home.js'
 import { packConnect } from '../connect-package.js'
 import { programVersion } from '../login-screen.js'
 import { programUpdates, programsDir, placedAt, treeDigest, fetchableFrom, PROGRAM_SAYS, PROGRAM_FOLDER, PLACED_FILE, REFUSED_FILE, PROGRAMS_PLACE } from '../connect-program.js'
-import { APP_COMMAND_MARKER, APP_COMMAND_VARIABLE } from '../limits.js'
+import { APP_COMMAND_MARKER, APP_COMMAND_VARIABLE, PROGRAM_REFUSED_TRIES } from '../limits.js'
 import { appCommandOf } from '../connect-workspace.js'
 import { world, line, PERSON, MACHINE, OURS, OURS_PEM, FOLDER, ASK, AT } from './connect-world.js'
 import { within } from './connect-host.js'
@@ -76,6 +76,8 @@ function updatesFor(home, host, { own = '0.0.1', shell = SHELL } = {}) {
   const said = []
   return { said, ...programUpdates({ home, host, own, shell, emit: (o) => said.push(o) }) }
 }
+/* The mark the app writes when the version told did not join: `tries` times so far, for the package of this tree. */
+const markRefused = (home, host, tries, more = {}) => fs.writeFileSync(path.join(programsDir(home, host), REFUSED_FILE), JSON.stringify({ version: VERSION, sha256: sha(PACKAGE), tries, ...more }))
 const leftIn = (home, host) => { try { return fs.readdirSync(programsDir(home, host)) } catch { return [] } }
 
 /* One run of the sealed line with `held` handed to holdLine, the package served by the door at /p/atelier-connect.tgz. */
@@ -243,7 +245,7 @@ test("an older version told is followed down with the same checks, this program'
     const kept = updatesFor(w.home, host.url, { own: '99.0.0' })
     await kept.told(wordOf(`${host.url}/p.tgz`))
     assert.deepEqual([kept.said, kept.ready(), host.gets.length], [[{ version: VERSION, placed: true }], VERSION, 1], 'the one before, kept whole, taken again without fetching')
-    fs.writeFileSync(path.join(programsDir(w.home, host.url), REFUSED_FILE), JSON.stringify({ version: VERSION }))
+    markRefused(w.home, host.url, 1)
     assert.equal(kept.ready(), null, 'refused by the app while it waited: the line is not let go to it')
   } finally { await host.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
@@ -260,15 +262,39 @@ test("a program placed for one host is never taken for another, a tree changed a
     const cli = path.join(programsDir(w.home, host.url), VERSION, PROGRAM_FOLDER, 'cli.js')
     fs.appendFileSync(cli, '\n// changed\n')
     assert.equal(placedAt(w.home, host.url, VERSION, sha(PACKAGE)), null, 'a changed tree is not the one placed')
-    fs.writeFileSync(path.join(programsDir(w.home, host.url), REFUSED_FILE), JSON.stringify({ version: VERSION }))
+    markRefused(w.home, host.url, PROGRAM_REFUSED_TRIES)
     const again = updatesFor(w.home, host.url)
     await again.told(wordOf(`${host.url}/p.tgz`))
-    assert.deepEqual([again.said, host.gets.length], [[], 1], 'the version the app refused is let be')
+    assert.deepEqual([again.said, host.gets.length], [[], 1], 'the version the app refused for good is let be')
     await again.told(wordOf(`${host.url}/p.tgz`, { version: '7.7.7' }))
     assert.equal(fs.existsSync(path.join(programsDir(w.home, host.url), REFUSED_FILE)), false, 'another version told clears the mark')
-    fs.writeFileSync(path.join(programsDir(w.home, host.url), REFUSED_FILE), JSON.stringify({ version: VERSION }))
+    markRefused(w.home, host.url, PROGRAM_REFUSED_TRIES)
     await updatesFor(w.home, host.url, { own: '0.0.9' }).told(wordOf(`${host.url}/p.tgz`, { version: '0.0.9' }))
     assert.equal(fs.existsSync(path.join(programsDir(w.home, host.url), REFUSED_FILE)), false, 'and so does the running program\'s own version told')
+  } finally { await host.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test("a version the app refused fewer times than its tries is fetched again by a run that started with that mark, never by the run it was written under, and is let be once refused that many times", async () => {
+  const w = world(), host = await packageHost({ '/p.tgz': PACKAGE })
+  try {
+    fs.mkdirSync(programsDir(w.home, host.url), { recursive: true })
+    markRefused(w.home, host.url, 1)
+    const later = updatesFor(w.home, host.url)
+    await later.told(wordOf(`${host.url}/p.tgz`))
+    assert.deepEqual([later.said, later.ready(), host.gets.length], [[{ version: VERSION, placed: true }], VERSION, 1], 'a later start tries it again')
+    fs.rmSync(path.join(programsDir(w.home, host.url), REFUSED_FILE))
+    const under = updatesFor(w.home, host.url)
+    markRefused(w.home, host.url, 1)
+    await under.told(wordOf(`${host.url}/p.tgz`))
+    assert.deepEqual([under.said, under.ready()], [[], null], 'the run the mark was written under does not try it again')
+    markRefused(w.home, host.url, 1, { sha256: '1'.repeat(64) })
+    const other = updatesFor(w.home, host.url)
+    await other.told(wordOf(`${host.url}/p.tgz`))
+    assert.equal(fs.existsSync(path.join(programsDir(w.home, host.url), REFUSED_FILE)), false, 'a mark for another package of that version is cleared')
+    markRefused(w.home, host.url, PROGRAM_REFUSED_TRIES)
+    const done = updatesFor(w.home, host.url)
+    await done.told(wordOf(`${host.url}/p.tgz`))
+    assert.deepEqual([done.said, done.ready()], [[], null], 'refused that many times: let be until another version or package is told')
   } finally { await host.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 

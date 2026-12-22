@@ -419,6 +419,10 @@ export const PROGRAM_FILES = 2000;
 export const PROGRAM_FETCH_MS = 5 * 60_000;
 export const PROGRAM_REDIRECTS = 5;
 
+/* How many times the Atelier app tries a version told that did not join her computer, each at a later start of its run,
+ * before it lets that version and package be until another is told (refused.json `tries`, main.swift Programs.refusedTries). */
+export const PROGRAM_REFUSED_TRIES = 3;
+
 /* The variable the Atelier app names its own version in when it starts the program: only a run that has it brings itself
  * up to date, so an app that cannot pick a placed program never has one placed. */
 export const APP_SHELL_VARIABLE = 'ATELIER_APP_SHELL';
