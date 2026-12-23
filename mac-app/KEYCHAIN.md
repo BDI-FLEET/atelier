@@ -102,9 +102,13 @@ on with the program it runs, and nothing is said. To go below it she installs th
 The app of 0.32.4 follows its host back to 0.32.4, whichever program it runs, and an app with no store to any version.
 
 **Moved in once** (`connect-kept.js`), only where the store holds nothing of this host, and only on her press on Connect:
-any program of hers could have written such files, so none is read into the store, changed or used at the host before it. The
-page says what the press does, and it is the one word asked: the key and the sign-in she approved go on. Without it the run
-ends, the files stay, and the next start asks again. Then each secret is put, read back and
+any program of hers could have written such files, so none is read into the store, changed or used at the host before it. So
+after an update from a version that kept files, the key and the sign-in wait on the disk in plain form until she presses,
+and for good where she never does. The page says what the press does, and it is the one word asked: the key and the sign-in
+she approved go on. It says too that she sees it once, right after such an update, and that at any other time another
+program wrote the files: on a Mac whose secrets were moved in before, only planted files bring it up. Without her press the
+run ends, the files stay, and the next start asks again. Once those files joined this Mac, one line in What your agent did
+names the agent and the person, so files of another's are seen for what they are. After her press each secret is put, read back and
 compared, and only when all are is any file removed. It is not overwritten first: APFS writes elsewhere, so that would leave
 the old bytes as they are. A step that fails leaves every file and says one line in What your agent did; the next start
 asks and tries again. Another host's entry in `machine.json` keeps `seal.key` there for itself, and this host's is sealed with a key
@@ -112,13 +116,14 @@ of its own.
 
 **Files found later** never take the place of what the store holds. They are left as they are, and one line in What your
 agent did says so: a key in `machine-key/<host>`, the host's entry in `line-signins`, or its entry in `machine.json`. Where
-no older `atelier` ran on this Mac, another program wrote them. An older version of the program leaves such files: after
-installing such an app she approves this Mac again, since that version finds no key and no sign-in, and on coming forward
+no older `atelier` ran on this Mac, another program wrote them. An app from before 0.32.4 leaves such files: after
+installing one she approves this Mac again, since that version finds no key and no sign-in, and on coming forward
 again the store's own are used, or one more approval asked where the host ended that sign-in. The files the older one made
 stay, a live sign-in in them, until she removes them.
 
-**A move cut short** once the store holds all three is finished at the next start: the files hold the very key the store
-does, so they are its own. The new state is written first, the files go last.
+**A move cut short** once the store holds all three is finished at the next start, on her press on Connect again: the files
+hold the very key the store does, but who kept a copy of that key file from before the move could write any state beside it,
+her commands switched on and another system's key among it. The new state is written first, the files go last.
 
 **The state and its seal** belong together: where one is there without the other, or the state is not sealed with it, both
 are begun anew and the sign-in is let go, so she approves this Mac again, and one line in What your agent did says why.
@@ -156,7 +161,7 @@ belong to; files kept elsewhere by such a variable are not looked for.
   of her; the app shows another agent's name. macOS lets any program of hers remove an item.
 - Remove the item and `app/<host>`, and write files of its own: nothing is joined with them by itself, but the page then asks
   her as after an update from a version that kept files, and her press on Connect takes them. Files alone, beside what the
-  store holds, are not taken.
+  store holds, are not taken. The same with a copy of the key file from before the move, where it removes `app/<host>` alone.
 - Remove the item, or the state: she is asked to approve this Mac again.
 - Put back an earlier copy of `app/<host>/machine.json`: its seal still checks, so a Pause since then is undone.
 - Ask the agent to sign an ssh sign-in in the moments its socket stands, and open such a moment itself, since it can read

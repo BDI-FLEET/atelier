@@ -29,7 +29,7 @@ enum Says {
     static func asksTitle(_ mac: String) -> String { "Connect \(mac) to your agent?" }
     static let asksBody = "Your agent will be able to run any command on this Mac, as you, and reach everything you can reach here: your files, your apps, your keys and your logins. Nothing asks you first."
     static let asksNote = "You see what it did in this app, and you can pause or disconnect at any time. A message, web page or file your agent reads can try to talk it into something: connect only a Mac you would let your agent sit at."
-    static let asksFiles = "Atelier found this Mac's key and sign-in in files, where an earlier version kept them. Connect moves them into your Keychain and goes on with them: what you approved stays approved. If you never connected this Mac, press Not now: another program wrote those files."
+    static let asksFiles = "Atelier found this Mac's key and sign-in in files. Connect moves them into your Keychain and goes on with them: what you approved stays approved.\n\nYou see this once, right after updating from a version that kept them in files. At any other time press Not now: another program wrote those files."
     static let connect = "Connect this Mac"
     static let notNow = "Not now"
     static let heldTitle = "This Mac is already connected by the older atelier program"

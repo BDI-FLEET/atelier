@@ -306,7 +306,7 @@ test("each sentence of an update or of this Mac's secrets fits its row in What y
   const whys = Object.values(PROGRAM_SAYS).map((v) => (typeof v === 'function' ? v('lib/a-file-of-its.js') : v))
   const locked = STORE_SAYS.fault(swift('Store.swift').match(/static let locked = "([^"]+)"/)[1]), name = 'bayard.atelier.example.com'
   const rows = [...says.flatMap((s) => whys.map((why) => s.replace('<why>', why))),
-    KEPT_SAYS.found(name, '~/.config/atelier'), KEPT_SAYS.anew(name), ...[locked, STORE_SAYS.noAnswer, KEPT_SAYS.otherBack].flatMap((why) => [KEPT_SAYS.left(why), KEPT_SAYS.signinLost(why)])]
+    KEPT_SAYS.found(name, '~/.config/atelier'), KEPT_SAYS.anew(name), KEPT_SAYS.joined('Ana Maria Fernandes', 'Bayard'), ...[locked, STORE_SAYS.noAnswer, KEPT_SAYS.otherBack].flatMap((why) => [KEPT_SAYS.left(why), KEPT_SAYS.signinLost(why)])]
   assert.deepEqual(rows.filter((s) => s.length > SAID_ROW_CHARS), [])
 })
 

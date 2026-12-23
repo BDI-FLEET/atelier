@@ -5,16 +5,17 @@
  *
  * Files of a run before the app kept them (machine-key/<host>/, the host's entry in line-signins, its entry in machine.json
  * with seal.key) are moved in once, where the store holds nothing of this host yet and only on her press on Connect, since
- * any program of hers could have written them: each secret is put, read back and
- * compared, the seal last, and only then is any file removed. A step that fails leaves every file, said in one line, and
- * the run goes on with them; the next start tries again. seal.key stays, for the others, where machine.json holds another
- * host's entry: this one is then sealed with a new key.
+ * any program of hers could have written them: each secret is put, read back and compared, the seal last, and only then is
+ * any file removed. A step that fails leaves every file, said in one line, and the run goes on with them; the next start
+ * tries again. seal.key stays, for the others, where machine.json holds another host's entry: this one is then sealed with
+ * a new key.
  *
  * Where the store holds this host, a file never takes the place of what it holds, whoever wrote it: an older version of
  * this program, or any program of this user. It is left as it is and said in one line; only those with the very key
- * the store holds, as a move cut short leaves them, are its own: with no state yet the move is finished from them, and they
- * are removed. The seal without the state it seals, or a state that is not sealed with it, is of no use: both are begun
- * anew and the sign-in is let go, said in one line, so she approves this computer again.
+ * the store holds, as a move cut short leaves them, are its own, and are removed: with no state yet the move is finished
+ * from them first, on her press again, since a copy of that key file made before the move opens the way to any state
+ * written beside it. The seal without the state it seals, or a state that is not sealed with it, is of no use: both are
+ * begun anew and the sign-in is let go, said in one line, so she approves this computer again.
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -33,6 +34,7 @@ export const KEPT_SAYS = Object.freeze({
   otherBack: 'it gave back something else than it was given',
   left: (why) => `Atelier goes on with its files on this Mac: ${why}`,
   found: (name, folder) => `Files of an older Atelier for ${name} lie unused in ${folder}. Remove them once no older Atelier runs here.`,
+  joined: (person, agent) => `The files found on this Mac joined it to ${agent} as ${person}. If that is not you and your agent, press Disconnect.`,
   anew: (name) => `What Atelier kept for ${name} on this Mac was not whole, so you approve this Mac again.`,
   otherApp: (name, folder) => `This Atelier app has no way into the Mac's Keychain, where this computer's key and sign-in for ${name} are kept, so nothing was connected and nothing changed: open the Atelier app downloaded from your Profile page. If you want to do without it, remove the folder ${folder}, and this computer is approved again.`,
   key: "This computer's key",
@@ -107,6 +109,7 @@ export async function keptIn({ store, host, system, say, asks, before = async ()
     fs.mkdirSync(place.dir, { recursive: true, mode: 0o700 });
     fs.writeFileSync(place.pub, `${own.key}\n`, { mode: 0o600 });
   };
+  const agreed = async () => (pressed = await asks() === true);
   try {
     const seal = await store.get(SECRETS.seal), sealed = seal?.length === RUN_SEAL_KEY_BYTES;
     const apart = byApp(host), files = () => ranInFile(host) || fs.existsSync(keyPlace(host).dir) || !!lineSigninAt(host);
@@ -114,12 +117,12 @@ export async function keptIn({ store, host, system, say, asks, before = async ()
     else if (!sealed && !apart && files()) {
       const file = keyInFile(host, system);
       if (file?.why) return file;
-      if (await asks() !== true) return { why: APP_SAYS.declined };
-      pressed = true;
+      if (!await agreed()) return { why: APP_SAYS.declined };
       await before();
       const why = await movedIn(store, host, file?.seed);
       if (why) { say(why); return { files: true, pressed }; }
     } else if (sealed && !apart && keyInFile(host, system)?.seed?.equals(await store.get(SECRETS.key) ?? Buffer.alloc(0))) {
+      if (!await agreed()) return { why: APP_SAYS.declined };
       await before();
       movedToApp(host, seal);
     } else {

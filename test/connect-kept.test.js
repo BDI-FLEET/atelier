@@ -272,6 +272,21 @@ test('a move cut short once the store holds all three is finished at the next st
   whole(await keptFrom({ kept: store }), 'after a state that could not be written')
 }))
 
+test("files with the very key the store holds and no state are taken for a move cut short on her press on Connect alone: without it nothing in them is carried on, neither her commands nor the system's key, and both sides stay as they were", { skip: SKIP }, own(async () => {
+  filesOf(HOST)
+  const kept = storeOf(), files = ownFiles(HOST)
+  let asked = 0
+  for (const word of [false, null]) {
+    appHolds(null)
+    const r = await keptFrom({ kept: new Map(kept) }, HOST, async () => { asked += 1; return word })
+    assert.deepEqual([r.why, r.kept, r.said], [APP_SAYS.declined, undefined, []])
+    assert.deepEqual([r.app.kept, ownFiles(HOST), fs.existsSync(appPlace(HOST).dir), byApp(HOST)], [kept, files, false, false])
+  }
+  appHolds(null)
+  const r = await keptFrom({ kept: new Map(kept) }, HOST, async () => { asked += 1; return true })
+  assert.deepEqual([r.pressed, asked, r.kept.at(), runAt(HOST, PERSON).on, readState()[HOST].key], [true, 3, SIGNIN, true, OURS_PEM], 'pressed, the move is finished and she is asked no more')
+}))
+
 test('files of another key beside a store whose state is gone are not taken for a move cut short', { skip: SKIP }, own(async (w) => {
   filesOf(HOST)
   const kept = storeOf()
@@ -469,11 +484,18 @@ for (const [what, on] of [['her commands on', true], ['her commands off', false]
       try {
         await s.join()
         assert.deepEqual(s.app.said.filter((o) => o.state === 'asks').map((o) => o.files), [true], 'asked once')
+        assert.deepEqual(s.app.said.filter((o) => o.state === 'kept').map((o) => o.said), [KEPT_SAYS.joined('Ana', 'Bayard')], 'whom those files joined this Mac to, and as whom')
         assert.equal(runAt(door.url, PERSON).on, false, "read by another process, the app's own")
         assert.equal((await askRun(door.url, { ask: 'given' })).whole, true, 'her press gives what Connect gives')
         await s.stop()
+        door.bells.length = 0
         const next = await started(w, door, { kept: s.app.kept })
-        try { await next.app.heard('the line held', (o) => o.state === 'holds'); assert.ok(!next.app.said.some((o) => o.state === 'asks')); await next.stop() } finally { next.child.kill('SIGKILL') }
+        try {
+          for (const until = Date.now() + 20_000; door.bells.length === 0 && Date.now() < until;) await new Promise((r) => setTimeout(r, 20))
+          await next.join()
+          assert.ok(!next.app.said.some((o) => ['asks', 'kept'].includes(o.state)))
+          await next.stop()
+        } finally { next.child.kill('SIGKILL') }
       } finally { s.child.kill('SIGKILL') }
     } finally { left.child.kill('SIGKILL'); await door.close() }
   }))

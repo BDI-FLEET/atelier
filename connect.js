@@ -347,12 +347,13 @@ async function heldByApp(ended_) {
   if (s.silent && (shell || byApp(host))) return { why: KEPT_SAYS.notRead(STORE_SAYS.noAnswer) };
   if (!s.store && byApp(host)) return { why: KEPT_SAYS.otherApp(hostName(host), appPlace(host).dir) };
   if (!s.store) return {};
-  const told = (text) => { say(text); wire.emit({ state: 'kept', said: text }); };
-  return keptIn({ store: s.store, host, system: process.platform, say: told, asks: () => connectPressed({ wire, name: line.name, files: true }), before: async () => {
+  return keptIn({ store: s.store, host, system: process.platform, say: tellKept, asks: () => connectPressed({ wire, name: line.name, files: true }), before: async () => {
     const held = await liveAt(host, 'running');
     if (held) await takenOver(held, lineSigninAt(host)?.person?.id, ended_);
   } });
 }
+/* What became of files of this computer's secrets, said here and in the app's What your agent did. */
+const tellKept = (text) => { say(text); wire.emit({ state: 'kept', said: text }); };
 /* The line another atelier connect holds here taken from it on her word, or this run's end. */
 async function takenOver(held, person, ended_) {
   if (!isOwn(readState()[host], person)) ended_(APP_SAYS.otherPerson);
@@ -412,7 +413,14 @@ async function app() {
    * joined and she has not paused, and the app starts it. */
   const updates = programUpdates({ home, host, own: programVersion(), shell: process.env[APP_SHELL_VARIABLE] ?? null, digests: !!kept || files === true, emit: (o) => wire.emit({ state: 'update', ...o }) });
   const swapNow = async () => updates.ready() !== null && gives() && ours()?.joined === true;
-  const joinedSealed = (joined) => { wire.emit({ state: 'joined' }); void updates.told(joined.program); };
+  /* Whom the files she pressed Connect on joined this computer to is said once, since another program may have written them. */
+  let byFiles = pressed;
+  const joinedSealed = (joined) => {
+    wire.emit({ state: 'joined' });
+    if (byFiles) tellKept(KEPT_SAYS.joined(nameOf(entry.person?.name ?? '') || '?', nameOf(joined.agent ?? '') || '?'));
+    byFiles = false;
+    void updates.told(joined.program);
+  };
   /* What another process of this program asks this run at its door (askRun), since the store is this run's alone. */
   const asked = async ({ ask, folder }) => {
     const off = () => changeEntry(host, (e) => { if (e.running?.token === ownToken) e.running.off = ownToken; e.offAt = new Date().toISOString(); });
