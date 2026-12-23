@@ -7,6 +7,7 @@
 | `build.sh` | builds `Atelier.app`: signed ad hoc, or by the identity `ATELIER_SIGN_IDENTITY` names |
 | `sign.sh` | signs a built app with a named identity, from the inside out, under the hardened runtime, and checks it |
 | `Atelier.entitlements`, `node.entitlements` | what the app's program and the node it carries may do under the hardened runtime |
+| `node-start.cjs` | what the app has node run first: the program out of the bytes the app checked, never its files; `build.sh` builds it into the app's program |
 | `node-check.mjs` | what a signed node must do from a file outside the app; `build.sh` runs it once the app is signed |
 | `notarize.sh` | has Apple's notary check a signed app, by a keychain profile's name, and staples the ticket |
 | `release.sh` | a release's files built, signed and notarized on a Mac that holds a Developer ID; prints the `gh` lines that publish them, and runs them with `--publish` |
@@ -40,9 +41,10 @@ carries none), `allow-dyld-environment-variables` (lets `DYLD_INSERT_LIBRARIES` 
 ## What the signature changes for this app
 
 **A program outside the app.** The hardened runtime decides which compiled code a process may load and which memory may
-become executable; a JavaScript file is data node reads. So the signed node runs a program placed under
+become executable; JavaScript is data node reads. So the signed node runs a program placed under
 `~/Library/Application Support/Atelier/programs/<host>/<version>/program` as it runs the one inside the app, with no
-further entitlement, a quarantine mark on the file or none. The signature vouches only for what is inside the app; a
+further entitlement, a quarantine mark on the file or none. An app that carries its node gives it either program as the
+bytes it read and checked (`KEYCHAIN.md`); one told where its node or program lies starts node on the program's path. The signature vouches only for what is inside the app; a
 placed program is vouched for by the sha256 her own computer names and by its tree's digest, which the app checks at its
 start (`Programs.swift`), a signed app against the digest it kept in the Keychain when it was placed. A native addon placed with a program would be refused by library validation.
 

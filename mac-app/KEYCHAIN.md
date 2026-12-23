@@ -4,7 +4,7 @@ An app signed with a Developer ID keeps three secrets of its program in her logi
 file of them is left. Any other app, and the program run without the app, keeps them in files as before.
 
 What it is for: someone who reads the disk or a backup finds none of the three, and copying a file no longer copies them. It
-is not a wall against a program that runs as her: what such a program can still do is below, reading the three among it.
+is not a wall against a program that runs as her: what such a program can still do is below.
 
 ## What is kept where, under `~/.config/atelier/` (folders 0700, files 0600)
 
@@ -45,6 +45,17 @@ its name (`Sources/Store.swift`), so whoever puts another item in its place puts
   for the host it was built for: what her defaults or the environment name in their place is ignored. One no longer as
   it was signed connects nothing. An app installed alone, its node and program beside it, has no store: nothing vouches
   for those two.
+
+**The bytes checked are the bytes that run.** Any program of hers can change a file between a check of it and node's reading
+of it, so the app does not start node on a path. It reads every file of the program once into memory (`ProgramFiles` in
+`Sources/Programs.swift`), holds the digest of those bytes to the one it kept of a placed program, or to the one of the
+program it carries, built into the app's own program by `build.sh`, and hands node those bytes over the pipe only the two
+share. What node runs first is built in too (`node-start.cjs`): it takes every file the run imports, at its start or later,
+from those bytes, and refuses one that is not among them. Bytes of another digest start nothing, in one sentence. Node
+itself is held before its first instruction until the code the system loaded for it is found to be the one the team signed,
+and ended where it is not: a program put in its place, even one that would become the real node, runs nothing. The run
+imports its own files and node's modules alone. What it starts as processes of their own (ssh's relay, the session road's
+wrapper) node reads from the disk, and those are handed none of the three secrets.
 
 ## The two sides
 
@@ -114,10 +125,9 @@ belong to; files kept elsewhere by such a variable are not looked for.
 
 ## What a process of the same user can still do
 
-- **Read the three secrets, by changing the program's files in the moment between the app's check of them at a start and
-  node's reading of them.** The app checks files and starts node on their path. Whoever ends the run brings about a new
-  start. This is open. Closing it: the app hands node the very bytes it checked, one file on a descriptor or a program inside
-  node itself, for the carried program and a placed one alike.
+- **Read the three secrets through the app of 0.32.4.** The item gives itself to every version of this app signed by the
+  team, and that one starts node on the path of files it checked before, which can be changed in between. A program of hers
+  can put that version back, or run it from another folder.
 - **Put an item made for this app alone in the place of hers, with a state of its own**: the next start takes them for hers.
   It reads none of her secrets, but her Mac may join another person's computer and give it the whole Mac, with nothing asked
   of her; the app shows another agent's name. macOS lets any program of hers remove an item.
@@ -142,7 +152,8 @@ her Profile page.
 
 ## Not built
 
-- The program handed to node as the bytes the app checked, the next step: until then the first line above is true.
+- An item the app of 0.32.4 does not find, such as one of another service's name, the values moved over once: it would close
+  the first line above, and an app put back to 0.32.4 would have her approve this Mac again.
 - An agent that signs only for her own computer's ssh server: ssh's newer form of a sign-in names the server's key, and it
   could be held to that.
 - Windows' and Linux's stores, which would answer the same words.

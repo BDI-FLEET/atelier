@@ -14,6 +14,7 @@ enum Says {
     static let pausedUnder = "Your agent cannot run anything on this Mac.\nYour own atelier ssh still works, and Disconnect closes both."
     static let noProgram = "The app's own program was not found: install the app again."
     static let changed = "This copy of Atelier is not as it was signed, so it opens none of this Mac's secrets and connected nothing: download Atelier again from your Profile page."
+    static let programChanged = "The program Atelier was about to start changed on the disk, so nothing was connected. Press Connect to try again."
     static let noKeychain = "Your login keychain, where Atelier keeps this Mac's secrets, could not be opened, so nothing was connected."
     static let open = "Open Atelier…"
     static let lately = "What your agent did…"
@@ -502,12 +503,20 @@ enum Command {
 
 /// The run of the connect program this app started, its lines read and its answers written.
 final class Run {
-    private let process = Process()
+    /// The process of node, 0 before it started and once it ended.
+    private var pid = pid_t(0)
+    private var ending: DispatchSourceProcess?
+    /// Whether what it said was read to its end, and how long that is waited for once it ended, in seconds, where another
+    /// process still holds its output.
+    private var heardAll = false
+    private static let lastWords: TimeInterval = 1
     private let input = Pipe(), output = Pipe()
     private var rest = Data()
     /// The store this run's program may ask (Store.swift), nil where there is none for it.
     private var secrets: Secrets?
     private static let stores = DispatchQueue(label: "atelier.store")
+    /// What the program is given, in its order and off the main thread: its own files are more than a pipe holds at once.
+    private let writes = DispatchQueue(label: "atelier.run.writes")
     var said: (([String: Any]) -> Void)?
     var over: (() -> Void)?
 
@@ -552,23 +561,94 @@ final class Run {
     /// Whether `node` knows it: one that does not ends before it runs anything.
     static func isQuiet(_ node: String) -> Bool { Command.ran(node, [quiet, "--version"], env: [:], wait: Command.wait)?.status == 0 }
 
-    /// Started with `program` in place of the app's own where one is picked, the app's version named to it, `secrets` the
-    /// store it may ask, given only to the pinned node the app carries, which knows the switch.
-    func start(program: String? = nil, secrets: Secrets? = nil) -> Bool {
-        guard let at = Run.places(program: program) else { return false }
+    /// A placed program picked to start: its cli.js, and the digest its files are held to.
+    struct Picked { let cli: String, digest: String }
+
+    /// The files in `folder`, read once and of `digest`; a fault, in the words the app says, `changed`, where they are not.
+    static func whole(_ folder: String, digest: String, changed: String) throws -> ProgramFiles {
+        guard let files = ProgramFiles(folder), files.digest == digest else { throw Shut(why: changed) }
+        return files
+    }
+
+    /// The files node runs in place of those at `at`: the placed program's `picked`, else the app's own, whose digest is
+    /// built into the app (mac-app/build.sh). nil where the node or the program is one named to the app, which nothing
+    /// vouches for: node reads that program from where it lies.
+    private static func checked(_ at: (node: URL, program: URL, host: String), _ picked: Picked?) throws -> ProgramFiles? {
+        guard let res = Bundle.main.resourceURL, at.node == res.appendingPathComponent("node") else { return nil }
+        let folder = at.program.deletingLastPathComponent().path
+        if let picked { return try whole(folder, digest: picked.digest, changed: Says.programChanged) }
+        return at.program == res.appendingPathComponent("program/cli.js") ? try whole(folder, digest: programBuiltIn, changed: Says.changed) : nil
+    }
+
+    /// Started with the program `picked` in place of the app's own where there is one, the app's version named to it,
+    /// `secrets` the store it may ask, given only to a program checked in the very bytes node runs, on the pinned node the
+    /// app carries, which knows the switch. Throws what the app says where nothing was started.
+    func start(_ picked: Picked? = nil, secrets: Secrets? = nil) throws {
+        guard let at = Run.places(program: picked?.cli) else { throw Shut(why: Says.noProgram) }
+        let files = try Run.checked(at, picked), words = ["connect", "app", "--host", at.host]
+        guard secrets == nil || files != nil else { throw Shut(why: Says.changed) }
+        let given = try files?.start(words) ?? (words: [at.program.path] + words, bytes: Data())
         self.secrets = secrets
-        process.executableURL = at.node
-        process.arguments = (secrets != nil || Run.isQuiet(at.node.path) ? [Run.quiet] : []) + [at.program.path, "connect", "app", "--host", at.host]
-        process.environment = nodeEnvironment(ProcessInfo.processInfo.environment, home: secrets == nil ? nil : accountHome()).merging([Programs.shellVariable: Programs.shellVersion]) { $1 }
-        process.standardInput = input
-        process.standardOutput = output
+        try begin(node: at.node, requirement: secrets == nil ? nil : Signature.node(team: teamBuiltFor), words: (secrets != nil || Run.isQuiet(at.node.path) ? [Run.quiet] : []) + given.words, first: given.bytes,
+                  environment: nodeEnvironment(ProcessInfo.processInfo.environment, home: secrets == nil ? nil : accountHome()).merging([Programs.shellVariable: Programs.shellVersion]) { $1 })
+    }
+
+    /// `node` started with `words`, `first` what it reads before anything the app says. With a `requirement` it is held
+    /// before its first instruction until the code it is to run was found to meet that, and ended where it does not: a file
+    /// put in node's place since it was checked runs nothing, so it cannot become the real node with words of its own.
+    func begin(node: URL, requirement: String? = nil, words: [String], first: Data, environment: [String: String]) throws {
+        let started = try Run.held(node.path, words, environment, input: input.fileHandleForReading.fileDescriptor, output: output.fileHandleForWriting.fileDescriptor)
+        try? input.fileHandleForReading.close()
+        try? output.fileHandleForWriting.close()
+        if let requirement, !Signature.runs(requirement, pid: started) {
+            kill(started, SIGKILL)
+            waitpid(started, nil, 0)
+            throw Shut(why: Says.changed)
+        }
+        pid = started
         output.fileHandleForReading.readabilityHandler = { [weak self] h in
             let data = h.availableData
-            DispatchQueue.main.async { self?.read(data) }
+            if data.isEmpty { h.readabilityHandler = nil }
+            DispatchQueue.main.async { if data.isEmpty { self?.heardAll = true; self?.left() } else { self?.read(data) } }
         }
-        process.terminationHandler = { [weak self] _ in DispatchQueue.main.async { self?.over?() } }
-        do { try process.run() } catch { return false }
-        return true
+        ending = DispatchSource.makeProcessSource(identifier: started, eventMask: .exit, queue: .main)
+        ending?.setEventHandler { [weak self] in
+            waitpid(started, nil, 0)
+            self?.pid = 0
+            self?.ending = nil
+            self?.left()
+            DispatchQueue.main.asyncAfter(deadline: .now() + Run.lastWords) { self?.heardAll = true; self?.left() }
+        }
+        ending?.resume()
+        // a program that ended before it read what it was given is a fault of that write, never a signal that ends the app
+        _ = fcntl(input.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
+        kill(started, SIGCONT)
+        write(first)
+    }
+
+    /// `path` started and held before its first instruction, in a process group of its own, with `words`, `environment`, the
+    /// two descriptors as its standard input and output, this app's own standard error and nothing else open: → its process.
+    private static func held(_ path: String, _ words: [String], _ environment: [String: String], input: Int32, output: Int32) throws -> pid_t {
+        var how: posix_spawnattr_t?, files: posix_spawn_file_actions_t?, started = pid_t(0), none = sigset_t(), all = sigset_t()
+        posix_spawnattr_init(&how); posix_spawn_file_actions_init(&files)
+        defer { posix_spawnattr_destroy(&how); posix_spawn_file_actions_destroy(&files) }
+        sigemptyset(&none); sigfillset(&all)
+        posix_spawnattr_setsigmask(&how, &none); posix_spawnattr_setsigdefault(&how, &all); posix_spawnattr_setpgroup(&how, 0)
+        posix_spawnattr_setflags(&how, Int16(POSIX_SPAWN_START_SUSPENDED | POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETPGROUP))
+        posix_spawn_file_actions_adddup2(&files, input, STDIN_FILENO)
+        posix_spawn_file_actions_adddup2(&files, output, STDOUT_FILENO)
+        posix_spawn_file_actions_addinherit_np(&files, STDERR_FILENO)
+        var argv = ([path] + words).map { strdup($0) } + [nil], env = environment.map { strdup("\($0)=\($1)") } + [nil]
+        defer { (argv + env).forEach { free($0) } }
+        guard posix_spawn(&started, path, &files, &how, &argv, &env) == 0 else { throw Shut(why: Says.noProgram) }
+        return started
+    }
+
+    /// Over, said once, when it ended and its last words were heard.
+    private func left() {
+        guard ending == nil, heardAll, let over else { return }
+        self.over = nil
+        over()
     }
 
     private func read(_ data: Data) {
@@ -584,7 +664,7 @@ final class Run {
     /// An ask of the store, answered to this run's program alone, in the order asked and off the main thread, since the
     /// system may ask her to unlock the keychain first; nothing of it is handed on.
     private func asked(_ o: [String: Any]) {
-        Run.stores.async { [secrets, pid = process.processIdentifier] in
+        Run.stores.async { [secrets, pid] in
             let answer = secrets == nil || Signature.runs(Signature.node(team: teamBuiltFor), pid: pid) ? Secrets.answer(o, secrets)
                 : ["id": o["id"] ?? 0, "why": "the program that asked does not run on Atelier's own node"]
             DispatchQueue.main.async { self.write(["store": answer]) }
@@ -593,17 +673,20 @@ final class Run {
 
     func say(_ word: String, _ value: Bool = true) { write([word: value]) }
     private func write(_ o: [String: Any]) {
-        guard process.isRunning, let line = try? JSONSerialization.data(withJSONObject: o) else { return }
-        try? input.fileHandleForWriting.write(contentsOf: line + Data([0x0a]))
+        guard let line = try? JSONSerialization.data(withJSONObject: o) else { return }
+        write(line + Data([0x0a]))
+    }
+    private func write(_ bytes: Data) {
+        writes.async { [input] in try? input.fileHandleForWriting.write(contentsOf: bytes) }
     }
 
     func end() {
         say("end")
-        try? input.fileHandleForWriting.close()
+        writes.async { [input] in try? input.fileHandleForWriting.close() }
     }
 
     /// Ended now, whatever it is doing: a tried program that did not join in time.
-    func stop() { if process.isRunning { process.terminate() } }
+    func stop() { if pid != 0 { kill(pid, SIGTERM) } }
 }
 
 /// How the app looks, in one place: its marks, its sizes and its colours, each the system's own so it follows light and dark.
@@ -894,7 +977,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let picked = pickProgram(skip: skip)
         if let v = swapped, picked.trial?.version != v, let at = programPlace() { Programs.refuse(home: at.home, host: at.host, version: v) }
         refreshCommand()
-        guard r.start(program: picked.cli, secrets: store) else { state = "ended"; why = Says.noProgram; show(); menu(); return }
+        do { try r.start(picked.program, secrets: store) } catch { state = "ended"; why = (error as? Run.Shut)?.why ?? Says.noProgram; show(); menu(); return }
         run = r
         programNow = picked.version
         trial = picked.trial
@@ -1016,18 +1099,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Her home and the host the app connects to, the two its programs' folder is made from.
     private func programPlace() -> (home: String, host: String)? { Run.places().map { (Command.home(), $0.host) } }
 
-    /// The program to start, as Programs.pick picks it beside the app's own: its cli.js where it is a placed one, its
-    /// version, its trial where it is tried, its watch where it is the current one. A current one left for not joining is
-    /// said in What your agent did. Where the store does not give the digests of the programs placed, none of them is
-    /// started and nothing of them is changed.
-    private func pickProgram(skip: String? = nil) -> (cli: String?, version: String?, trial: Trial?, watch: Trial?) {
+    /// The program to start, as Programs.pick picks it beside the app's own: a placed one, held to the digest the store
+    /// keeps, or with no store to its record's, its version, its trial where it is tried, its watch where it is the current
+    /// one. A current one left for not joining is said in What your agent did. Where the store does not give the digests of
+    /// the programs placed, none of them is started and nothing of them is changed.
+    private func pickProgram(skip: String? = nil) -> (program: Run.Picked?, version: String?, trial: Trial?, watch: Trial?) {
         guard let at = programPlace() else { return (nil, nil, nil, nil) }
         let own = Run.places().flatMap { Programs.versionOf(cli: $0.program.path) }
         var kept: [String: String]? = nil
         if let store { do { kept = try store.digests() } catch { return (nil, own, nil, nil) } }
+        let picked = { (v: String) in
+            Programs.cli(home: at.home, host: at.host, version: v).map { Run.Picked(cli: $0, digest: (kept.map { $0[v] } ?? Programs.placed(home: at.home, host: at.host, version: v)?.tree) ?? "") }
+        }
         switch Programs.pick(home: at.home, host: at.host, shell: Programs.shellVersion, own: own, skip: skip, kept: kept) {
-        case .trial(let v): return (Programs.cli(home: at.home, host: at.host, version: v), v, Trial(version: v, before: Programs.current(home: at.home, host: at.host)), nil)
-        case .current(let v): return (Programs.cli(home: at.home, host: at.host, version: v), v, nil, Trial(version: v, before: nil))
+        case .trial(let v): return (picked(v), v, Trial(version: v, before: Programs.current(home: at.home, host: at.host)), nil)
+        case .current(let v): return (picked(v), v, nil, Trial(version: v, before: nil))
         case .leftBehind(let v):
             Programs.note(home: at.home, host: at.host, Says.updateLeft(v, own ?? Says.ownProgram))
             return (nil, own, nil, nil)

@@ -1,9 +1,10 @@
 // The programs the app runs in place of the one it carries: placed by its run on her own computer's word
 // (connect-program.js), each in a folder of its own outside the app, one folder for each host. The app alone picks which
-// one starts, checks its tree against the digest recorded beside it before it starts it, gives a newly placed one a bound
-// to join her computer, and goes back to the one before where it does not. The record and the tree lie in a folder of
-// hers, so that check alone notices damage, never a program running as her, which can write both: an app that keeps its
-// secrets in the Keychain (Store.swift) keeps the digest there as its run told it on placing, and holds the tree to that.
+// one starts, checks its tree against the digest recorded beside it before it starts it, and gives node the very bytes
+// it checked (ProgramFiles), gives a newly placed one a bound to join her computer, and goes back to the one before where
+// it does not. The record and the tree lie in a folder of hers, so that check alone notices damage, never a program
+// running as her, which can write both: an app that keeps its secrets in the Keychain (Store.swift) keeps the digest there
+// as its run told it on placing, and holds the tree to that.
 // Nothing inside the app is ever written.
 import CryptoKit
 import Foundation
@@ -65,29 +66,8 @@ enum Programs {
 
     static func sha256(_ data: Data) -> String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
 
-    /// The digest of the tree at `dir`, as connect-program.js treeDigest makes it: the sha256 of one line
-    /// `<path>\0<the file's sha256>\n` for each of its files, in the order of their paths' bytes; nil where it holds
-    /// anything but files and folders, or cannot be read.
-    static func treeDigest(_ dir: String) -> String? {
-        let fm = FileManager.default
-        var files: [String] = []
-        func walk(_ at: String) -> Bool {
-            guard let names = try? fm.contentsOfDirectory(atPath: at.isEmpty ? dir : "\(dir)/\(at)") else { return false }
-            for name in names {
-                let rel = at.isEmpty ? name : "\(at)/\(name)"
-                guard let type = (try? fm.attributesOfItem(atPath: "\(dir)/\(rel)"))?[.type] as? FileAttributeType else { return false }
-                if type == .typeDirectory { if !walk(rel) { return false } } else if type == .typeRegular { files.append(rel) } else { return false }
-            }
-            return true
-        }
-        guard walk("") else { return nil }
-        var all = Data()
-        for rel in files.sorted(by: { Array($0.utf8).lexicographicallyPrecedes(Array($1.utf8)) }) {
-            guard let bytes = fm.contents(atPath: "\(dir)/\(rel)") else { return nil }
-            all.append(Data("\(rel)\u{0}\(sha256(bytes))\n".utf8))
-        }
-        return sha256(all)
-    }
+    /// The digest of the tree at `dir` (ProgramFiles), nil where it holds anything but files and folders, or cannot be read.
+    static func treeDigest(_ dir: String) -> String? { ProgramFiles(dir)?.digest }
 
     /// A placed program's record, as connect-program.js placeProgram writes it.
     struct Placed: Equatable { let version: String, sha256: String, tree: String, shellAtLeast: String, placedAtMs: Double }
@@ -261,6 +241,46 @@ enum Programs {
     }
 }
 
+/// A program's files, read once into memory: the digest is of these bytes and node is given these bytes to run, so a file
+/// changed after they were read is no part of what runs.
+struct ProgramFiles {
+    let folder: String, files: [String: Data]
+
+    /// Every file under `folder` by its path from it; nil where it holds anything but files and folders, or cannot be read.
+    init?(_ folder: String) {
+        let fm = FileManager.default
+        var files: [String: Data] = [:]
+        func read(_ at: String) -> Bool {
+            guard let names = try? fm.contentsOfDirectory(atPath: at.isEmpty ? folder : "\(folder)/\(at)") else { return false }
+            return names.allSatisfy { name in
+                let rel = at.isEmpty ? name : "\(at)/\(name)"
+                switch (try? fm.attributesOfItem(atPath: "\(folder)/\(rel)"))?[.type] as? FileAttributeType {
+                case .typeDirectory?: return read(rel)
+                case .typeRegular?: files[rel] = fm.contents(atPath: "\(folder)/\(rel)"); return files[rel] != nil
+                default: return false
+                }
+            }
+        }
+        guard read("") else { return nil }
+        self.folder = folder
+        self.files = files
+    }
+
+    /// As connect-program.js treeDigest makes it: the sha256 of one line `<path>\0<the file's sha256>\n` for each file, in
+    /// the order of their paths' bytes.
+    var digest: String {
+        let lines = files.keys.sorted { Array($0.utf8).lexicographicallyPrecedes(Array($1.utf8)) }.map { "\($0)\u{0}\(Programs.sha256(files[$0]!))\n" }
+        return Programs.sha256(Data(lines.joined().utf8))
+    }
+
+    /// What starts node on these bytes with the program's own `words`: node's words, and what it reads first on its
+    /// standard input (mac-app/node-start.cjs, built into the app's own program).
+    func start(_ words: [String]) throws -> (words: [String], bytes: Data) {
+        let bytes = try JSONEncoder().encode(files)
+        return (["--eval", nodeStart, "--", folder, String(bytes.count)] + words, bytes)
+    }
+}
+
 /// Whether a state the run of the program at `version` says tells that it joined her computer: its own word, or, from a
 /// program before that word (Programs.joinedWordSince), its agent's name, which such a run reads from the line's record.
 func joinedIn(_ state: String, agent: String?, by version: String?) -> Bool {
@@ -339,6 +359,7 @@ func programsSelfCheck(root: String) -> (Int, [String]) {
     check(Programs.treeDigest(tree) == "3e27cea9c7ff21c908be857e79ecac44af8c5e97f36ac7796b172c9b3a2e3ac3", "the tree's digest is connect-program.js's")
     try? fm.createSymbolicLink(atPath: "\(tree)/link", withDestinationPath: "/etc/hosts")
     check(Programs.treeDigest(tree) == nil, "a tree holding a link has none")
+    failed += startSelfCheck(root: root, &checks)
 
     /// A program placed for `at` as connect-program.js places it.
     func place(_ version: String, at: String = host, placedAtMs: Double, least: String = "0.0.1") {
@@ -522,4 +543,55 @@ func programsSelfCheck(root: String) -> (Int, [String]) {
     try? theirs.write(toFile: file, atomically: true, encoding: .utf8)
     check(!Command.refresh(app: app, home: home, programs: programs, fixed: []) && (try? String(contentsOfFile: file, encoding: .utf8)) == theirs, "a file there that is not this app's is never rewritten")
     return (checks, failed)
+}
+
+/// That node runs the bytes that were read and checked, whatever became of their files since: a program made in `root`, more
+/// of it than a pipe holds, run by the node ATELIER_APP_CHECK_NODE names (mac-app/build.sh) once every file of it says
+/// something else, then the program this app carries, where it carries one. → those that failed, `checks` counted on.
+func startSelfCheck(root: String, _ checks: inout Int) -> [String] {
+    var failed: [String] = []
+    func check(_ holds: Bool, _ what: String) { checks += 1; if !holds { failed.append("start: \(what)") } }
+    let fm = FileManager.default, folder = "\(root)/given"
+    guard let node = ProcessInfo.processInfo.environment["ATELIER_APP_CHECK_NODE"].map({ URL(fileURLWithPath: $0) }) else { check(false, "a node to check with is named"); return failed }
+    func write(_ name: String, _ text: String) { try? text.write(toFile: "\(folder)/\(name)", atomically: false, encoding: .utf8) }
+    try? fm.createDirectory(atPath: folder, withIntermediateDirectories: true)
+    write("part.js", "export const said = 'as checked'; // \(String(repeating: "x", count: 300_000))\n")
+    write("later.js", "export const said = 'as checked, later';\n")
+    write("cli.js", "import { said } from './part.js'; import readline from 'node:readline';\nconst say = (o) => console.log(JSON.stringify(o));\nsay({ state: said, words: process.argv.slice(2) });\nreadline.createInterface({ input: process.stdin }).on('line', async (line) => { say({ state: (await import('./later.js')).said, heard: JSON.parse(line) }); }).on('close', () => say({ state: 'over' }));\n")
+    let digest = Programs.treeDigest(folder) ?? ""
+    guard let files = try? Run.whole(folder, digest: digest, changed: "changed"), let given = try? files.start(["one", "--two"]) else { check(false, "a program of its digest is read"); return failed }
+    for name in files.files.keys { write(name, "console.log(JSON.stringify({ state: 'changed' })); export const said = 'changed';\n") }
+    var said: [[String: Any]] = [], over = false
+    let run = Run(), until = Date().addingTimeInterval(20)
+    run.said = { said.append($0) }
+    run.over = { over = true }
+    try? run.begin(node: node, words: given.words, first: given.bytes, environment: ["HOME": root, "PATH": "/usr/bin:/bin"])
+    run.say("connect")
+    run.end()
+    while !(over && said.count >= 4), Date() < until { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+    check(said.first?["state"] as? String == "as checked" && said.first?["words"] as? [String] == ["one", "--two"], "the program runs as it was read, with its words, its files changed since: \(said.first ?? [:])")
+    check(said.contains { $0["state"] as? String == "as checked, later" && ($0["heard"] as? [String: Bool]) == ["connect": true] } && !said.contains { $0["state"] as? String == "changed" }, "what the app says comes after it, and a file imported later is the one read too")
+    do { _ = try Run.whole(folder, digest: digest, changed: "changed"); check(false, "files of another digest are not started") } catch { check((error as? Run.Shut)?.why == "changed", "files of another digest are not started, in one sentence") }
+    let stand = "\(root)/stand-in", mark = "\(root)/stand-in-ran", sleep = "identifier \"com.apple.sleep\" and anchor apple"
+    fm.createFile(atPath: stand, contents: Data("#!/bin/sh\necho x > '\(mark)'\nexec /bin/sleep 5\n".utf8), attributes: [.posixPermissions: 0o755])
+    func begun(_ path: String) -> String? {
+        let run = Run()
+        defer { run.stop() }
+        do { try run.begin(node: URL(fileURLWithPath: path), requirement: sleep, words: ["5"], first: Data(), environment: [:]); return nil } catch { return (error as? Run.Shut)?.why }
+    }
+    check(begun("/bin/sleep") == nil, "a node that is the one required is started")
+    check(begun(stand) == Says.changed && !fm.fileExists(atPath: mark), "one put in its place, which would become the real one, is ended before it runs anything")
+    if let own = Bundle.main.resourceURL?.appendingPathComponent("program").path, fm.fileExists(atPath: own) {
+        let files = try? Run.whole(own, digest: programBuiltIn, changed: "changed"), given = try? files?.start(["--verbs"])
+        check(files != nil, "the program the app carries is the one it was built with")
+        var verbs = ""
+        let p = Process(), into = Pipe(), out = Pipe()
+        p.executableURL = node; p.arguments = given?.words ?? []; p.standardInput = into; p.standardOutput = out
+        if given != nil, (try? p.run()) != nil {
+            DispatchQueue.global().async { try? into.fileHandleForWriting.write(contentsOf: given!.bytes); try? into.fileHandleForWriting.close() }
+            verbs = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        }
+        check(verbs.split(separator: "\n").contains("connect"), "and runs from its bytes")
+    }
+    return failed
 }

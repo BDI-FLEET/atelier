@@ -47,6 +47,22 @@ export const atelierSpawn = (args, env, { cli, node, ...options } = {}) =>
 export const atelierSync = (args, env, { cli, node, ...options } = {}) =>
   spawnSync(process.execPath, argvOf(args, cli, node), { encoding: 'utf8', ...options, env: envOf(env) })
 
+/* What the Atelier app reads of the program whose cli.js is `cli`, and the words and first bytes it starts node with
+ * (mac-app/Sources/Programs.swift ProgramFiles, mac-app/node-start.cjs): → { node, first }. */
+const NODE_START = fs.readFileSync(path.join(HERE, '..', 'mac-app', 'node-start.cjs'), 'utf8')
+export function givenOf(cli = CLI) {
+  const folder = path.dirname(cli), names = fs.readdirSync(folder).filter((f) => f.endsWith('.js') || f === 'package.json')
+  const first = Buffer.from(JSON.stringify(Object.fromEntries(names.map((f) => [f, fs.readFileSync(path.join(folder, f), 'base64')]))))
+  return { node: ['--disable-sigusr1', '--eval', NODE_START, '--', folder, String(first.length)], first }
+}
+/* atelier started with `args` as the app starts it, on the bytes of `given` alone. */
+export function atelierGiven(args, env, given, options = {}) {
+  const run = spawn(process.execPath, [...given.node, ...args], { stdio: ['pipe', 'pipe', 'pipe'], ...options, env: envOf(env) })
+  run.stdin.on('error', () => {})
+  run.stdin.write(given.first)
+  return run
+}
+
 /* atelier run to its end with `input` and nothing else of a terminal: → { code, out, err }. */
 export function atelierRun(args, env, input = '', options = {}) {
   const run = atelierSpawn(args, env, { stdio: ['pipe', 'pipe', 'pipe'], ...options })

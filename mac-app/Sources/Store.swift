@@ -2,7 +2,7 @@
 // the digest of each program placed. Only an app signed with a Developer ID keeps anything here (Signature), and only for
 // a run of the program that signature or a kept digest vouches for (Run.start); any other app answers that it has no store,
 // and its program keeps its files as it always did. A secret is never part of a sentence, a note or a file. What a program
-// that runs as her can still do is in mac-app/KEYCHAIN.md: the files checked here are read again by node after the check.
+// that runs as her can still do is in mac-app/KEYCHAIN.md.
 import Foundation
 import Security
 

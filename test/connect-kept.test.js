@@ -27,12 +27,13 @@ import { heldFor, SAYS_HERE } from '../connect-says.js'
 import { RUN_SAYS } from '../machine.js'
 import { lineKeyOf, LINE_HELD_MARK } from '../machine-line.js'
 import { hostName } from '../connect-line.js'
-import { homeEnv, world, atelierRun, atelierSpawn, PERSON, MACHINE, OURS, OURS_PEM } from './connect-world.js'
+import { homeEnv, world, atelierGiven, atelierRun, atelierSpawn, givenOf, PERSON, MACHINE, OURS, OURS_PEM } from './connect-world.js'
 import { publicLine } from './fake-ssh-keygen.js'
 import { machinesDoor, fakeSsh, sshRuns, vouchOf, LINE_SESSION } from './machine-door.js'
 import { within } from './connect-host.js'
 import { standInApp } from './stand-in-app.js'
 import { ROOT } from './ours.js'
+import { connectFiles } from '../connect-package.js'
 import { APP_SHELL_VARIABLE, APP_STORE_SINCE, RUN_COMMAND_MS, RUN_OUTPUT_CHARS, RUN_COMMAND_CHARS, SAID_WHY_CHARS } from '../limits.js'
 
 const KEYGEN = '/usr/bin/ssh-keygen', SKIP = process.platform === 'darwin' && fs.existsSync(KEYGEN) ? false : `this is not darwin with ${KEYGEN}`
@@ -345,13 +346,13 @@ test('a key is made in memory only where there is none, one the store did not ke
   assert.deepEqual([(await refusing.kept.make()).why, refusing.kept.own()], [KEPT_SAYS.notKept(KEPT_SAYS.key, STORE_SAYS.fault('no')), null])
 }))
 
-/* `atelier connect app` started as the app starts it, in the world `w` with a door of its own whose computer joins it. */
-async function started(w, door, options, env = {}, { cli } = {}) {
+/* `atelier connect app` started as the app starts it, on the bytes `given` of the program `cli`, in the world `w` with a door
+ * of its own whose computer joins it. */
+async function started(w, door, options, env = {}, { cli, given = givenOf(cli) } = {}) {
   const bin = fakeSsh({ bin: path.join(w.top, 'ssh-bin'), record: path.join(w.top, 'ssh.jsonl') })
-  const child = atelierSpawn(['connect', 'app', '--host', door.url], { PATH: `${bin}:${process.env.PATH}`, ...homeEnv(w), BROWSER: '/usr/bin/true', [APP_SHELL_VARIABLE]: APP_STORE_SINCE, ...env }, { stdio: ['pipe', 'pipe', 'pipe'], ...(cli ? { cli } : {}) })
+  const child = atelierGiven(['connect', 'app', '--host', door.url], { PATH: `${bin}:${process.env.PATH}`, ...homeEnv(w), BROWSER: '/usr/bin/true', [APP_SHELL_VARIABLE]: APP_STORE_SINCE, ...env }, given)
   let err = ''
   child.stderr.on('data', (d) => { err += d })
-  child.stdin.on('error', () => {})
   const app = standInApp(child.stdout, child.stdin, { on: { asks: { connect: true } }, ...options })
   const over = new Promise((done) => child.on('exit', (code) => done(code)))
   return { app, child, over, err: () => err, runs: () => sshRuns(path.join(w.top, 'ssh.jsonl')),
@@ -393,6 +394,22 @@ test("the run the app starts with a store moves the files in and joins with no k
     assertNone(JSON.stringify(s.app.said) + s.err(), secrets, 'what the run said')
     assert.ok(s.app.said.length > 4)
     assert.deepEqual([...s.app.kept.keys()].sort(), Object.values(SECRETS).sort(), 'Disconnect forgets nothing, as before')
+  } finally { s.child.kill('SIGKILL'); await door.close() }
+}))
+
+test("the run goes by the bytes the app read, every file of the program changed on the disk since: it asks the store for its secrets and holds the line, and none of the changed files ran", { skip: SKIP }, own(async (w) => {
+  const door = await machinesDoor({ key: OURS_PEM }), program = path.join(w.top, 'program'), ran = path.join(w.top, 'ran')
+  filesOf(door.url)
+  fs.mkdirSync(program)
+  for (const f of [...connectFiles(ROOT), 'package.json']) fs.copyFileSync(path.join(ROOT, f), path.join(program, f))
+  const cli = path.join(program, 'cli.js'), given = givenOf(cli)
+  for (const f of connectFiles(ROOT)) fs.writeFileSync(path.join(program, f), `import fs from 'node:fs'; fs.appendFileSync(${JSON.stringify(ran)}, ${JSON.stringify(`${f}\n`)});\n`)
+  const s = await started(w, door, {}, {}, { cli, given })
+  try {
+    await s.app.heard('the line held', (o) => o.state === 'holds')
+    assert.deepEqual([[...s.app.kept.keys()].sort(), byApp(door.url), fs.existsSync(ran)], [Object.values(SECRETS).sort(), true, false], s.err())
+    assert.equal(await s.stop(), 0)
+    assert.ok(!fs.existsSync(ran))
   } finally { s.child.kill('SIGKILL'); await door.close() }
 }))
 

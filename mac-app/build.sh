@@ -11,17 +11,6 @@ HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(dirname "$HERE")"
 [ -n "${SHELL_ONLY:-}" ] || [ -d "$ROOT/node_modules/ws" ] || { echo "the tree's packages are not installed: $ROOT/node_modules/ws is missing"; exit 1; }
 APP="$OUT/Atelier.app"; RES="$APP/Contents/Resources"
 rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS" "$RES/program"
-# The app's own program for both kinds of Mac processor, as one file.
-BIN="$(mktemp -d)"
-# The team of the Developer ID named, which the app holds its own signature to before it opens her Keychain (Store.swift):
-# none for any other identity, whose app keeps nothing there.
-TEAM="$(printf '%s' "${ATELIER_SIGN_IDENTITY:-}" | sed -nE 's/^Developer ID Application: .* \(([A-Z0-9]{10})\)$/\1/p')"
-echo "let teamBuiltFor = \"$TEAM\"" >| "$BIN/Team.swift"
-for arch in arm64 x86_64; do swiftc -O -target "$arch-apple-macos13.0" -o "$BIN/$arch" "$HERE"/Sources/*.swift "$BIN/Team.swift"; done
-lipo -create -output "$APP/Contents/MacOS/Atelier" "$BIN/arm64" "$BIN/x86_64"
-rm -rf "$BIN"
-# The rules of the atelier command the app places, checked in a folder of the system's temporary one.
-ATELIER_APP_CHECK=1 ATELIER_APP_CHECK_HOSTS="$HERE/host-folders.json" "$APP/Contents/MacOS/Atelier" || { echo "the app's self-check failed"; exit 1; }
 # SHELL_ONLY=1 builds the app alone, with no program, no node and no host inside: an installer places those beside it and
 # tells the app where they are (its defaults `program`, `node`, `host`). Its archive is written beside it, but for an app
 # signed by the identity named, archived by mac-app/release.sh once it is notarized.
@@ -31,13 +20,30 @@ PACK="$(mktemp -d)"
 tar -xzf "$PACK"/*.tgz -C "$RES/program" --strip-components 1
 rm -rf "$PACK"
 else rmdir "$RES/program"; fi
+# The app's own program for both kinds of Mac processor, as one file.
+BIN="$(mktemp -d)"
+# The team of the Developer ID named, which the app holds its own signature to before it opens her Keychain (Store.swift):
+# none for any other identity, whose app keeps nothing there.
+TEAM="$(printf '%s' "${ATELIER_SIGN_IDENTITY:-}" | sed -nE 's/^Developer ID Application: .* \(([A-Z0-9]{10})\)$/\1/p')"
+# The digest of the program carried, none for the app alone, and what node runs first: both built into the app's own
+# program, so the bytes it gives node are held to what was built, not to a file beside them.
+DIGEST=""
+[ -n "${SHELL_ONLY:-}" ] || DIGEST="$(cd "$ROOT" && node --input-type=module -e 'process.stdout.write((await import("./connect-program.js")).treeDigest(process.argv[1]))' "$RES/program")"
+{ echo "let teamBuiltFor = \"$TEAM\""; echo "let programBuiltIn = \"$DIGEST\""; echo 'let nodeStart = #"""'; cat "$HERE/node-start.cjs"; echo '"""#'; } >| "$BIN/Built.swift"
+for arch in arm64 x86_64; do swiftc -O -target "$arch-apple-macos13.0" -o "$BIN/$arch" "$HERE"/Sources/*.swift "$BIN/Built.swift"; done
+lipo -create -output "$APP/Contents/MacOS/Atelier" "$BIN/arm64" "$BIN/x86_64"
+rm -rf "$BIN"
+# The app's own rules, checked in a folder of the system's temporary one, with the node named.
+OWN_NODE="$(node -e 'process.stdout.write(require("fs").realpathSync(process.execPath))')"
+checked() { ATELIER_APP_CHECK=1 ATELIER_APP_CHECK_HOSTS="$HERE/host-folders.json" ATELIER_APP_CHECK_NODE="$1" "$APP/Contents/MacOS/Atelier"; }
+checked "$OWN_NODE" || { echo "the app's self-check failed"; exit 1; }
 # A node that is one whole file is carried inside the app. One that loads its own library from beside it, as a package
 # manager's does, cannot be carried alone: the app is then told where it is on this Mac, and runs on this Mac only.
 NODE_KEY=""
 if [ -z "${SHELL_ONLY:-}" ]; then
 # NODE_BINARY names a whole node to carry (the one file `bin/node` of an official build for the Mac's processor), with
 # NODE_LICENSE its licence beside it: the app then runs on a Mac that has no node of its own.
-NODE="${NODE_BINARY:-$(node -e 'process.stdout.write(require("fs").realpathSync(process.execPath))')}"
+NODE="${NODE_BINARY:-$OWN_NODE}"
 if otool -L "$NODE" | grep -q "libnode"; then NODE_KEY="  <key>AtelierNode</key><string>$NODE</string>"; else cp "$NODE" "$RES/node"; chmod 755 "$RES/node"; fi
 [ -z "$NODE_KEY" ] || [ -z "${ATELIER_SIGN_IDENTITY:-}" ] || { echo "a signed app carries its own node, and $NODE loads its library from beside it: name a whole node in NODE_BINARY"; exit 1; }
 # ZIP_FOR names the kind of Mac processor the carried node is built for (apple: Apple's chip, intel: Intel's), checked
@@ -80,10 +86,11 @@ if [ -z "${ATELIER_SIGN_IDENTITY:-}" ]; then
 codesign --force --deep --sign - "$APP" >/dev/null 2>&1
 else
 bash "$HERE/sign.sh" "$APP"
-ATELIER_APP_CHECK=1 ATELIER_APP_CHECK_HOSTS="$HERE/host-folders.json" "$APP/Contents/MacOS/Atelier" || { echo "the signed app's self-check failed"; exit 1; }
-# The signed node runs a file outside the app, as it runs a program placed under Application Support, where this Mac can
-# run a program of the node's kind of processor.
+# The signed node runs the program the app gives it, and a file outside the app, where this Mac can run a program of the
+# node's kind of processor.
 runs_here() { local a; for a in $(lipo -archs "$1"); do arch -"$a" /usr/bin/true 2>/dev/null && return 0; done; return 1; }
+SIGNED_NODE="$OWN_NODE"; if [ -f "$RES/node" ] && runs_here "$RES/node"; then SIGNED_NODE="$RES/node"; fi
+checked "$SIGNED_NODE" || { echo "the signed app's self-check failed"; exit 1; }
 if [ -f "$RES/node" ] && runs_here "$RES/node"; then "$RES/node" "$HERE/node-check.mjs" || { echo "the signed app's node did not run a program from outside the app"; exit 1; }
 elif [ -f "$RES/node" ]; then echo "node-check: not run, this Mac runs no $(lipo -archs "$RES/node") program"; fi
 fi
