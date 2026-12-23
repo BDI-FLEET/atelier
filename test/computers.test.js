@@ -1,5 +1,5 @@
 // atelier computers (computers.js): the computers you hold a grant on and, where the host names them, the apps on each,
-// by the label clone and remote take, the name people see, and whether you look after it. Through the real CLI against
+// by the label clone and remote take, the name people see, and whether you look after it; and which of them take atelier ssh. Through the real CLI against
 // an in-process stand-in of the host's GET /api/computers.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -13,11 +13,12 @@ import { fileURLToPath } from 'node:url'
 const CLI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'cli.js')
 const SECRET = 'sess_test_5b7d9f1a3c5e7a9c1e3b5d7f9a1c3e5b'
 
-async function fakeHost(computers) {
+async function fakeHost(computers, companies = null) {
   const server = http.createServer((req, res) => {
     const send = (status, obj) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(obj)) }
     if (req.headers.authorization !== `Session ${SECRET}`) return send(401, { error: 'not signed in' })
     if (req.method === 'GET' && req.url === '/api/computers') return send(200, { computers })
+    if (req.method === 'GET' && req.url === '/api/companies' && companies) return send(200, { companies })
     send(404, { error: 'no such route' })
   })
   await new Promise((r) => server.listen(0, '127.0.0.1', r))
@@ -58,7 +59,7 @@ test('computers names the apps on each computer under it: the label clone and re
       '  alex-sam     your chat with Sam · 2 modules',
       '               reading-list   Reading List · you look after it',
       '               tally          Tally',
-      '  alex         your own · 1 module',
+      '  alex         your own · 1 module · atelier ssh',
       '               notes          Notes · you look after it',
       '  example-co   shared with your team',
       '  old-box      a project · 3 modules',
@@ -66,4 +67,20 @@ test('computers names the apps on each computer under it: the label clone and re
       '',
     ].join('\n'))
   } finally { await host.close() }
+})
+
+test('computers marks her own as taking atelier ssh and, by its label, a room she is in whose company she is at; never one she sees only as an admin, one of a company she is not at, a chat of two or a project', async () => {
+  const her = [{ id: 'p_alex', name: 'Alex' }], room = (label, more) => ({ id: label, label, kind: 'room', line: 'a room you are in', modules: [], company: 'company:ours', members: her, ...more })
+  const computers_ = [{ id: 'a', label: 'alex', kind: 'own', line: 'your own', modules: [], company: 'company:hers', members: her }, room('holidays'), room('kitchen', { company: 'company:theirs' }),
+    room('board', { line: 'a computer of your company', members: [{ id: 'p_sam', name: 'Sam' }] }), room('nowhere', { company: null }), { ...room('alex-sam'), kind: 'chat' }, { ...room('halden'), kind: 'project' }]
+  const marked = async (companies) => {
+    const host = await fakeHost(computers_, companies)
+    try {
+      const r = await computers(host.url)
+      assert.equal(r.code, 0, r.stderr)
+      return r.stdout.split('\n').filter((l) => l.includes('atelier ssh')).map((l) => [l.trim().split(' ')[0], l.slice(l.indexOf('atelier ssh'))])
+    } finally { await host.close() }
+  }
+  assert.deepEqual(await marked([{ id: 'company:ours', name: 'Ours', kind: 'company', role: 'member' }, { id: 'company:hers', name: 'Hers', kind: 'private', role: 'admin' }]), [['alex', 'atelier ssh'], ['holidays', 'atelier ssh holidays']])
+  assert.deepEqual(await marked(null), [['alex', 'atelier ssh']], 'a host that does not say her companies: no room is marked')
 })

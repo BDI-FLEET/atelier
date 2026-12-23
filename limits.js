@@ -293,6 +293,30 @@ export const MACHINE_WAKE_JOIN_MS = 15_000;
  * (the door's wait and the joining's), then the session's own container started in its workspace, all before that server's first word. */
 export const MACHINE_WORKSPACE_CONNECT_S = 330;
 
+/* How long a guest line (connect-guest.js) stays once no stream is open on it: long enough for ssh to start after its line was opened, and for the next command or copy to share it, short enough that a room's computer, which has few places for all its members, is left alone soon after. */
+export const MACHINE_GUEST_GRACE_MS = 30_000;
+
+/* How long a guest line waits from its bell to its computer's first frame while that computer is not being woken: the machines' door's own dial of it, then the pipe dialled and ssh signed in. */
+export const MACHINE_GUEST_JOIN_MS = 45_000;
+
+/* How long after its bell a guest line's computer is asked awake where the door did not say it joined: one awake is joined sooner, so none of the few wakes its room has in an hour is spent on it. */
+export const MACHINE_GUEST_WAKE_AFTER_MS = 4_000;
+
+/* How long a guest line waits before it rings again a door that said to try again: past the shortest time the door takes between two bells of one sign-in. */
+export const MACHINE_GUEST_AGAIN_MS = 2_500;
+
+/* The longest a label may be that a guest line is asked for: the contract's bound of a computer's label. */
+export const MACHINE_GUEST_LABEL_CHARS = 80;
+
+/* The most guest lines held at once, each to one room's computer: as many as the machines' door holds for one sign-in. */
+export const MACHINE_GUEST_LINES = 4;
+
+/* The most frames a guest line's computer may send that no guest line takes, each refused and logged, before the line is ended: it never fills this machine's log. */
+export const MACHINE_GUEST_REFUSED = 20;
+
+/* The longest one frame of a guest line may be: a stream's chunk of MACHINE_STREAM_CHUNK_BYTES in base64 and the words around it, with room; a longer one ends the line. */
+export const MACHINE_GUEST_FRAME_BYTES = 64 * 1024;
+
 /* How long this machine's own sshd has to listen on its loopback port once started for the session road: past it, it is ended and the road stays shut on that joining. */
 export const MACHINE_SSHD_START_MS = 5000;
 

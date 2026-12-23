@@ -45,7 +45,8 @@ import { credentialsDir } from './session.js';
 import { machinesPathOf, doorPathOf, checkVouch, isDoorRefusal, kernelKeyFingerprint, JOINING_ID, SEALED_ONLY, NOT_SEALED } from './machine-line.js';
 import { sealedJoining, SSH_SAYS } from './connect-ssh.js';
 import { sessionRoad } from './connect-sshd.js';
-import { workspaceAt, keepDoor, WORKSPACE_CAN, WORKSPACE_SAYS } from './connect-workspace.js';
+import { workspaceAt, keepDoor, keepGuest, WORKSPACE_CAN, WORKSPACE_SAYS } from './connect-workspace.js';
+import { guestLines } from './connect-guest.js';
 import { keptKey, KEY_SAYS } from './connect-key.js';
 import { keyAgent } from './connect-agent.js';
 import { relayHere } from './connect-pipe.js';
@@ -58,7 +59,7 @@ import { outsideLine } from './terminal-select.js';
 import {
   PIECE, MACHINE_PRESS_MS, MACHINE_ONCE_MS, MACHINE_ASKS_PER_HOUR, MACHINE_ASKS_WINDOW_MS, MACHINE_ASK_WAIT_MS, MACHINE_CLOCK_MARGIN_MS, MACHINE_PAGE_ENTRIES,
   MACHINE_FOLDER_ENTRIES, MACHINE_COPY_FILES, MACHINE_RETRY_FIRST_MS, MACHINE_RETRY_MAX_MS, MACHINE_REPLACED_TRIES, MACHINE_NOTICE_EVERY_MS, MACHINE_LATELY, MACHINE_WATCH_MS, MACHINE_YIELD_LOOK_MS, MACHINE_WAKE_JOIN_MS,
-  SAID_NAME_CHARS, SAID_WHY_CHARS, SAID_HOST_CHARS, SAID_PATH_CHARS,
+  SAID_NAME_CHARS, SAID_WHY_CHARS, SAID_HOST_CHARS, SAID_PATH_CHARS, MACHINE_GUEST_FRAME_BYTES,
 } from './limits.js';
 
 /* The settings a line holds to, each named in limits.js. */
@@ -156,8 +157,8 @@ export const LINE_SAYS = Object.freeze({
 const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const iso = (ms) => new Date(ms).toISOString();
 /* Everything kept for whoever this computer served, in `entry`, closed where another person, another system's key or
- * another computer of hers takes it: her computer and her commands. */
-const servedForgotten = (entry) => { delete entry.computer; delete entry.run; };
+ * another computer of hers takes it: her computer, the rooms' computers and her commands. */
+const servedForgotten = (entry) => { delete entry.computer; delete entry.guests; delete entry.run; };
 /* The lower of the machine's own bound and its computer's, when the computer's is a whole number above 0. */
 const lower = (own, theirs) => Math.min(own, Number.isInteger(theirs) && theirs > 0 ? theirs : own);
 
@@ -322,12 +323,21 @@ export async function holdLine(o) {
   const road = runs ? sessionRoad({ host, person, token: () => runDoor.token, system, home, env: o.env ?? process.env, runs, report: () => report() }) : null;
   /* The agent of this computer's key, where the app keeps it: it stands while an ssh of the line signs in, never longer. */
   const agentHere = o.kept ? keyAgent({ own: () => o.kept.own(), folder: runDoor.folder, link: appPlace(host).agent }) : null;
-  /* Streams a program here opens up to her workspace (connect-workspace.js), through a door of this run's own, on a sealed line alone. */
-  const work = sealedAt ? workspaceAt({ token: runDoor.token, folder: runDoor.folder, log: (why) => did('refused', null, why), closed: () => void report(), wake: wakeAsked, wakeJoinMs: S.wakeJoinMs,
+  /* The lines to rooms' computers (connect-guest.js), each opened only as a program here asks for it, on bells of their own:
+   * nothing of them is ever this line's joining, and no frame of theirs reaches onFrame. */
+  const guests = sealedAt ? guestLines({ host, session, person, machine, settings: { wakeJoinMs: S.wakeJoinMs, ...o.settings?.guest }, now, marginMs: S.clockMarginMs, key: () => key, door: () => doorPath,
+    own: () => readState()[host]?.computer?.id ?? null, log: (what, why) => did(what, null, why), open: guestSsh,
+    keep: (computer, g) => {
+      const { otherKey, otherComputer } = keepGuest(host, computer, g);
+      if (otherKey) did('guest-key', null, g.name);
+      if (otherComputer) did('guest-other', null, g.name);
+    } }) : null;
+  /* Streams a program here opens up to her workspace, or a room's (connect-workspace.js), through a door of this run's own, on a sealed line alone. */
+  const work = sealedAt ? workspaceAt({ token: runDoor.token, folder: runDoor.folder, guests, log: (why) => did('refused', null, why), closed: () => void report(), wake: wakeAsked, wakeJoinMs: S.wakeJoinMs,
     ...(agentHere ? { signsIn: () => agentHere.hold(), asked: o.asked } : {}) }) : null;
   const workDoor = work && (await work.start()) ? work.path : null;
   const claimed = await claim(host, 'running', { token: runDoor.token, door: runDoor.door, pid: process.pid, since: iso(now()), connected: false, agent: null,
-    ...(o.background ? { background: true } : {}), ...(sealedAt ? { sealed: true } : {}), ...(workDoor ? { work: workDoor } : {}), ...(o.program ? { program: o.program } : {}) }, (e) => {
+    ...(o.background ? { background: true } : {}), ...(sealedAt ? { sealed: true } : {}), ...(workDoor ? { work: workDoor, rooms: true } : {}), ...(o.program ? { program: o.program } : {}) }, (e) => {
     if (e.person !== person) { e.person = person; e.allowed = []; e.seen = {}; servedForgotten(e); }
     e.allowed = (e.allowed ?? []).filter((a) => a.kind === 'always');
   });
@@ -739,6 +749,25 @@ export async function holdLine(o) {
     return { own: { identity: appPlace(host).pub, agent: agentHere.at, relay: pipe.words }, over: signedIn, gone: () => { signedIn(); pipe.end(); } };
   }
 
+  /* This computer's key: → { key, … }, or { why } or null where there is none to sign in with. */
+  const keyHere = () => (o.kept ? o.kept.own() : keptKey({ host, system }));
+  /* The ssh of the joining `id` started against `hostKey` alone (connect-ssh.js sealedJoining), `way` what stands for the
+   * key's file and the sign-in's (ownRoad), let go once it ended. */
+  function sshOf(id, hostKey, way, frameBytes) {
+    const j = sealedJoining({ host, door: doorPath, joining: id, machine, hostKey, env: o.env ?? process.env, system, own: way?.own, frameBytes });
+    if (j.why) way?.gone(); else void j.ended.then(() => way?.gone());
+    return j;
+  }
+  /* The same for a guest line (connect-guest.js `open`). */
+  async function guestSsh({ joining: id, hostKey }) {
+    const own = keyHere();
+    if (!own?.key) return { why: own?.why ?? KEY_SAYS.none(hostName(host)) };
+    const way = agentHere ? await ownRoad(id) : null;
+    if (agentHere && !way) return { why: SSH_SAYS.noRelay };
+    const j = sshOf(id, hostKey, way, MACHINE_GUEST_FRAME_BYTES);
+    return j.why ? j : { ...j, over: () => way?.over() };
+  }
+
   /* Computers of hers this run said it would not join without her act, so each is said once; her act on each, asked once. */
   const toldOther = new Set(), actOn = new Map();
   /* A joining the bell said: its vouch checked, her computer pinned or its new key taken, then its ssh started against
@@ -767,14 +796,13 @@ export async function holdLine(o) {
       did('computer-key', null);
       o.say(LINE_SAYS.computerKeyChanged);
     }
-    const own = o.kept ? o.kept.own() : keptKey({ host, system });
+    const own = keyHere();
     if (!own?.key) { notice('own key', LINE_SAYS.notJoinedWhy(own?.why ?? KEY_SAYS.none(hostName(host)))); return; }
     const way = agentHere ? await ownRoad(id) : null;
     if (agentHere && !way) { notice('ssh', SSH_SAYS.noRelay); return; }
     if (mine !== joinings || stop.signal.aborted) { way?.gone(); return; }
-    const j = sealedJoining({ host, door: doorPath, joining: id, machine, hostKey: v.key, env: o.env ?? process.env, system, own: way?.own });
-    if (j.why) { way?.gone(); notice('ssh', j.why); return; }
-    void j.ended.then(() => way?.gone());
+    const j = sshOf(id, v.key, way);
+    if (j.why) { notice('ssh', j.why); return; }
     joining = j;
     running({ joined: true });
     void (async () => {
@@ -892,8 +920,8 @@ export async function holdLine(o) {
   fs.watchFile(statePath(host), { interval: S.watchMs }, watched);
   o.looks?.(watched);
 
-  /* Whether nothing is in hand: her setup over, no ask waiting for her or asked where she is, no command, session, stream up or copy running. */
-  const quiet = () => setupDone && asks.size === 0 && queued.length === 0 && !asking && !runs?.busy() && !road?.busy() && !says?.busy() && !work?.busy() && copies.size === 0;
+  /* Whether nothing is in hand: her setup over, no ask waiting for her or asked where she is, no command, session, stream up, guest line or copy running. */
+  const quiet = () => setupDone && asks.size === 0 && queued.length === 0 && !asking && !runs?.busy() && !road?.busy() && !says?.busy() && !work?.busy() && !guests?.busy() && copies.size === 0;
   /* `yieldsWhen()`, looked at every yieldLookMs while the line is quiet, ends the run { code: 0, yielded: true } once it
    * says yes and the line is still quiet. */
   if (o.yieldsWhen) {
@@ -916,6 +944,7 @@ export async function holdLine(o) {
   }
   const last = joining;
   endJoining();
+  await guests?.end();
   await last?.ended;
   await road?.end();
   await agentHere?.end();

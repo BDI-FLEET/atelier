@@ -3,8 +3,8 @@
  *
  *   machine.json   per host: { machine, key, keyFor, door, computer, person, allowed: [{ folder, kind, at, ask?, until? }],
  *                  seen: { <order id>: <ms> }, run?: { on, level, kinds, until, lasts, at, always?, whole?, seal },
- *                  running?: { token, door, pid, since, connected, agent, off?, background?, sealed?, work?, workDoor? }, waiting?: { token, door,
- *                  pid, since }, a background waiting to take the line, offAt?, when an off last ended it, seal,
+ *                  running?: { token, door, pid, since, connected, agent, off?, background?, sealed?, work?, workDoor?, rooms? }, waiting?: { token, door,
+ *                  pid, since }, a background waiting to take the line, guests?: { <computer id>: { name, key } }, offAt?, when an off last ended it, seal,
  *                  broken?, set where a seal did not check }
  *   seal.key       the key the entries and her commands' switch are sealed with, made the first time one is sealed
  *   connect.log    one JSON line for each thing done: { at, host, did, folder, why?, chars? }, a line whose folder is null left
@@ -55,7 +55,10 @@
  * the door, and a run kept there still runs only while its door answers its token (answers). The line is claimed in one
  * step (claim). `work`, kept by a run that holds the sealed line, is the path of its door for streams up to her workspace
  * (connect-workspace.js), in its door's own folder; `workDoor`, { user, known }, the workspace's door her computer told:
- * the account its SSH server takes a session as and the known-hosts file holding its key.
+ * the account its SSH server takes a session as and the known-hosts file holding its key; `rooms`, that this run opens lines
+ * to rooms' computers too (connect-guest.js). Those computers lie in `guests`, each under its id, the label it was asked by
+ * and its line's key as last vouched for, apart from `computer`, her own: outside the seal, since each line's vouch proves
+ * its computer again and nothing is opened on what is kept.
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';

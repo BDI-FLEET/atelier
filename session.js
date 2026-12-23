@@ -35,6 +35,9 @@ export const DEFAULT_HOST = `http://127.0.0.1:${DEV_HOST_PORT}`;
 /* The host's list of the computers a person is in. */
 export const COMPUTERS_PATH = '/api/computers';
 
+/* The host's list of the companies a person is a member of. */
+export const COMPANIES_PATH = '/api/companies';
+
 /* The host's list of the agents a person has. */
 export const AGENTS_PATH = '/api/agents';
 

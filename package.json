@@ -49,6 +49,7 @@
     "connect-app.js",
     "connect-program.js",
     "connect-folders.js",
+    "connect-guest.js",
     "connect-state.js",
     "connect-terminal.js",
     "terminal-select.js",
