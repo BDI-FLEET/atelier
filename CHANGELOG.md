@@ -2,6 +2,11 @@
 
 Still pre-1.0 — anything in the shell surface (URLs, ctx shape, config schema) can move between minor versions until 1.0. The pace will slow as real users land, but for now: assume any 0.x bump may break a module that hardcoded an internal.
 
+## next
+
+`atelier ssh <room>` opens a shell in the computer of a room you are in, or runs one command there after `--`, the room named as `atelier computers` prints it; that list now says which computers take it. `atelier ssh-config <room>` prints the block for `ssh <room>.atelier`, for `scp`, `sftp` and `rsync` too ([docs/CLI.md](./docs/CLI.md#a-shell-in-a-rooms-computer)). A room's computer asleep is woken first, a few times an hour for all its members together. It is one way: that computer can open, run, read, copy and ask nothing on your Mac. The far end runs as that room's agent's user, and other members' agents work there, so nothing is ever forwarded into it. It needs an Atelier on the server that knows it; an older one is said to be so.
+A word straight after `atelier ssh` is now a room: a command goes after `--`, as its usage always said.
+
 ## 0.32.4
 
 **The Atelier app for a Mac keeps this Mac's secrets in your Keychain.** The key this Mac connects with, its sign-in for that connection and the key its settings are sealed with are no longer files on the disk: the app, signed with a Developer ID, keeps them in your login keychain, in one item that macOS gives to Atelier without asking and to no other program unless you allow it. What was in files is moved in once, at the first start, and the files are removed only once every copy was read back; this update asks you to approve nothing again. Going back to an older version does: it finds no key, so you approve this Mac again, and the files it makes are left where they are, unused, when you come forward. ssh signs in through a small agent of the app's program that stands only while a connection signs in. This keeps the three out of a copied file and a read disk, not from every program that runs as you: such a program can still use the connection while it is open, as `atelier ssh` does, and one that changes the app's program in the moment it starts can still read them ([mac-app/KEYCHAIN.md](./mac-app/KEYCHAIN.md#what-a-process-of-the-same-user-can-still-do) says what is open).
