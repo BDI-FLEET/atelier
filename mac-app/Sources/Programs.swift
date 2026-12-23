@@ -14,7 +14,7 @@ enum Programs {
     static var shellVersion: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0" }
     /// Where the programs are kept under a home, as connect-program.js PROGRAMS_PLACE says it.
     static let place = ["Library", "Application Support", "Atelier", "programs"]
-    static let programFolder = "program", placedFile = "placed.json", currentFile = "current", nextFile = "next", refusedFile = "refused.json", notesFile = "notes.json", missesFile = "misses.json"
+    static let programFolder = "program", placedFile = "placed.json", currentFile = "current", nextFile = "next", refusedFile = "refused.json", notesFile = "notes.json", missesFile = "misses.json", backFile = "back"
     /// How long a newly placed program has to join her computer once it holds the line, in seconds: a variable of the
     /// environment first, for the self-check.
     static func trialSeconds(_ env: [String: String] = ProcessInfo.processInfo.environment) -> TimeInterval {
@@ -161,29 +161,26 @@ enum Programs {
         try? FileManager.default.removeItem(atPath: "\(base)/\(missesFile)")
     }
 
-    /// Which program starts: the version told and placed (`next`), where it is not the current one, nor older than it or
-    /// than the app's own program (`own`), its package was not
+    /// Which program starts: the version told and placed (`next`), where it is not the current one, its package was not
     /// refused for good (refusedForGood), is not `skip`, its tree is the one recorded and it asks for no newer app (tried,
-    /// `.trial`); else the current one where its tree is still the one recorded, the app's own program
-    /// is not newer and it joined on one of its last missesMost starts; else the one the app carries (`.floor`, or
+    /// `.trial`); else the current one where its tree is still the one recorded, the app's own program (`own`, its version)
+    /// is not newer, or is the very one it was taken in place of (`backFile`), and it joined on one of its last missesMost starts; else the one the app carries (`.floor`, or
     /// `.leftBehind` with the current one's version where it was left for not joining). An app that has a store (`kept`)
-    /// starts none from before storeSince, whatever names it. A pointer the current one is not
-    /// started for is taken away, so the atelier CLI runs the app's own program again; a `next` that cannot be tried is
-    /// taken away too.
+    /// starts none from before storeSince, whatever names it. A pointer the current one is not started for is taken away,
+    /// so the atelier CLI runs the app's own program again; a `next` that cannot be tried is taken away too.
     enum Pick: Equatable { case trial(String), current(String), floor, leftBehind(String) }
     static func pick(home: String, host: String, shell: String, own: String? = nil, skip: String? = nil, kept: [String: String]? = nil) -> Pick {
         guard let base = dir(home: home, host: host) else { return .floor }
         let whole = { (v: String) in kept != nil && olderThan(v, storeSince) ? nil : placed(home: home, host: host, version: v, kept: kept) }
         let named = current(home: home, host: host), now = named.flatMap(whole)
-        let dropCurrent = { try? FileManager.default.removeItem(atPath: "\(base)/\(currentFile)"); try? FileManager.default.removeItem(atPath: "\(base)/\(missesFile)") }
+        let dropCurrent = { for file in [currentFile, missesFile, backFile] { try? FileManager.default.removeItem(atPath: "\(base)/\(file)") } }
         if named != nil, now == nil { dropCurrent() }
         if let n = next(home: home, host: host), n != skip {
-            let back = [own, now?.version].contains { $0.map { olderThan(n, $0) } == true }
-            if n != named, !back, let p = whole(n), !refusedForGood(home: home, host: host, version: n, sha256: p.sha256), !olderThan(shell, p.shellAtLeast) { return .trial(n) }
+            if n != named, let p = whole(n), !refusedForGood(home: home, host: host, version: n, sha256: p.sha256), !olderThan(shell, p.shellAtLeast) { return .trial(n) }
             try? FileManager.default.removeItem(atPath: "\(base)/\(nextFile)")
         }
         guard let c = now else { return .floor }
-        if let own, olderThan(c.version, own) { dropCurrent(); return .floor }
+        if let own, olderThan(c.version, own), versionIn(home, host, backFile) != own { dropCurrent(); return .floor }
         if misses(home: home, host: host, version: c.version) >= missesMost { dropCurrent(); return .leftBehind(c.version) }
         return olderThan(shell, c.shellAtLeast) ? .floor : .current(c.version)
     }
@@ -202,8 +199,11 @@ enum Programs {
         if rename(beside, "\(base)/\(file)") != 0 { try? FileManager.default.removeItem(atPath: beside) }
     }
 
-    /// A tried program joined: it is the current one, and of the others only the one before it is kept.
-    static func joined(home: String, host: String, version: String, before: String?) {
+    /// A tried program joined: it is the current one, and of the others only the one before it is kept. Where it is older
+    /// than the app's own program, `own`, that version is written down beside it as the one it was taken in place of.
+    static func joined(home: String, host: String, version: String, before: String?, own: String? = nil) {
+        if let own, olderThan(version, own) { write("\(own)\n", home: home, host: host, file: backFile) }
+        else if let base = dir(home: home, host: host) { try? FileManager.default.removeItem(atPath: "\(base)/\(backFile)") }
         write("\(version)\n", home: home, host: host, file: currentFile)
         if next(home: home, host: host) == version, let base = dir(home: home, host: host) { try? FileManager.default.removeItem(atPath: "\(base)/\(nextFile)") }
         prune(home: home, host: host, keep: [version] + [before].compactMap { $0 })
@@ -410,13 +410,12 @@ func programsSelfCheck(root: String) -> (Int, [String]) {
     Programs.want(home: home, host: host, version: "0.32.5")
     Programs.joined(home: home, host: host, version: "0.32.5", before: "0.32.3")
     Programs.want(home: home, host: host, version: "0.32.3")
-    check(Programs.pick(home: home, host: host, shell: shell) == .current("0.32.5") && Programs.next(home: home, host: host) == nil, "one older than the current is no update: not tried, and its word goes")
+    check(Programs.pick(home: home, host: host, shell: shell) == .trial("0.32.3"), "the one before, kept, is tried again when it is told: a release rolled back to it is followed down")
     Programs.joined(home: home, host: host, version: "0.32.3", before: "0.32.5")
     place("0.32.1", placedAtMs: 4000)
     Programs.want(home: home, host: host, version: "0.32.1")
-    check(Programs.pick(home: home, host: host, shell: shell) == .current("0.32.3"), "nor is any older one")
-    Programs.want(home: home, host: host, version: "0.32.5")
-    check(Programs.pick(home: home, host: host, shell: shell, own: "0.32.6") == .floor && Programs.next(home: home, host: host) == nil, "nor one older than the app's own program, which starts")
+    check(Programs.pick(home: home, host: host, shell: shell) == .trial("0.32.1"), "an older version told is tried: followed down")
+    check(Programs.pick(home: home, host: host, shell: shell, own: "0.32.6") == .trial("0.32.1"), "older than the app's own program too")
     Programs.joined(home: home, host: host, version: "0.32.1", before: "0.32.3")
     Programs.note(home: home, host: host, "first", once: "fetch 0.32.9")
     Programs.note(home: home, host: host, "second", once: "fetch 0.32.9")
@@ -465,6 +464,13 @@ func programsSelfCheck(root: String) -> (Int, [String]) {
         Programs.joined(home: home, host: fourth, version: version, before: nil)
         check(Programs.pick(home: home, host: fourth, shell: shell, kept: [version: digest]) == (starts ? .current(version) : .floor) && (Programs.current(home: home, host: fourth) != nil) == starts, "nor started as the current one, whose pointer goes" + (starts ? ", but from \(version) on it is" : ""))
     }
+    place("0.32.5", at: fourth, placedAtMs: 8000)
+    Programs.want(home: home, host: fourth, version: "0.32.5")
+    let fifth = ["0.32.5": Programs.treeDigest("\(Programs.dir(home: home, host: fourth)!)/0.32.5/\(Programs.programFolder)")!]
+    check(Programs.pick(home: home, host: fourth, shell: shell, own: "0.32.6", kept: fifth) == .trial("0.32.5"), "above that one, a version older than the app's own is followed down there too")
+    Programs.joined(home: home, host: fourth, version: "0.32.5", before: nil, own: "0.32.6")
+    check(Programs.pick(home: home, host: fourth, shell: shell, own: "0.32.6", kept: fifth) == .current("0.32.5"), "joined, it is started at every later start of that app, not the version taken back")
+    check(Programs.pick(home: home, host: fourth, shell: shell, own: "0.32.7", kept: fifth) == .floor && Programs.current(home: home, host: fourth) == nil, "an app that carries a newer one since starts its own")
 
     // the atelier CLI against a stand-in app whose node prints the program it was handed and the command named, and says
     // the verbs of the program it was handed: one more for a placed one than for the app's own

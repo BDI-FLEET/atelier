@@ -28,7 +28,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { PROGRAM_PACKAGE_BYTES, PROGRAM_UNPACKED_BYTES, PROGRAM_FILES, PROGRAM_FETCH_MS, PROGRAM_REDIRECTS, PROGRAM_REFUSED_TRIES } from './limits.js';
+import { APP_STORE_SINCE, PROGRAM_PACKAGE_BYTES, PROGRAM_UNPACKED_BYTES, PROGRAM_FILES, PROGRAM_FETCH_MS, PROGRAM_REDIRECTS, PROGRAM_REFUSED_TRIES } from './limits.js';
 
 /* Where the programs are kept under a home, one folder for each host. */
 export const PROGRAMS_PLACE = Object.freeze(['Library', 'Application Support', 'Atelier', 'programs']);
@@ -277,11 +277,13 @@ const sameMark = (a, b) => a !== null && b !== null && a.version === b.version &
  * app's (null where the app did not name it: then nothing is ever placed), `emit(o)` each outcome for the app:
  * { version, placed: true, tree } (the digest of its files, told where it was placed now), { version, refused: why } with nothing placed, { version, failed: why } once a version in
  * this run where its package could not be downloaded (fetched again at the next word), { version, newerShell: true }. A version told
- * that is this program's or older, or one refused in this run, is let be: a host that names an older one names no update,
- * so a release is taken back by a newer one. One the app marked as refused (refusalOf) is let be where it was refused PROGRAM_REFUSED_TRIES times, or where the mark was written while this run held the line; a mark
+ * that is this program's, or one refused in this run, is let be. One the app marked as refused (refusalOf) is let be
+ * where it was refused PROGRAM_REFUSED_TRIES times, or where the mark was written while this run held the line; a mark
  * this run started with and fewer tries is tried again, at this later start. Any other version or package told clears
- * the mark. A version placed and whole already is taken again without fetching it; never where the app keeps the digests
- * itself (`digests`), since only a package fetched now vouches for one.
+ * the mark. An older version is taken as a newer one is, as when a release goes back to the one before, and one placed and
+ * whole already without fetching it. Where the app has a store (`digests`: it keeps the digests itself) one is always
+ * fetched, since only a package fetched now vouches for a digest, and one from before APP_STORE_SINCE, which finds nothing
+ * of what the store holds, is no update.
  */
 export function programUpdates({ home, host, own, shell, emit, fetcher, digests = false }) {
   let ready = null, readySha = null, busy = false;
@@ -293,7 +295,7 @@ export function programUpdates({ home, host, own, shell, emit, fetcher, digests 
   };
   async function told(said) {
     const w = programWordIn(said);
-    if (!w || !shell || busy || !programsHost(host) || olderThan(w.version, own)) return;
+    if (!w || !shell || busy || !programsHost(host) || (digests && olderThan(w.version, APP_STORE_SINCE))) return;
     const mark = refusalOf(home, host);
     if (mark !== null && !markOf(mark, w.version, w.sha256)) fs.rmSync(path.join(programsDir(home, host), REFUSED_FILE), { force: true });
     if (w.version === own || heldBack(w.version, w.sha256)) return;

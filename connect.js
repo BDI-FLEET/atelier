@@ -336,7 +336,7 @@ if (sub === 'background') {
   await background().catch(fault);
 }
 
-/* This run's hold of the app's store: { kept }, {} where it keeps files, or { why } where nothing may run. An app older than
+/* This run's hold of the app's store: { kept }, { files: true } where the app has one and this run goes on with files, {} where it has none, or { why } where nothing may run. An app older than
  * the store is never asked. An app new enough to have one that does not answer, and, where the store was used for this host
  * before, any app that has none, ends the run with nothing changed: it never goes back to files by itself. */
 async function heldByApp(ended_) {
@@ -369,7 +369,7 @@ async function app() {
   wire.on('end', () => ac.abort());
   wire.closed.then(() => ac.abort());
   ac.signal.addEventListener('abort', () => setTimeout(() => ended_(), MACHINE_OFF_WAIT_MS).unref(), { once: true });
-  const { kept, why } = await heldByApp(ended_), signins = kept ?? SIGNIN_FILE;
+  const { kept, files, why } = await heldByApp(ended_), signins = kept ?? SIGNIN_FILE;
   if (why) ended_(why);
   const way = await road(signins);
   if (!way) ended_();
@@ -409,7 +409,7 @@ async function app() {
   /* Her computer's word of the app's program on each sealed joining (connect-program.js): once a version is placed, the
    * line goes to it at a quiet moment (holdLine's quiet: no ask, command, session or stream open) while her computer is
    * joined and she has not paused, and the app starts it. */
-  const updates = programUpdates({ home, host, own: programVersion(), shell: process.env[APP_SHELL_VARIABLE] ?? null, digests: !!kept, emit: (o) => wire.emit({ state: 'update', ...o }) });
+  const updates = programUpdates({ home, host, own: programVersion(), shell: process.env[APP_SHELL_VARIABLE] ?? null, digests: !!kept || files === true, emit: (o) => wire.emit({ state: 'update', ...o }) });
   const swapNow = async () => updates.ready() !== null && gives() && ours()?.joined === true;
   const joinedSealed = (joined) => { wire.emit({ state: 'joined' }); void updates.told(joined.program); };
   /* What another process of this program asks this run at its door (askRun), since the store is this run's alone. */

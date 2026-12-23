@@ -61,11 +61,12 @@ asked. One of 0.32.4 or later that does not answer, or cannot open its store, en
 it; so does, once `app/<host>` lies there, an app that has no store or is older. Nothing is then removed or made. Else the
 run keeps its files.
 
-**The program only goes forward.** A version her host names that is older than the one that runs, or than the app's own, is
-no update: it is not fetched, placed or tried. An app that has a store starts no program from before 0.32.4, whatever is
-placed: such a one finds nothing of what the store holds and has her approve this Mac again. So her host cannot take the
-program back below 0.32.4 by naming one: she installs the older app, and approves this Mac again. A release that went
-wrong is taken back by a newer one.
+**The program goes back to 0.32.4 and no further.** Her host takes a release back by naming the version before it, and the
+app follows, older than the program it carries or not, and starts that one from then on, until her host names another or she
+installs an app that carries a newer one. An app that has a store never fetches, places or starts a program
+from before 0.32.4, whatever is named or lies placed: such a one finds nothing of what the store holds and has her approve
+this Mac again. To go below it she installs the older app, and approves this Mac again. An app with no store follows any
+version.
 
 **Moved in once** (`connect-kept.js`), only where the store holds nothing of this host: each secret is put, read back and
 compared, and only when all are is any file removed. It is not overwritten first: APFS writes elsewhere, so that would leave

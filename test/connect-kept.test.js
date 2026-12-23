@@ -403,6 +403,21 @@ test("an older program run beside the store left a key, a sign-in and settings o
   } finally { first.child.kill('SIGKILL'); await door.close() }
 }))
 
+for (const [what, options] of [['keeps its secrets there', {}], ['goes on with files as they could not be moved in', { fault: (o) => (o.put ? { why: 'no' } : null) }]]) {
+  test(`a host that names a program from before the store is let be by a run of an app that has one, also where the run ${what}: nothing fetched, nothing placed, the line held`, { skip: SKIP }, own(async (w) => {
+    const door = await machinesDoor({ key: OURS_PEM })
+    filesOf(door.url)
+    const s = await started(w, door, options)
+    const program = (version) => ({ version, from: `${door.url}/p.tgz`, sha256: 'a'.repeat(64), shellAtLeast: '0.0.1' }), asked = () => door.others.filter((o) => o.url === '/p.tgz').length
+    try {
+      await s.join({ program: program('0.32.3') })
+      await new Promise((r) => setTimeout(r, 500))
+      assert.deepEqual([s.app.said.filter((o) => ['update', 'swap', 'ended'].includes(o.state)), asked(), byApp(door.url)], [[], 0, !options.fault])
+      assert.equal(await s.stop(), 0)
+    } finally { s.child.kill('SIGKILL'); await door.close() }
+  }))
+}
+
 test("a terminal beside that run asks it for what it may not read: status, key, forget, run off, off and logout do what they did, and what would connect without the app says that the app does", { skip: SKIP }, own(async (w) => {
   const door = await machinesDoor({ key: OURS_PEM })
   filesOf(door.url)

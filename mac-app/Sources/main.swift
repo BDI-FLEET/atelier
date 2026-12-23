@@ -1054,7 +1054,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             disarmTrial()
             trial = nil
             if let at = programPlace() {
-                Programs.joined(home: at.home, host: at.host, version: t.version, before: t.before)
+                Programs.joined(home: at.home, host: at.host, version: t.version, before: t.before, own: Run.places().flatMap { Programs.versionOf(cli: $0.program.path) })
                 Programs.note(home: at.home, host: at.host, Says.updated(t.version))
             }
             refreshCommand()
