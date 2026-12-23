@@ -6,7 +6,8 @@
  *
  * Out, each with `at`: { state: 'signin', link, code, thisKey, systemKey } (her approval asked on the Activate page, the
  * code and both keys by their fingerprints, as that page shows them), { state: 'approved', person }, { state: 'asks',
- * name } (her word on Connect asked), { state: 'held' } (another atelier connect holds this computer's line: her word
+ * name, files } (her word on Connect asked, `files` true where it also moves the files of a run before into the Keychain,
+ * connect-kept.js), { state: 'held' } (another atelier connect holds this computer's line: her word
  * asked to take it), { state: 'holds', paused, name, agent } (what this computer gives now, and her agent's name once the line said it), { state: 'line', text } (a line the run
  * says), { state: 'did', lines } (the last things done), { state: 'joined' } (a sealed joining's first frame came: her
  * computer and this one are joined), { state: 'update', version, placed | refused | failed | newerShell } (her computer's
@@ -66,11 +67,15 @@ export function appWire(input, output, now = Date.now) {
 
 /* Her word on Connect, asked through the wire unless this computer already gives her agent the whole of it (`gives()`):
  * `give()` is called only once the app said `connect: true`, the value true itself, and never where it said anything
- * else, said nothing, or closed. → true (given, now or before), false (she did not press Connect), or null where
+ * else, said nothing, or closed. `pressed`: she pressed it in this run already, so it is not asked again. → true (given, now or before), false (she did not press Connect), or null where
  * `give()` could not give. */
-export async function connectWord({ wire, name, gives, give }) {
+export async function connectWord({ wire, name, gives, give, pressed = false }) {
   if (gives()) return true;
-  wire.emit({ state: 'asks', name });
-  if (await Promise.race([wire.heard('connect'), wire.closed]) !== true) return false;
+  if (!pressed && !await connectPressed({ wire, name })) return false;
   return give() === true ? true : null;
+}
+/* Whether she pressed Connect, asked now with what `more` says of it. */
+export async function connectPressed({ wire, name, ...more }) {
+  wire.emit({ state: 'asks', name, ...more });
+  return await Promise.race([wire.heard('connect'), wire.closed]) === true;
 }

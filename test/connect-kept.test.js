@@ -79,9 +79,9 @@ function own(run) {
     try { await run(w) } finally { appHolds(null); process.env.XDG_CONFIG_HOME = before; process.env.TMPDIR = tmp; fs.rmSync(w.top, { recursive: true, force: true }) }
   }
 }
-const keptFrom = async (options, host = HOST) => {
+const keptFrom = async (options, host = HOST, asks = async () => true) => {
   const said = [], { wire, app, close } = wired(options), { store } = await storeOn(wire)
-  const r = await keptIn({ store, host, system: 'darwin', say: (t) => said.push(t) })
+  const r = await keptIn({ store, host, system: 'darwin', say: (t) => said.push(t), asks })
   return { ...r, said, app, close }
 }
 
@@ -222,6 +222,27 @@ test('files of the very key and sign-in the store holds, as a start cut short le
 /* The store as the files of HOST now fill it, each secret as the app keeps it. */
 const storeOf = () => new Map([[SECRETS.key, seedIn(fs.readFileSync(keyPlace(HOST).file, 'utf8'))], [SECRETS.signin, Buffer.from(JSON.stringify({ [HOST]: SIGNIN }))], [SECRETS.seal, fs.readFileSync(sealKeyPath())]].map(([name, bytes]) => [name, bytes.toString('base64')]))
 const FILES = ['machine-key', 'line-signins', 'seal.key', 'machine.json']
+
+test("files of a run before are moved in only once she pressed Connect: without her press none is read into the store, changed or used, and she is asked again; with it never again, and never where there is nothing to move", { skip: SKIP }, own(async () => {
+  let asked = 0
+  const answering = (word) => async () => { asked += 1; return word }
+  assert.ok((await keptFrom({}, OTHER, answering(true))).kept)
+  assert.equal(asked, 0, 'nothing of a run before, nothing asked')
+  appHolds(null)
+  filesOf(HOST)
+  const files = ownFiles(HOST)
+  for (const word of [false, null]) {
+    const r = await keptFrom({}, HOST, answering(word))
+    assert.deepEqual([r.why, r.kept, r.files, r.app.kept.size, r.said, byApp(HOST)], [APP_SAYS.declined, undefined, undefined, 0, [], false])
+    assert.deepEqual(ownFiles(HOST), files)
+  }
+  assert.equal(asked, 2)
+  const r = await keptFrom({}, HOST, answering(true))
+  assert.deepEqual([r.kept.at(), r.pressed, asked], [SIGNIN, true, 3])
+  appHolds(null)
+  const again = await keptFrom({ kept: r.app.kept }, HOST, answering(false))
+  assert.deepEqual([again.kept.at(), again.pressed, asked], [SIGNIN, false, 3], 'once the store holds this host')
+}))
 
 test('a move cut short once the store holds all three is finished at the next start, wherever it was cut, with nothing let go and nothing said', { skip: SKIP }, own(async (w) => {
   const folder = path.join(w.config, 'atelier'), aside = path.join(w.top, 'files')
@@ -418,6 +439,29 @@ for (const [what, options] of [['keeps its secrets there', {}], ['goes on with f
   }))
 }
 
+for (const [what, on] of [['her commands on', true], ['her commands off', false]]) {
+  test(`the run the app starts beside files of a run before, ${what}, asks once and says why, and does nothing at the host before her press: left, they stay; pressed, it joins, and the next start asks nothing`, { skip: SKIP }, own(async (w) => {
+    const door = await machinesDoor({ key: OURS_PEM })
+    filesOf(door.url)
+    if (!on) changeEntry(door.url, (e) => { e.run = { on: false, at: null } })
+    const files = ownFiles(door.url), left = await started(w, door, { on: { asks: { connect: false } } })
+    try {
+      assert.equal((await left.app.heard('the end', (o) => o.state === 'ended')).why, APP_SAYS.declined)
+      assert.deepEqual([left.app.said.map((o) => [o.state, o.files]), left.app.kept.size, ownFiles(door.url), door.bells.length, door.others.length], [[['asks', true], ['ended', undefined]], 0, files, 0, 0])
+      const s = await started(w, door)
+      try {
+        await s.join()
+        assert.deepEqual(s.app.said.filter((o) => o.state === 'asks').map((o) => o.files), [true], 'asked once')
+        assert.equal(runAt(door.url, PERSON).on, false, "read by another process, the app's own")
+        assert.equal((await askRun(door.url, { ask: 'given' })).whole, true, 'her press gives what Connect gives')
+        await s.stop()
+        const next = await started(w, door, { kept: s.app.kept })
+        try { await next.app.heard('the line held', (o) => o.state === 'holds'); assert.ok(!next.app.said.some((o) => o.state === 'asks')); await next.stop() } finally { next.child.kill('SIGKILL') }
+      } finally { s.child.kill('SIGKILL') }
+    } finally { left.child.kill('SIGKILL'); await door.close() }
+  }))
+}
+
 test("a terminal beside that run asks it for what it may not read: status, key, forget, run off, off and logout do what they did, and what would connect without the app says that the app does", { skip: SKIP }, own(async (w) => {
   const door = await machinesDoor({ key: OURS_PEM })
   filesOf(door.url)
@@ -587,7 +631,7 @@ test("the program before the store, started by an app that has one, asks it noth
     for (const words of [['status'], ['off'], ['forget', 'Documents/invoices'], ['run', 'off']]) await atelierRun(['connect', ...words, '--host', door.url], { PATH: process.env.PATH, ...homeEnv(w) }, '', { cli })
     assert.equal(fs.readFileSync(statePath(door.url), 'utf8'), state)
     // the real program before, back again: files of its own beside the store, and this one after it goes on with the store's
-    assert.deepEqual([now, await walked()].map((app) => app.said.some((o) => ['asks', 'signin'].includes(o.state))), [false, false], 'nothing asked of her again')
+    assert.deepEqual([now, await walked()].map((app) => app.said.filter((o) => ['asks', 'signin'].includes(o.state)).length), [1, 0], 'her press asked once, at the move, and nothing after')
   } finally { await door.close() }
 }))
 

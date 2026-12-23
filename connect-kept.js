@@ -4,7 +4,8 @@
  * by the run itself (connect-pipe.js relayHere), so no other program is handed one.
  *
  * Files of a run before the app kept them (machine-key/<host>/, the host's entry in line-signins, its entry in machine.json
- * with seal.key) are moved in once, where the store holds nothing of this host yet: each secret is put, read back and
+ * with seal.key) are moved in once, where the store holds nothing of this host yet and only on her press on Connect, since
+ * any program of hers could have written them: each secret is put, read back and
  * compared, the seal last, and only then is any file removed. A step that fails leaves every file, said in one line, and
  * the run goes on with them; the next start tries again. seal.key stays, for the others, where machine.json holds another
  * host's entry: this one is then sealed with a new key.
@@ -23,6 +24,7 @@ import { KEY_COMMENT, KEY_SAYS, keptKey, keyPlace } from './connect-key.js';
 import { keyOfSeed, seedIn, SEED_BYTES } from './connect-agent.js';
 import { SECRETS } from './connect-store.js';
 import { hostName } from './connect-line.js';
+import { APP_SAYS } from './connect-app.js';
 import { forgetLineSignin, lineSigninAt, signinIn } from './connect-signin.js';
 import { appForgotten, appHolds, appPlace, appSealed, byApp, changeEntry, fileEntryForgotten, movedToApp, othersInFile, ranInFile, sealKey, sealKeyIdle, sealKeyPath } from './connect-state.js';
 import { RUN_SEAL_KEY_BYTES } from './limits.js';
@@ -89,15 +91,16 @@ function filesLeft(host, system, seed, entry) {
 }
 
 /**
- * What the app's `store` keeps for `host`, the files of a run before it moved in once `before()` ended any run that still
- * holds them: → { kept }, { files: true } where they could not be moved and the run goes on with them, said by `say`, or
- * { why } where nothing may run, as where the store cannot be read or keeps nothing it is given.
+ * What the app's `store` keeps for `host`, the files of a run before it moved in only where `asks()` answers true, her press
+ * on Connect, and once `before()` ended any run that still holds them: → { kept, pressed }, `pressed` whether she was asked
+ * so, { files: true, pressed } where they could not be moved and the run goes on with them, said by `say`, or { why } where
+ * nothing may run, as where she did not press, or the store cannot be read or keeps nothing it is given.
  * `kept` = { at() the sign-in, { session, expires, person }, or null, as where the key it was approved with is gone;
  * keep(host, answer) and forget() change it; own() the key, keyOfSeed's, or null; make() the key, made where there is none,
  * { key, fingerprint } or { why } }.
  */
-export async function keptIn({ store, host, system, say, before = async () => {} }) {
-  let own = null, entry = null;
+export async function keptIn({ store, host, system, say, asks, before = async () => {} }) {
+  let own = null, entry = null, pressed = false;
   const place = appPlace(host);
   const taken = (seed) => {
     own = keyOfSeed(seed, KEY_COMMENT);
@@ -109,11 +112,13 @@ export async function keptIn({ store, host, system, say, before = async () => {}
     const apart = byApp(host), files = () => ranInFile(host) || fs.existsSync(keyPlace(host).dir) || !!lineSigninAt(host);
     if (sealed && appSealed(host, seal)) appHolds(host, seal);
     else if (!sealed && !apart && files()) {
-      await before();
       const file = keyInFile(host, system);
       if (file?.why) return file;
+      if (await asks() !== true) return { why: APP_SAYS.declined };
+      pressed = true;
+      await before();
       const why = await movedIn(store, host, file?.seed);
-      if (why) { say(why); return { files: true }; }
+      if (why) { say(why); return { files: true, pressed }; }
     } else if (sealed && !apart && keyInFile(host, system)?.seed?.equals(await store.get(SECRETS.key) ?? Buffer.alloc(0))) {
       await before();
       movedToApp(host, seal);
@@ -141,7 +146,7 @@ export async function keptIn({ store, host, system, say, before = async () => {}
     taken(next);
     return own;
   }
-  return { kept: {
+  return { pressed, kept: {
     at: () => (own ? entry : null),
     async keep(_, answer) {
       entry = signinIn({ [host]: answer }, host);

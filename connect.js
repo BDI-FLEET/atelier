@@ -64,7 +64,7 @@ import { atTerminal } from './value-in.js';
 import { readState, changeEntry, changeAs, isOwn, allowedNow, allowedOut, lately, logLine, liveAt, runAt, runSwitchedOff, byApp, appPlace } from './connect-state.js';
 import { runGiving, RUN_SYSTEMS, RUN_OFF_SAYS } from './connect-run.js';
 import { backgroundRun, windowRun, movedToThisCopy } from './connect-window.js';
-import { appWire, connectWord, ownRun, APP_SAYS, APP_LATELY_MOST } from './connect-app.js';
+import { appWire, connectPressed, connectWord, ownRun, APP_SAYS, APP_LATELY_MOST } from './connect-app.js';
 import { programUpdates, olderThan } from './connect-program.js';
 import { storeOn, STORE_SAYS } from './connect-store.js';
 import { keptIn, KEPT_SAYS } from './connect-kept.js';
@@ -336,7 +336,8 @@ if (sub === 'background') {
   await background().catch(fault);
 }
 
-/* This run's hold of the app's store: { kept }, { files: true } where the app has one and this run goes on with files, {} where it has none, or { why } where nothing may run. An app older than
+/* This run's hold of the app's store, as connect-kept.js keptIn gives it: { kept, pressed }, or { files: true, pressed } where
+ * the app has one and this run goes on with files; {} where the app has none, or { why } where nothing may run. An app older than
  * the store is never asked. An app new enough to have one that does not answer, and, where the store was used for this host
  * before, any app that has none, ends the run with nothing changed: it never goes back to files by itself. */
 async function heldByApp(ended_) {
@@ -347,7 +348,7 @@ async function heldByApp(ended_) {
   if (!s.store && byApp(host)) return { why: KEPT_SAYS.otherApp(hostName(host), appPlace(host).dir) };
   if (!s.store) return {};
   const told = (text) => { say(text); wire.emit({ state: 'kept', said: text }); };
-  return keptIn({ store: s.store, host, system: process.platform, say: told, before: async () => {
+  return keptIn({ store: s.store, host, system: process.platform, say: told, asks: () => connectPressed({ wire, name: line.name, files: true }), before: async () => {
     const held = await liveAt(host, 'running');
     if (held) await takenOver(held, lineSigninAt(host)?.person?.id, ended_);
   } });
@@ -369,7 +370,7 @@ async function app() {
   wire.on('end', () => ac.abort());
   wire.closed.then(() => ac.abort());
   ac.signal.addEventListener('abort', () => setTimeout(() => ended_(), MACHINE_OFF_WAIT_MS).unref(), { once: true });
-  const { kept, files, why } = await heldByApp(ended_), signins = kept ?? SIGNIN_FILE;
+  const { kept, files, why, pressed } = await heldByApp(ended_), signins = kept ?? SIGNIN_FILE;
   if (why) ended_(why);
   const way = await road(signins);
   if (!way) ended_();
@@ -396,7 +397,7 @@ async function app() {
   const ours = () => ownRun(readState()[host]?.running, ownToken);
   const holds = () => wire.emit({ state: 'holds', paused: !gives(), name: line.name, agent: nameOf(ours()?.agent ?? '') });
   if (!run) ended_(APP_SAYS.otherPerson);
-  const word = await connectWord({ wire, name: line.name, gives, give });
+  const word = await connectWord({ wire, name: line.name, gives, give, pressed });
   if (word !== true) ended_(word === false ? APP_SAYS.declined : APP_SAYS.otherPerson);
   const held = await runningHere();
   if (held) await takenOver(held, person, ended_);
