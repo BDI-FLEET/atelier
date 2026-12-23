@@ -80,6 +80,8 @@ struct Secrets {
     }
     static let notOurs = "the item \(Secrets.service) in the login keychain is not one Atelier alone may read, so it is not used: remove it in Keychain Access, and approve this Mac again"
 
+    static let locked = "the login keychain is locked: unlock it, then open Atelier again"
+
     private var item: [CFString: Any] {
         [kSecClass: kSecClassGenericPassword, kSecAttrService: Secrets.service, kSecAttrAccount: host, kSecUseDataProtectionKeychain: false]
     }
@@ -102,6 +104,14 @@ struct Secrets {
             return try run()
         }
     }
+    /// Whether the keychain is unlocked now; a fault where that cannot be told.
+    private func unlocked() throws -> Bool {
+        var status = SecKeychainStatus()
+        try Secrets.done(SecKeychainGetStatus(keychain, &status))
+        return status & kSecUnlockStateStatus != 0
+    }
+    /// What an item that did not give itself is: not this app's, or its keychain locked meanwhile, where it says nothing of whose it is.
+    private func refused(_ status: OSStatus) -> Fault { Fault(status: status, said: (try? unlocked()) == true ? Secrets.notOurs : Secrets.locked) }
 
     /// The programs `item` gives its secret to without asking: nil where any may have it, or where that cannot be told.
     static func readers(_ item: SecKeychainItem) -> Int? {
@@ -113,17 +123,23 @@ struct Secrets {
 
     /// The item and every value in it, nil where there is none; her keychain unlocked first, by her where it is locked.
     private func values() throws -> (item: SecKeychainItem, kept: [String: Data])? {
-        var status = SecKeychainStatus(), out: CFTypeRef?
-        try Secrets.done(SecKeychainGetStatus(keychain, &status))
-        if status & kSecUnlockStateStatus == 0 { try Secrets.done(SecKeychainUnlock(keychain, 0, nil, false)) }
+        if try !unlocked() {
+            let opened = SecKeychainUnlock(keychain, 0, nil, false)
+            guard opened == errSecSuccess else { throw Fault(status: opened, said: Secrets.locked) }
+        }
+        return try opened()
+    }
+    /// The same of a keychain found unlocked.
+    func opened() throws -> (item: SecKeychainItem, kept: [String: Data])? {
+        var out: CFTypeRef?
         let found = SecItemCopyMatching(item.merging([kSecMatchSearchList: [keychain], kSecReturnRef: true, kSecMatchLimit: kSecMatchLimitOne]) { $1 } as CFDictionary, &out)
         if found == errSecItemNotFound { return nil }
         try Secrets.done(found)
         let item = out as! SecKeychainItem
-        guard Secrets.readers(item) == 1 else { throw Fault(status: errSecInvalidOwnerEdit, said: Secrets.notOurs) }
+        guard Secrets.readers(item) == 1 else { throw refused(errSecInvalidOwnerEdit) }
         var length = UInt32(0), bytes: UnsafeMutableRawPointer?
         let read = Secrets.unasked { SecKeychainItemCopyContent(item, nil, nil, &length, &bytes) }
-        if [errSecInteractionNotAllowed, errSecAuthFailed].contains(read) { throw Fault(status: read, said: Secrets.notOurs) }
+        if [errSecInteractionNotAllowed, errSecAuthFailed].contains(read) { throw refused(read) }
         try Secrets.done(read)
         defer { SecKeychainItemFreeContent(nil, bytes) }
         let kept = bytes.flatMap { try? JSONDecoder().decode([String: Data].self, from: Data(bytes: $0, count: Int(length))) }
@@ -300,7 +316,8 @@ func storeSelfCheck(root: String) -> (Int, [String]) {
     DispatchQueue.concurrentPerform(iterations: names.count) { try? two.put(names[$0], Data(names[$0].utf8)) }
     check(names.allSatisfy { (try? two.get($0)) == Data($0.utf8) }, "values put at once from several threads are all kept")
     SecKeychainLock(made)
-    check((try? one.digests()) == nil && (Secrets.answer(["id": 4, "get": "seal.key"], one)["why"] as? String).map { !$0.contains("secret of the check") } == true, "a locked keychain is a fault, never taken for nothing kept")
+    check((try? one.digests()) == nil && Secrets.answer(["id": 4, "get": "seal.key"], one)["why"] as? String == Secrets.locked, "a locked keychain is a fault said as one, never taken for nothing kept")
+    check({ do { _ = try one.opened(); return false } catch { return error.localizedDescription == Secrets.locked } }(), "nor for an item of another's where it locks just before the item is read")
     SecKeychainUnlock(made, UInt32(password.utf8.count), password, true)
 
     back()
