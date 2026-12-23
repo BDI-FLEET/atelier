@@ -27,7 +27,7 @@
  * after it: the stream up as its ProxyCommand (this program's own ssh-proxy by its path and the node that runs it, or,
  * run through the Atelier app's atelier command, that command's ssh-proxy, whatever program the app runs now), the
  * account told, that known-hosts file and no other (strict, nothing learned or written back), this computer's own line
- * key alone (no agent, no other way to sign in), no forwarding of any kind, no keepalive of its own (the line has its
+ * key alone (no agent, no other way to sign in), no forwarding of any kind, no keepalive, whatever her own config says of others (the line has its
  * own, and her computer ends a session quiet past its time), a terminal where one is at hand; its words and
  * its exit code are ssh's. A computer asleep is waited for before ssh starts, which needs the door that computer tells.
  * The wait is said once, on stderr whatever it is, so a command's output stays its own. Where the Atelier app keeps that key
@@ -393,6 +393,7 @@ export function workspaceSshConfig({ name, user, known, identity, agent, proxy, 
     '  ControlMaster no',
     '  ControlPath none',
     `  ConnectTimeout ${MACHINE_WORKSPACE_CONNECT_S}`,
+    '  ServerAliveInterval 0',
     '',
   ].join('\n');
 }
