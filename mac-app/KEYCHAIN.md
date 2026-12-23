@@ -67,10 +67,13 @@ installs an app that carries a newer one. An app that has a store never fetches,
 0.32.4, whatever is named or lies placed: such a one finds nothing of what the store holds and has her approve this Mac
 again. To go below it she installs the older app, and approves this Mac again. An app with no store follows any version.
 
-**Moved in once** (`connect-kept.js`), only where the store holds nothing of this host: each secret is put, read back and
+**Moved in once** (`connect-kept.js`), only where the store holds nothing of this host, and only on her press on Connect:
+any program of hers could have written such files, so none is read into the store, changed or used at the host before it. The
+page says what the press does, and it is the one word asked: the key and the sign-in she approved go on. Without it the run
+ends, the files stay, and the next start asks again. Then each secret is put, read back and
 compared, and only when all are is any file removed. It is not overwritten first: APFS writes elsewhere, so that would leave
 the old bytes as they are. A step that fails leaves every file and says one line in What your agent did; the next start
-tries again. Another host's entry in `machine.json` keeps `seal.key` there for itself, and this host's is sealed with a key
+asks and tries again. Another host's entry in `machine.json` keeps `seal.key` there for itself, and this host's is sealed with a key
 of its own.
 
 **Files found later** never take the place of what the store holds. They are left as they are, and one line in What your
@@ -115,10 +118,12 @@ belong to; files kept elsewhere by such a variable are not looked for.
   node's reading of them.** The app checks files and starts node on their path. Whoever ends the run brings about a new
   start. This is open. Closing it: the app hands node the very bytes it checked, one file on a descriptor or a program inside
   node itself, for the carried program and a placed one alike.
-- **Remove the item and `app/<host>`, and write files of its own**, or put an item made for this app alone in its place: the
-  next start takes them for hers. It reads none of her secrets, but her Mac may join another person's computer and give it
-  the whole Mac, with nothing asked of her; the app shows another agent's name. macOS lets any program of hers remove an
-  item. Files alone, beside what the store holds, are not taken.
+- **Put an item made for this app alone in the place of hers, with a state of its own**: the next start takes them for hers.
+  It reads none of her secrets, but her Mac may join another person's computer and give it the whole Mac, with nothing asked
+  of her; the app shows another agent's name. macOS lets any program of hers remove an item.
+- Remove the item and `app/<host>`, and write files of its own: nothing is joined with them by itself, but the page then asks
+  her as after an update from a version that kept files, and her press on Connect takes them. Files alone, beside what the
+  store holds, are not taken.
 - Remove the item, or the state: she is asked to approve this Mac again.
 - Put back an earlier copy of `app/<host>/machine.json`: its seal still checks, so a Pause since then is undone.
 - Ask the agent to sign an ssh sign-in in the moments its socket stands, and open such a moment itself, since it can read

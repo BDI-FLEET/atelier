@@ -28,6 +28,7 @@ enum Says {
     static func asksTitle(_ mac: String) -> String { "Connect \(mac) to your agent?" }
     static let asksBody = "Your agent will be able to run any command on this Mac, as you, and reach everything you can reach here: your files, your apps, your keys and your logins. Nothing asks you first."
     static let asksNote = "You see what it did in this app, and you can pause or disconnect at any time. A message, web page or file your agent reads can try to talk it into something: connect only a Mac you would let your agent sit at."
+    static let asksFiles = "Atelier found this Mac's key and sign-in in files, where an earlier version kept them. Connect moves them into your Keychain and goes on with them: what you approved stays approved. If you never connected this Mac, press Not now: another program wrote those files."
     static let connect = "Connect this Mac"
     static let notNow = "Not now"
     static let heldTitle = "This Mac is already connected by the older atelier program"
@@ -929,7 +930,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         switch s {
         case "signin": state = s; show(signin: o)
         case "approved": person = o["person"] as? String ?? ""
-        case "asks": state = s; show(asks: o["name"] as? String ?? Host.current().localizedName ?? "this Mac")
+        case "asks": state = s; show(asks: o["name"] as? String ?? Host.current().localizedName ?? "this Mac", files: o["files"] as? Bool == true)
         case "held": state = s; show()
         case "holds":
             state = "holds"; paused = o["paused"] as? Bool ?? false
@@ -1120,8 +1121,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
              facts: [(Says.code, o["code"] as? String ?? ""), (Says.thisKey, o["thisKey"] as? String ?? ""), (Says.systemKey, o["systemKey"] as? String ?? "")],
              buttons: [(Says.signinOpen, #selector(openSignin))])
     }
-    static func asksPage(_ mac: String) -> Page {
-        Page(mark: "laptopcomputer.and.arrow.down", own: true, title: Says.asksTitle(mac), body: Says.asksBody, note: Says.asksNote,
+    /// `files`: her press also moves the files of a run before into the Keychain, which the page then says first.
+    static func asksPage(_ mac: String, files: Bool = false) -> Page {
+        Page(mark: "laptopcomputer.and.arrow.down", own: true, title: Says.asksTitle(mac), body: files ? "\(Says.asksFiles)\n\n\(Says.asksBody)" : Says.asksBody, note: Says.asksNote,
              buttons: [(Says.notNow, #selector(declined)), (Says.connect, #selector(agreed))])
     }
     static func heldPage() -> Page {
@@ -1144,7 +1146,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         signinLink = (o["link"] as? String).flatMap(URL.init(string:))
         page(AppDelegate.signinPage(o))
     }
-    private func show(asks mac: String) { page(AppDelegate.asksPage(mac)) }
+    private func show(asks mac: String, files: Bool) { page(AppDelegate.asksPage(mac, files: files)) }
     private func show() { page(state == "held" ? AppDelegate.heldPage() : AppDelegate.endedPage(why)) }
 
     @objc func openSignin() { if let l = signinLink { NSWorkspace.shared.open(l) } }
@@ -1391,7 +1393,8 @@ func snapshots(into folder: String) {
     let rows = Lately(sample)
     let pages: [(String, NSWindow)] = [
         ("signin", AppDelegate.window(AppDelegate.signinPage(["code": "KQ7M-2XPD", "thisKey": "SHA256:Yb3kQ0m1vT8dWZ2hN5cE7uR9aLxPq4sJf6GtHo1iUk", "systemKey": "SHA256:9fC2xVn7Bq0LrT5mKp3Zs8WdYh1Ja6EoUg4IiNcRt"]).view(target: d), title: Says.name)),
-        ("connect", AppDelegate.window(AppDelegate.asksPage("Claudias-MacBook-Pro").view(target: d), title: Says.name)),
+        ("connect", AppDelegate.window(AppDelegate.asksPage("Anas-MacBook").view(target: d), title: Says.name)),
+        ("connect-files", AppDelegate.window(AppDelegate.asksPage("Anas-MacBook", files: true).view(target: d), title: Says.name)),
         ("held", AppDelegate.window(AppDelegate.heldPage().view(target: d), title: Says.name)),
         ("ended", AppDelegate.window(AppDelegate.endedPage("The host does not answer now: this computer asks it again by itself.").view(target: d), title: Says.name)),
         ("lately", AppDelegate.latelyWindow(rows)),
