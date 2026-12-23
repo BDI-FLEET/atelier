@@ -587,7 +587,7 @@ func startSelfCheck(root: String, _ checks: inout Int) -> [String] {
         do { try run.begin(node: URL(fileURLWithPath: path), requirement: sleep, words: ["5"], first: Data(), environment: [:]); return nil } catch { return (error as? Run.Shut)?.why }
     }
     check(begun("/bin/sleep") == nil, "a node that is the one required is started")
-    check(begun(stand) == Says.changed && !fm.fileExists(atPath: mark), "one put in its place, which would become the real one, is ended before it runs anything")
+    check(begun(stand) == Says.changed && !fm.fileExists(atPath: mark), "one put in its place, which would become the real one, is ended and never let go by the app")
     if let own = Bundle.main.resourceURL?.appendingPathComponent("program").path, fm.fileExists(atPath: own) {
         let files = try? Run.whole(own, digest: programBuiltIn, changed: "changed"), given = try? files?.start(["--verbs"])
         check(files != nil, "the program the app carries is the one it was built with")

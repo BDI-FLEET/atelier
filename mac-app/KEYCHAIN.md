@@ -72,12 +72,13 @@ of it, so the app does not start node on a path. It reads every file of the prog
 `Sources/Programs.swift`), holds the digest of those bytes to the one it kept of a placed program, or to the one of the
 program it carries, built into the app's own program by `build.sh`, and hands node those bytes over the pipe only the two
 share. What node runs first is built in too (`node-start.cjs`): it takes every file the run imports, at its start or later,
-from those bytes, and refuses one that is not among them. The version of the program that the app shows her, and that the run
-tells its updates by, is read from them too. Bytes of another digest start nothing, in one sentence. Node
-itself is held before its first instruction until the code the system loaded for it is found to be the one the team signed,
-and ended where it is not: a program put in its place, even one that would become the real node, runs nothing. The run
-imports its own files and node's modules alone. What it starts as processes of their own (ssh's relay, the session road's
-wrapper) node reads from the disk, and those are handed none of the three secrets.
+from those bytes, and refuses one that is not among them. The version of the program that the app shows her, and that the
+run tells its updates by, is read from them too. Bytes of another digest start nothing, in one sentence. Node itself is
+started held before its first instruction, let go once the code the system loaded for it is found to be the one the team
+signed, and ended where it is not: a program put in its place is ended before the app lets it run. Any program of hers may
+let it go before the app does, though (below). The run imports its own files and node's modules alone. What it starts as
+processes of their own (ssh's relay, the session road's wrapper) node reads from the disk, and those are handed none of the
+three secrets.
 
 ## The two sides
 
@@ -96,7 +97,7 @@ run keeps its files.
 
 **The program goes back to 0.32.5 and no further.** Her host takes a release back by naming the version before it, and the
 app follows, older than the program it carries or not, and starts that one from then on, until her host names another or she
-installs an app that carries a newer one. An app that has a store never fetches, places or starts a program from before
+installs an app that carries a newer one. This app, where it has a store, never fetches, places or starts one from before
 0.32.5, whatever is named or lies placed: that of 0.32.4 moves files into the store, and joins with them, without her press,
 and one before it finds nothing of what the store holds and has her approve this Mac again. Named one of those, the app goes
 on with the program it runs, and nothing is said. To go below it she installs the older app, and approves this Mac again.
@@ -107,20 +108,20 @@ any program of hers could have written such files, so none is read into the stor
 after an update from a version that kept files, the key and the sign-in wait on the disk in plain form until she presses,
 and for good where she never does. The page says what the press does, and it is the one word asked: the key and the sign-in
 she approved go on. It says too that she sees it once, right after such an update, and that at any other time another
-program wrote the files: on a Mac whose secrets were moved in before, only planted files bring it up. Without her press the
-run ends, the files stay, and the next start asks again. Once those files joined this Mac, one line in What your agent did
-names the agent and the person, so files of another's are seen for what they are. After her press each secret is put, read back and
-compared, and only when all are is any file removed. It is not overwritten first: APFS writes elsewhere, so that would leave
-the old bytes as they are. A step that fails leaves every file and says one line in What your agent did; the next start
-asks and tries again. Another host's entry in `machine.json` keeps `seal.key` there for itself, and this host's is sealed with a key
-of its own.
+program wrote the files: on a Mac whose secrets were moved in before, only planted files, or a move cut short, bring it up.
+Without her press the run ends, the files stay, and the next start asks again. Once those files joined this Mac, one line in
+What your agent did names the agent and the person, so files of another's are seen for what they are. After her press each
+secret is put, read back and compared, and only when all are is any file removed. It is not overwritten first: APFS writes
+elsewhere, so that would leave the old bytes as they are. A step that fails leaves every file and says one line in What your
+agent did; the next start asks and tries again. Another host's entry in `machine.json` keeps `seal.key` there for itself,
+and this host's is sealed with a key of its own.
 
 **Files found later** never take the place of what the store holds. They are left as they are, and one line in What your
 agent did says so: a key in `machine-key/<host>`, the host's entry in `line-signins`, or its entry in `machine.json`. Where
 no older `atelier` ran on this Mac, another program wrote them. An app from before 0.32.4 leaves such files: after
-installing one she approves this Mac again, since that version finds no key and no sign-in, and on coming forward
-again the store's own are used, or one more approval asked where the host ended that sign-in. The files the older one made
-stay, a live sign-in in them, until she removes them.
+installing one she approves this Mac again, since that version finds no key and no sign-in, and on coming forward again the
+store's own are used, or one more approval asked where the host ended that sign-in. The files the older one made stay, a
+live sign-in in them, until she removes them.
 
 **A move cut short** once the store holds all three is finished at the next start, on her press on Connect again: the files
 hold the very key the store does, but who kept a copy of that key file from before the move could write any state beside it,
@@ -157,7 +158,14 @@ belong to; files kept elsewhere by such a variable are not looked for.
 - Use what it read before the move: while the item lay under the name the app of 0.32.4 knows, a program of hers could read
   the three secrets through a copy of that app. Only approving this Mac again, with the item removed first, makes them
   worthless.
-- **Put an item made for this app alone in the place of hers, with a state of its own**: the next start takes them for hers.
+- **Perhaps, run a program at node's place with the wire.** Let one write inside the app between the check of its files and
+  the start of node, and a program lies at `Contents/Resources/node` that is not node. It is started held, but any process of
+  hers can let it go, as the app itself does (`SIGCONT`). Were that to come before the app looks at the code it runs, the
+  program could leave behind a process that holds the wire, become the real node, and pass every look after; that process
+  could then ask for the three secrets. Whether the moment is long enough to be met is not known, either way: it takes a
+  signed app to try.
+- **Put an item made for this app alone in the place of hers, with a state of its own**, under this name or, hers removed, the
+  one of 0.32.4: the next start takes them for hers.
   It reads none of her secrets, but her Mac may join another person's computer and give it the whole Mac, with nothing asked
   of her; the app shows another agent's name. macOS lets any program of hers remove an item.
 - Remove the item and `app/<host>`, and write files of its own: nothing is joined with them by itself, but the page then asks

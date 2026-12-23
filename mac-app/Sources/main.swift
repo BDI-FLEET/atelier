@@ -602,8 +602,8 @@ final class Run {
     }
 
     /// `node` started with `words`, `first` what it reads before anything the app says. With a `requirement` it is held
-    /// before its first instruction until the code it is to run was found to meet that, and ended where it does not: a file
-    /// put in node's place since it was checked runs nothing, so it cannot become the real node with words of its own.
+    /// before its first instruction until the code it is to run was found to meet that, and ended where it does not. A
+    /// program of hers that lets it go meanwhile is not stopped by that (mac-app/KEYCHAIN.md).
     func begin(node: URL, requirement: String? = nil, words: [String], first: Data, environment: [String: String]) throws {
         let started = try Run.held(node.path, words, environment, input: input.fileHandleForReading.fileDescriptor, output: output.fileHandleForWriting.fileDescriptor)
         try? input.fileHandleForReading.close()
