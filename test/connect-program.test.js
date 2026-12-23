@@ -22,7 +22,7 @@ import { FIXTURE_HOME } from '../connect-home.js'
 import { packConnect, CONNECT_VERBS, CLIENT_VERBS } from '../connect-package.js'
 import { programVersion } from '../login-screen.js'
 import { programUpdates, programsDir, programsHost, placedAt, placeProgram, filesOf, treeDigest, fetchableFrom, PROGRAM_SAYS, PROGRAM_FOLDER, PLACED_FILE, REFUSED_FILE, PROGRAMS_PLACE } from '../connect-program.js'
-import { APP_COMMAND_MARKER, APP_COMMAND_VARIABLE, PROGRAM_REFUSED_TRIES, PROGRAM_PACKAGE_BYTES, PROGRAM_UNPACKED_BYTES, PROGRAM_FILES } from '../limits.js'
+import { APP_COMMAND_MARKER, APP_COMMAND_VARIABLE, APP_STORE_SINCE, PROGRAM_REFUSED_TRIES, PROGRAM_PACKAGE_BYTES, PROGRAM_UNPACKED_BYTES, PROGRAM_FILES } from '../limits.js'
 import { appCommandOf } from '../connect-workspace.js'
 import { world, line, PERSON, MACHINE, OURS, OURS_PEM, FOLDER, ASK, AT } from './connect-world.js'
 import { within } from './connect-host.js'
@@ -245,37 +245,49 @@ test("a package that could not be downloaded is said once for its version and fe
   } finally { await host.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
-test("an older version told is followed down with the same checks, this program's own version is let be, and one needing a newer app is only said", async () => {
+test("a version told that is older than this program's, or its own, is no update: nothing fetched, placed or said, whatever lies placed already; and one needing a newer app is only said", async () => {
   const w = world(), host = await packageHost({ '/p.tgz': PACKAGE })
   try {
     const same = updatesFor(w.home, host.url, { own: VERSION })
     await same.told(wordOf(`${host.url}/p.tgz`))
     assert.deepEqual([same.said, host.gets], [[], []], 'its own version: nothing')
-    const newer = updatesFor(w.home, host.url, { own: '99.0.0' })
+    const newer = updatesFor(w.home, host.url)
     await newer.told(wordOf(`${host.url}/p.tgz`, { shellAtLeast: '99.0.0' }))
     assert.deepEqual([newer.said, host.gets], [[{ version: VERSION, newerShell: true }], []], 'an app too old: said, nothing fetched')
-    const noShell = updatesFor(w.home, host.url, { own: '99.0.0', shell: null })
+    const noShell = updatesFor(w.home, host.url, { shell: null })
     await noShell.told(wordOf(`${host.url}/p.tgz`))
     assert.deepEqual([noShell.said, host.gets], [[], []], 'an app that names no version picks no placed program: nothing placed for it')
-    const down = updatesFor(w.home, host.url, { own: '99.0.0' })
+    for (const digests of [false, true]) {
+      const back = updatesFor(w.home, host.url, { own: '99.0.0', digests })
+      for (const more of [{}, { shellAtLeast: '99.0.0' }]) await back.told(wordOf(`${host.url}/p.tgz`, more))
+      assert.deepEqual([back.said, back.ready(), host.gets, leftIn(w.home, host.url)], [[], null, [], []], 'an older one: nothing')
+    }
+    const down = updatesFor(w.home, host.url)
     await down.told(wordOf(`${host.url}/p.tgz`))
     const tree = treeDigest(path.join(programsDir(w.home, host.url), VERSION, PROGRAM_FOLDER))
-    assert.deepEqual(down.said, [{ version: VERSION, placed: true, tree }], 'followed down')
+    assert.deepEqual(down.said, [{ version: VERSION, placed: true, tree }])
     assert.ok(placedAt(w.home, host.url, VERSION, sha(PACKAGE)))
-    const kept = updatesFor(w.home, host.url, { own: '99.0.0' })
+    const back = updatesFor(w.home, host.url, { own: '99.0.0' })
+    await back.told(wordOf(`${host.url}/p.tgz`))
+    assert.deepEqual([back.said, back.ready()], [[], null], 'nor one that lies placed and whole')
+    const kept = updatesFor(w.home, host.url)
     await kept.told(wordOf(`${host.url}/p.tgz`))
-    assert.deepEqual([kept.said, kept.ready(), host.gets.length], [[{ version: VERSION, placed: true }], VERSION, 1], 'the one before, kept whole, taken again without fetching')
+    assert.deepEqual([kept.said, kept.ready(), host.gets.length], [[{ version: VERSION, placed: true }], VERSION, 1], 'one placed and whole is taken again without fetching')
     // where the app keeps the digests itself, one whose tree and record were both written over is never vouched for: it is fetched again
     const dir = path.join(programsDir(w.home, host.url), VERSION), record = JSON.parse(fs.readFileSync(path.join(dir, PLACED_FILE), 'utf8'))
     fs.writeFileSync(path.join(dir, PROGRAM_FOLDER, 'cli.js'), 'changed')
     fs.writeFileSync(path.join(dir, PLACED_FILE), JSON.stringify({ ...record, tree: treeDigest(path.join(dir, PROGRAM_FOLDER)) }))
     assert.ok(placedAt(w.home, host.url, VERSION, sha(PACKAGE)), 'the record beside it does not tell')
-    const held = updatesFor(w.home, host.url, { own: '99.0.0', digests: true })
+    const held = updatesFor(w.home, host.url, { digests: true })
     await held.told(wordOf(`${host.url}/p.tgz`))
     assert.deepEqual([held.said, host.gets.length, treeDigest(path.join(dir, PROGRAM_FOLDER))], [[{ version: VERSION, placed: true, tree }], 2, tree])
     markRefused(w.home, host.url, 1)
     assert.equal(kept.ready(), null, 'refused by the app while it waited: the line is not let go to it')
   } finally { await host.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test('the app and the program say the same first version that knows the app\'s store', () => {
+  assert.equal(fs.readFileSync(path.join(ROOT, 'mac-app', 'Sources', 'Programs.swift'), 'utf8').match(/static let storeSince = "([^"]+)"/)?.[1], APP_STORE_SINCE)
 })
 
 test("a program placed for one host is never taken for another, a tree changed after it was placed is not taken, and a version the app refused is not fetched until another is told", async () => {
