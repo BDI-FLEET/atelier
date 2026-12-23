@@ -84,15 +84,23 @@ struct Secrets {
         [kSecClass: kSecClassGenericPassword, kSecAttrService: Secrets.service, kSecAttrAccount: host, kSecUseDataProtectionKeychain: false]
     }
 
-    private static let quiet = NSLock()
+    private static let turn = NSRecursiveLock()
+    /// `run` with no other use of a store beside it, whatever thread asks: an item is read and then written, and whether the
+    /// system may ask her anything (`unasked`) holds for the whole app, her keychain's unlocking among it.
+    private static func alone<T>(_ run: () throws -> T) rethrows -> T {
+        turn.lock()
+        defer { turn.unlock() }
+        return try run()
+    }
     /// `run` with the system kept from asking her anything: what would ask fails.
     private static func unasked<T>(_ run: () throws -> T) rethrows -> T {
-        quiet.lock()
-        var before = DarwinBoolean(true)
-        SecKeychainGetUserInteractionAllowed(&before)
-        SecKeychainSetUserInteractionAllowed(false)
-        defer { SecKeychainSetUserInteractionAllowed(before.boolValue); quiet.unlock() }
-        return try run()
+        try alone {
+            var before = DarwinBoolean(true)
+            SecKeychainGetUserInteractionAllowed(&before)
+            SecKeychainSetUserInteractionAllowed(false)
+            defer { SecKeychainSetUserInteractionAllowed(before.boolValue) }
+            return try run()
+        }
     }
 
     /// The programs `item` gives its secret to without asking: nil where any may have it, or where that cannot be told.
@@ -125,11 +133,12 @@ struct Secrets {
     private static func done(_ status: OSStatus) throws { guard status == errSecSuccess else { throw Fault(status: status) } }
 
     /// The bytes kept as `name`, nil where nothing is.
-    func get(_ name: String) throws -> Data? { try values()?.kept[name] }
+    func get(_ name: String) throws -> Data? { try Secrets.alone { try values()?.kept[name] } }
 
     /// `value` kept as `name`, or with none nothing kept so, every other value as it was: written in one step into the
     /// very item that was read, or into one made now where there is none; an item left with no value is taken away.
-    func put(_ name: String, _ value: Data?) throws {
+    func put(_ name: String, _ value: Data?) throws { try Secrets.alone { try written(name, value) } }
+    private func written(_ name: String, _ value: Data?) throws {
         let was = try values()
         var kept = was?.kept ?? [:]
         guard kept[name] != value else { return }
@@ -166,8 +175,10 @@ struct Secrets {
     /// that is no digest, as a run that does not tell it leaves, is a fault.
     func keep(version: String, tree: String, there: [String]) throws {
         guard tree.range(of: "^[0-9a-f]{64}$", options: .regularExpression) != nil else { throw Fault(status: errSecParam) }
-        let all = try digests().filter { there.contains($0.key) }.merging([version: tree]) { $1 }
-        try put(Secrets.programs, JSONSerialization.data(withJSONObject: all))
+        try Secrets.alone {
+            let all = try digests().filter { there.contains($0.key) }.merging([version: tree]) { $1 }
+            try put(Secrets.programs, JSONSerialization.data(withJSONObject: all))
+        }
     }
 }
 
@@ -285,6 +296,9 @@ func storeSelfCheck(root: String) -> (Int, [String]) {
     check((try? one.keep(version: "0.32.5", tree: tree, there: [])) != nil && (try? one.keep(version: "0.32.6", tree: tree, there: ["0.32.5"])) != nil && (try? one.digests()) == ["0.32.5": tree, "0.32.6": tree], "a placed program's digest is kept beside the others")
     check((try? one.keep(version: "0.32.7", tree: tree, there: ["0.32.6"])) != nil && (try? one.digests())?.keys.sorted() == ["0.32.6", "0.32.7"], "and let go with its version")
     check((try? one.keep(version: "0.32.8", tree: "", there: ["0.32.7"])) == nil && (try? one.digests())?["0.32.8"] == nil, "a placing told with no digest keeps none")
+    let names = (0..<24).map { "at-once-\($0)" }
+    DispatchQueue.concurrentPerform(iterations: names.count) { try? two.put(names[$0], Data(names[$0].utf8)) }
+    check(names.allSatisfy { (try? two.get($0)) == Data($0.utf8) }, "values put at once from several threads are all kept")
     SecKeychainLock(made)
     check((try? one.digests()) == nil && (Secrets.answer(["id": 4, "get": "seal.key"], one)["why"] as? String).map { !$0.contains("secret of the check") } == true, "a locked keychain is a fault, never taken for nothing kept")
     SecKeychainUnlock(made, UInt32(password.utf8.count), password, true)
