@@ -42,7 +42,10 @@
  * held for its grace, so ssh starts only then, knowing the account. The run says it knows these asks (`rooms` in its
  * record), and one that does not is asked for none, since it would open the stream to her own workspace. That computer's
  * door is kept apart from her own's (guest/<host>/<computer>/known_hosts), written again from each line's first frame, and
- * `guests` in the entry holds each such computer by its id, never where her own is pinned.
+ * `guests` in the entry holds each such computer by its id, never where her own is pinned, and `guestLabels` the computer
+ * each label led to as `atelier ssh` or `atelier ssh-config` last asked by it: a label that leads to another one opens
+ * nothing once and is said (guestEntered). A stream of ssh-proxy alone neither asks nor changes that: its ssh was given one
+ * computer's host key and refuses any other. `atelier ssh` says on stderr whose computer it enters, before its ssh starts.
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -218,7 +221,7 @@ export function workspaceAt({ token, folder, log = () => {}, closed = () => {}, 
     async function opened(ask) {
       const { computer } = ask;
       if (computer !== undefined) {
-        const line = await guests.ready(computer, () => { if (ask.wakes === true) c.write(`${JSON.stringify({ waking: true })}\n`); });
+        const line = await guests.ready(computer, { enters: ask.opens === false, waking: () => { if (ask.wakes === true) c.write(`${JSON.stringify({ waking: true })}\n`); } });
         if (line.refused) { refuse(line.refused); return; }
         if (ask.opens === false) { c.end(`${JSON.stringify({ ok: true, computer: line.computer, user: line.user })}\n`); return; }
       }
@@ -280,8 +283,10 @@ export function workspaceAt({ token, folder, log = () => {}, closed = () => {}, 
 const workOf = (running) => (typeof running?.work === 'string' && typeof running.door === 'string' && path.basename(running.work) === WORK_SOCKET
   && path.dirname(running.work) === path.dirname(running.door) ? running.work : null);
 
-/* That the computer labelled `computer`, her own where none is, is being woken, said to whoever runs this, never on its output. */
-const sayWaking = (computer) => { process.stderr.write(`atelier: ${computer === undefined ? WORKSPACE_SAYS.waking : GUEST_SAYS.waking(computer)}\n`); };
+/* One line said to whoever runs this, never on its output. */
+const sayAside = (line) => { process.stderr.write(`atelier: ${line}\n`); };
+/* That the computer labelled `computer`, her own where none is, is being woken. */
+const sayWaking = (computer) => sayAside(computer === undefined ? WORKSPACE_SAYS.waking : GUEST_SAYS.waking(computer));
 
 /* The run that holds the sealed line at `host` for `person`, one that opens lines to rooms' computers where `computer` names
  * one: → { e, work } the host's entry and the run's door for streams up (null: none), or { err }. */
@@ -393,14 +398,23 @@ export function keepDoor(host, door) {
 }
 
 /* A room's computer as its guest line proved it, kept for `host`: its workspace's key in a known-hosts file of its own, and
- * under its id in the entry's `guests`, never where her own computer is pinned, the label it was asked by and the line's
- * key. → { otherKey, otherComputer }: whether it was kept with another key, and whether that label was another computer's. */
-export function keepGuest(host, computer, { name, key, door }) {
+ * under its id in the entry's `guests`, never where her own computer is pinned, the line's key. → whether it was kept with
+ * another key. */
+export function keepGuest(host, computer, { key, door }) {
   keyKept(guestPlace(host, computer), door.key);
   return changeEntry(host, (e) => {
-    const had = e.guests?.[computer], others = Object.entries(e.guests ?? {}).filter(([id]) => id !== computer), called = ([, g]) => g.name === name;
-    e.guests = { ...Object.fromEntries(others.filter((x) => !called(x))), [computer]: { name, key } };
-    return { otherKey: !!had && had.key !== key, otherComputer: others.some(called) };
+    const had = e.guests?.[computer];
+    e.guests = { ...e.guests, [computer]: { key } };
+    return !!had && had.key !== key;
+  });
+}
+/* The label `name` kept for `host` as the one of `computer`, a room's computer about to be entered by it. → whether it was
+ * kept as another's. */
+export function guestEntered(host, name, computer) {
+  return changeEntry(host, (e) => {
+    const labels = new Map(Object.entries(e.guestLabels ?? {})), had = labels.get(name);
+    e.guestLabels = Object.fromEntries(labels.set(name, computer));
+    return had !== undefined && had !== computer;
   });
 }
 
@@ -520,6 +534,7 @@ export async function sshIntoWorkspace({ host, person, command, computer, env = 
   if (s.err) return { code: 1, err: s.err };
   const ssh = toolOn(env, system, { win32: 'ssh.exe', other: 'ssh' });
   if (!ssh) return { code: 1, err: WORKSPACE_SAYS.noSsh };
+  if (computer !== undefined) sayAside(GUEST_SAYS.entering(computer));
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-ssh-')), config = path.join(dir, 'config');
   try {
     fs.writeFileSync(config, s.config, { mode: 0o600 });

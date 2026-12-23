@@ -17,8 +17,13 @@
  * the one the line's ssh takes.
  *
  * A computer awake is joined soon after its bell; one not joined by `wakeAfterMs` is asked awake once (POST <door>/wake
- * { computer }), and the line waits as long as the door says it may take. The door says to try again where it has no room
- * for a bell now: it is rung again until the line's time is over.
+ * { computer }), and the line waits as long as the door says it may take. A wake the door counts as one too many (429) says
+ * nothing of whether that computer is awake and only slow: the line waits out its own time for it, then says so. The door says
+ * to try again where it has no room for a bell now: it is rung again until the line's time is over.
+ *
+ * Which computer a label leads to is the server's to say, and it changes as rooms are made and renamed. A line asked for by
+ * a program that enters (`ready` with `enters`) goes to the computer that label led to before, or is refused once, before any
+ * ssh of it starts, where it leads to another; the next one that enters is let in.
  *
  * A line is opened by the first program that asks for its computer and shared by those after it; it ends once no stream
  * was open for its grace, when its bell or its ssh ends, or with the run, and is never opened again by itself.
@@ -44,6 +49,8 @@ export const GUEST_COMPUTER = /^computer:([a-z0-9][a-z0-9-]*)$/;
 export const GUEST_SAYS = Object.freeze({
   oneWay: 'this line carries only the shells this machine opens: nothing is run, read, asked or answered here',
   waking: (name) => `waking ${name}'s computer: this goes on once it is up`,
+  entering: (name) => `you are entering ${name}'s computer, which the room's other members share`,
+  moved: (name) => `${name} now leads to another room's computer than before, so nothing was opened: type the command again to enter it; atelier computers shows your rooms`,
   noRoom: (name) => `no room of yours called ${outsideLine(name, SAID_NAME_CHARS)} has a computer you may enter: only a member of both the room and the company its computer belongs to may. atelier computers says which take atelier ssh, and a command to run goes after --`,
   notMember: (name) => `you are not a member of the room ${name}, so its computer opens no shell for you`,
   notAtCompany: (name) => `the computer of ${name} belongs to a company you are not a member of, so it opens no shell for you`,
@@ -116,10 +123,11 @@ async function* bellFrames(res) {
 
 /**
  * The guest lines of one run: `o` = { host, session, person, machine, key(), door(), own(), now(), marginMs, open({ joining, hostKey }),
- * keep(computer, { name, key, door }), log(did, why), settings? }: `key` the kernel's key the run holds, or null before it has one, `door`
+ * keep(computer, { name, key, door }), moved(name, computer), log(did, why), settings? }: `key` the kernel's key the run holds, or null before it has one, `door`
  * the machines' door's path, `own` the id of her own computer or null, `open` the line's ssh started against `hostKey`: →
  * { why } or the joining (connect-ssh.js sealedJoining) with `over()`, told once its first frame came, `keep` that computer's
- * keys kept (connect-workspace.js keepGuest). → { ready(name, waking?), up(name, socket, { first, refused }), busy(), end() }.
+ * keys kept (connect-workspace.js keepGuest), `moved` that label kept as that computer's, → whether it was another's
+ * (guestEntered). → { ready(name, { waking?, enters? }), up(name, socket, { first, refused }), busy(), end() }.
  */
 export function guestLines(o) {
   const S = { ...GUEST_SETTINGS, ...o.settings }, lines = new Map();
@@ -129,10 +137,10 @@ export function guestLines(o) {
    * frame was taken. */
   function lineTo(name) {
     const stop = new AbortController(), opened = new Set(), toTell = new Set();
-    let vouched = null, joining = null, streams = null, ended = null, refusals = 0, graceMs = S.graceMs, woken = false, timer = null, wakeTimer = null, settle;
-    const line = { ready: new Promise((done) => { settle = done; }), computer: null, user: null, ring, tellWaking, up, rest, close };
-    /* The longest the line waits for that computer's first frame, from now. */
-    const within = (ms) => { clearTimeout(timer); timer = setTimeout(() => close(GUEST_SAYS.noAnswer(name)), ms); };
+    let vouched = null, joining = null, streams = null, ended = null, refusals = 0, graceMs = S.graceMs, woken = false, entering = false, late = GUEST_SAYS.noAnswer(name), timer = null, wakeTimer = null, settle;
+    const line = { ready: new Promise((done) => { settle = done; }), computer: null, user: null, ring, tellWaking, enters: () => { entering = true; }, up, rest, close };
+    /* The longest the line waits for that computer's first frame, from now: past it, `late` is said. */
+    const within = (ms) => { clearTimeout(timer); timer = setTimeout(() => close(late), ms); };
     within(S.joinMs);
 
     function close(refused = GUEST_SAYS.ended(name)) {
@@ -212,7 +220,10 @@ export function guestLines(o) {
       const why = v.why ?? (GUEST_COMPUTER.test(v.computer) ? null : GUEST_VOUCH_SAYS.notComputer);
       if (why) { void close(GUEST_SAYS.notProved(name, why)); return; }
       if (v.computer === o.own()) { void close(GUEST_SAYS.own(name)); return; }
+      const elsewhere = entering ? movedTo(name, v.computer) : null;
+      if (elsewhere) { void close(elsewhere); return; }
       vouched = v;
+      late = GUEST_SAYS.noAnswer(name);
       clearTimeout(wakeTimer);
       const j = await o.open({ joining: id, hostKey: v.key }).catch(() => ({ why: GUEST_SAYS.ended(name) }));
       if (j.why) { void close(j.why); return; }
@@ -235,7 +246,8 @@ export function guestLines(o) {
 
     /* Told, now or once it is so, that the door is waking that computer. */
     function tellWaking(told) { if (woken) told(); else toTell.add(told); }
-    /* That computer asked awake over the bell held: the line waits as long as the door says it may take, or ends with why not. */
+    /* That computer asked awake over the bell held: the line waits as long as the door says it may take, for
+     * the rest of its own time where the door wakes it no more this hour, or ends with why not. */
     async function wake() {
       let refused = GUEST_SAYS.notAnswered;
       try {
@@ -250,6 +262,7 @@ export function guestLines(o) {
             return;
           }
         } else refused = (await doorRefused(res, name)).why;
+        if (res.status === 429) { if (!vouched) late = refused; return; }
       } catch {}
       if (!vouched) await close(refused);
     }
@@ -279,8 +292,14 @@ export function guestLines(o) {
     return line;
   }
 
-  /* The line to `name`'s computer, opened where none stands; `waking` told while that computer is woken. */
-  async function standing(name, waking) {
+  /* Why a program that enters by `name` is not let into `computer` this once, or null. */
+  function movedTo(name, computer) {
+    try { return o.moved(name, computer) ? GUEST_SAYS.moved(name) : null; } catch { return GUEST_SAYS.ended(name); }
+  }
+
+  /* The line to `name`'s computer, opened where none stands; `waking` told while that computer is woken; `enters` whether
+   * the program that asks goes in by that name. */
+  async function standing(name, { waking, enters } = {}) {
     if (over) return { refused: GUEST_SAYS.notConnected };
     if (!isLabel(name)) return { refused: GUEST_SAYS.noRoom(name) };
     if (!lines.has(name)) {
@@ -291,15 +310,19 @@ export function guestLines(o) {
     }
     const line = lines.get(name);
     if (waking && !line.computer) line.tellWaking(waking);
+    if (enters) line.enters();
     return line.ready;
   }
 
   return {
     /* The line to `name`'s computer held for its grace: → { computer, user }, its id and the account its workspace takes a
-     * session as, or { refused }. */
-    async ready(name, waking) {
-      const line = await standing(name, waking);
+     * session as, or { refused }; a program that `enters` is refused once where that name led to another computer before,
+     * also on a line another program opened. */
+    async ready(name, how) {
+      const line = await standing(name, how);
       if (line.refused) return line;
+      const elsewhere = how?.enters ? movedTo(name, line.computer) : null;
+      if (elsewhere) return { refused: elsewhere };
       line.rest();
       return { computer: line.computer, user: line.user };
     },

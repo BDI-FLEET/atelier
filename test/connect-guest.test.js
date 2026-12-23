@@ -165,12 +165,13 @@ test("a shell command in a room's computer gives back its output and exit code, 
     const answered = guestJoined(s, 'holidays', roomKey, { ...BOUNDS, key: room.key, user: room.user }).then((g) => { room.serve(g.end, BOUNDS); return g })
     const r = await atelierRun(['ssh', 'holidays', '--host', s.url, '--', `cd ${room.top} && echo "in $(pwd)"; exit 7`], env)
     assert.deepEqual([r.code, r.out.trim()], [7, `in ${room.top}`], r.err)
+    assert.equal(r.err.trim(), `atelier: ${GUEST_SAYS.entering('holidays')}`, 'where she is, said once and never on the output')
     assert.deepEqual((await answered).hello, { n: 1, hello: { can: [WORKSPACE_CAN], on: [] } }, 'the machine says only that it opens streams, nothing of itself')
     assert.deepEqual(s.door.guestBells.map((b) => b.body), [{ machine: MACHINE, computer: 'holidays' }])
     assert.deepEqual(room.opened.map((f) => [f.to, Object.keys(f).sort()]), [['workspace', ['open', 'stream', 'to']]])
 
     const block = await atelierRun(['ssh-config', 'holidays', '--host', s.url], env)
-    assert.equal(block.code, 0, block.err)
+    assert.deepEqual([block.code, block.err], [0, ''])
     assert.match(block.out, /^Host holidays\.atelier$/m)
     assert.match(block.out, /other members' agents work there/)
     const known = guestPlace(s.url, ROOM).known, set = Object.fromEntries(block.out.split('\n').filter((l) => l.startsWith('  ')).map((l) => l.trim()).map((l) => [l.split(' ')[0], l.slice(l.indexOf(' ') + 1)]))
@@ -215,7 +216,7 @@ test("where the Atelier app keeps this computer's key, a room's computer asleep 
     const answered = guestJoined(s, 'holidays', roomKey, { ...BOUNDS, key: room.key, user: room.user }).then((g) => { room.serve(g.end, BOUNDS) })
     const r = await atelierRun(['ssh', 'holidays', '--host', s.url, '--', 'echo there; exit 7'], env)
     await answered
-    assert.deepEqual([r.code, r.out, r.err.trim()], [7, 'there\n', `atelier: ${GUEST_SAYS.waking('holidays')}`])
+    assert.deepEqual([r.code, r.out, r.err.trim()], [7, 'there\n', `atelier: ${GUEST_SAYS.waking('holidays')}\natelier: ${GUEST_SAYS.entering('holidays')}`])
     assert.deepEqual([wakes, s.door.wakes], [1, [{ computer: 'holidays' }]])
     const { config } = s.runs()[0]
     assert.match(config, new RegExp(`IdentityFile "${place.pub}"\\n {2}IdentitiesOnly yes\\n {2}IdentityAgent "`))
@@ -225,17 +226,17 @@ test("where the Atelier app keeps this computer's key, a room's computer asleep 
     assert.match(block.out, new RegExp(`IdentityFile "${place.pub}"\\n {2}IdentitiesOnly yes\\n {2}IdentityAgent "${place.agent}"`))
     assert.match(block.out, /'ssh-proxy.js|ssh-proxy\.js' '--agent' 'holidays' '--host'/)
     await eventually(() => !fs.existsSync(place.agent), 'the agent gone')
-    assert.deepEqual([s.entry().computer, s.entry().guests[ROOM]], [undefined, { name: 'holidays', key: roomKey }])
+    assert.deepEqual([s.entry().computer, s.entry().guests, s.entry().guestLabels], [undefined, { [ROOM]: { key: roomKey } }, { holidays: ROOM }])
   } finally { await s.stop(); await room.stop() }
 })
 
 test("a room's computer that may not be woken now, or was not up in time, is said so in one line; one awake is never asked awake; and a door that says to try again is rung again", async () => {
   const wake = (code, body) => ({ wake: () => ({ code, body }) }), no = (code, refused) => wake(code, { refused, door: true }), took = wake(200, { ok: true, withinMs: 30 })
   const s = await running({ settings: { wakeJoinMs: 30, guest: { wakeAfterMs: 40, againMs: 20 } }, guests: {
-    often: no(429, MACHINES_DOOR_SAYS.roomWokenOften), oftenhere: no(429, MACHINES_DOOR_SAYS.wokenOften), notnow: no(503, MACHINES_DOOR_SAYS.notWoken), left: no(403, MACHINES_DOOR_SAYS.noRoom), late: took,
+    notnow: no(503, MACHINES_DOOR_SAYS.notWoken), left: no(403, MACHINES_DOOR_SAYS.noRoom), late: took,
     soon: { ...HOLIDAYS, status: 429, refused: MACHINES_DOOR_SAYS.tooSoon, times: 2 } } })
   try {
-    for (const [name, why, waking] of [['often', MACHINES_DOOR_SAYS.roomWokenOften], ['oftenhere', GUEST_SAYS.wokenOften('oftenhere')], ['notnow', GUEST_SAYS.notWoken('notnow')], ['left', GUEST_SAYS.noRoom('left')], ['late', GUEST_SAYS.noAnswer('late'), true]]) {
+    for (const [name, why, waking] of [['notnow', GUEST_SAYS.notWoken('notnow')], ['left', GUEST_SAYS.noRoom('left')], ['late', GUEST_SAYS.noAnswer('late'), true]]) {
       const r = await atelierRun(['ssh', name, '--host', s.url], s.env)
       assert.deepEqual([r.code, r.out, r.err.trim().split('\n')], [1, '', [...(waking ? [`atelier: ${GUEST_SAYS.waking(name)}`] : []), `atelier ssh: ${why}`]], name)
     }
@@ -243,6 +244,58 @@ test("a room's computer that may not be woken now, or was not up in time, is sai
     assert.equal(g.ready.ok, true)
     assert.deepEqual([s.door.guestBells.filter((b) => b.body.computer === 'soon').length, s.door.wakes.length], [3, asked])
   } finally { await s.stop() }
+})
+
+test("a computer the door will not wake once more this hour, but that is only slow to join, still gives its shell; one that never joins is said so only once the line's time is over; and one she may not enter is said at once", async () => {
+  const no = (code, refused) => () => ({ code, body: { refused, door: true } })
+  const s = await running({ settings: { guest: { wakeAfterMs: 40, joinMs: 3_000, lines: 5 } }, guests: {
+    slow: { ...HOLIDAYS, slow: true, wake: no(429, MACHINES_DOOR_SAYS.roomWokenOften) }, slowhere: { ...KITCHEN, slow: true, wake: no(429, MACHINES_DOOR_SAYS.wokenOften) },
+    often: { wake: no(429, MACHINES_DOOR_SAYS.roomWokenOften) }, oftenhere: { wake: no(429, MACHINES_DOOR_SAYS.wokenOften) }, left: { wake: no(403, MACHINES_DOOR_SAYS.noRoom) } } })
+  try {
+    for (const [name, key, computer] of [['slow', roomKey, ROOM], ['slowhere', otherKey, OTHER]]) assert.deepEqual((await standing(s, name, key)).ready, { ok: true, computer, user: 'agent' })
+    assert.deepEqual(s.door.wakes, [{ computer: 'slow' }, { computer: 'slowhere' }], 'each asked awake once, and refused')
+    const over = []
+    await Promise.all([['often', MACHINES_DOOR_SAYS.roomWokenOften], ['oftenhere', GUEST_SAYS.wokenOften('oftenhere')], ['left', GUEST_SAYS.noRoom('left')]].map(async ([name, refused]) => {
+      const from = performance.now()
+      assert.deepEqual(await s.asked(held(name)), { refused }, name)
+      over.push([name, performance.now() - from >= 2_900])
+    }))
+    assert.deepEqual(over.sort(), [['left', false], ['often', true], ['oftenhere', true]], 'which waited the whole time')
+  } finally { await s.stop() }
+})
+
+test("a room's label that leads to another computer than the one entered by it before opens nothing once, said in one sentence with no connection made to that computer, and is taken on the next try; a stream of a printed block neither says nor changes which computer that is", async () => {
+  const guests = { holidays: { ...HOLIDAYS }, 'holidays-2': { ...HOLIDAYS } }, s = await running({ guests, settings: { guest: { graceMs: 60 } } }), moved = { refused: GUEST_SAYS.moved('holidays') }
+  const leadsTo = ({ vouch }) => { guests.holidays.vouch = vouch }
+  /* One try that enters: the line let go after it. */
+  const entered = async (label, hostKey, computer) => {
+    assert.deepEqual((await standing(s, label, hostKey)).ready, { ok: true, computer, user: 'agent' })
+    await s.door.guestGone(label)
+  }
+  const programs = []
+  try {
+    await entered('holidays', roomKey, ROOM)
+    await entered('holidays', roomKey, ROOM)
+    await entered('holidays-2', roomKey, ROOM)
+    const ssh = s.runs().length
+    leadsTo(KITCHEN)
+    const r = await atelierRun(['ssh', 'holidays', '--host', s.url, '--', 'true'], s.env)
+    assert.deepEqual([r.code, r.out, r.err.trim()], [1, '', `atelier ssh: ${GUEST_SAYS.moved('holidays')}`])
+    await s.door.guestGone('holidays')
+    assert.deepEqual([s.runs().length, fs.existsSync(guestPlace(s.url, OTHER).known), s.log().filter((l) => l.did === 'guest-other').length], [ssh, false, 1], 'no ssh started to it, no key of its kept')
+    await entered('holidays', otherKey, OTHER)
+    await entered('holidays', otherKey, OTHER)
+
+    leadsTo(HOLIDAYS)
+    const c = net.connect(s.entry().running.work)
+    programs.push(c)
+    c.on('error', () => {})
+    c.write(`${JSON.stringify({ token: s.entry().running.token, to: 'workspace', computer: 'holidays' })}\n`)
+    const { end } = await guestJoined(s, 'holidays', roomKey, { ...BOUNDS, key: doorKey, user: 'agent' })
+    assert.equal((await end.next()).open, true, "the block's own stream goes up, and its ssh refuses by the host key it was printed with")
+    assert.deepEqual(await s.asked(held('holidays')), moved, 'told though the line stands already')
+    assert.deepEqual(await s.asked(held('holidays')), { ok: true, computer: ROOM, user: 'agent' })
+  } finally { for (const c of programs) c.destroy(); await s.stop() }
 })
 
 /* Every frame her own computer may send, and what no computer sends, each as the room's computer would send it. */
@@ -325,7 +378,7 @@ test("a guest line is opened only on the kernel's vouch of the member's kind, fo
       await eventually(() => logged().some((l) => l.why === VOUCH_SAYS.notAVouch), "her own line's refusal of the member's kind")
       assert.equal(dialled, false, 'no pipe dialled for it')
     })
-    assert.deepEqual([started, s.entry().guests, s.entry().computer], [[], undefined, { id: OWN, key: ownKey }], 'no ssh started and nothing pinned')
+    assert.deepEqual([started, s.entry().guests, s.entry().guestLabels, s.entry().computer], [[], undefined, undefined, { id: OWN, key: ownKey }], 'no ssh started and nothing pinned')
   } finally { await s.stop() }
 })
 
@@ -363,7 +416,7 @@ test("her own line, its computer's pin and its streams stand untouched while gue
     assert.ok([a, b, mine].every(({ open }) => open.open === true && open.to === 'workspace'))
     assert.equal(new Set([a, b, mine].map(({ open }) => open.stream)).size, 3, 'each to its own computer')
     await stands('while both stand')
-    assert.deepEqual(Object.fromEntries(Object.entries(s.entry().guests).map(([id, g]) => [id, [g.name, g.key]])), { [ROOM]: ['holidays', roomKey], [OTHER]: ['kitchen', otherKey] })
+    assert.deepEqual(s.entry().guests, { [ROOM]: { key: roomKey }, [OTHER]: { key: otherKey } })
     assert.notEqual(guestPlace(s.url, ROOM).known, guestPlace(s.url, OTHER).known)
     a.c.end()
     assert.deepEqual(await a.end.next(), { stream: a.open.stream, close: true })

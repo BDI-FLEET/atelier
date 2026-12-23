@@ -45,7 +45,7 @@ import { credentialsDir } from './session.js';
 import { machinesPathOf, doorPathOf, checkVouch, isDoorRefusal, kernelKeyFingerprint, JOINING_ID, SEALED_ONLY, NOT_SEALED } from './machine-line.js';
 import { sealedJoining, SSH_SAYS } from './connect-ssh.js';
 import { sessionRoad } from './connect-sshd.js';
-import { workspaceAt, keepDoor, keepGuest, WORKSPACE_CAN, WORKSPACE_SAYS } from './connect-workspace.js';
+import { workspaceAt, keepDoor, keepGuest, guestEntered, WORKSPACE_CAN, WORKSPACE_SAYS } from './connect-workspace.js';
 import { guestLines } from './connect-guest.js';
 import { keptKey, KEY_SAYS } from './connect-key.js';
 import { keyAgent } from './connect-agent.js';
@@ -158,7 +158,7 @@ const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const iso = (ms) => new Date(ms).toISOString();
 /* Everything kept for whoever this computer served, in `entry`, closed where another person, another system's key or
  * another computer of hers takes it: her computer, the rooms' computers and her commands. */
-const servedForgotten = (entry) => { delete entry.computer; delete entry.guests; delete entry.run; };
+const servedForgotten = (entry) => { delete entry.computer; delete entry.guests; delete entry.guestLabels; delete entry.run; };
 /* The lower of the machine's own bound and its computer's, when the computer's is a whole number above 0. */
 const lower = (own, theirs) => Math.min(own, Number.isInteger(theirs) && theirs > 0 ? theirs : own);
 
@@ -327,11 +327,8 @@ export async function holdLine(o) {
    * nothing of them is ever this line's joining, and no frame of theirs reaches onFrame. */
   const guests = sealedAt ? guestLines({ host, session, person, machine, settings: { wakeJoinMs: S.wakeJoinMs, ...o.settings?.guest }, now, marginMs: S.clockMarginMs, key: () => key, door: () => doorPath,
     own: () => readState()[host]?.computer?.id ?? null, log: (what, why) => did(what, null, why), open: guestSsh,
-    keep: (computer, g) => {
-      const { otherKey, otherComputer } = keepGuest(host, computer, g);
-      if (otherKey) did('guest-key', null, g.name);
-      if (otherComputer) did('guest-other', null, g.name);
-    } }) : null;
+    keep: (computer, g) => { if (keepGuest(host, computer, g)) did('guest-key', null, g.name); },
+    moved: (name, computer) => { const other = guestEntered(host, name, computer); if (other) did('guest-other', null, name); return other; } }) : null;
   /* Streams a program here opens up to her workspace, or a room's (connect-workspace.js), through a door of this run's own, on a sealed line alone. */
   const work = sealedAt ? workspaceAt({ token: runDoor.token, folder: runDoor.folder, guests, log: (why) => did('refused', null, why), closed: () => void report(), wake: wakeAsked, wakeJoinMs: S.wakeJoinMs,
     ...(agentHere ? { signsIn: () => agentHere.hold(), asked: o.asked } : {}) }) : null;

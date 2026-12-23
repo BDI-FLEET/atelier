@@ -51,7 +51,8 @@ function endOf(socket) {
  * The door: `key` the kernel's key the portal answers. `guests`, by the label a guest bell names: { vouch() } joins it,
  * { status, refused } refuses it at the bell, at its first `times` bells where that is said, { closed } closes the bell with
  * that word, { wake(), vouch() } leaves it apart until that computer is asked awake (POST <door>/wake { computer }), answers
- * that ask with `wake()`'s { code, body } and joins it soon after where the code is 200, {} leaves it apart; a label not
+ * that ask with `wake()`'s { code, body } and joins it soon after where the code is 200, or whatever it is where `slow` says
+ * that computer is awake and only slow to join, {} leaves it apart; a label not
  * there is no computer of hers. With no `guests` it is an older door, which knows no such route. `bells` and `guestBells`
  * list each bell's { headers, body }, `wakes` each wake's body; `join(vouch)` joins the own bell and resolves with the computer's end; `joined(label)`
  * is the end of that label's next joining; `guestGone(label)` resolves once the machine let its bell go; `sayGuest(label,
@@ -96,7 +97,7 @@ export async function guestDoor({ key, guests = null }) {
       const answer = guests[body?.computer]
       if (!answer?.wake) return refuse(409, MACHINES_DOOR_SAYS.noLine)
       const a = answer.wake()
-      if (a.code === 200 && answer.vouch) setTimeout(() => joins(body.computer, answer), 50)
+      if ((a.code === 200 || answer.slow) && answer.vouch) setTimeout(() => joins(body.computer, answer), 50)
       return send(a.code, a.body)
     }
     refuse(404, "the machines' door answers its line, its report and its pipe alone")
