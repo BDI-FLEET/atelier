@@ -38,7 +38,7 @@ test("the package holds exactly the files esbuild reaches from every verb it car
     entryPoints: [...verbFiles(), path.basename(WRAPPER)], absWorkingDir: ROOT, bundle: true, platform: 'node', format: 'esm', packages: 'external',
     write: false, outdir: SCRATCH, metafile: true, logLevel: 'silent',
   })
-  assert.deepEqual(connectFiles(ROOT), ['cli.js', ...Object.keys(metafile.inputs)].sort())
+  assert.deepEqual(connectFiles(ROOT), ['cli.js', ...Object.keys(metafile.inputs).filter((f) => f !== 'package.json')].sort(), 'the package.json they import is one of the package\'s own')
   const imported = Object.values(metafile.inputs).flatMap((input) => input.imports.filter((i) => i.external && !i.path.startsWith('node:')).map((i) => i.path))
   assert.deepEqual(imported, [], 'no file the package carries imports a package')
 })

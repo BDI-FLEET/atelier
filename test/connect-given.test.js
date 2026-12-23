@@ -5,6 +5,9 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { atelierGiven, givenOf, homeEnv, world } from './connect-world.js'
+import { connectFiles } from '../connect-package.js'
+import { programVersion } from '../login-screen.js'
+import { ROOT } from './ours.js'
 
 const PROGRAM = {
   'part.js': "export const said = 'as read'\n",
@@ -29,8 +32,8 @@ function placed(w, { linked = false } = {}) {
   for (const name of [...Object.keys(PROGRAM), 'beside.js', '../above.js', 'node_modules/ws/index.js']) fs.writeFileSync(path.join(folder, name), "console.log('changed')\n")
   return { folder, link, given }
 }
-async function ranWith(w, given, input) {
-  const run = atelierGiven(['connect', 'app', '--host', 'x'], { ...homeEnv(w), PATH: process.env.PATH }, given)
+async function ranWith(w, given, input, words = ['connect', 'app', '--host', 'x']) {
+  const run = atelierGiven(words, { ...homeEnv(w), PATH: process.env.PATH }, given)
   let out = '', err = ''
   run.stdout.on('data', (d) => { out += d })
   run.stderr.on('data', (d) => { err += d })
@@ -47,6 +50,16 @@ test('node runs the bytes it is given and nothing of the changed files, one impo
   assert.deepEqual(first, { said: 'as read', at: `file://${path.join(folder, 'cli.js')}`, words: [path.join(link, 'cli.js'), 'connect', 'app', '--host', 'x'] }, 'by the address and the words it has when started from its file')
   assert.deepEqual([second.heard, second.later], ['{"connect":true}\n', 'as read, later'])
   for (const [what, name] of [['beside', './beside.js'], ['above', '../above.js'], ['named', 'ws']]) assert.equal(second[what], `${name} is not among the files of the program`)
+}))
+
+test('the version the program says is the one in the bytes it was given, whatever its package.json says since', inWorld(async (w) => {
+  const folder = path.join(w.top, 'program'), manifest = path.join(folder, 'package.json')
+  fs.mkdirSync(folder)
+  for (const f of [...connectFiles(ROOT), 'package.json']) fs.copyFileSync(path.join(ROOT, f), path.join(folder, f))
+  const given = givenOf(path.join(folder, 'cli.js'))
+  fs.writeFileSync(manifest, JSON.stringify({ ...JSON.parse(fs.readFileSync(manifest, 'utf8')), version: '99.0.0' }))
+  const { code, out, err } = await ranWith(w, given, '', ['--version'])
+  assert.deepEqual([code, out], [0, `${programVersion()}\n`], err)
 }))
 
 test('bytes that end before their size start nothing', inWorld(async (w) => {

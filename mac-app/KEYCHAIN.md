@@ -72,7 +72,8 @@ of it, so the app does not start node on a path. It reads every file of the prog
 `Sources/Programs.swift`), holds the digest of those bytes to the one it kept of a placed program, or to the one of the
 program it carries, built into the app's own program by `build.sh`, and hands node those bytes over the pipe only the two
 share. What node runs first is built in too (`node-start.cjs`): it takes every file the run imports, at its start or later,
-from those bytes, and refuses one that is not among them. Bytes of another digest start nothing, in one sentence. Node
+from those bytes, and refuses one that is not among them. The version of the program that the app shows her, and that the run
+tells its updates by, is read from them too. Bytes of another digest start nothing, in one sentence. Node
 itself is held before its first instruction until the code the system loaded for it is found to be the one the team signed,
 and ended where it is not: a program put in its place, even one that would become the real node, runs nothing. The run
 imports its own files and node's modules alone. What it starts as processes of their own (ssh's relay, the session road's

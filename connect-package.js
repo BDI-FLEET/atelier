@@ -32,6 +32,7 @@ const CARRIED_FILES = Object.freeze(['LICENSE', 'index.js', 'package.json', 'wra
   'permessage-deflate', 'receiver', 'sender', 'stream', 'subprotocol', 'validation', 'websocket-server', 'websocket'].map((f) => `lib/${f}.js`)]);
 const LEFT_OUT = Object.freeze(['README.md', 'browser.js']);
 const ENTRY = 'cli.js';
+const MANIFEST = 'package.json';
 const LICENSE = 'LICENSE';
 const TOP = 'package';
 /* A relative import, static or dynamic, of a file beside the one that names it, or a program it names beside itself to be
@@ -48,11 +49,12 @@ export const verbFiles = () => [...CONNECT_VERBS, ...CLIENT_VERBS].flatMap((verb
 
 /** Every file of ours in the package, by its name in `root`, sorted: cli.js, the verbs and every file they reach; cli.js
  * named by one of them is carried, never followed, since it names every verb of the app. A file it reaches that imports a
- * package other than node's own and the one carried stops the pack, naming both. */
+ * package other than node's own and the one carried stops the pack, naming both. A package.json one of them imports is
+ * the package's own, made at the pack (manifestOf), and is not among them. */
 export function connectFiles(root) {
   const seen = new Set([ENTRY]);
   const follow = (file) => {
-    if (seen.has(file)) return;
+    if (seen.has(file) || file === MANIFEST) return;
     const at = path.join(root, file);
     if (!fs.existsSync(at)) throw new Error(`${file} is imported by a verb the package carries, and is not in ${root}`);
     seen.add(file);
@@ -128,14 +130,14 @@ function tarball(entries) {
  * that holds other files than its lists name, makes none and says so.
  */
 export function packConnect(root, dest) {
-  const own = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
-  const carriedDir = path.dirname(createRequire(path.join(root, 'package.json')).resolve(`${CARRIED}/package.json`));
+  const own = JSON.parse(fs.readFileSync(path.join(root, MANIFEST), 'utf8'));
+  const carriedDir = path.dirname(createRequire(path.join(root, MANIFEST)).resolve(`${CARRIED}/package.json`));
   const carriedVersion = JSON.parse(fs.readFileSync(path.join(carriedDir, 'package.json'), 'utf8')).version;
   if (carriedVersion !== own.dependencies?.[CARRIED]) throw new Error(`${root} has ${CARRIED} ${carriedVersion} installed, its package.json names ${own.dependencies?.[CARRIED]}: install its dependencies first`);
   const entries = [
     ...connectFiles(root).map((f) => [f, fs.readFileSync(path.join(root, f))]),
     [LICENSE, fs.readFileSync(path.join(root, LICENSE))],
-    ['package.json', Buffer.from(`${JSON.stringify(manifestOf(own, carriedVersion), null, 2)}\n`)],
+    [MANIFEST, Buffer.from(`${JSON.stringify(manifestOf(own, carriedVersion), null, 2)}\n`)],
     ...carriedFiles(carriedDir).map((f) => [`node_modules/${CARRIED}/${f}`, fs.readFileSync(path.join(carriedDir, f))]),
   ];
   const file = path.join(dest, CLI_CONNECT_FILE), beside = `${file}.${process.pid}`;

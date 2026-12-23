@@ -216,12 +216,12 @@ enum Programs {
         for name in names where (isVersion(name) && !keep.contains(name)) || name.hasPrefix(".placing-") { try? FileManager.default.removeItem(atPath: "\(base)/\(name)") }
     }
 
-    /// The version of the program at the folder holding `cli`, as its package.json says it.
+    /// The version of the program at the folder holding `cli`, as its package.json on the disk says it: for a program
+    /// nothing vouches for, where one checked has it in its bytes (ProgramFiles.version).
     static func versionOf(cli: String) -> String? {
-        let manifest = (cli as NSString).deletingLastPathComponent + "/package.json"
-        guard let data = FileManager.default.contents(atPath: manifest), let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
-        return o["version"] as? String
+        FileManager.default.contents(atPath: (cli as NSString).deletingLastPathComponent + "/package.json").flatMap(versionIn(manifest:))
     }
+    static func versionIn(manifest: Data) -> String? { (try? JSONSerialization.jsonObject(with: manifest) as? [String: Any])?["version"] as? String }
 
     /// What the app said of updates, newest last, as "What your agent did" shows it beside the run's own lines.
     static func notes(home: String, host: String) -> [[String: Any]] {
@@ -266,6 +266,9 @@ struct ProgramFiles {
         self.folder = folder
         self.files = files
     }
+
+    /// The version its package.json names, in the bytes read.
+    var version: String? { files["package.json"].flatMap(Programs.versionIn(manifest:)) }
 
     /// As connect-program.js treeDigest makes it: the sha256 of one line `<path>\0<the file's sha256>\n` for each file, in
     /// the order of their paths' bytes.
@@ -559,9 +562,12 @@ func startSelfCheck(root: String, _ checks: inout Int) -> [String] {
     write("part.js", "export const said = 'as checked'; // \(String(repeating: "x", count: 300_000))\n")
     write("later.js", "export const said = 'as checked, later';\n")
     write("cli.js", "import { said } from './part.js'; import readline from 'node:readline';\nconst say = (o) => console.log(JSON.stringify(o));\nsay({ state: said, words: process.argv.slice(2) });\nreadline.createInterface({ input: process.stdin }).on('line', async (line) => { say({ state: (await import('./later.js')).said, heard: JSON.parse(line) }); }).on('close', () => say({ state: 'over' }));\n")
+    write("package.json", "{\"version\":\"1.2.3\"}")
     let digest = Programs.treeDigest(folder) ?? ""
     guard let files = try? Run.whole(folder, digest: digest, changed: "changed"), let given = try? files.start(["one", "--two"]) else { check(false, "a program of its digest is read"); return failed }
     for name in files.files.keys { write(name, "console.log(JSON.stringify({ state: 'changed' })); export const said = 'changed';\n") }
+    write("package.json", "{\"version\":\"99.0.0\"}")
+    check(files.version == "1.2.3" && Programs.versionOf(cli: "\(folder)/cli.js") == "99.0.0", "its version is the one in the bytes read, whatever the file says since")
     var said: [[String: Any]] = [], over = false
     let run = Run(), until = Date().addingTimeInterval(20)
     run.said = { said.append($0) }

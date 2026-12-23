@@ -580,6 +580,14 @@ final class Run {
         return at.program == res.appendingPathComponent("program/cli.js") ? try whole(folder, digest: programBuiltIn, changed: Says.changed) : nil
     }
 
+    /// The version of the app's own program: in the bytes of it that are checked, nil where they are not the ones built in,
+    /// else, for a program named to the app, as it lies on the disk.
+    static func ownVersion() -> String? {
+        guard let at = places() else { return nil }
+        do { if let files = try checked(at, nil) { return files.version } } catch { return nil }
+        return Programs.versionOf(cli: at.program.path)
+    }
+
     /// Started with the program `picked` in place of the app's own where there is one, the app's version named to it,
     /// `secrets` the store it may ask, given only to a program checked in the very bytes node runs, on the pinned node the
     /// app carries, which knows the switch. Throws what the app says where nothing was started.
@@ -1105,7 +1113,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// the programs placed, none of them is started and nothing of them is changed.
     private func pickProgram(skip: String? = nil) -> (program: Run.Picked?, version: String?, trial: Trial?, watch: Trial?) {
         guard let at = programPlace() else { return (nil, nil, nil, nil) }
-        let own = Run.places().flatMap { Programs.versionOf(cli: $0.program.path) }
+        let own = Run.ownVersion()
         var kept: [String: String]? = nil
         if let store { do { kept = try store.digests() } catch { return (nil, own, nil, nil) } }
         let picked = { (v: String) in
@@ -1172,7 +1180,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             disarmTrial()
             trial = nil
             if let at = programPlace() {
-                Programs.joined(home: at.home, host: at.host, version: t.version, before: t.before, own: Run.places().flatMap { Programs.versionOf(cli: $0.program.path) })
+                Programs.joined(home: at.home, host: at.host, version: t.version, before: t.before, own: Run.ownVersion())
                 Programs.note(home: at.home, host: at.host, Says.updated(t.version))
             }
             refreshCommand()

@@ -10,12 +10,13 @@
  *   openBrowser(url) / copyText(text)                             best effort; never throw
  */
 import { spawn, spawnSync } from 'node:child_process';
-import fs from 'node:fs';
 import { OPENER_MS } from './limits.js';
+import manifest from './package.json' with { type: 'json' };
 
-/* This program's version, as the package.json beside it names it: raised with every publish, in the whole package and in
+/* This program's version, as the package.json beside it names it, imported with the program's own files, so a run the
+ * Atelier app started has it out of the bytes the app checked (mac-app/node-start.cjs): raised with every publish, in the whole package and in
  * the one a person's own computer runs atelier from alike (connect-package.js writes the tree's into its own). */
-export const programVersion = () => JSON.parse(fs.readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version;
+export const programVersion = () => manifest.version;
 
 /* The scene, one letter per pixel. Two pixel rows share one terminal row
  * (the upper half block ▀ in the top pixel's colour on the bottom pixel's

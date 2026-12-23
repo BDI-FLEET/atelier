@@ -16,6 +16,7 @@ for (let at = 0; at < bytes.length;) {
   at += read;
 }
 const top = realpathSync(folder), addressOf = (name) => pathToFileURL(path.join(top, name)).href;
+const formatOf = (url) => (url.endsWith('.json') ? 'json' : 'module');
 const files = new Map(Object.entries(JSON.parse(bytes)).map(([name, text]) => [addressOf(name), Buffer.from(text, 'base64')]));
 
 registerHooks({
@@ -23,9 +24,9 @@ registerHooks({
     if (isBuiltin(name)) return next(name, context);
     const url = /^(\.{1,2}\/|file:)/.test(name) ? new URL(name, context.parentURL).href : null;
     if (!files.has(url)) throw new Error(`${name} is not among the files of the program`);
-    return { url, format: 'module', shortCircuit: true };
+    return { url, format: formatOf(url), importAttributes: context.importAttributes, shortCircuit: true };
   },
-  load: (url, context, next) => (files.has(url) ? { format: 'module', source: files.get(url), shortCircuit: true } : next(url, context)),
+  load: (url, context, next) => (files.has(url) ? { format: formatOf(url), source: files.get(url), shortCircuit: true } : next(url, context)),
 });
 process.argv = [process.argv[0], path.join(folder, ENTRY), ...words];
 import(addressOf(ENTRY));
