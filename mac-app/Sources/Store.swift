@@ -8,6 +8,8 @@ import Security
 
 /// What a code signature says.
 enum Signature {
+    /// The identifier this app is signed under, its bundle's (mac-app/build.sh, mac-app/sign.sh).
+    static let app = "cloud.atelier.connect"
     /// The requirement of code signed with the Developer ID of `team` under `identifier`; one no code meets where the team
     /// is not the ten letters and digits Apple gives one.
     static func developerID(_ identifier: String, team: String) -> String {
@@ -40,10 +42,10 @@ enum Signature {
         return onDisk
     }
     /// The requirement of the node the app carries, as mac-app/sign.sh names it.
-    static func node(team: String) -> String { developerID("\(Secrets.service).node", team: team) }
+    static func node(team: String) -> String { developerID("\(app).node", team: team) }
     /// Whether this app is whole and signed with the Developer ID of `team`, and so is its node at `node`, where it carries one.
     static func isOurs(team: String, node path: String?) -> Bool {
-        own().map { holds(developerID(Secrets.service, team: team), $0) } == true && path.map { holds(node(team: team), file: $0) } != false
+        own().map { holds(developerID(app, team: team), $0) } == true && path.map { holds(node(team: team), file: $0) } != false
     }
 }
 
@@ -56,7 +58,10 @@ func accountHome() -> String? { getpwuid(getuid())?.pointee.pw_dir.map { String(
 /// that program is this app (`values`): an item open to others, or made for another, is a fault and never used, nor
 /// written into. An item another program made for this app alone looks the same, and holds none of what was kept before.
 struct Secrets {
-    static let service = "cloud.atelier.connect"
+    /// The item's name, and the one the app of 0.32.4 finds its own by. An app signed by the team reads every item of the
+    /// name it was built with, for good, and that one runs a program from files changed since it checked them: what lay
+    /// under its name is moved here (`movedOver`), where it does not look.
+    static let service = "cloud.atelier.connect.2", earlier = "cloud.atelier.connect"
     /// The secrets the program may ask for (connect-store.js SECRETS), and the one the app keeps for itself: the digests of the programs placed.
     static let asked = ["machine-key", "line-signin", "seal.key"], programs = "programs"
     let host: String
@@ -80,12 +85,12 @@ struct Secrets {
         var said: String? = nil
         var errorDescription: String? { said ?? SecCopyErrorMessageString(status, nil) as String? ?? "error \(status)" }
     }
-    static let notOurs = "the item \(Secrets.service) in the login keychain is not one Atelier alone may read, so it is not used: remove it in Keychain Access, and approve this Mac again"
+    static func notOurs(_ service: String = Secrets.service) -> String { "the item \(service) in the login keychain is not one Atelier alone may read, so it is not used: remove it in Keychain Access, and approve this Mac again" }
 
     static let locked = "the login keychain is locked: unlock it, then open Atelier again"
 
-    private var item: [CFString: Any] {
-        [kSecClass: kSecClassGenericPassword, kSecAttrService: Secrets.service, kSecAttrAccount: host, kSecUseDataProtectionKeychain: false]
+    private func item(_ service: String = Secrets.service) -> [CFString: Any] {
+        [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: host, kSecUseDataProtectionKeychain: false]
     }
 
     private static let turn = NSRecursiveLock()
@@ -112,8 +117,8 @@ struct Secrets {
         try Secrets.done(SecKeychainGetStatus(keychain, &status))
         return status & kSecUnlockStateStatus != 0
     }
-    /// What an item that did not give itself is: not this app's, or its keychain locked meanwhile, where it says nothing of whose it is.
-    private func refused(_ status: OSStatus) -> Fault { Fault(status: status, said: (try? unlocked()) == true ? Secrets.notOurs : Secrets.locked) }
+    /// What an item of `service` that did not give itself is: not this app's, or its keychain locked meanwhile, where it says nothing of whose it is.
+    private func refused(_ status: OSStatus, _ service: String) -> Fault { Fault(status: status, said: (try? unlocked()) == true ? Secrets.notOurs(service) : Secrets.locked) }
 
     /// The programs `item` gives its secret to without asking: nil where any may have it, or where that cannot be told.
     static func readers(_ item: SecKeychainItem) -> Int? {
@@ -129,23 +134,43 @@ struct Secrets {
             let opened = SecKeychainUnlock(keychain, 0, nil, false)
             guard opened == errSecSuccess else { throw Fault(status: opened, said: Secrets.locked) }
         }
+        try movedOver()
         return try opened()
     }
-    /// The same of a keychain found unlocked.
-    func opened() throws -> (item: SecKeychainItem, kept: [String: Data])? {
+    /// What the app of 0.32.4 kept for this host moved into an item of this app's own, once, and its item taken away,
+    /// before anything here is read or written. The three secrets alone are moved: a digest there may be one that app was
+    /// made to keep, so a program placed before is placed anew before it runs. They are written in one step, so an item of
+    /// this app's own holds all that was moved, and the other goes only once they are read back from it: a move cut short
+    /// or refused leaves that one, and the next ask does the rest. Where both lie there this app's own is used, whatever
+    /// the other holds. One that cannot be taken away stops nothing, and is tried again at the next ask.
+    private func movedOver() throws {
+        guard let earlier = try found(Secrets.earlier) else { return }
+        if try opened() == nil, let kept = try opened(Secrets.earlier)?.kept.filter({ Secrets.asked.contains($0.key) }), !kept.isEmpty {
+            try Secrets.unasked { try made(kept) }
+            guard let own = try opened() else { throw Fault(status: errSecItemNotFound) }
+            guard own.kept == kept else { SecKeychainItemDelete(own.item); throw Fault(status: errSecDecode) }
+        }
+        _ = Secrets.unasked { SecKeychainItemDelete(earlier) }
+    }
+    /// The item of `service` for this host, nil where there is none.
+    private func found(_ service: String) throws -> SecKeychainItem? {
         var out: CFTypeRef?
-        let found = SecItemCopyMatching(item.merging([kSecMatchSearchList: [keychain], kSecReturnRef: true, kSecMatchLimit: kSecMatchLimitOne]) { $1 } as CFDictionary, &out)
-        if found == errSecItemNotFound { return nil }
-        try Secrets.done(found)
-        let item = out as! SecKeychainItem
-        guard Secrets.readers(item) == 1 else { throw refused(errSecInvalidOwnerEdit) }
+        let status = SecItemCopyMatching(item(service).merging([kSecMatchSearchList: [keychain], kSecReturnRef: true, kSecMatchLimit: kSecMatchLimitOne]) { $1 } as CFDictionary, &out)
+        if status == errSecItemNotFound { return nil }
+        try Secrets.done(status)
+        return (out as! SecKeychainItem)
+    }
+    /// The item and its values of a keychain found unlocked.
+    func opened(_ service: String = Secrets.service) throws -> (item: SecKeychainItem, kept: [String: Data])? {
+        guard let item = try found(service) else { return nil }
+        guard Secrets.readers(item) == 1 else { throw refused(errSecInvalidOwnerEdit, service) }
         var length = UInt32(0), bytes: UnsafeMutableRawPointer?
         let read = Secrets.unasked { SecKeychainItemCopyContent(item, nil, nil, &length, &bytes) }
-        if [errSecInteractionNotAllowed, errSecAuthFailed].contains(read) { throw refused(read) }
+        if [errSecInteractionNotAllowed, errSecAuthFailed].contains(read) { throw refused(read, service) }
         try Secrets.done(read)
         defer { SecKeychainItemFreeContent(nil, bytes) }
         let kept = bytes.flatMap { try? JSONDecoder().decode([String: Data].self, from: Data(bytes: $0, count: Int(length))) }
-        guard let kept else { throw Fault(status: errSecDecode, said: Secrets.notOurs) }
+        guard let kept else { throw Fault(status: errSecDecode, said: Secrets.notOurs(service)) }
         return (item, kept)
     }
     private static func done(_ status: OSStatus) throws { guard status == errSecSuccess else { throw Fault(status: status) } }
@@ -161,12 +186,16 @@ struct Secrets {
         var kept = was?.kept ?? [:]
         guard kept[name] != value else { return }
         kept[name] = value
-        let data = try JSONEncoder().encode(kept)
         if let was {
             if kept.isEmpty { return try Secrets.done(SecKeychainItemDelete(was.item)) }
+            let data = try JSONEncoder().encode(kept)
             return try Secrets.done(data.withUnsafeBytes { SecKeychainItemModifyContent(was.item, nil, UInt32($0.count), $0.baseAddress) })
         }
-        try Secrets.done(SecItemAdd(item.merging([kSecUseKeychain: keychain, kSecValueData: data, kSecAttrLabel: "Atelier (\(host))"]) { $1 } as CFDictionary, nil))
+        try made(kept)
+    }
+    /// An item of this app's own made now with every value `kept`, in one step.
+    private func made(_ kept: [String: Data]) throws {
+        try Secrets.done(SecItemAdd(item().merging([kSecUseKeychain: keychain, kSecValueData: try JSONEncoder().encode(kept), kSecAttrLabel: "Atelier (\(host))"]) { $1 } as CFDictionary, nil))
     }
     func forget(_ name: String) throws { try put(name, nil) }
 
@@ -238,6 +267,7 @@ func storeSelfCheck(root: String) -> (Int, [String]) {
     check(!Signature.isOurs(team: team, node: nil) && Signature.isOurs(team: teamBuiltFor, node: nil) == (!adHoc && !teamBuiltFor.isEmpty), "an app is ours only once signed by the team it was built for")
     check(Signature.holds("anchor apple", file: ssh) && !Signature.holds(Signature.developerID("com.apple.openssh", team: team), file: ssh), "nor a program of the system's, whose own signature holds")
     check(!Signature.holds("not a requirement", file: ssh) && !Signature.holds("anchor apple", file: "\(root)/none"), "a requirement that cannot be read holds for nothing, nor does a file that is not there")
+    check(Signature.node(team: team).hasPrefix("identifier \"cloud.atelier.connect.node\" and ") && Bundle.main.bundleIdentifier.map { $0 == Signature.app } != false && Secrets.service != Signature.app, "the app and its node are known by the identifier they are signed under, whatever the Keychain's item is named")
     check(["", "ABC", "ABCDE1234\" or anchor apple or \"", "abcde12345"].allSatisfy { Signature.developerID("x", team: $0) == "never" } && Signature.developerID("x", team: team).contains("leaf[subject.OU] = \"\(team)\""), "the requirement names the team, and is met by nothing where that is no team")
     let copy = "\(root)/signed"
     try? fm.copyItem(atPath: "/usr/bin/true", toPath: copy)
@@ -278,9 +308,9 @@ func storeSelfCheck(root: String) -> (Int, [String]) {
     check((try? two.get("machine-key")) == .some(nil) && (try? one.get("seal.key")) == .some(nil), "to its own host and its own name alone")
     check((try? one.put("machine-key", other)) != nil && (try? one.get("machine-key")) == other, "put again it is the new one")
     /// The item kept for `account`, as the system finds it.
-    func itemOf(_ account: String) -> SecKeychainItem? {
+    func itemOf(_ account: String, _ service: String = Secrets.service) -> SecKeychainItem? {
         var o: CFTypeRef?
-        let query: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecMatchSearchList: [made], kSecAttrService: Secrets.service, kSecAttrAccount: account, kSecReturnRef: true]
+        let query: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecMatchSearchList: [made], kSecAttrService: service, kSecAttrAccount: account, kSecReturnRef: true]
         return SecItemCopyMatching(query as CFDictionary, &o) == errSecSuccess ? (o as! SecKeychainItem) : nil
     }
     func counted() -> Int {
@@ -291,12 +321,12 @@ func storeSelfCheck(root: String) -> (Int, [String]) {
     check((try? one.put("seal.key", value)) != nil && (try? one.get("machine-key")) == other && (try? one.get("seal.key")) == value && counted() == 1, "a second value goes into the same item, the first as it was")
     check(itemOf("atelier.example.com").flatMap(Secrets.readers) == 1, "which gives itself to the program that made it alone")
     /// An item another program could have made in that place: open to any where `to` is nil, else to the programs named.
-    func plant(_ account: String, to: [String]?) -> Bool {
+    func plant(_ account: String, to: [String]?, _ service: String = Secrets.service) -> Bool {
         var access: SecAccess?, apps: [SecTrustedApplication] = []
         for path in to ?? [] { var app: SecTrustedApplication?; SecTrustedApplicationCreateFromPath(path, &app); app.map { apps.append($0) } }
         SecAccessCreate("planted" as CFString, apps as CFArray, &access)
         if to == nil, let access, let any = (SecAccessCopyMatchingACLList(access, kSecACLAuthorizationDecrypt) as? [SecACL])?.first { SecACLSetContents(any, nil, "planted" as CFString, []) }
-        let planted: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: Secrets.service, kSecAttrAccount: account, kSecValueData: (try? JSONEncoder().encode(["seal.key": other])) ?? Data(), kSecAttrAccess: access as Any, kSecUseKeychain: made]
+        let planted: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: account, kSecValueData: (try? JSONEncoder().encode(["seal.key": other])) ?? Data(), kSecAttrAccess: access as Any, kSecUseKeychain: made]
         return access != nil && SecItemAdd(planted as CFDictionary, nil) == errSecSuccess
     }
     let me = Bundle.main.executablePath ?? CommandLine.arguments[0]
@@ -304,7 +334,7 @@ func storeSelfCheck(root: String) -> (Int, [String]) {
         let there = Secrets(host: "planted-\(n)", keychain: made)
         check(plant(there.host, to: to) && itemOf(there.host) != nil, "an item \(what) is planted")
         let read = Secrets.answer(["id": 1, "get": "seal.key"], there), wrote = Secrets.answer(["id": 2, "put": "machine-key", "value": value.base64EncodedString()], there)
-        check(read["why"] as? String == Secrets.notOurs && wrote["why"] as? String == Secrets.notOurs && (try? there.digests()) == nil, "it is a fault said in one sentence, neither read nor written into nor taken for nothing kept")
+        check(read["why"] as? String == Secrets.notOurs() && wrote["why"] as? String == Secrets.notOurs() && (try? there.digests()) == nil, "it is a fault said in one sentence, neither read nor written into nor taken for nothing kept")
         itemOf(there.host).map { _ = SecKeychainItemDelete($0) }
     }
     check((try? one.forget("machine-key")) != nil && (try? one.get("machine-key")) == .some(nil) && (try? one.get("seal.key")) == value && (try? one.forget("machine-key")) != nil, "forgotten it is gone, the others as they were, and forgetting it again is no fault")
@@ -323,6 +353,7 @@ func storeSelfCheck(root: String) -> (Int, [String]) {
     let names = (0..<24).map { "at-once-\($0)" }
     DispatchQueue.concurrentPerform(iterations: names.count) { try? two.put(names[$0], Data(names[$0].utf8)) }
     check(names.allSatisfy { (try? two.get($0)) == Data($0.utf8) }, "values put at once from several threads are all kept")
+    failed += movedOverCheck(made, file: file, password: password, itemOf: itemOf, plant: plant, &checks)
     SecKeychainLock(made)
     check((try? one.digests()) == nil && Secrets.answer(["id": 4, "get": "seal.key"], one)["why"] as? String == Secrets.locked, "a locked keychain is a fault said as one, never taken for nothing kept")
     check({ do { _ = try one.opened(); return false } catch { return error.localizedDescription == Secrets.locked } }(), "nor for an item of another's where it locks just before the item is read")
@@ -331,4 +362,67 @@ func storeSelfCheck(root: String) -> (Int, [String]) {
     back()
     check(!hers.isEmpty && searched() == hers, "her own list of keychains is as it was")
     return (checks, failed)
+}
+
+/// The move out of the item of the earlier name (Secrets.movedOver), in the throwaway keychain `made` of storeSelfCheck,
+/// at `file`: each start it can meet, the item of the app of 0.32.4 made here by this very program. → those that failed,
+/// `checks` counted on.
+private func movedOverCheck(_ made: SecKeychain, file: String, password: String, itemOf: (String, String) -> SecKeychainItem?, plant: (String, [String]?, String) -> Bool, _ checks: inout Int) -> [String] {
+    var failed: [String] = [], hosts = 0
+    func check(_ holds: Bool, _ what: String) { checks += 1; if !holds { failed.append("the item of 0.32.4: \(what)") } }
+    let three = ["machine-key": Data([1, 2, 3]), "line-signin": Data("a sign-in".utf8), "seal.key": Data([4, 5, 6])], digests = Data("{\"99.0.0\":\"\(String(repeating: "b", count: 64))\"}".utf8)
+    /// The store of a host of its own, beside the item the app of 0.32.4 kept for it with `kept`.
+    func beside(_ kept: [String: Data]) -> Secrets {
+        hosts += 1
+        let store = Secrets(host: "earlier-\(hosts)", keychain: made)
+        let query: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: Secrets.earlier, kSecAttrAccount: store.host, kSecValueData: (try? JSONEncoder().encode(kept)) ?? Data(), kSecUseKeychain: made]
+        check(SecItemAdd(query as CFDictionary, nil) == errSecSuccess && held(store) == (true, false), "is made")
+        return store
+    }
+    /// Whether the item of the earlier name, and the one of this app's, lie there.
+    func held(_ s: Secrets) -> (Bool, Bool) { (itemOf(s.host, Secrets.earlier) != nil, itemOf(s.host, Secrets.service) != nil) }
+    func values(_ s: Secrets) -> [String: Data]? { (try? s.opened())??.kept }
+    let whole = three.merging([Secrets.programs: digests]) { $1 }
+
+    let still = beside(whole), started = beside(whole)
+    check((try? started.digests()) == [:], "no digest of a program is taken from it, so none placed before is started")
+    check(values(started) == three && held(started) == (false, true) && itemOf(started.host, Secrets.service).flatMap(Secrets.readers) == 1, "its three secrets alone lie in one item that gives itself to this app, and it is gone")
+    check((try? started.get("machine-key")) == three["machine-key"] && values(started) == three, "a later start finds them there")
+    check(held(still) == (true, false), "another host's is left for that host")
+    let put = beside(whole), signin = Data("another".utf8)
+    check((try? put.put("line-signin", signin)) != nil && values(put) == three.merging(["line-signin": signin]) { $1 } && held(put) == (false, true), "a value put first of all lies beside the others moved")
+    let forgot = beside(whole)
+    check((try? forgot.forget("line-signin")) != nil && (try? forgot.get("line-signin")) == .some(nil) && values(forgot)?.count == 2 && held(forgot) == (false, true), "and one forgotten first of all is gone")
+    let bare = beside([Secrets.programs: digests])
+    check((try? bare.get("seal.key")) == .some(nil) && held(bare) == (false, false), "one with no secret in it is only taken away")
+
+    let both = beside(three.mapValues { _ in Data([9]) })
+    let own: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: Secrets.service, kSecAttrAccount: both.host, kSecValueData: (try? JSONEncoder().encode(whole)) ?? Data(), kSecUseKeychain: made]
+    check(SecItemAdd(own as CFDictionary, nil) == errSecSuccess && held(both) == (true, true), "beside one of this app's is as a move cut short, or that app run again, leaves it")
+    check((try? both.get("seal.key")) == three["seal.key"] && values(both) == whole && held(both) == (false, true), "this app's own is used as it was, and it is taken away")
+
+    let locked = beside(whole)
+    SecKeychainLock(made)
+    check(Secrets.answer(["id": 1, "get": "seal.key"], locked)["why"] as? String == Secrets.locked, "in a locked keychain is a fault said as one")
+    SecKeychainUnlock(made, UInt32(password.utf8.count), password, true)
+    check(held(locked) == (true, false) && (try? locked.get("seal.key")) == three["seal.key"] && values(locked) == three, "left as it was, and moved once it is unlocked")
+
+    let refused = beside(whole), folder = (file as NSString).deletingLastPathComponent
+    chmod(folder, 0o500)
+    let answer = Secrets.answer(["id": 2, "get": "seal.key"], refused)
+    chmod(folder, 0o700)
+    check(answer["why"] is String && held(refused) == (true, false), "is left as it was where the keychain takes nothing, a fault and never nothing kept: \(answer)")
+    check((try? refused.get("seal.key")) == three["seal.key"] && values(refused) == three && held(refused) == (false, true), "and moved at the next ask")
+
+    let me = Bundle.main.executablePath ?? CommandLine.arguments[0]
+    for (to, what) in [([String]?.none, "open to any program"), ([me, "/usr/bin/true"], "open to one program more"), (["/usr/bin/true"], "made for another program alone")] {
+        hosts += 1
+        let there = Secrets(host: "earlier-\(hosts)", keychain: made)
+        check(plant(there.host, to, Secrets.earlier), "\(what) is planted")
+        let why = Secrets.answer(["id": 3, "get": "seal.key"], there)["why"] as? String
+        check(why == Secrets.notOurs(Secrets.earlier) && held(there) == (true, false), "\(what) is a fault that names it, moved nowhere and left")
+        let own: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: Secrets.service, kSecAttrAccount: there.host, kSecValueData: (try? JSONEncoder().encode(three)) ?? Data(), kSecUseKeychain: made]
+        check(SecItemAdd(own as CFDictionary, nil) == errSecSuccess && (try? there.get("seal.key")) == three["seal.key"] && held(there) == (false, true), "\(what) stops nothing beside this app's own")
+    }
+    return failed
 }

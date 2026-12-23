@@ -23,8 +23,10 @@ The CLI's `credentials` stays a file since `atelier` at a terminal runs without 
 
 ## The item
 
-One generic password for each host: service `cloud.atelier.connect`, account the host's folder name, holding every value by
+One generic password for each host: service `cloud.atelier.connect.2`, account the host's folder name, holding every value by
 its name (`Sources/Store.swift`), so whoever puts another item in its place puts away what was kept, and gets none of it.
+The name is the item's alone: the app and its node are signed, and known, as `cloud.atelier.connect` and
+`cloud.atelier.connect.node`.
 
 - It lies in the login keychain, opened by its path under the home her account's record names. `HOME`, the default keychain
   and the list of keychains searched have no say: any program of hers changes those. Where it cannot be opened the app
@@ -45,6 +47,25 @@ its name (`Sources/Store.swift`), so whoever puts another item in its place puts
   for the host it was built for: what her defaults or the environment name in their place is ignored. One no longer as
   it was signed connects nothing. An app installed alone, its node and program beside it, has no store: nothing vouches
   for those two.
+
+**The item of 0.32.4.** An app signed by the team reads the items of the name it was built with, for good, and the app of
+0.32.4, whose item is `cloud.atelier.connect`, starts its program from files that can be changed after it checked them. So
+this app keeps its own under another name, which that one never looks for, and at the first ask of a start, before anything
+is read or written, moves over what lies under the old one:
+
+| found | what happens |
+|---|---|
+| the old item alone | its three secrets are written into a new item in one step and read back, then the old one is taken away; she is asked nothing |
+| both, as a move cut short or the app of 0.32.4 run again leaves them | the new one is used as it is, the old one taken away |
+| the old one, and a keychain that is locked, or takes nothing | nothing is changed, the run ends in one sentence, and the next ask does it |
+| the old one open to other programs, or made for another | the same, the sentence naming it; beside a new one it is only taken away |
+| the old one with none of the three | it is only taken away |
+
+The digests of the programs placed are never moved: a program of hers can have the app of 0.32.4 keep the digest of a tree of
+its own. So this app starts with the program it carries, and one placed before is placed anew before it runs. The app of
+0.32.4 put back finds no item and has her approve this Mac again, and so does this one on coming back after it, since the
+state then goes with the other's seal. A fault found in what stands between the item and the code that runs takes one more
+name.
 
 **The bytes checked are the bytes that run.** Any program of hers can change a file between a check of it and node's reading
 of it, so the app does not start node on a path. It reads every file of the program once into memory (`ProgramFiles` in
@@ -125,9 +146,9 @@ belong to; files kept elsewhere by such a variable are not looked for.
 
 ## What a process of the same user can still do
 
-- **Read the three secrets through the app of 0.32.4.** The item gives itself to every version of this app signed by the
-  team, and that one starts node on the path of files it checked before, which can be changed in between. A program of hers
-  can put that version back, or run it from another folder.
+- Use what it read before the move: while the item lay under the name the app of 0.32.4 knows, a program of hers could read
+  the three secrets through a copy of that app. Only approving this Mac again, with the item removed first, makes them
+  worthless.
 - **Put an item made for this app alone in the place of hers, with a state of its own**: the next start takes them for hers.
   It reads none of her secrets, but her Mac may join another person's computer and give it the whole Mac, with nothing asked
   of her; the app shows another agent's name. macOS lets any program of hers remove an item.
@@ -152,8 +173,6 @@ her Profile page.
 
 ## Not built
 
-- An item the app of 0.32.4 does not find, such as one of another service's name, the values moved over once: it would close
-  the first line above, and an app put back to 0.32.4 would have her approve this Mac again.
 - An agent that signs only for her own computer's ssh server: ssh's newer form of a sign-in names the server's key, and it
   could be held to that.
 - Windows' and Linux's stores, which would answer the same words.
