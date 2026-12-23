@@ -182,12 +182,12 @@ test("any other process reads the entry without what is sealed and changes nothi
 }))
 
 /* Files of another key, sign-in and state written for HOST beside what the app keeps, as an older atelier run here, or a program of hers, writes them. */
-function planted(w, session = `${LINE_HELD_MARK}another`) {
-  const kept = appPlace(HOST).dir, aside = path.join(w.top, 'aside')
+function planted(w, session = `${LINE_HELD_MARK}another`, host = HOST) {
+  const kept = appPlace(host).dir, aside = path.join(w.top, 'aside')
   fs.renameSync(kept, aside)
-  filesOf(HOST)
-  keepLineSignin(HOST, { ...SIGNIN, session, person: { id: 'person:0000000000000000', name: 'Eva' } })
-  changeEntry(HOST, (e) => { e.key = 'another key' })
+  filesOf(host)
+  keepLineSignin(host, { ...SIGNIN, session, person: { id: 'person:0000000000000000', name: 'Eva' } })
+  changeEntry(host, (e) => { e.key = 'another key' })
   fs.mkdirSync(path.dirname(kept), { recursive: true })
   fs.renameSync(aside, kept)
 }
@@ -373,6 +373,34 @@ test("the run the app starts with a store moves the files in and joins with no k
     assert.ok(s.app.said.length > 4)
     assert.deepEqual([...s.app.kept.keys()].sort(), Object.values(SECRETS).sort(), 'Disconnect forgets nothing, as before')
   } finally { s.child.kill('SIGKILL'); await door.close() }
+}))
+
+test("an older program run beside the store left a key, a sign-in and settings of its own for this host: the next start joins with the store's, asks nothing, leaves those files as they are and says so in one line", { skip: SKIP }, own(async (w) => {
+  const door = await machinesDoor({ key: OURS_PEM })
+  filesOf(door.url)
+  const line = KEPT_SAYS.found(hostName(door.url), path.dirname(sealKeyPath())), first = await started(w, door)
+  try {
+    await first.join()
+    await first.stop()
+    const key = fs.readFileSync(appPlace(door.url).pub, 'utf8').trim()
+    door.bells.length = 0
+    // it begins with a key and an entry that pins the system's key, before she approved it, and has a sign-in once she did
+    for (const approved of [false, true]) {
+      planted(w, `${LINE_HELD_MARK}another`, door.url)
+      if (!approved) fs.rmSync(lineSigninsPath())
+      const files = () => [keyPlace(door.url).file, sealKeyPath(), path.join(w.config, 'atelier', 'machine.json'), ...(approved ? [lineSigninsPath()] : [])].map((f) => fs.readFileSync(f, 'utf8'))
+      const before = files(), s = await started(w, door, { kept: first.app.kept })
+      try {
+        for (const until = Date.now() + 20_000; door.bells.length === 0 && Date.now() < until;) await new Promise((next) => setTimeout(next, 20))
+        await s.join()
+        assert.deepEqual([s.app.said.filter((o) => ['asks', 'signin', 'held'].includes(o.state)), s.app.said.filter((o) => o.state === 'kept').map((o) => o.said)], [[], [line]])
+        assert.deepEqual([fs.readFileSync(appPlace(door.url).pub, 'utf8').trim(), door.bells.at(-1).headers.authorization, files()], [key, `Session ${LINE_SESSION}`, before])
+        assert.equal(await s.stop(), 0)
+      } finally { s.child.kill('SIGKILL') }
+      for (const f of FILES) fs.rmSync(path.join(w.config, 'atelier', f), { recursive: true, force: true })
+      door.bells.length = 0
+    }
+  } finally { first.child.kill('SIGKILL'); await door.close() }
 }))
 
 test("a terminal beside that run asks it for what it may not read: status, key, forget, run off, off and logout do what they did, and what would connect without the app says that the app does", { skip: SKIP }, own(async (w) => {
