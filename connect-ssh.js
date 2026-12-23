@@ -56,6 +56,7 @@ export const SSH_SAYS = Object.freeze({
 export const linePlace = (host) => path.join(credentialsDir(), 'line', stayName(host));
 
 const UNSAFE = /["'\r\n\0]/;
+const LINE_END = 0x0a;
 /* A path as ssh's config reads one: quoted, each `%` doubled. */
 const configPath = (p) => `"${p.replaceAll('%', '%%')}"`;
 /* A word of the ProxyCommand as the shell ssh runs it with reads one: single-quoted, each `%` doubled. */
@@ -111,6 +112,19 @@ export function sshConfig({ identity, agent, knownHosts, proxy, nowhere }) {
 /* ssh's own arguments: its config, no terminal, the one host, and the machine's id, the one word her computer reads. */
 export const sshArgs = (config, machine) => ['-F', config, '-T', LINE_ALIAS, machine];
 
+/* The lines of `input` as they come, until one is longer than `most` bytes, where the reading ends and `input` with it. */
+async function* linesWithin(input, most) {
+  let held = Buffer.alloc(0);
+  for await (const chunk of input) {
+    held = Buffer.concat([held, chunk]);
+    for (let nl = held.indexOf(LINE_END); nl >= 0 && nl <= most; nl = held.indexOf(LINE_END)) {
+      yield held.subarray(0, nl).toString('utf8');
+      held = held.subarray(nl + 1);
+    }
+    if (held.length > most) return;
+  }
+}
+
 /* The environment ssh runs with: none of hers, only what the system needs to start a program. */
 const sshEnv = (env, system) => (system === 'win32' ? { SystemRoot: env.SystemRoot } : {});
 
@@ -118,11 +132,11 @@ const sshEnv = (env, system) => (system === 'win32' ? { SystemRoot: env.SystemRo
  * The joining `joining` of `host`'s door at `door` opened for the machine `machine` (its id), sealed by ssh against `hostKey` alone (the vouched key in its
  * one form): `env` the environment ssh is found in, `system` the platform, `node` the node the relay runs on, `own` what
  * stands for the key's file and the sign-in's where the app keeps them ({ identity, agent, relay }: the key's public half,
- * the agent's socket, the relay's words). → { why }
+ * the agent's socket, the relay's words), `frameBytes` the longest one frame may be, a longer one ending the frames (none said: no bound). → { why }
  * when it was not started, else { frames, send(obj), end(), ended }: each frame of her computer as it comes, an answer
  * or her word sent up, the joining ended (ssh stopped, its files removed), and a promise of { code, said } once ssh ended.
  */
-export function sealedJoining({ host, door, joining, machine, hostKey, env, system, node = process.execPath, own = null }) {
+export function sealedJoining({ host, door, joining, machine, hostKey, env, system, node = process.execPath, own = null, frameBytes = Infinity }) {
   if (typeof machine !== 'string' || !MACHINE_ID.test(machine)) return { why: SSH_SAYS.notAMachine };
   const ssh = toolOn(env, system, SSH);
   if (!ssh) return { why: SSH_SAYS.noSsh(system) };
@@ -143,7 +157,7 @@ export function sealedJoining({ host, door, joining, machine, hostKey, env, syst
     child.on('close', (code) => { gone(); done({ code, said: outsideLine(said.split('\n').find((l) => l.trim()) ?? '', SAID_HOST_CHARS) || null }); });
   });
   async function* frames() {
-    for await (const line of readline.createInterface({ input: child.stdout, crlfDelay: Infinity })) {
+    for await (const line of Number.isFinite(frameBytes) ? linesWithin(child.stdout, frameBytes) : readline.createInterface({ input: child.stdout, crlfDelay: Infinity })) {
       let f = null;
       try { f = JSON.parse(line); } catch {}
       if (f && typeof f === 'object' && !Array.isArray(f)) yield f;

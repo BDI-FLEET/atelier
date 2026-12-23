@@ -13,6 +13,7 @@
  */
 import crypto from 'node:crypto';
 import { STREAM_ID } from './machine-session.js';
+import { MACHINE_STREAM_CHUNK_BYTES, MACHINE_STREAM_WINDOW_BYTES, MACHINE_WORKSPACE_STREAMS } from './limits.js';
 
 export const STREAMS_SAYS = Object.freeze({
   notAStream: 'a stream frame dropped: it names no stream',
@@ -29,11 +30,18 @@ export const STREAMS_SAYS = Object.freeze({
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 const isCount = (v) => Number.isSafeInteger(v) && v > 0;
 
+/* A computer's bounds for streams up to its workspace (WorkspaceStreams), where each is a whole number above 0 within this program's own; else null. */
+export function workspaceBoundsOf(b) {
+  if (!b || typeof b !== 'object' || Array.isArray(b) || !['chunkBytes', 'windowBytes', 'streams'].every((k) => isCount(b[k]))) return null;
+  if (b.chunkBytes > MACHINE_STREAM_CHUNK_BYTES || b.windowBytes > MACHINE_STREAM_WINDOW_BYTES || b.streams > MACHINE_WORKSPACE_STREAMS || b.windowBytes < b.chunkBytes) return null;
+  return { chunkBytes: b.chunkBytes, windowBytes: b.windowBytes, streams: b.streams };
+}
+
 /**
  * The streams of one joining: `send(frame)` up the joining, `connect()` a new connection to the loopback port or null
  * where none is to be had, `own` and `peer` the two ends' { chunkBytes, windowBytes, streams }, `may()` a sentence that
  * refuses an open or null, `log(line)`, `closed()` told after each stream ended. → { heard(frame), size(), has(id), up(socket,
- * o), closeAll(), end() }.
+ * o), drop(id), closeAll(), end() }.
  */
 export function streamsOf({ send, connect, own, peer, may, log, closed = () => {} }) {
   const open = new Map(), chunk = Math.min(own.chunkBytes, peer.chunkBytes);
@@ -125,6 +133,8 @@ export function streamsOf({ send, connect, own, peer, may, log, closed = () => {
       send({ stream: id, open: true, to });
       return id;
     },
+    /* One stream closed here, its close said. */
+    drop(id) { close(id); },
     /* Every stream closed, each close said: the session server they reached is ending. */
     closeAll() { for (const id of [...open.keys()]) close(id); },
     /* Every stream ended with nothing said: the joining they rode is gone. */

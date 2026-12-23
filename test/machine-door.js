@@ -26,14 +26,14 @@ export function vouchOf({ privateKey, person, computer, hostKey, at = new Date()
 }
 
 /* One web-socket frame from a server: unmasked, final, binary (2), text (1) or close (8). */
-function frameOf(payload, op = 2) {
+export function frameOf(payload, op = 2) {
   const n = payload.length
   const head = n < 126 ? Buffer.from([0x80 | op, n]) : n < 65536 ? Buffer.from([0x80 | op, 126, n >> 8, n & 255]) : Buffer.concat([Buffer.from([0x80 | op, 127]), (() => { const b = Buffer.alloc(8); b.writeBigUInt64BE(BigInt(n)); return b })()])
   return Buffer.concat([head, payload])
 }
 
 /* The frames a client sent, read from `buf` as they come: → { frames: [{ op, payload }], rest }. */
-function framesIn(buf) {
+export function framesIn(buf) {
   const frames = []
   for (;;) {
     if (buf.length < 2) break
