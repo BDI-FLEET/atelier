@@ -256,12 +256,12 @@ test('files of another key beside a store whose state is gone are not taken for 
   fs.rmSync(path.join(w.config, 'atelier'), { recursive: true })
   filesOf(HOST)
   const r = await keptFrom({ kept })
-  assert.deepEqual([r.kept.at(), runAt(HOST, PERSON).on, r.said, fs.existsSync(keyPlace(HOST).file)], [null, false, [KEPT_SAYS.anew(hostName(HOST), appPlace(HOST).dir), KEPT_SAYS.found(hostName(HOST), path.dirname(sealKeyPath()))], true])
+  assert.deepEqual([r.kept.at(), runAt(HOST, PERSON).on, r.said, fs.existsSync(keyPlace(HOST).file)], [null, false, [KEPT_SAYS.anew(hostName(HOST)), KEPT_SAYS.found(hostName(HOST), path.dirname(sealKeyPath()))], true])
 }))
 
 test('a new seal the store does not take ends the run with the state and the sign-in as they were, and the next start says why she approves this computer again; a state sealed with another key is begun anew as one that is gone', { skip: SKIP }, own(async () => {
   filesOf(HOST)
-  const { app } = await keptFrom(), state = fs.readFileSync(statePath(HOST), 'utf8'), seal = app.kept.get(SECRETS.seal), signin = app.kept.get(SECRETS.signin), line = KEPT_SAYS.anew(hostName(HOST), appPlace(HOST).dir)
+  const { app } = await keptFrom(), state = fs.readFileSync(statePath(HOST), 'utf8'), seal = app.kept.get(SECRETS.seal), signin = app.kept.get(SECRETS.signin), line = KEPT_SAYS.anew(hostName(HOST))
   app.kept.delete(SECRETS.seal)
   appHolds(null)
   const r = await keptFrom({ kept: app.kept, fault: (o) => (o.put === SECRETS.seal ? { why: 'no' } : null) })
@@ -281,7 +281,7 @@ test("the state removed from beside the seal, or the seal from beside the state,
   const kept = new Map(first.app.kept)
   fs.rmSync(appPlace(HOST).dir, { recursive: true })
   const r = await keptFrom({ kept: first.app.kept })
-  assert.deepEqual([r.kept.at(), r.kept.own().key, runAt(HOST, PERSON).on, readState()[HOST].key, r.said], [null, first.kept.own().key, false, undefined, [KEPT_SAYS.anew(hostName(HOST), appPlace(HOST).dir)]])
+  assert.deepEqual([r.kept.at(), r.kept.own().key, runAt(HOST, PERSON).on, readState()[HOST].key, r.said], [null, first.kept.own().key, false, undefined, [KEPT_SAYS.anew(hostName(HOST))]])
   appHolds(null)
   planted(w)
   kept.delete(SECRETS.seal)

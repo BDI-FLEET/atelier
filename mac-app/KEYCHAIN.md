@@ -63,10 +63,9 @@ run keeps its files.
 
 **The program goes back to 0.32.4 and no further.** Her host takes a release back by naming the version before it, and the
 app follows, older than the program it carries or not, and starts that one from then on, until her host names another or she
-installs an app that carries a newer one. An app that has a store never fetches, places or starts a program
-from before 0.32.4, whatever is named or lies placed: such a one finds nothing of what the store holds and has her approve
-this Mac again. To go below it she installs the older app, and approves this Mac again. An app with no store follows any
-version.
+installs an app that carries a newer one. An app that has a store never fetches, places or starts a program from before
+0.32.4, whatever is named or lies placed: such a one finds nothing of what the store holds and has her approve this Mac
+again. To go below it she installs the older app, and approves this Mac again. An app with no store follows any version.
 
 **Moved in once** (`connect-kept.js`), only where the store holds nothing of this host: each secret is put, read back and
 compared, and only when all are is any file removed. It is not overwritten first: APFS writes elsewhere, so that would leave
@@ -74,10 +73,12 @@ the old bytes as they are. A step that fails leaves every file and says one line
 tries again. Another host's entry in `machine.json` keeps `seal.key` there for itself, and this host's is sealed with a key
 of its own.
 
-**Files found later** never take the place of what the store holds. They are left as they are, and one line says so. An
-older version of the program leaves such files: after going back below 0.32.4 she approves this Mac again, since that
-version finds no key and no sign-in, and on coming forward again the store's own are used, or one more approval asked where
-the host ended that sign-in. The files the older one made stay, a live sign-in in them, until she removes them.
+**Files found later** never take the place of what the store holds. They are left as they are, and one line in What your
+agent did says so: a key in `machine-key/<host>`, the host's entry in `line-signins`, or its entry in `machine.json`. Where
+no older `atelier` ran on this Mac, another program wrote them. An older version of the program leaves such files: after
+going back below 0.32.4 she approves this Mac again, since that version finds no key and no sign-in, and on coming forward
+again the store's own are used, or one more approval asked where the host ended that sign-in. The files the older one made
+stay, a live sign-in in them, until she removes them.
 
 **A move cut short** once the store holds all three is finished at the next start: the files hold the very key the store
 does, so they are its own. The new state is written first, the files go last.

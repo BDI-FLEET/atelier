@@ -22,7 +22,9 @@ import { FIXTURE_HOME } from '../connect-home.js'
 import { packConnect, CONNECT_VERBS, CLIENT_VERBS } from '../connect-package.js'
 import { programVersion } from '../login-screen.js'
 import { programUpdates, programsDir, programsHost, placedAt, placeProgram, filesOf, treeDigest, fetchableFrom, PROGRAM_SAYS, PROGRAM_FOLDER, PLACED_FILE, REFUSED_FILE, PROGRAMS_PLACE } from '../connect-program.js'
-import { APP_COMMAND_MARKER, APP_COMMAND_VARIABLE, APP_STORE_SINCE, PROGRAM_REFUSED_TRIES, PROGRAM_PACKAGE_BYTES, PROGRAM_UNPACKED_BYTES, PROGRAM_FILES } from '../limits.js'
+import { APP_COMMAND_MARKER, APP_COMMAND_VARIABLE, APP_STORE_SINCE, PROGRAM_REFUSED_TRIES, PROGRAM_PACKAGE_BYTES, PROGRAM_UNPACKED_BYTES, PROGRAM_FILES, SAID_ROW_CHARS } from '../limits.js'
+import { KEPT_SAYS } from '../connect-kept.js'
+import { STORE_SAYS } from '../connect-store.js'
 import { appCommandOf } from '../connect-workspace.js'
 import { world, line, PERSON, MACHINE, OURS, OURS_PEM, FOLDER, ASK, AT } from './connect-world.js'
 import { within } from './connect-host.js'
@@ -294,6 +296,18 @@ test("a run of an app that keeps the secrets fetches and places nothing from bef
     await free.told(below)
     assert.deepEqual([free.said.length, host.gets.length], [1, 2], 'with no store it is fetched')
   } finally { await host.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test("each sentence of an update or of this Mac's secrets fits its row in What your agent did, with every reason the program gives and a host of an ordinary length", () => {
+  const swift = (file) => fs.readFileSync(path.join(ROOT, 'mac-app', 'Sources', file), 'utf8')
+  assert.equal(Number(swift('main.swift').match(/static let saidChars = (\d+)/)?.[1]), SAID_ROW_CHARS)
+  const says = [...swift('Programs.swift').matchAll(/static func (update\w+)\([^)]*\) -> String \{ "(.*)" \}/g)].map((m) => m[2].replaceAll('\\(why)', '<why>').replace(/\\\((?:[^()]|\([^()]*\))*\)/g, '0.32.10'))
+  assert.equal(says.length, 5)
+  const whys = Object.values(PROGRAM_SAYS).map((v) => (typeof v === 'function' ? v('lib/a-file-of-its.js') : v))
+  const locked = STORE_SAYS.fault(swift('Store.swift').match(/static let locked = "([^"]+)"/)[1]), name = 'bayard.atelier.example.com'
+  const rows = [...says.flatMap((s) => whys.map((why) => s.replace('<why>', why))),
+    KEPT_SAYS.found(name, '~/.config/atelier'), KEPT_SAYS.anew(name), ...[locked, STORE_SAYS.noAnswer, KEPT_SAYS.otherBack].flatMap((why) => [KEPT_SAYS.left(why), KEPT_SAYS.signinLost(why)])]
+  assert.deepEqual(rows.filter((s) => s.length > SAID_ROW_CHARS), [])
 })
 
 test('the app and the program say the same first version that knows the app\'s store', () => {

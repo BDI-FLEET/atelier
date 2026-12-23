@@ -334,6 +334,9 @@ export const SAID_HOST_CHARS = 300;
 /* The longest folder a question at a terminal or a dialog shows, always whole: a longer one is never asked there and her page alone answers it; in a line said, past it, cut with an ellipsis. */
 export const SAID_PATH_CHARS = 300;
 
+/* The most characters of a sentence of updates or of this Mac's secrets in the Atelier app's list of what the agent did, where two lines of a row show it whole (Lately.saidChars); a longer one is whole in the row's tooltip. */
+export const SAID_ROW_CHARS = 150;
+
 /* The most characters of one line atelier connect says where it runs or writes in its log: past them, cut with an ellipsis. */
 export const SAID_LINE_CHARS = 1000;
 

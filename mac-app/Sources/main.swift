@@ -754,8 +754,13 @@ struct Page {
 
 /// The list of what the agent did, as a table: when, what, and the command or the folder.
 final class Lately: NSObject, NSTableViewDataSource, NSTableViewDelegate {
-    struct Row { let when: String, what: String, about: String, off: Bool }
+    struct Row { let when: String, what: String, about: String, off: Bool, said: Bool }
     private(set) var rows: [Row] = []
+    let table = NSTableView()
+    /// The most characters of a sentence said of updates or of this Mac's secrets (limits.js SAID_ROW_CHARS), and the most
+    /// lines of its row, which show it whole in a window no narrower than it opens.
+    static let saidChars = 150, saidLines = 2
+    private static let rowHeight: CGFloat = 24
     private static let did: [String: String] = [
         "ran": "Ran", "run-asked": "Asked to run", "run-declined": "You said no", "run-unanswered": "Not answered",
         "run-refused": "Refused", "run-stopped": "Stopped",
@@ -772,9 +777,10 @@ final class Lately: NSObject, NSTableViewDataSource, NSTableViewDelegate {
             let when = (l["at"] as? String).flatMap { Lately.stamp.date(from: $0) }.map { Lately.shown.string(from: $0) } ?? ""
             var what = word == "update" ? Says.update : word == "kept" ? Says.kept : Lately.did[word] ?? word.replacingOccurrences(of: "-", with: " ").capitalized
             if word == "ran", let exit, exit != 0 { what += " · exit \(exit)" }
-            let command = l["command"] as? String ?? (["update", "kept"].contains(word) ? l["said"] as? String : nil), folder = l["folder"] as? String
+            let said = ["update", "kept"].contains(word)
+            let command = l["command"] as? String ?? (said ? l["said"] as? String : nil), folder = l["folder"] as? String
             let about = [command, command != nil ? folder.map { "in \($0)" } : folder].compactMap { $0 }.joined(separator: "   ")
-            return Row(when: when, what: what, about: about, off: Lately.off.contains(word) || (word == "ran" && (exit ?? 0) != 0))
+            return Row(when: when, what: what, about: about, off: Lately.off.contains(word) || (word == "ran" && (exit ?? 0) != 0), said: said)
         }
     }
 
@@ -782,10 +788,12 @@ final class Lately: NSObject, NSTableViewDataSource, NSTableViewDelegate {
 
     func tableView(_ tableView: NSTableView, viewFor column: NSTableColumn?, row: Int) -> NSView? {
         let r = rows[row], id = column?.identifier.rawValue ?? ""
-        let text = NSTextField(labelWithString: id == "when" ? r.when : id == "what" ? r.what : r.about)
-        text.font = id == "about" ? Look.mono : id == "what" ? .systemFont(ofSize: 12, weight: .medium) : Look.small
+        let text = id == "about" && r.said ? Lately.sentence(r.about) : NSTextField(labelWithString: id == "when" ? r.when : id == "what" ? r.what : r.about)
+        if !(id == "about" && r.said) {
+            text.font = id == "about" ? Look.mono : id == "what" ? .systemFont(ofSize: 12, weight: .medium) : Look.small
+            text.lineBreakMode = .byTruncatingMiddle
+        }
         text.textColor = id == "when" ? .secondaryLabelColor : r.off && id == "what" ? .systemOrange : .labelColor
-        text.lineBreakMode = .byTruncatingMiddle
         text.toolTip = id == "about" ? r.about : nil
         let cell = NSTableCellView()
         text.translatesAutoresizingMaskIntoConstraints = false
@@ -794,8 +802,31 @@ final class Lately: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         return cell
     }
 
+    /// A sentence said, in as many lines as it takes up to saidLines, a longer one cut at the end of the last.
+    private static func sentence(_ said: String) -> NSTextField {
+        let text = NSTextField(wrappingLabelWithString: said)
+        text.font = .systemFont(ofSize: 12)
+        text.isSelectable = false
+        text.maximumNumberOfLines = saidLines
+        text.cell?.truncatesLastVisibleLine = true
+        return text
+    }
+
+    /// The height a sentence takes in its column, within its saidLines.
+    static func height(of said: String, in width: CGFloat) -> CGFloat {
+        sentence(said).cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: .greatestFiniteMagnitude)).height ?? 0
+    }
+
+    func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
+        guard rows[row].said, let about = tableView.tableColumns.last else { return Lately.rowHeight }
+        return max(Lately.rowHeight, ceil(Lately.height(of: rows[row].about, in: about.width)) + 10)
+    }
+
+    func tableViewColumnDidResize(_ notification: Notification) {
+        NSAnimationContext.runAnimationGroup { $0.duration = 0; table.noteHeightOfRows(withIndexesChanged: IndexSet(integersIn: rows.indices)) }
+    }
+
     func view() -> NSView {
-        let table = NSTableView()
         for (id, title, width) in [("when", "When", 110.0), ("what", "What", 150.0), ("about", "Command or folder", 420.0)] {
             let c = NSTableColumn(identifier: .init(id))
             c.title = title; c.width = width
@@ -803,7 +834,7 @@ final class Lately: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         }
         table.dataSource = self; table.delegate = self
         table.usesAlternatingRowBackgroundColors = true
-        table.rowHeight = 24
+        table.rowHeight = Lately.rowHeight
         table.style = .inset
         table.allowsEmptySelection = true
         let scroll = NSScrollView()
@@ -1326,7 +1357,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     static func latelyWindow(_ rows: Lately) -> NSWindow {
         let w = window(rows.view(), title: Says.latelyTitle, resizable: true)
-        w.setContentSize(NSSize(width: 720, height: 440))
+        w.setContentSize(NSSize(width: 820, height: 440))
+        w.contentMinSize = NSSize(width: 820, height: 200)
         return w
     }
 
@@ -1348,6 +1380,8 @@ func snapshots(into folder: String) {
     let d = AppDelegate()
     let sample: [[String: Any]] = [
         ["at": "2026-12-18T20:02:11.000Z", "did": "ran", "command": "git status", "folder": "bdi/atelier-cloud/core", "exit": 0],
+        ["at": "2026-12-18T20:01:50.000Z", "did": "kept", "said": "Files of an older Atelier for bayard.atelier.example.com lie unused in ~/.config/atelier. Remove them once no older Atelier runs here."],
+        ["at": "2026-12-18T20:01:45.000Z", "did": "update", "said": Says.updated("0.32.4")],
         ["at": "2026-12-18T20:01:40.000Z", "did": "ran", "command": "git status", "folder": "bdi", "exit": 128],
         ["at": "2026-12-18T14:18:24.000Z", "did": "ran", "command": "touch test.txt", "folder": "bdi", "exit": 0],
         ["at": "2026-12-18T11:25:43.000Z", "did": "run-refused", "command": "ls -la"],
@@ -1573,6 +1607,21 @@ func selfCheck() -> Bool {
     check(Command.refresh(app: moved, home: home, programs: nil, fixed: fixed) && fm.contents(atPath: file) == upToDate && !Command.refresh(app: moved, home: home, programs: nil, fixed: fixed),
           "a script of this app's with an older list of verbs is written again, and one up to date is left as it is")
     _ = try? Command.remove(home: home)
+
+    let longest = String(String(repeating: "An older Atelier wrote words of this length here. ", count: 9).prefix(Lately.saidChars))
+    let told = Lately([["did": "kept", "said": longest], ["did": "update", "said": longest], ["did": "update", "said": Says.updated("0.32.4")], ["did": "ran", "command": longest]])
+    let list = AppDelegate.latelyWindow(told)
+    list.layoutIfNeeded()
+    let table = told.table, shown = (0..<4).compactMap { (table.view(atColumn: 2, row: $0, makeIfNecessary: true) as? NSTableCellView)?.subviews.first as? NSTextField }
+    let across = table.enclosingScrollView?.contentView.bounds.width ?? 0
+    check(table.frame.width <= across && table.rect(ofColumn: 2).maxX > across - Look.inset.right, "the list of what the agent did is as wide as its window")
+    let whole = NSTextField(wrappingLabelWithString: longest), lines = NSTextField(wrappingLabelWithString: Array(repeating: "A", count: Lately.saidLines).joined(separator: "\n"))
+    whole.font = shown.first?.font; lines.font = whole.font
+    let high = { (t: NSTextField) in t.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: table.tableColumns[2].width, height: 1000)).height ?? 0 }
+    check(shown.count == 4 && shown.prefix(2).allSatisfy { t in
+        t.toolTip == longest && t.maximumNumberOfLines == Lately.saidLines && high(whole) <= high(lines) && high(lines) <= table.rect(ofRow: 0).height
+    }, "a sentence of \(Lately.saidChars) characters is whole in its row, and in its tooltip")
+    check([2, 3].allSatisfy { table.rect(ofRow: $0).height < table.rect(ofRow: 0).height }, "a short one, and a command, keep a row of one line")
 
     for (part, partFailed) in [programsSelfCheck(root: root), storeSelfCheck(root: root)] { checks += part; failed += partFailed }
     print(failed.isEmpty ? "self-check: \(checks) checks held" : "self-check: \(failed.count) of \(checks) failed:\n" + failed.map { "  \($0)" }.joined(separator: "\n"))

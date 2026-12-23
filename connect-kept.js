@@ -17,6 +17,7 @@
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { KEY_COMMENT, KEY_SAYS, keptKey, keyPlace } from './connect-key.js';
 import { keyOfSeed, seedIn, SEED_BYTES } from './connect-agent.js';
@@ -28,17 +29,19 @@ import { RUN_SEAL_KEY_BYTES } from './limits.js';
 
 export const KEPT_SAYS = Object.freeze({
   otherBack: 'it gave back something else than it was given',
-  left: (what, why) => `${what} could not be moved into this Mac's Keychain, so this computer goes on with its files and moves them at a later start: ${why}`,
-  found: (name, folder) => `Files of a key, a sign-in or settings for ${name} were found in ${folder} and left there unused: Atelier keeps its own in this Mac's Keychain. An older atelier run on this computer leaves such files; if you ran none, another program wrote them. Remove them once you run no older one: a sign-in in them may still work.`,
-  anew: (name, folder) => `What Atelier keeps on this computer for ${name} was not whole: its settings in ${folder}, or the key in this Mac's Keychain that seals them, were gone or not as Atelier left them. So its sign-in was let go, and you approve this computer again.`,
+  left: (why) => `Atelier goes on with its files on this Mac: ${why}`,
+  found: (name, folder) => `Files of an older Atelier for ${name} lie unused in ${folder}. Remove them once no older Atelier runs here.`,
+  anew: (name) => `What Atelier kept for ${name} on this Mac was not whole, so you approve this Mac again.`,
   otherApp: (name, folder) => `This Atelier app has no way into the Mac's Keychain, where this computer's key and sign-in for ${name} are kept, so nothing was connected and nothing changed: open the Atelier app downloaded from your Profile page. If you want to do without it, remove the folder ${folder}, and this computer is approved again.`,
   key: "This computer's key",
-  signin: "This computer's sign-in",
   seal: 'The key this computer seals its settings with',
   notKept: (what, why) => `${what} could not be kept: ${why}. Unlock your keychain, then press Connect again.`,
   notRead: (why) => `What this computer keeps in the Mac's Keychain could not be read, so nothing was connected: ${why}. Press Connect to try again.`,
-  signinLost: (why) => `This computer's sign-in could not be kept, so it is asked again the next time the app starts: ${why}`,
+  signinLost: (why) => `You approve this Mac again at the next start: ${why}`,
 });
+
+/* A path under her home as `~/…`, any other as it is. */
+const underHome = (p) => (p.startsWith(`${os.homedir()}/`) ? `~${p.slice(os.homedir().length)}` : p);
 
 /* `bytes` put in the store as `secret`, read back and compared: → null, or why not. */
 async function putWhole(store, secret, bytes) {
@@ -61,10 +64,10 @@ function keyInFile(host, system) {
 /* The files of `host` moved into the store and removed, `seed` this computer's key in them: → null, or why nothing was. */
 async function movedIn(store, host, seed) {
   const entry = lineSigninAt(host), seal = (!othersInFile(host) && sealKey()) || crypto.randomBytes(RUN_SEAL_KEY_BYTES);
-  for (const [what, secret, bytes] of [[KEPT_SAYS.key, SECRETS.key, seed], [KEPT_SAYS.signin, SECRETS.signin, entry && signinBytes(host, entry)], [KEPT_SAYS.seal, SECRETS.seal, seal]]) {
+  for (const [secret, bytes] of [[SECRETS.key, seed], [SECRETS.signin, entry && signinBytes(host, entry)], [SECRETS.seal, seal]]) {
     if (!bytes) { await store.forget(secret); continue; }
     const why = await putWhole(store, secret, bytes);
-    if (why) { await store.forget(SECRETS.seal).catch(() => {}); return KEPT_SAYS.left(what, why); }
+    if (why) { await store.forget(SECRETS.seal).catch(() => {}); return KEPT_SAYS.left(why); }
   }
   movedToApp(host, seal);
   fs.rmSync(keyPlace(host).dir, { recursive: true, force: true });
@@ -122,13 +125,13 @@ export async function keptIn({ store, host, system, say, before = async () => {}
       appForgotten(host);
       appHolds(host, fresh);
       changeEntry(host, () => {});
-      if (was) say(KEPT_SAYS.anew(hostName(host), place.dir));
+      if (was) say(KEPT_SAYS.anew(hostName(host)));
     }
     fs.rmSync(place.agent, { force: true });
     const seed = await store.get(SECRETS.key), bytes = await store.get(SECRETS.signin);
     if (seed?.length === SEED_BYTES) taken(seed);
     try { entry = signinIn(JSON.parse(String(bytes)), host); } catch {}
-    if (filesLeft(host, system, own && seed, entry)) say(KEPT_SAYS.found(hostName(host), path.dirname(sealKeyPath())));
+    if (filesLeft(host, system, own && seed, entry)) say(KEPT_SAYS.found(hostName(host), underHome(path.dirname(sealKeyPath()))));
     sealKeyIdle();
   } catch (e) { return { why: KEPT_SAYS.notRead(e.message) }; }
   async function make() {
