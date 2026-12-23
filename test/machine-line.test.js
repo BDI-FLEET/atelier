@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import {
   MACHINES_DOOR_PATH, MACHINES_PATH, MACHINES_ROUTES, machinesPathOf, JOINING_ID, JOINING_HEADER, LINE_HELD_MARK, isLineHeld, LINE_KEY_TYPE, lineKeyOf,
-  LINE_HOST_WORDS, lineHostWords, hostKeyVouched, VOUCH, HOST_CHANGES, LINE_USER, MACHINE_SSH, SEALED_ONLY, NOT_SEALED, MACHINES_DOOR_SAYS, checkVouch, VOUCH_SAYS,
+  LINE_HOST_WORDS, lineHostWords, hostKeyVouched, VOUCH, VOUCH_MEMBER, VOUCH_MEMBER_SAYS, HOST_CHANGES, LINE_USER, MACHINE_SSH, SEALED_ONLY, NOT_SEALED, MACHINES_DOOR_SAYS, checkVouch, VOUCH_SAYS,
   kernelKeyFingerprint, ed25519Line,
 } from '../machine-line.js'
 import { checkWord, WORD_SAYS } from '../machine.js'
@@ -25,8 +25,8 @@ test("the door's path, its routes, the joining's header and id, the line sign-in
   assert.equal(MACHINES_DOOR_PATH, '/machines', "services.yaml parts.machines.path, the system's own")
   assert.match(MACHINES_DOOR_PATH, MACHINES_PATH)
   for (const wrong of ['machines', '/machines/', '/Machines', '//machines', '/machines?s=1']) assert.doesNotMatch(wrong, MACHINES_PATH, wrong)
-  assert.deepEqual(MACHINES_ROUTES, { bell: { method: 'POST', at: 'line' }, report: { method: 'POST', at: 'report' }, pipe: { method: 'GET', at: 'pipe' }, wake: { method: 'POST', at: 'wake' } })
-  assert.deepEqual(Object.keys(MACHINES_ROUTES).map((r) => machinesPathOf('/staging/machines', r)), ['/staging/machines/line', '/staging/machines/report', '/staging/machines/pipe', '/staging/machines/wake'])
+  assert.deepEqual(MACHINES_ROUTES, { bell: { method: 'POST', at: 'line' }, report: { method: 'POST', at: 'report' }, pipe: { method: 'GET', at: 'pipe' }, wake: { method: 'POST', at: 'wake' }, guest: { method: 'POST', at: 'guest' } })
+  assert.deepEqual(Object.keys(MACHINES_ROUTES).map((r) => machinesPathOf('/staging/machines', r)), ['/staging/machines/line', '/staging/machines/report', '/staging/machines/pipe', '/staging/machines/wake', '/staging/machines/guest'])
   assert.equal(JOINING_HEADER, 'x-atelier-joining')
   assert.match(`jn-${'0f'.repeat(16)}`, JOINING_ID)
   assert.doesNotMatch('jn-xyz', JOINING_ID)
@@ -38,6 +38,30 @@ test("the door's path, its routes, the joining's header and id, the line sign-in
   assert.deepEqual([...SEALED_ONLY], ['here', 'run', 'runWord', 'runStop', 'stream'], "her word, the commands' frames, her presses among them, and the session road's streams, each the contract's")
   assert.equal(NOT_SEALED("Ana's MacBook"), "Ana's MacBook is connected the older way and cannot run commands: ask her to update atelier there (Profile, Connect this computer, step 1 again)")
   assert.equal(MACHINES_DOOR_SAYS.replaced, 'another line of this sign-in opened')
+})
+
+test("a line to a room's computer has the contract's kind of vouch and its sentences word for word, by which this program knows why it was refused", () => {
+  assert.equal(VOUCH_MEMBER, 'vouch-member')
+  assert.deepEqual(MACHINES_DOOR_SAYS, {
+    replaced: 'another line of this sign-in opened',
+    noLine: 'no line of this sign-in is open',
+    wokenOften: 'your computer was woken from here as often as it may be in an hour: try again later, or write to your agent, which wakes it too',
+    notWoken: 'your computer could not be started now: try again in a moment',
+    full: 'the door holds as many lines as it may now: the machine tries again',
+    tooSoon: 'a line of this sign-in opened moments ago: the machine tries again',
+    busy: 'the door is looking up as many sign-ins as it may now: the machine tries again',
+    noRoom: 'no room of yours has a computer by that name: only a member of both the room and the company its computer belongs to may enter it',
+    guestShape: "a line to a room's computer is { machine, computer }: the machine's id as its program made it, and the label of that computer",
+    tooManyGuests: "this computer holds as many lines to rooms' computers as it may: close one and try again",
+    roomWokenOften: "this room's computer was woken from its members' computers as often as it may be in an hour: try again later, or write in the room",
+    notTaken: 'this computer takes no line of a member of its room',
+  })
+  assert.deepEqual(VOUCH_MEMBER_SAYS, {
+    own: "a computer that serves a person's own 1:1 is vouched for to that person alone",
+    company: "the kernel vouches to a room's members only for a computer of the company the room belongs to",
+    notInRoom: 'the person named is not a member of the room this computer serves',
+    notAtCompany: 'the person named is not a member of the company this computer belongs to',
+  })
 })
 
 test("a line key has the contract's one form, its type and its blob without a comment, and the vouch's words name it in one way only", () => {
@@ -83,6 +107,14 @@ test('each check of the vouch refuses for its own reason, in its own sentence', 
   assert.deepEqual(checkVouch(good({ computer: 'computer:aaaaaa' }), ctx({ pinned: COMPUTER })), { key: lineKeyOf(hostKey), computer: 'computer:aaaaaa', chat: 'chat:5c2b8d', other: true },
     'another computer than the one pinned is named, never taken here')
   for (const said of Object.values(VOUCH_SAYS)) assert.ok(!said.includes('\n') && said.length <= 160, said)
+})
+
+test("a vouch is taken only of the one kind asked for: the member's kind never where the own computer's is due, nor the own computer's where the member's is", () => {
+  const guest = { kind: VOUCH_MEMBER, says: { ...VOUCH_SAYS, notAVouch: 'not a member\'s' } }
+  assert.deepEqual(checkVouch(good({ kind: VOUCH_MEMBER }), ctx()), { why: VOUCH_SAYS.notAVouch })
+  assert.deepEqual(checkVouch(good(), ctx(guest)), { why: 'not a member\'s' })
+  assert.equal(checkVouch(good({ kind: VOUCH_MEMBER }), ctx(guest)).computer, COMPUTER)
+  assert.deepEqual(checkVouch({ ...good(), kind: VOUCH_MEMBER }, ctx(guest)), { why: VOUCH_SAYS.otherWords }, 'its stamp says the other kind')
 })
 
 test('a vouch never passes as a press: the machine obeys an order whose kind is an op\'s alone', () => {
