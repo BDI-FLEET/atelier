@@ -47,6 +47,9 @@ enum Signature {
     }
 }
 
+/// Her home as the system's own record of her account names it, whatever `HOME` says: nil where there is none.
+func accountHome() -> String? { getpwuid(getuid())?.pointee.pw_dir.map { String(cString: $0) } }
+
 /// What is kept for one host in one keychain, `keychain` alone (her login keychain, `loginFile`): one generic password of the
 /// service, its account the host's folder name, holding every value by its name, so nothing of it can be put in the place
 /// of one value beside the others. It is read and written only where it gives itself to one program without asking and
@@ -62,8 +65,7 @@ struct Secrets {
     /// The file of her login keychain, under the home the system's own record of her account names: neither `HOME`, nor
     /// the keychain set as the default, nor the list of keychains searched, which any program of hers changes, has a say.
     static func loginFile() -> String? {
-        guard let me = getpwuid(getuid()), let home = me.pointee.pw_dir else { return nil }
-        return String(cString: home) + "/Library/Keychains/login.keychain-db"
+        accountHome().map { $0 + "/Library/Keychains/login.keychain-db" }
     }
     /// The keychain in `file`, nil where there is none to open.
     static func open(_ file: String?) -> SecKeychain? {
@@ -201,9 +203,13 @@ struct Secrets {
 /// The environment the app's node starts with: her own without a switch of node's or of its OpenSSL (`NODE_OPTIONS` and
 /// `NODE_COMPILE_CACHE` run code of another's in it, `NODE_PATH` answers the optional packages ws looks for,
 /// `NODE_EXTRA_CA_CERTS` and `NODE_TLS_REJECT_UNAUTHORIZED` let another answer as the host, `NODE_DEBUG` prints what it
-/// sends), none of which the program reads.
-func nodeEnvironment(_ env: [String: String]) -> [String: String] {
-    env.filter { !$0.key.hasPrefix("NODE_") && !["OPENSSL_CONF", "OPENSSL_MODULES", "SSL_CERT_FILE", "SSL_CERT_DIR"].contains($0.key) }
+/// sends), none of which the program reads. With a `home`, that one, for a run that has the store: the program keeps the
+/// state the store's seal belongs to under its home, so what moves that (`HOME`, `XDG_CONFIG_HOME`, and `ATELIER_FIXTURE_HOME`,
+/// a test's home) is not handed on.
+func nodeEnvironment(_ env: [String: String], home: String? = nil) -> [String: String] {
+    let own = env.filter { !$0.key.hasPrefix("NODE_") && !["OPENSSL_CONF", "OPENSSL_MODULES", "SSL_CERT_FILE", "SSL_CERT_DIR"].contains($0.key) }
+    guard let home else { return own }
+    return own.filter { !["XDG_CONFIG_HOME", "ATELIER_FIXTURE_HOME"].contains($0.key) }.merging(["HOME": home]) { $1 }
 }
 
 /// The store's rules checked against a keychain file of its own in `root`, a folder of the system's temporary one, under a
@@ -245,6 +251,8 @@ func storeSelfCheck(root: String) -> (Int, [String]) {
 
     let env = nodeEnvironment(["NODE_OPTIONS": "--require /x", "NODE_PATH": "/x", "NODE_EXTRA_CA_CERTS": "/x", "NODE_COMPILE_CACHE": "/x", "SSL_CERT_FILE": "/x", "HOME": "/h", "PATH": "/p", "ATELIER_APP_SHELL": "1"])
     check(env == ["HOME": "/h", "PATH": "/p", "ATELIER_APP_SHELL": "1"], "node starts without a switch of its own from the environment, and with the rest of it")
+    let moved = nodeEnvironment(["HOME": "/another", "XDG_CONFIG_HOME": "/another/config", "ATELIER_FIXTURE_HOME": "/another", "PATH": "/p"], home: accountHome())
+    check(accountHome() != nil && moved == ["HOME": accountHome() ?? "", "PATH": "/p"], "a run that has the store keeps its files under the home of her account, as the store lies there, whatever the environment names")
 
     let mine = Secrets.loginFile()
     let home = "\(root)/keychain-home", file = "\(root)/throwaway.keychain", before = getenv("HOME").map { String(cString: $0) }

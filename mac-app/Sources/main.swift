@@ -151,7 +151,8 @@ enum Command {
     /// What Install placed: every file changed, and where the file found at the command's place is kept.
     struct Placed: Equatable { var changed: [String]; var kept: String? = nil }
 
-    static func home(_ env: [String: String] = ProcessInfo.processInfo.environment) -> String { env["HOME"] ?? NSHomeDirectory() }
+    /// Her home: of her account's record for an app its signature vouches for, as its store and its run have it, else the one `env` names.
+    static func home(_ env: [String: String] = ProcessInfo.processInfo.environment) -> String { (Run.vouched ? accountHome() : nil) ?? env["HOME"] ?? NSHomeDirectory() }
     static func shell(_ env: [String: String] = ProcessInfo.processInfo.environment) -> String {
         if let pw = getpwuid(getuid()), let sh = pw.pointee.pw_shell, let s = String(validatingUTF8: sh), !s.isEmpty { return s }
         return env["SHELL"] ?? "/bin/zsh"
@@ -557,7 +558,7 @@ final class Run {
         self.secrets = secrets
         process.executableURL = at.node
         process.arguments = (secrets != nil || Run.isQuiet(at.node.path) ? [Run.quiet] : []) + [at.program.path, "connect", "app", "--host", at.host]
-        process.environment = nodeEnvironment(ProcessInfo.processInfo.environment).merging([Programs.shellVariable: Programs.shellVersion]) { $1 }
+        process.environment = nodeEnvironment(ProcessInfo.processInfo.environment, home: secrets == nil ? nil : accountHome()).merging([Programs.shellVariable: Programs.shellVersion]) { $1 }
         process.standardInput = input
         process.standardOutput = output
         output.fileHandleForReading.readabilityHandler = { [weak self] h in

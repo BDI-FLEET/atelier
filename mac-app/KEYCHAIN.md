@@ -97,7 +97,9 @@ connect without the app says that the app connects this Mac.
 ended on her Profile page, the sign-in alone.
 
 **Node** starts without any `NODE_…` variable, `OPENSSL_CONF`, `OPENSSL_MODULES`, `SSL_CERT_FILE` or `SSL_CERT_DIR` of the
-environment, and with `--disable-sigusr1` where it knows it (the pinned 24.24.0 does).
+environment, and with `--disable-sigusr1` where it knows it (the pinned 24.24.0 does). A run that has the store
+starts with `HOME` as her account's record names it and without `XDG_CONFIG_HOME`, so its files lie beside the store they
+belong to; files kept elsewhere by such a variable are not looked for.
 
 ## What a process of the same user can still do
 
@@ -117,8 +119,7 @@ environment, and with `--disable-sigusr1` where it knows it (the pinned 24.24.0 
 - Take the one connection of a joining's pipe before ssh does, and with the agent sign in as this Mac on it.
 - Use what the program offers at a terminal: a shell in her own computer, a question to her agent, commands switched off, the
   sign-in signed out.
-- Move where the program looks for its files, through `HOME`, `XDG_CONFIG_HOME` or `TMPDIR` in the environment the app is
-  started with.
+- Move where the run makes its door and its agent's socket, through `TMPDIR` in the environment the app is started with.
 - Use her terminal's own sign-in (`credentials`), a file as before.
 
 What it should not do: attach to the app or its node and read their memory, which the hardened runtime refuses without
