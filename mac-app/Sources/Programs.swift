@@ -23,9 +23,10 @@ enum Programs {
     }
     /// The first version of the program that says the word of joining (connect-app.js `joined`).
     static let joinedWordSince = "0.32.2"
-    /// The first version of the program that knows the app's store (limits.js APP_STORE_SINCE): one before it finds none of
-    /// what is kept there, and would ask her to approve this Mac again.
-    static let storeSince = "0.32.4"
+    /// The first version of the program an app gives its store to (limits.js PROGRAM_STORE_SINCE): 0.32.4 knows the store,
+    /// but moves files any program of hers may have written into it, and joins with them, without her press on Connect;
+    /// one before that finds none of what is kept there, and would ask her to approve this Mac again.
+    static let storeSince = "0.32.5"
     /// The most lines of updates kept for "What your agent did".
     static let notesMost = 20
 
@@ -475,9 +476,9 @@ func programsSelfCheck(root: String) -> (Int, [String]) {
     Programs.want(home: home, host: third, version: "0.32.7")
     check(Programs.pick(home: home, host: third, shell: shell, kept: [:]) == .floor, "nor one whose digest was never kept")
 
-    // an app that keeps the secrets starts no program from before it did, which knows nothing of them
+    // an app that keeps the secrets starts no program from before the first that takes files into them on her press alone
     let fourth = "http://localhost:4300"
-    for (version, starts) in [("0.32.3", false), ("0.32.4", true)] {
+    for (version, starts) in [("0.32.3", false), ("0.32.4", false), ("0.32.5", true)] {
         place(version, at: fourth, placedAtMs: 7000)
         let digest = Programs.treeDigest("\(Programs.dir(home: home, host: fourth)!)/\(version)/\(Programs.programFolder)")!
         Programs.want(home: home, host: fourth, version: version)
@@ -485,13 +486,13 @@ func programsSelfCheck(root: String) -> (Int, [String]) {
         Programs.joined(home: home, host: fourth, version: version, before: nil)
         check(Programs.pick(home: home, host: fourth, shell: shell, kept: [version: digest]) == (starts ? .current(version) : .floor) && (Programs.current(home: home, host: fourth) != nil) == starts, "nor started as the current one, whose pointer goes" + (starts ? ", but from \(version) on it is" : ""))
     }
-    place("0.32.5", at: fourth, placedAtMs: 8000)
-    Programs.want(home: home, host: fourth, version: "0.32.5")
-    let fifth = ["0.32.5": Programs.treeDigest("\(Programs.dir(home: home, host: fourth)!)/0.32.5/\(Programs.programFolder)")!]
-    check(Programs.pick(home: home, host: fourth, shell: shell, own: "0.32.6", kept: fifth) == .trial("0.32.5"), "above that one, a version older than the app's own is followed down there too")
-    Programs.joined(home: home, host: fourth, version: "0.32.5", before: nil, own: "0.32.6")
-    check(Programs.pick(home: home, host: fourth, shell: shell, own: "0.32.6", kept: fifth) == .current("0.32.5"), "joined, it is started at every later start of that app, not the version taken back")
-    check(Programs.pick(home: home, host: fourth, shell: shell, own: "0.32.7", kept: fifth) == .floor && Programs.current(home: home, host: fourth) == nil, "an app that carries a newer one since starts its own")
+    place("0.32.6", at: fourth, placedAtMs: 8000)
+    Programs.want(home: home, host: fourth, version: "0.32.6")
+    let sixth = ["0.32.6": Programs.treeDigest("\(Programs.dir(home: home, host: fourth)!)/0.32.6/\(Programs.programFolder)")!]
+    check(Programs.pick(home: home, host: fourth, shell: shell, own: "0.32.7", kept: sixth) == .trial("0.32.6"), "above that one, a version older than the app's own is followed down there too")
+    Programs.joined(home: home, host: fourth, version: "0.32.6", before: nil, own: "0.32.7")
+    check(Programs.pick(home: home, host: fourth, shell: shell, own: "0.32.7", kept: sixth) == .current("0.32.6"), "joined, it is started at every later start of that app, not the version taken back")
+    check(Programs.pick(home: home, host: fourth, shell: shell, own: "0.32.8", kept: sixth) == .floor && Programs.current(home: home, host: fourth) == nil, "an app that carries a newer one since starts its own")
 
     // the atelier CLI against a stand-in app whose node prints the program it was handed and the command named, and says
     // the verbs of the program it was handed: one more for a placed one than for the app's own

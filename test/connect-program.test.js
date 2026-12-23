@@ -22,7 +22,7 @@ import { FIXTURE_HOME } from '../connect-home.js'
 import { packConnect, CONNECT_VERBS, CLIENT_VERBS } from '../connect-package.js'
 import { programVersion } from '../login-screen.js'
 import { programUpdates, programsDir, programsHost, placedAt, placeProgram, filesOf, treeDigest, fetchableFrom, PROGRAM_SAYS, PROGRAM_FOLDER, PLACED_FILE, REFUSED_FILE, PROGRAMS_PLACE } from '../connect-program.js'
-import { APP_COMMAND_MARKER, APP_COMMAND_VARIABLE, APP_STORE_SINCE, PROGRAM_REFUSED_TRIES, PROGRAM_PACKAGE_BYTES, PROGRAM_UNPACKED_BYTES, PROGRAM_FILES, SAID_ROW_CHARS } from '../limits.js'
+import { APP_COMMAND_MARKER, APP_COMMAND_VARIABLE, APP_STORE_SINCE, PROGRAM_STORE_SINCE, PROGRAM_REFUSED_TRIES, PROGRAM_PACKAGE_BYTES, PROGRAM_UNPACKED_BYTES, PROGRAM_FILES, SAID_ROW_CHARS } from '../limits.js'
 import { KEPT_SAYS } from '../connect-kept.js'
 import { STORE_SAYS } from '../connect-store.js'
 import { appCommandOf } from '../connect-workspace.js'
@@ -310,8 +310,18 @@ test("each sentence of an update or of this Mac's secrets fits its row in What y
   assert.deepEqual(rows.filter((s) => s.length > SAID_ROW_CHARS), [])
 })
 
-test('the app and the program say the same first version that knows the app\'s store', () => {
-  assert.equal(fs.readFileSync(path.join(ROOT, 'mac-app', 'Sources', 'Programs.swift'), 'utf8').match(/static let storeSince = "([^"]+)"/)?.[1], APP_STORE_SINCE)
+test('the app and the program say the same first version an app gives its store to, and a run goes back below it only under an app from before it, down to the first that knows the store', async () => {
+  assert.equal(fs.readFileSync(path.join(ROOT, 'mac-app', 'Sources', 'Programs.swift'), 'utf8').match(/static let storeSince = "([^"]+)"/)?.[1], PROGRAM_STORE_SINCE)
+  const w = world(), host = await packageHost({})
+  try {
+    const gets = async (shell, version) => {
+      const before = host.gets.length
+      await updatesFor(w.home, host.url, { own: '99.0.0', shell, digests: true }).told(wordOf(`${host.url}/none.tgz`, { version, shellAtLeast: '0.0.1' }))
+      return host.gets.length - before
+    }
+    assert.deepEqual([await gets(PROGRAM_STORE_SINCE, APP_STORE_SINCE), await gets(PROGRAM_STORE_SINCE, PROGRAM_STORE_SINCE)], [0, 1], 'the app that holds to it')
+    assert.deepEqual([await gets(APP_STORE_SINCE, '0.32.3'), await gets(APP_STORE_SINCE, APP_STORE_SINCE)], [0, 1], 'the app before it, whose release is taken back')
+  } finally { await host.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
 test("a program placed for one host is never taken for another, a tree changed after it was placed is not taken, and a version the app refused is not fetched until another is told", async () => {

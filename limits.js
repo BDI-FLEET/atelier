@@ -438,6 +438,9 @@ export const APP_STORE_WAIT_MS = 120_000;
 /* The first version of the Atelier app that answers for a store: an older one is never asked. */
 export const APP_STORE_SINCE = '0.32.4';
 
+/* The first version of this program that an app of that version or later gives its store to (mac-app/Sources/Programs.swift storeSince): the one before it moves files into the store, and joins with them, without her press on Connect. */
+export const PROGRAM_STORE_SINCE = '0.32.5';
+
 /* The longest path of a socket a program can reach, in bytes: macOS's own bound, its end counted out. */
 export const SOCKET_PATH_BYTES = 103;
 

@@ -28,7 +28,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { APP_STORE_SINCE, PROGRAM_PACKAGE_BYTES, PROGRAM_UNPACKED_BYTES, PROGRAM_FILES, PROGRAM_FETCH_MS, PROGRAM_REDIRECTS, PROGRAM_REFUSED_TRIES } from './limits.js';
+import { APP_STORE_SINCE, PROGRAM_STORE_SINCE, PROGRAM_PACKAGE_BYTES, PROGRAM_UNPACKED_BYTES, PROGRAM_FILES, PROGRAM_FETCH_MS, PROGRAM_REDIRECTS, PROGRAM_REFUSED_TRIES } from './limits.js';
 
 /* Where the programs are kept under a home, one folder for each host. */
 export const PROGRAMS_PLACE = Object.freeze(['Library', 'Application Support', 'Atelier', 'programs']);
@@ -271,6 +271,10 @@ export function refusalOf(home, host) {
 const markOf = (r, version, sha256) => r !== null && r.version === version && (r.sha256 === '' || r.sha256 === sha256);
 const sameMark = (a, b) => a !== null && b !== null && a.version === b.version && a.sha256 === b.sha256 && a.tries === b.tries;
 
+/* The first version of the program an app of version `shell` that has a store still starts: PROGRAM_STORE_SINCE from that
+ * version of the app on, the first that knows the store under the one before, so a release taken back there is followed. */
+const storeFloor = (shell) => (olderThan(shell, PROGRAM_STORE_SINCE) ? APP_STORE_SINCE : PROGRAM_STORE_SINCE);
+
 /**
  * The run's side of an update, for the run the app started: `told(word)` with the word of each sealed joining's first
  * frame, `ready()` the version placed and waiting to be started, or null. `own` this program's version, `shell` the
@@ -282,8 +286,7 @@ const sameMark = (a, b) => a !== null && b !== null && a.version === b.version &
  * this run started with and fewer tries is tried again, at this later start. Any other version or package told clears
  * the mark. An older version is taken as a newer one is, as when a release goes back to the one before, and one placed and
  * whole already without fetching it. Where the app has a store (`digests`: it keeps the digests itself) one is always
- * fetched, since only a package fetched now vouches for a digest, and one from before APP_STORE_SINCE, which finds nothing
- * of what the store holds, is no update.
+ * fetched, since only a package fetched now vouches for a digest, and one that app starts no more (storeFloor) is no update.
  */
 export function programUpdates({ home, host, own, shell, emit, fetcher, digests = false }) {
   let ready = null, readySha = null, busy = false;
@@ -295,7 +298,7 @@ export function programUpdates({ home, host, own, shell, emit, fetcher, digests 
   };
   async function told(said) {
     const w = programWordIn(said);
-    if (!w || !shell || busy || !programsHost(host) || (digests && olderThan(w.version, APP_STORE_SINCE))) return;
+    if (!w || !shell || busy || !programsHost(host) || (digests && olderThan(w.version, storeFloor(shell)))) return;
     const mark = refusalOf(home, host);
     if (mark !== null && !markOf(mark, w.version, w.sha256)) fs.rmSync(path.join(programsDir(home, host), REFUSED_FILE), { force: true });
     if (w.version === own || heldBack(w.version, w.sha256)) return;

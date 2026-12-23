@@ -93,11 +93,13 @@ asked. One of 0.32.4 or later that does not answer, or cannot open its store, en
 it; so does, once `app/<host>` lies there, an app that has no store or is older. Nothing is then removed or made. Else the
 run keeps its files.
 
-**The program goes back to 0.32.4 and no further.** Her host takes a release back by naming the version before it, and the
+**The program goes back to 0.32.5 and no further.** Her host takes a release back by naming the version before it, and the
 app follows, older than the program it carries or not, and starts that one from then on, until her host names another or she
 installs an app that carries a newer one. An app that has a store never fetches, places or starts a program from before
-0.32.4, whatever is named or lies placed: such a one finds nothing of what the store holds and has her approve this Mac
-again. To go below it she installs the older app, and approves this Mac again. An app with no store follows any version.
+0.32.5, whatever is named or lies placed: that of 0.32.4 moves files into the store, and joins with them, without her press,
+and one before it finds nothing of what the store holds and has her approve this Mac again. Named one of those, the app goes
+on with the program it runs, and nothing is said. To go below it she installs the older app, and approves this Mac again.
+The app of 0.32.4 follows its host back to 0.32.4, whichever program it runs, and an app with no store to any version.
 
 **Moved in once** (`connect-kept.js`), only where the store holds nothing of this host, and only on her press on Connect:
 any program of hers could have written such files, so none is read into the store, changed or used at the host before it. The
@@ -111,7 +113,7 @@ of its own.
 **Files found later** never take the place of what the store holds. They are left as they are, and one line in What your
 agent did says so: a key in `machine-key/<host>`, the host's entry in `line-signins`, or its entry in `machine.json`. Where
 no older `atelier` ran on this Mac, another program wrote them. An older version of the program leaves such files: after
-going back below 0.32.4 she approves this Mac again, since that version finds no key and no sign-in, and on coming forward
+installing such an app she approves this Mac again, since that version finds no key and no sign-in, and on coming forward
 again the store's own are used, or one more approval asked where the host ended that sign-in. The files the older one made
 stay, a live sign-in in them, until she removes them.
 
