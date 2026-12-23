@@ -5,7 +5,7 @@
 // computer sends of its own is refused with nothing started, read or changed here; its vouch is of the member's kind alone;
 // and her own line stands untouched beside it. The door, the line's ssh and the kernel's key are stand-ins (guest-door.js,
 // machine-door.js).
-import { test } from 'node:test'
+import { afterEach, test as nodeTest } from 'node:test'
 import assert from 'node:assert/strict'
 import childProcess from 'node:child_process'
 import crypto from 'node:crypto'
@@ -30,7 +30,7 @@ import { ROOT } from './ours.js'
 import { homeEnv, fixtureEnv, world, atelierRun, touchedBy, PERSON, MACHINE, AT, OURS, OURS_PEM } from './connect-world.js'
 import { fakeKeygen, publicLine } from './fake-ssh-keygen.js'
 import { fakeSsh, sshRuns, vouchOf, LINE_SESSION } from './machine-door.js'
-import { guestDoor, roomComputer, keygen, pubOf, TOOLS } from './guest-door.js'
+import { guestDoor, roomComputer as roomOf, keygen, pubOf, TOOLS } from './guest-door.js'
 import { standInApp } from './stand-in-app.js'
 import { within } from './connect-host.js'
 
@@ -43,12 +43,35 @@ const CLOCK = AT + 30_000
 const vouched = (computer, hostKey, more = {}) => vouchOf({ privateKey: OURS, person: PERSON, computer, hostKey, kind: 'vouch-member', at: new Date(CLOCK).toISOString(), ...more })
 const HOLIDAYS = { vouch: () => vouched(ROOM, roomKey) }, KITCHEN = { vouch: () => vouched(OTHER, otherKey) }
 
+/* The longest one test may take. */
+const TEST_MS = 60_000
+const test = (name, options, run = options) => nodeTest(name, { timeout: TEST_MS, ...options }, run)
+/* What this test opened: `closes(close)` closes it once, by the test or, where the test or its set-up failed, after it, the
+ * last opened first, each waited for a bounded time, so nothing left open keeps this file from ending. */
+const left = []
+function closes(close) {
+  let closing = null
+  const once = () => (closing ??= (async () => close())())
+  left.push(once)
+  return once
+}
+afterEach(async () => {
+  const failed = []
+  for (const close of left.splice(0).reverse()) await within(close(), 'the end of what this test opened').catch((e) => failed.push(e))
+  if (failed.length) throw failed[0]
+})
+/* A room's computer (guest-door.js), closed with the rest. */
+async function roomComputer(options) {
+  const room = await roomOf(options)
+  return { ...room, stop: closes(room.stop) }
+}
+
 /* One run of the sealed line beside a door that holds guest bells too: `held` handed to holdLine beside the run's own;
  * `app`, this computer's key a real one the Atelier app keeps in its store (stand-in-app.js), in no file. */
 async function running({ guests = {}, older = false, settings = {}, held = {}, app = false } = {}) {
-  const w = world(), said = [], ac = new AbortController()
+  const w = world(), said = [], ac = new AbortController(), away = closes(() => fs.rmSync(w.top, { recursive: true, force: true }))
   process.env.XDG_CONFIG_HOME = w.config
-  const door = await guestDoor({ key: OURS_PEM, guests: older ? null : guests })
+  const door = await guestDoor({ key: OURS_PEM, guests: older ? null : guests }), closed = closes(door.close)
   changeEntry(door.url, (e) => Object.assign(e, { machine: MACHINE, person: PERSON, allowed: [] }))
   keepLineSignin(door.url, { session: LINE_SESSION, expires: EXPIRES, person: { id: PERSON, name: 'Ana' } })
   const made = fakeKeygen({ bin: path.join(w.top, 'keygen'), planFile: path.join(w.top, 'keygen.json'), record: path.join(w.top, 'keygen.jsonl') })
@@ -58,6 +81,7 @@ async function running({ guests = {}, older = false, settings = {}, held = {}, a
   const done = holdLine({ host: door.url, sealedAt: MACHINES_DOOR_PATH, session: LINE_SESSION, expires: EXPIRES, person: PERSON, name: "Ana's MacBook", system: 'darwin', home: w.home,
     say: (t) => said.push(t), signal: ac.signal, now: () => CLOCK, env: { PATH: bin, [FIXTURE_HOME]: w.home },
     settings: { retryFirstMs: 10, retryMaxMs: 40, watchMs: 20, ...settings }, ...(kept ? { kept: kept.kept } : {}), ...held })
+  const ended = closes(() => { ac.abort(); return done })
   await door.open()
   await eventually(() => readState()[door.url]?.running?.connected === true, 'the run connected')
   const env = { PATH: process.env.PATH, ...homeEnv(w) }
@@ -65,18 +89,18 @@ async function running({ guests = {}, older = false, settings = {}, held = {}, a
     abort: () => ac.abort(),
     /* A program at the run's own door: the first line it answers. */
     asked: (ask) => knock(readState()[door.url].running.work, { token: readState()[door.url].running.token, ...ask }),
-    stop: async () => { ac.abort(); await within(done, 'the run ended'); await door.close(); kept?.close(); fs.rmSync(w.top, { recursive: true, force: true }) } }
+    stop: async () => { await within(ended(), 'the run ended'); await closed(); await kept?.close(); await away() } }
 }
 
-/* This computer's secrets of a run with files moved into the store of a stand-in app: → { kept, close() }. */
+/* This computer's secrets of a run with files, moved into the store of a stand-in app on her press on Connect: → { kept, close() }. */
 async function keptByApp(host) {
-  const own = keyPlace(host).file, out = new PassThrough(), back = new PassThrough()
+  const own = keyPlace(host).file, out = new PassThrough(), back = new PassThrough(), close = closes(() => { appHolds(null); back.end() })
   fs.rmSync(own); fs.rmSync(`${own}.pub`, { force: true })
   keygen(own)
   standInApp(out, back)
-  const { store } = await storeOn(appWire(back, out)), r = await keptIn({ store, host, system: 'darwin', say: () => {} })
-  assert.ok(r.kept && !fs.existsSync(own), 'the key in the store alone')
-  return { kept: r.kept, close() { appHolds(null); back.end() } }
+  const { store } = await storeOn(appWire(back, out)), r = await keptIn({ store, host, system: 'darwin', say: () => {}, asks: async () => true })
+  assert.ok(r.kept && !fs.existsSync(own), `the key in the store alone: ${r.why}`)
+  return { kept: r.kept, close }
 }
 
 const logged = () => (fs.existsSync(logPath()) ? fs.readFileSync(logPath(), 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [])
@@ -159,6 +183,7 @@ test("a shell command in a room's computer gives back its output and exit code, 
     fs.writeFileSync(up, crypto.randomBytes(700_000))
     const scp = (from, to) => within(new Promise((done) => {
       const c = childProcess.spawn('/usr/bin/scp', ['-q', '-F', config, from, to], { env: fixtureEnv({ TMPDIR: process.env.TMPDIR, ...env }), stdio: ['ignore', 'ignore', 'pipe'] })
+      closes(() => { c.kill() })
       let err = ''
       c.stderr.on('data', (d) => { err += d })
       c.on('exit', (code) => done({ code, err }))
@@ -178,6 +203,7 @@ test("a shell command in a room's computer gives back its output and exit code, 
 test("where the Atelier app keeps this computer's key, a room's computer asleep is asked awake once, said once, and the shell signs in through the run's agent, which is gone after, with no key and no sign-in in a file or in ssh's words", REAL, async () => {
   // the short name of the system's temporary folder, so a home made there leaves room for a socket's path, as a real one does
   const tmp = process.env.TMPDIR
+  closes(() => { process.env.TMPDIR = tmp })
   process.env.TMPDIR = '/tmp'
   let wakes = 0
   const s = await running({ app: true, guests: { holidays: { ...HOLIDAYS, wake: () => { wakes++; return { code: 200, body: { ok: true, withinMs: 20_000 } } } } }, settings: { guest: { wakeAfterMs: 30 } } })
@@ -200,7 +226,7 @@ test("where the Atelier app keeps this computer's key, a room's computer asleep 
     assert.match(block.out, /'ssh-proxy.js|ssh-proxy\.js' '--agent' 'holidays' '--host'/)
     await eventually(() => !fs.existsSync(place.agent), 'the agent gone')
     assert.deepEqual([s.entry().computer, s.entry().guests[ROOM]], [undefined, { name: 'holidays', key: roomKey }])
-  } finally { await s.stop(); await room.stop(); process.env.TMPDIR = tmp }
+  } finally { await s.stop(); await room.stop() }
 })
 
 test("a room's computer that may not be woken now, or was not up in time, is said so in one line; one awake is never asked awake; and a door that says to try again is rung again", async () => {
