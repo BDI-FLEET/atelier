@@ -2339,7 +2339,7 @@ func selfCheck() -> Bool {
     }, "a sentence of \(Lately.saidChars) characters is whole in its row, and in its tooltip")
     check([2, 3].allSatisfy { table.rect(ofRow: $0).height < table.rect(ofRow: 0).height }, "a short one, and a command, keep a row of one line")
 
-    for (part, partFailed) in [programsSelfCheck(root: root), storeSelfCheck(root: root), setupSelfCheck(), flowSelfCheck(), signOutSelfCheck(root: root)] { checks += part; failed += partFailed }
+    for (part, partFailed) in [programsSelfCheck(root: root), storeSelfCheck(root: root), setupSelfCheck(), flowSelfCheck(), signOutSelfCheck(root: root), updateSelfCheck()] { checks += part; failed += partFailed }
     print(failed.isEmpty ? "self-check: \(checks) checks held" : "self-check: \(failed.count) of \(checks) failed:\n" + failed.map { "  \($0)" }.joined(separator: "\n"))
     return failed.isEmpty
 }
@@ -2508,6 +2508,7 @@ func commandPictures(_ d: AppDelegate) -> [(String, NSWindow)] {
 }
 
 if ProcessInfo.processInfo.environment["ATELIER_APP_CHECK"] != nil { exit(selfCheck() ? 0 : 1) }
+if let list = ProcessInfo.processInfo.environment["ATELIER_APP_CHECK_UPDATE"] { exit(AppUpdate.releaseHolds(list) ? 0 : 1) }
 let app = NSApplication.shared
 if let folder = ProcessInfo.processInfo.environment["ATELIER_APP_PICTURES"] { snapshots(into: folder); exit(0) }
 let delegate = AppDelegate()

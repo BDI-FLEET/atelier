@@ -1,0 +1,3 @@
+# The public halves of the keys that sign the list of versions (atelier-app-update): the app is built to believe a list by
+# one of these alone (build.sh, Sources/UpdateKeys.swift). One a line, `enclave` or `spare` and the key, appended by
+# mac-app/update.sh and by nothing else. With none here an app believes no list, and a release writes none.
