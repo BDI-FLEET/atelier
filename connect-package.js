@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { CLI_CONNECT_FILE } from './cli-package.js';
 
 /** The verbs that sign this computer in and connect it, each its own file named by it, as cli.js maps it. */
-export const CONNECT_VERBS = Object.freeze(['login', 'whoami', 'logout', 'connect', 'ask', 'tell', 'ssh-proxy', 'ssh', 'ssh-config']);
+export const CONNECT_VERBS = Object.freeze(['login', 'whoami', 'logout', 'connect', 'ask', 'tell', 'prompt', 'ssh-proxy', 'ssh', 'ssh-config']);
 /** The verbs this computer uses with a host beside those, each its own file named by it, as cli.js maps it. */
 export const CLIENT_VERBS = Object.freeze(['computers', 'create', 'remote', 'clone', 'push', 'releases', 'logs', 'ps', 'restart', 'run', 'config', 'data',
   'attach', 'agent', 'agents', 'files', 'artifacts', 'apps', 'memory', 'catalog', 'install']);

@@ -42,6 +42,7 @@ const VERBS = new Map([
   ['connect', './connect.js'],
   ['ask', './ask.js'],
   ['tell', './tell.js'],
+  ['prompt', './prompt.js'],
   ['ssh-proxy', './ssh-proxy.js'],
   ['ssh', './ssh.js'],
   ['ssh-config', './ssh-config.js'],
@@ -67,6 +68,7 @@ const USAGE = `usage: atelier <verb> [args]
   atelier connect logout        this computer's own sign-in signed out and its line closed; atelier login's is untouched
   atelier ask "<question>"      a program here asks your agent a question and prints its answer, while atelier connect holds this computer's line and gives it at Run as me
   atelier tell "<words>"        a program here hands your agent a result, the same way, and waits for no answer
+  atelier prompt "<words>"      a program here prompts your agent as you, as a message of yours in your own chat would, and prints its final text; the words on its input where none are given; only once you turned prompts on in the Atelier app
   atelier ssh-proxy [room]      a stream to your own 1:1's computer, or to the computer of a room you are in by its label (atelier computers), its input and output this program's, while atelier connect holds this computer's line: what ssh -o ProxyCommand="atelier ssh-proxy" runs
   atelier ssh [room] [-- command…]   a shell in your own 1:1's computer, or in a room's, or a command run there, its exit code kept: the system's ssh through that stream, while atelier connect holds this computer's line
   atelier ssh-config [room]     the block for ~/.ssh/config that lets ssh my.atelier, or ssh <room>.atelier, do the same; prints it, writes nothing

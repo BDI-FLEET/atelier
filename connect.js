@@ -69,6 +69,7 @@ import { programUpdates, olderThan } from './connect-program.js';
 import { storeOn, STORE_SAYS } from './connect-store.js';
 import { keptIn, KEPT_SAYS } from './connect-kept.js';
 import { askRun, WORKSPACE_SAYS } from './connect-workspace.js';
+import { PROMPTS_SWITCH_SAYS } from './connect-prompts.js';
 import { fingerprintOf } from './machine-key.js';
 import { programVersion } from './login-screen.js';
 import { folderPath, notAFolder } from './machine.js';
@@ -364,11 +365,14 @@ async function takenOver(held, person, ended_) {
 /* The run the Atelier app starts (connect-app.js): this computer's own sign-in asked through the app where none is
  * kept, once she pressed on to it in an app that welcomes her, her word on Connect asked once, which gives her agent this whole computer as her (commands at Run as me, with
  * no wall, in any folder, none asked), then the line held as the background holds it, its dialogs the system's own. Pause switches
- * commands off and Resume on again, each her press in the app; the app's end, or its word, ends the line. Where the app has
+ * commands off and Resume on again, each her press in the app; the app's end, or its word, ends the line. Its word `prompts`, and
+ * nothing else, lets a program here prompt her agent as her (connect-prompts.js), until her word, a Pause or a Disconnect ends it. Where the app has
  * a store for this computer's secrets, the run keeps them there (connect-kept.js), else in files. */
 async function app() {
   const ended_ = (why) => { wire.emit({ state: 'ended', ...(why ? { why } : {}) }); process.exit(0); };
-  wire.on('end', () => ac.abort());
+  let run = null;
+  const noPrompts = () => run?.switchPrompts(false);
+  wire.on('end', () => { noPrompts(); ac.abort(); });
   wire.closed.then(() => ac.abort());
   ac.signal.addEventListener('abort', () => setTimeout(() => ended_(), MACHINE_OFF_WAIT_MS).unref(), { once: true });
   const { kept, files, why, pressed } = await heldByApp(ended_), signins = kept ?? SIGNIN_FILE;
@@ -390,14 +394,14 @@ async function app() {
   const person = entry.person?.id;
   wire.emit({ state: 'approved', person: nameOf(entry.person?.name ?? '') });
   const token = () => readState()[host]?.running?.token ?? null;
-  const run = RUN_SYSTEMS.includes(process.platform) ? runGiving({ host, person, name: line.name, token,
+  run = RUN_SYSTEMS.includes(process.platform) ? runGiving({ host, person, name: line.name, token,
     did: (what) => logLine(host, what, null, new Date().toISOString()) }) : null;
   const gives = () => !!run && run.whole() === true;
   const give = () => (run.on() || run.switchOn()) === true && run.setLevel('whole') === true;
   /* The door this run holds the line by, once it has one: the record its claim writes carries that door's token. */
   let ownToken = null, joined = false;
   const ours = () => ownRun(readState()[host]?.running, ownToken);
-  const holds = () => wire.emit({ state: 'holds', paused: !gives(), name: line.name, agent: nameOf(ours()?.agent ?? ''), joined });
+  const holds = () => wire.emit({ state: 'holds', paused: !gives(), name: line.name, agent: nameOf(ours()?.agent ?? ''), joined, ...(kept ? { prompts: run.prompts() } : {}) });
   if (!run) ended_(APP_SAYS.otherPerson);
   const word = await connectWord({ wire, name: line.name, gives, give, pressed });
   if (word !== true) ended_(word === false ? APP_SAYS.declined : APP_SAYS.otherPerson);
@@ -408,8 +412,15 @@ async function app() {
   let look = null;
   wire.on('pause', () => { run.off(); look?.(); holds(); });
   wire.on('resume', () => { give(); look?.(); holds(); });
+  wire.on('prompts', (on) => {
+    if (typeof on !== 'boolean') return;
+    if (!run.switchPrompts(on)) wire.emit({ state: 'prompts', refused: kept ? PROMPTS_SWITCH_SAYS.paused : PROMPTS_SWITCH_SAYS.keyInFile });
+    look?.();
+    holds();
+  });
   wire.on('lately', () => wire.emit({ state: 'did', lines: lately(host, APP_LATELY_MOST) }));
   const signOut = async () => {
+    noPrompts();
     const out = await lineSignOut({ host, kept: signins });
     changeEntry(host, (e) => { delete e.sealed; });
     return out;
@@ -433,8 +444,8 @@ async function app() {
   };
   /* What another process of this program asks this run at its door (askRun), since the store is this run's alone. */
   const asked = async ({ ask, folder }) => {
-    const off = () => changeEntry(host, (e) => { if (e.running?.token === ownToken) e.running.off = ownToken; e.offAt = new Date().toISOString(); });
-    if (ask === 'given') { const { on, level, whole } = runAt(host, person); return { on, level, whole, kernelKey: kernelKeyFingerprint(readState()[host]?.key) }; }
+    const off = () => { noPrompts(); changeEntry(host, (e) => { if (e.running?.token === ownToken) e.running.off = ownToken; e.offAt = new Date().toISOString(); }); };
+    if (ask === 'given') { const { on, level, whole, prompts } = runAt(host, person); return { on, level, whole, prompts, kernelKey: kernelKeyFingerprint(readState()[host]?.key) }; }
     if (ask === 'off') { off(); return { ok: true }; }
     if (ask === 'forget' && typeof folder === 'string') return { was: forgotten(folder) };
     if (ask === 'run off') { const was = runOff(person); look?.(); holds(); return { was }; }
@@ -447,6 +458,7 @@ async function app() {
   const sayHolds = (text) => { say(text); holds(); };
   const result = await forgetEnded(await backgroundRun({ host, say: sayHolds, signal: ac.signal, pause, moved: async () => updates.ready() !== null, hold: (door) => { ownToken = door.token; return holdLine({ ...line, say: sayHolds, ...signedAs('door', entry),
     door, asker: { ...dialog, run: dialog.command }, background: true, looks: (l) => { look = l; }, joinedSealed, standing: (now) => { joined = now; holds(); }, yieldsWhen: swapNow, ...(kept ? { kept, asked } : {}) }); } }), signins);
+  if (result.lineEnded) noPrompts();
   if (result.yielded) { wire.emit({ state: 'swap', version: updates.ready() }); process.exit(0); }
   ended_(backgroundEnd(result).why);
 }

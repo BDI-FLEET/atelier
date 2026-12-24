@@ -9,8 +9,10 @@
  * code and both keys by their fingerprints, as that page shows them), { state: 'approved', person }, { state: 'asks',
  * name, files } (her word on Connect asked, `files` true where it also moves the files of a run before into the Keychain,
  * connect-kept.js), { state: 'held' } (another atelier connect holds this computer's line: her word
- * asked to take it), { state: 'holds', paused, name, agent, joined } (what this computer gives now, her agent's name once the line said it,
- * and whether her computer is joined now: said anew as it joins and as that ends, the name staying known), { state: 'line', text } (a line the run
+ * asked to take it), { state: 'holds', paused, name, agent, joined, prompts? } (what this computer gives now, her agent's name once the line said it,
+ * whether her computer is joined now: said anew as it joins and as that ends, the name staying known, and
+ * whether a program here may prompt her agent as her, said only by a run that can switch it, which keeps its key in the app's store), { state: 'prompts', refused }
+ * (her word for that not taken, and why), { state: 'line', text } (a line the run
  * says), { state: 'did', lines } (the last things done), { state: 'joined' } (a sealed joining's first frame came: her
  * computer and this one are joined), { state: 'update', version, placed | refused | failed | newerShell } (her computer's
  * word of the app's program, connect-program.js: placed and waiting, refused with nothing placed and why, its package not
@@ -19,13 +21,15 @@
  * { state: 'signedOut', told } or { state: 'signedOut', why } (her word to sign this computer out done: its sign-in is
  * forgotten here, `told` whether the host took it too, or why it is still kept; the line then ends),
  * { state: 'kept', said } (what became of files of this computer's secrets, for What your agent did), { state: 'store', … } (the run asks for one of its secrets, or gives one to keep, connect-store.js), { state: 'ended', why }.
- * In: { signin: true }, { connect: true | false }, { takeOver: true | false }, { pause: true }, { resume: true }, { lately: true },
- * { logout: true } (her press on Disconnect: signed out as atelier connect logout does, then ended), { end: true }, { store: { id, … } } (the answer to one of those asks). A line that is no JSON object, or says none of these, is dropped.
+ * In: { signin: true }, { connect: true | false }, { takeOver: true | false }, { pause: true }, { resume: true }, { prompts: true | false } (programs here may prompt her
+ * agent as her, or no longer: the one act that turns it on, for connect-prompts.js; any other value is dropped), { lately: true },
+ * { logout: true } (her press on Disconnect: prompts ended, signed out as atelier connect logout does, then ended), { end: true } (the app quit, which ends prompts with the
+ * line; the wire closed without it ends the line alone), { store: { id, … } } (the answer to one of those asks). A line that is no JSON object, or says none of these, is dropped.
  */
 import readline from 'node:readline';
 import { APP_LINE_BYTES, APP_LATELY_MOST } from './limits.js';
 
-export const APP_IN = Object.freeze(['signin', 'connect', 'takeOver', 'pause', 'resume', 'lately', 'logout', 'end', 'store']);
+export const APP_IN = Object.freeze(['signin', 'connect', 'takeOver', 'pause', 'resume', 'prompts', 'lately', 'logout', 'end', 'store']);
 export const APP_SAYS = Object.freeze({
   noDoor: (host) => `${host} has no door for a computer's own sign-in: the app connects only where it has one`,
   declined: 'not connected: you did not press Connect',

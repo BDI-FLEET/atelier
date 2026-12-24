@@ -2,7 +2,7 @@
  * user alone:
  *
  *   machine.json   per host: { machine, key, keyFor, door, computer, person, allowed: [{ folder, kind, at, ask?, until? }],
- *                  seen: { <order id>: <ms> }, run?: { on, level, kinds, until, lasts, at, always?, whole?, seal },
+ *                  seen: { <order id>: <ms> }, run?: { on, level, kinds, until, lasts, at, always?, whole?, prompts?, promptsAt?, seal },
  *                  running?: { token, door, pid, since, connected, agent, off?, background?, sealed?, work?, workDoor?, rooms? }, waiting?: { token, door,
  *                  pid, since }, a background waiting to take the line, guests?: { <computer id>: { key } },
  *                  guestLabels?: { <label>: <computer id> }, offAt?, when an off last ended it, seal,
@@ -10,7 +10,8 @@
  *   seal.key       the key the entries and her commands' switch are sealed with, made the first time one is sealed
  *   connect.log    one JSON line for each thing done: { at, host, did, folder, why?, chars? }, a line whose folder is null left
  *                  out of what is reported; a command's line (runLine) { at, host, did, folder, command, by?, exit?,
- *                  ended?, ms?, why? }, never what it printed; past MACHINE_LOG_BYTES it is moved to connect.log.1 and a
+ *                  ended?, ms?, why? }, never what it printed; a prompt's (promptLine) { at, host, did, prompt, words?, chars,
+ *                  why? }, its first line alone; past MACHINE_LOG_BYTES it is moved to connect.log.1 and a
  *                  new one starts; only the lines of a did the contract knows (MACHINE_DIDS) are reported
  *
  * `machine` is made once at random and kept; `key` is the kernel's public key the host gave this sign-in (`keyFor`);
@@ -22,7 +23,10 @@
  * for an hour lasts until `until` and only while the run that held the line when she set it (`lasts`, its token) still
  * holds it; allow everything kept always (`always`, with no `until` and no `lasts`) lasts across runs until she changes
  * her level, turns commands off, or another person or another key of the system's takes this computer. `always` is
- * sealed by its name and only where held, so the seal of a record written before it still checks.
+ * sealed by its name and only where held, so the seal of a record written before it still checks. So is `prompts`, that a
+ * program here may prompt her agent as her (connect-prompts.js), since `promptsAt`: beside `whole` alone, and only in an
+ * entry the app's run keeps (below), since any program of hers could seal one with seal.key; whatever changes her level or
+ * turns commands off ends it.
  * The fields that decide whom this computer trusts and what it obeys (SEALED: the kernel's key and whose sign-in it is
  * for, the door's path, her computer, the orders seen, her commands),
  * with the host, the person and the machine's id, are sealed together, with whether it is broken, with seal.key at
@@ -67,6 +71,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { credentialsDir, resolveHost, severalHosts } from './session.js';
+import { PROMPT_DIDS } from './machine-prompts.js';
 import { newMachineId, MACHINE_DIDS, RUN_DIDS, RUN_LEVELS, RUN_LEVEL_START, cutToLine } from './machine.js';
 import { outsideLine } from './terminal-select.js';
 import { ownForm } from './connect-folders.js';
@@ -203,12 +208,12 @@ export function fileEntryForgotten(host) {
 }
 
 /* The entry of `host` moved out of machine.json into the app's run's own file, whatever was there, sealed with `key`, which
- * this process holds from then on, her commands' switch in it with it where its own seal checked; machine.json and seal.key are removed with their last entry. */
+ * this process holds from then on, her commands' switch in it with it where its own seal checked, never prompts; machine.json and seal.key are removed with their last entry. */
 export function movedToApp(host, key) {
   lock();
   try {
     const { [host]: entry = {}, ...rest } = readFileState(), on = sealKey();
-    if (on && entry.run?.seal && sealed(on, entry, entry.run)) entry.run.seal = sealOf(key, entry, entry.run);
+    if (on && entry.run?.seal && sealed(on, entry, entry.run)) entry.run = sealedRun(key, entry, withoutPrompts(entry.run));
     appHolds(host, key);
     fs.mkdirSync(appPlace(host).dir, { recursive: true, mode: 0o700 });
     writeState(appPlace(host).state, { [host]: entry }, key);
@@ -302,21 +307,26 @@ export function sealKey({ make = false } = {}) {
 const keyFor = (entry, how) => (entry.byApp ? app?.key ?? null : sealKey(how));
 const sealOf = (key, entry, r) => crypto.createHmac('sha256', key)
   .update(JSON.stringify([entry.person, entry.machine ?? null, r.on, r.level, r.kinds, r.until, r.lasts, r.at, ...(r.always === true ? [['always', true]] : []),
-    ...(r.whole === true ? [['whole', true]] : [])])).digest('hex');
+    ...(r.whole === true ? [['whole', true]] : []), ...(r.prompts === true ? [['prompts', r.promptsAt]] : [])])).digest('hex');
+const sealedRun = (key, entry, r) => ({ ...r, seal: sealOf(key, entry, r) });
+const withoutPrompts = ({ prompts, promptsAt, ...r }) => r;
 const sealed = (key, entry, r) => typeof r.seal === 'string' && r.seal.length === 64 && crypto.timingSafeEqual(Buffer.from(sealOf(key, entry, r)), Buffer.from(r.seal));
 const isRecord = (r) => r.on === true && RUN_LEVELS.includes(r.level) && Array.isArray(r.kinds) && r.kinds.every((k) => typeof k === 'string')
   && (r.until === null || Number.isFinite(r.until)) && (r.lasts === null || typeof r.lasts === 'string') && typeof r.at === 'string'
   && (r.always === undefined || (r.always === true && r.level === 'everything' && r.until === null && r.lasts === null))
-  && (r.whole === undefined || (r.whole === true && r.level === 'unwalled'));
+  && (r.whole === undefined || (r.whole === true && r.level === 'unwalled'))
+  && (r.prompts === undefined || (r.prompts === true && r.whole === true && typeof r.promptsAt === 'string'));
 
-/* Her commands at a host for `person` as kept in `entry`: { on, level, kinds, until, lasts, always, whole, at } (`whole`,
- * beside the level `unwalled` alone: the whole computer, nothing asked, as the Atelier app's Connect sets it), read as off for
- * anyone else, where nothing is kept, and wherever the record does not check against seal.key. */
+/* Her commands at a host for `person` as kept in `entry`: { on, level, kinds, until, lasts, always, whole, prompts,
+ * promptsAt, at } (`whole`, beside the level `unwalled` alone: the whole computer, nothing asked, as the Atelier app's
+ * Connect sets it; `prompts` beside it, only in an entry the app's run keeps), read as off for anyone else, where nothing is kept, and wherever the record does not check against seal.key. */
 export function runOf(entry, person) {
-  const r = entry?.run, off = { on: false, level: RUN_LEVEL_START, kinds: [], until: null, lasts: null, always: false, whole: false, at: typeof r?.at === 'string' ? r.at : null };
+  const r = entry?.run, off = { on: false, level: RUN_LEVEL_START, kinds: [], until: null, lasts: null, always: false, whole: false, prompts: false, promptsAt: null, at: typeof r?.at === 'string' ? r.at : null };
   if (!entry || entry.person !== person || !r || typeof r !== 'object' || !isRecord(r)) return off;
   const key = keyFor(entry);
-  return key && sealed(key, entry, r) ? { on: true, level: r.level, kinds: [...r.kinds], until: r.until, lasts: r.lasts, always: r.always === true, whole: r.whole === true, at: r.at } : off;
+  if (!key || !sealed(key, entry, r)) return off;
+  const prompts = entry.byApp === true && r.prompts === true;
+  return { on: true, level: r.level, kinds: [...r.kinds], until: r.until, lasts: r.lasts, always: r.always === true, whole: r.whole === true, prompts, promptsAt: prompts ? r.promptsAt : null, at: r.at };
 }
 export const runAt = (host, person) => runOf(readState()[host], person);
 
@@ -326,18 +336,26 @@ export const runAt = (host, person) => runOf(readState()[host], person);
  * sealed. Only on her own entry (changeAs gives). */
 export function runSwitchedOn(entry, at) {
   entry.machine ??= newMachineId();
-  const r = { on: true, level: RUN_LEVEL_START, kinds: [], until: null, lasts: null, at };
-  entry.run = { ...r, seal: sealOf(keyFor(entry, { make: true }), entry, r) };
+  entry.run = sealedRun(keyFor(entry, { make: true }), entry, { on: true, level: RUN_LEVEL_START, kinds: [], until: null, lasts: null, at });
 }
 /* Her commands, still on, given `change` ({ level?, until?, lasts?, kinds?, always? }) at `at`, sealed again; nothing
  * changed where they are off. A change that names a level keeps allow everything always only where it says `always`
- * itself; one that names none keeps it as it was. → whether they were changed. */
+ * itself; one that names none keeps it as it was, and prompts too, which one that names a level ends. → whether they were
+ * changed. */
 export function runChanged(entry, person, change, at) {
   const now = runOf(entry, person), key = keyFor(entry);
   if (!now.on || !key) return false;
   const { always: kept, whole: wide, ...rest } = change, always = 'level' in change ? kept === true : now.always, whole = 'level' in change ? wide === true : now.whole;
-  const r = { on: true, level: now.level, kinds: now.kinds, until: now.until, lasts: now.lasts, ...rest, at, ...(always ? { always: true } : {}), ...(whole ? { whole: true } : {}) };
-  entry.run = { ...r, seal: sealOf(key, entry, r) };
+  entry.run = sealedRun(key, entry, { on: true, level: now.level, kinds: now.kinds, until: now.until, lasts: now.lasts, ...rest, at, ...(always ? { always: true } : {}), ...(whole ? { whole: true } : {}),
+    ...(now.prompts && !('level' in change) ? { prompts: true, promptsAt: now.promptsAt } : {}) });
+  return true;
+}
+/* Prompts switched `on` or off in `entry` at `at`, the rest of her commands as they were, sealed again: on only in an entry
+ * the app's run keeps, beside her whole computer. → whether they are as asked. */
+export function promptsSwitched(entry, person, on, at) {
+  const now = runOf(entry, person);
+  if (on && !(entry.byApp && now.whole)) return false;
+  if (now.prompts !== on) entry.run = sealedRun(keyFor(entry), entry, { ...withoutPrompts(entry.run), ...(on ? { prompts: true, promptsAt: at } : {}) });
   return true;
 }
 /* Her commands switched off in `entry` at `at`, kept plain: → whether they were on for `person`. */
@@ -347,15 +365,35 @@ export function runSwitchedOff(entry, person, at) {
   return was;
 }
 
+/* `line` appended to the log, moved aside first past MACHINE_LOG_BYTES. */
+function logged(line) {
+  const file = logPath();
+  fs.mkdirSync(credentialsDir(), { recursive: true, mode: 0o700 });
+  try { if (fs.statSync(file).size > MACHINE_LOG_BYTES) fs.renameSync(file, `${file}.1`); } catch {}
+  fs.appendFileSync(file, JSON.stringify(line) + '\n', { mode: 0o600 });
+}
+/* The lines of the log for `host` that `pick` makes something of, newest first, at most `most`. */
+function lastLogged(host, most, pick) {
+  const lines = [];
+  for (const file of [`${logPath()}.1`, logPath()]) {
+    let text = '';
+    try { text = fs.readFileSync(file, 'utf8'); } catch { continue; }
+    for (const l of text.split('\n')) {
+      try {
+        const x = JSON.parse(l), picked = x?.host === host ? pick(x) : null;
+        if (picked) lines.push(picked);
+      } catch {}
+    }
+  }
+  return lines.slice(-most).reverse();
+}
+
 /* One line of the log: what was done, on which folder (null: what was refused named none), and
  * why when it was refused; the folder and the why, which may hold what the agent named, each one bounded line
  * (terminal-select.js outsideLine); `chars`, how many characters a program's words held (connect-says.js), never the words. */
 export function logLine(host, did, folder, at, why, chars) {
-  const file = logPath();
-  fs.mkdirSync(credentialsDir(), { recursive: true, mode: 0o700 });
-  try { if (fs.statSync(file).size > MACHINE_LOG_BYTES) fs.renameSync(file, `${file}.1`); } catch {}
   const place = typeof folder === 'string' ? outsideLine(folder, SAID_PATH_CHARS) : folder;
-  fs.appendFileSync(file, JSON.stringify({ at, host, did, folder: place, ...(why ? { why: outsideLine(why, SAID_HOST_CHARS) } : {}), ...(Number.isSafeInteger(chars) ? { chars } : {}) }) + '\n', { mode: 0o600 });
+  logged({ at, host, did, folder: place, ...(why ? { why: outsideLine(why, SAID_HOST_CHARS) } : {}), ...(Number.isSafeInteger(chars) ? { chars } : {}) });
 }
 
 /* One line of the log for a command: what was done (RUN_DIDS), its working folder in its one form or null for the
@@ -363,13 +401,19 @@ export function logLine(host, did, folder, at, why, chars) {
  * none for an empty one), who let it run, its exit, how it ended and how long it ran, and why it was refused; never what
  * it printed. */
 export function runLine(host, { did, folder, command, by, exit, ended, ms, why }, at) {
-  const file = logPath();
-  fs.mkdirSync(credentialsDir(), { recursive: true, mode: 0o700 });
-  try { if (fs.statSync(file).size > MACHINE_LOG_BYTES) fs.renameSync(file, `${file}.1`); } catch {}
   const words = did === 'run-refused' ? cutToLine(command) : command;
-  fs.appendFileSync(file, JSON.stringify({ at, host, did, folder: folder ?? null, ...(words ? { command: words } : {}), ...(by ? { by } : {}),
-    ...(exit !== undefined ? { exit } : {}), ...(ended ? { ended } : {}), ...(ms !== undefined ? { ms } : {}), ...(why ? { why: outsideLine(why, SAID_HOST_CHARS) } : {}) }) + '\n', { mode: 0o600 });
+  logged({ at, host, did, folder: folder ?? null, ...(words ? { command: words } : {}), ...(by ? { by } : {}),
+    ...(exit !== undefined ? { exit } : {}), ...(ended ? { ended } : {}), ...(ms !== undefined ? { ms } : {}), ...(why ? { why: outsideLine(why, SAID_HOST_CHARS) } : {}) });
 }
+
+/* One line of the log for a prompt of a program here to her agent as her (connect-prompts.js): `did` what became of it
+ * (PROMPT_DIDS), `words` its first line as the caller made it safe to keep, none for an empty one, `chars` how many
+ * characters it held, or its answer where it was answered, and why it was refused or not answered. */
+const PROMPTED = 'agent-prompted';
+export const promptLine = (host, { did, words, chars, why }, at) =>
+  logged({ at, host, did: PROMPTED, folder: null, prompt: did, ...(words ? { words } : {}), chars, ...(why ? { why: outsideLine(why, SAID_HOST_CHARS) } : {}) });
+/* What became of prompts lately at a host, newest first, at most `most`, as the machine's report says each: { at, did, words }. */
+export const promptsLately = (host, most) => lastLogged(host, most, (x) => (x.did === PROMPTED && PROMPT_DIDS.includes(x.prompt) && typeof x.words === 'string' ? { at: x.at, did: x.prompt, words: x.words } : null));
 
 /* A command's line of the log as her page reads it: the command, its folder where it had one, its exit and who let it
  * run where it ran, who had let it where it was stopped. */
@@ -378,22 +422,8 @@ const ranOf = (x) => ({ at: x.at, did: x.did, ...(typeof x.folder === 'string' ?
 
 /* What was done lately at a host, newest first, at most `most` lines: only lines of a did the contract knows, so a line an
  * earlier version wrote never makes her report one the door refuses. */
-export function lately(host, most) {
-  const lines = [];
-  for (const file of [`${logPath()}.1`, logPath()]) {
-    let text = '';
-    try { text = fs.readFileSync(file, 'utf8'); } catch { continue; }
-    for (const l of text.split('\n')) {
-      try {
-        const x = JSON.parse(l);
-        if (!x || x.host !== host || !MACHINE_DIDS.includes(x.did)) continue;
-        if (RUN_DIDS.includes(x.did)) lines.push(ranOf(x));
-        else if (typeof x.folder === 'string') lines.push({ at: x.at, did: x.did, folder: x.folder });
-      } catch {}
-    }
-  }
-  return lines.slice(-most).reverse();
-}
+export const lately = (host, most) => lastLogged(host, most, (x) => (!MACHINE_DIDS.includes(x.did) ? null
+  : RUN_DIDS.includes(x.did) ? ranOf(x) : typeof x.folder === 'string' ? { at: x.at, did: x.did, folder: x.folder } : null));
 
 /* The folder a door is made in on a system of sockets: one of its own, made at random under `base`, which only this user
  * may enter, so no one else can reach the door, take its name or read it; null when none could be made so. */

@@ -228,6 +228,18 @@ export const MACHINE_SAYS_TAKE_MS = 5000;
 /* How long a file of a program's words, or of what came of them, stays in its folder unread before the run removes it. */
 export const MACHINE_SAYS_KEPT_MS = 900_000;
 
+/* The longest prompt a program here sends her agent as her with atelier prompt, the lower of this and what her computer says taken: a longer one is refused whole, never cut. */
+export const MACHINE_PROMPT_CHARS = 8000;
+
+/* The longest answer to a prompt a program here is handed, the lower of this and what her computer says: past it the answer is cut, and said to be. */
+export const MACHINE_PROMPT_ANSWER_CHARS = 20_000;
+
+/* How long a prompt waits for her agent to be quiet at most, the lower of this and what her computer says. */
+export const MACHINE_PROMPT_QUEUE_MS = 120_000;
+
+/* How long a prompt waits for its answer at most once her agent has it, the lower of this and what her computer says. */
+export const MACHINE_PROMPT_WAIT_MS = 900_000;
+
 /* The random bytes of the token a running atelier connect answers at its door, so another run can tell it still runs: 24 hex, short enough for a socket's path. */
 export const MACHINE_TOKEN_BYTES = 12;
 

@@ -67,6 +67,8 @@ export const SAYS_HERE = Object.freeze({
   folder: (at) => `${at} is not a folder of this user's alone: nothing was handed`,
   usage: (kind) => `usage: atelier ${kind} "<${kind === 'ask' ? 'question' : 'words'}>" [--host <url>]`,
 });
+/* What her computer is told of an answer no program here waits for. */
+export const NOT_WAITED = 'no call of this computer waits for that';
 /* The log's words for a program's words: asked, told, refused before it went up. */
 export const SAYS_DIDS = Object.freeze({ ask: 'agent-asked', tell: 'agent-told', refused: 'agent-refused' });
 
@@ -113,7 +115,7 @@ export function saysAt(o) {
   return {
     joined(first, sealed) { bounds = sealed ? saysBoundsOf(first?.says) : null; inHello = given(); return inHello; },
     onHeard(h) {
-      if (!isObject(h) || !inHand || h.ref !== inHand.ref) return { refused: 'no call of this computer waits for that' };
+      if (!isObject(h) || !inHand || h.ref !== inHand.ref) return { refused: NOT_WAITED };
       if (typeof h.said === 'string') {
         const words = saidWords(h.said, lower(S.answerChars, bounds?.answerChars));
         settle(words === null ? { away: SAYS_HERE.noAnswer } : { said: words });

@@ -138,7 +138,7 @@ const sameToken = (said, token) => {
  * sign in, → its release, where the app keeps the key, `guests` the run's guest lines (connect-guest.js guestLines; none: no
  * room's computer), `asked(ask)` the answer to an ask of another process (askRun).
  * → { path, start(), joined(first frame's `joined`, joining) whether the hello says
- * WORKSPACE_CAN, said(joining) once that hello went up, has(id), heard(frame, joining), busy(), apart(joining?), end() }.
+ * WORKSPACE_CAN, awake() her computer asked awake where no joining stands, → null once one does or why none does, said(joining) once that hello went up, has(id), heard(frame, joining), busy(), apart(joining?), end() }.
  */
 export function workspaceAt({ token, folder, log = () => {}, closed = () => {}, wake = null, wakeJoinMs = MACHINE_WAKE_JOIN_MS, signsIn = async () => () => {}, guests = null, asked = null }) {
   const at = folder ? path.join(folder, WORK_SOCKET) : null;
@@ -268,6 +268,7 @@ export function workspaceAt({ token, folder, log = () => {}, closed = () => {}, 
       streams = streamsOf({ send: (f) => { if (joining === via) via.send(f); }, connect: () => null, own: bounds, peer: bounds, may: () => null, log, closed });
       return true;
     },
+    awake: () => (joining ? Promise.resolve(null) : wakeAsked().done),
     said(via) { if (via === joining && streams) { open = true; wakeOver(null); } },
     /* The workspace's door the joining's computer told beside its bounds, or null. */
     door: () => (joining ? door : null),
@@ -290,7 +291,7 @@ const sayWaking = (computer) => sayAside(computer === undefined ? WORKSPACE_SAYS
 
 /* The run that holds the sealed line at `host` for `person`, one that opens lines to rooms' computers where `computer` names
  * one: → { e, work } the host's entry and the run's door for streams up (null: none), or { err }. */
-async function heldRun({ host, person, computer }) {
+export async function heldRun({ host, person, computer }) {
   const e = readState()[host];
   if (!person || !e || e.person !== person || e.running?.sealed !== true || !(await answers(e.running))) return { err: WORKSPACE_SAYS.notHeld };
   const work = workOf(e.running);
