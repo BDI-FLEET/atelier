@@ -198,6 +198,34 @@ What it should not do: attach to the app or its node and read their memory, whic
 item, and approving this Mac again, makes a new key and a new sign-in, and those worthless once the old sign-in is ended on
 her Profile page.
 
+## The update key
+
+It is not a secret of this Mac's app but of whoever makes the releases: it signs the list that names the newest Atelier
+(`README.md`, The list of versions). The app holds public halves alone (`update.keys`, built in by `build.sh`). It does not
+fetch a list yet; what follows is what the key is for once it does.
+
+- **Where it lives.** In the Secure Enclave of the Mac that makes the releases, made there by `mac-app/update.sh new`; it
+  never leaves the chip and is in no keychain. What lies in `~/Library/Application Support/Atelier release/update-key`
+  (0600) is the chip's own sealed handle of it, of no use on another Mac. Every signature waits for a finger or the Mac's
+  password. The tool is compiled from the sources at each run and holds no entitlement.
+- **The spare** is a key in a plain file, on a stick or paper, made by `mac-app/update.sh spare <file>`, for the day that Mac
+  is gone. Whoever has the file signs with it, asked nothing: it lies on no computer.
+- **One curve.** The enclave makes P-256 keys only, so both are P-256 and a signature is checked one way. The list names its
+  key by an id made of the key's own digest, and `update.keys` says of each whether it is the enclave's or the spare.
+- **Taking one back.** A key's line removed from `update.keys` is believed by no app built from then on. The apps already
+  out believe it until they are replaced.
+
+**What someone holding the GitHub account alone can do**, without either key: not have an installed app update to a build of
+theirs, nor to an older one of ours, since a list needs a signature and a newer version. They can take the list away or put
+back one signed before, and so hold updates back. They can put another file where a person downloads the app by hand: there
+Apple's check at the first opening is what remains, and it accepts any developer's notarized app, not ours alone. And they can
+change this repository: what is built from it is what gets signed, so a release is built only from a commit that was read,
+`update.keys` in it too.
+
+**What a program running as her on that Mac can do**: ask for a signature, with a sentence of its own in macOS's question, and
+have it if she answers. So she answers one only while `release.sh`, or `update.sh new`, waits for it. It can remove the
+handle: the key is then gone, and the spare is what remains.
+
 ## Not built
 
 - An agent that signs only for her own computer's ssh server: ssh's newer form of a sign-in names the server's key, and it

@@ -2,6 +2,10 @@
 
 Still pre-1.0 — anything in the shell surface (URLs, ctx shape, config schema) can move between minor versions until 1.0. The pace will slow as real users land, but for now: assume any 0.x bump may break a module that hardcoded an internal.
 
+## next
+
+**A release of the Atelier app for a Mac can carry a signed list of its versions.** Nothing changes in the app you use: it fetches no such list and never replaces itself. The list, `atelier-app-update`, is what an app that updates itself will go by: signed by a key that stays in the Mac the releases are made on, and checked by the released app before anything is published ([mac-app/README.md](./mac-app/README.md#the-list-of-versions)).
+
 ## 0.34.0
 
 **A program on your Mac can ask your agent to work on this Mac, as you.** `atelier prompt "<words>"` hands your agent a prompt and prints its final text alone; nothing of it goes into a chat ([docs/CLI.md](./docs/CLI.md#a-program-on-this-computer-prompts-her-agent-as-her)). It is on by default while your agent is given this whole Mac by Connect in the Atelier app, and off otherwise: any program running as you can then use it. You can turn it off under "Programs on this Mac" in the Atelier window, and it stays off, also after an update, until you turn it on again there. Your agent treats it as your message for this Mac. A message to anyone, your logins and cards, your other computers, publishing and anything that cannot be undone still wait for your word in the chat; an email or a purchase your agent could make by itself is held back by your agent alone. While Atelier is paused, disconnected or quit no program can use it. It needs an Atelier app that keeps this Mac's key in your Keychain, and a computer that takes prompts: an older one is said to be so. `atelier connect status` says whether it is on, and whether by default or by your choice.
