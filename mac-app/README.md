@@ -2,7 +2,7 @@
 
 | file | what it is |
 |---|---|
-| `Sources/` | the app's own program (Swift): the menu, its pages, the run of the connect program it starts; `Setup.swift` the checklist of what macOS must allow, `Finish.swift` the page it ends with, `Home.swift` the window she opens from the menu, `Needed.swift` what macOS asks about when a command needs it, `Look.swift` how its pages are drawn: colours, letters, sizes, buttons; `FlowCheck.swift` the checks that run its pages and checklist with a stand-in for macOS; `UpdateKeys.swift` and `AppUpdate.swift` whom a list of versions is believed from and the rules it is held to |
+| `Sources/` | the app's own program (Swift): the menu, its pages, the run of the connect program it starts; `Setup.swift` the checklist of what macOS must allow, `Finish.swift` the page it ends with, `Home.swift` the window she opens from the menu, `Needed.swift` what macOS asks about when a command needs it, `Look.swift` how its pages are drawn: colours, letters, sizes, buttons; `FlowCheck.swift` the checks that run its pages and checklist with a stand-in for macOS; `UpdateKeys.swift` and `AppUpdate.swift` whom a list of versions is believed from and the rules it is held to; `Updater.swift` when it is asked for and what follows, `UpdaterFetch.swift` where it may be fetched from, `UpdaterCard.swift` what she sees of it, `UpdaterCheck.swift` the checks of these |
 | `KEYCHAIN.md` | what a signed app keeps in her Keychain for its program (`Sources/Store.swift`), and what that does not stop |
 | `build.sh` | builds `Atelier.app`: signed ad hoc, or by the identity `ATELIER_SIGN_IDENTITY` names |
 | `sign.sh` | signs a built app with a named identity, from the inside out, under the hardened runtime, and checks it |
@@ -24,8 +24,9 @@ since that job cannot hold a Developer ID; `release.sh` the apps a person opens,
 
 ## The list of versions
 
-`atelier-app-update` on a release names the app's newest version, for an app that is to update itself. **The app does not
-fetch it yet and replaces nothing.** Its first line is the id of an update key and that key's signature; every byte after
+`atelier-app-update` on a release names the app's newest version. An app built with a key in `update.keys`, for one kind of
+Mac and signed by a team reads it and tells of a newer version (below). **It puts none in place yet.** An app built with no
+key asks, shows and keeps nothing of updates. The list's first line is the id of an update key and that key's signature; every byte after
 that line is signed, together with a fixed word of what it is:
 
 ```
@@ -54,6 +55,24 @@ are built, notarized and zipped it writes the list and has it signed, macOS aski
 and naming the version; it then unpacks each whole app from its zip and has that app hold the list, and the zip beside it,
 to its own rules (`ATELIER_APP_CHECK_UPDATE`), or there is no release; and it uploads the list as it does the lasting
 names, never replaced and before the release is marked latest. Where `update.keys` holds no key it writes no list.
+
+## How the app learns of a newer one
+
+Once a start of the app has joined her computer it asks for the list, and again a day after each ask while it runs, never
+sooner, whatever came of the ask. In this order, and any one that does not hold ends it:
+
+1. The app is whole and signed by its team, as the start of its run found it.
+2. The list is fetched from `https://github.com/<the repository built in>/releases/latest/download/atelier-app-update`: over
+   https at `github.com`, sent on at most five times and only to it or to a host under `githubusercontent.com`, where it keeps
+   its files, at most 64 KB, waited for at most a minute. No default, variable or file of hers names another place. GitHub
+   sees her network's address and that an Atelier asks, not its version, nor who she is.
+3. One of the keys built in signed those very bytes, checked before anything of them is read.
+4. The list holds its rules (above).
+
+The menu then says "A newer Atelier is ready", and the window names the version: before one her own atelier told of, which
+stays where no list was read. Its button opens her atelier's own address, as for any other. A list that says this version is
+the newest takes the notice back. The switch "Update Atelier automatically", on until she switches it off, is in the window
+and kept in the Keychain ([KEYCHAIN.md](KEYCHAIN.md#what-the-updater-keeps-and-writes)); off, she is still told.
 
 ## Signing with a Developer ID
 

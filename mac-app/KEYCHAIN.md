@@ -14,6 +14,7 @@ is not a wall against a program that runs as her: what such a program can still 
 | the line's own sign-in | `line-signin` in the item, with the host it is for | its entry in `line-signins` |
 | the key the state is sealed with | `seal.key` in the item; what it seals in `app/<host>/machine.json` | `seal.key`, sealing `machine.json` |
 | the digest of each program placed | `programs` in the item, the app's own, never given to the program | `placed.json` beside the program |
+| whether the app updates itself | `app-update` in the item, the app's own, never given to the program | nowhere: such an app has no updater |
 | the CLI's sign-ins | the file `credentials` | the same |
 | the host key of the app's own sshd | the file `session/host` | the same |
 | the host key the vouch named | the file `line/<host>/…/known_hosts`, public | the same |
@@ -201,8 +202,7 @@ her Profile page.
 ## The update key
 
 It is not a secret of this Mac's app but of whoever makes the releases: it signs the list that names the newest Atelier
-(`README.md`, The list of versions). The app holds public halves alone (`update.keys`, built in by `build.sh`). It does not
-fetch a list yet; what follows is what the key is for once it does.
+(`README.md`, The list of versions). The app holds public halves alone (`update.keys`, built in by `build.sh`).
 
 - **Where it lives.** In the Secure Enclave of the Mac that makes the releases, made there by `mac-app/update.sh new`; it
   never leaves the chip and is in no keychain. What lies in `~/Library/Application Support/Atelier release/update-key`
@@ -225,6 +225,12 @@ change this repository: what is built from it is what gets signed, so a release 
 **What a program running as her on that Mac can do**: ask for a signature, with a sentence of its own in macOS's question, and
 have it if she answers. So she answers one only while `release.sh`, or `update.sh new`, waits for it. It can remove the
 handle: the key is then gone, and the spare is what remains.
+
+## What the updater keeps and writes
+
+The app alone keeps one value more in its item, `app-update`, which the program can neither read nor write: whether she
+switched updating off. A value that says nothing it knows is taken for off. It writes nothing else, and nothing outside the
+Keychain. A program running as her can remove the item, as before: updating is then on, as it begins.
 
 ## Not built
 

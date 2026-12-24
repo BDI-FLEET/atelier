@@ -1042,6 +1042,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// the count cleared where it joins later in that run.
     private var programNow: String?, trial: Trial?, trialTimer: Timer?, suspect: (version: String, until: Date)?, swapTo: String?, endedByHer = false, newerShell = false
     private var watch: Trial?, watchTimer: Timer?, watchMissed = false
+    /// What updates the app itself, nil for one built with no update key (Updater.swift).
+    var updater: Updater? { didSet { updater?.changed = { [weak self] in self?.menu(); self?.drawAgain() } } }
 
     func applicationDidFinishLaunching(_ note: Notification) {
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -1138,6 +1140,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if s == "signedOut", signing != nil { signing = (o["why"] as? String).map(SigningOut.kept) ?? .done(told: o["told"] as? Bool == true) }
         if signing != nil, ["holds", "ended"].contains(s) { return }
         heardOnTrial(s, agent: o["agent"] as? String)
+        updater?.heard(s, agent: o["agent"] as? String, by: programNow)
         switch s {
         case "welcome": state = s; page(AppDelegate.welcomePage())
         case "signin": state = s; show(signin: o)
@@ -1705,8 +1708,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     // MARK: Atelier's own window
 
-    /// The newer Atelier to tell her of; none in an app that was not built to be given out.
-    private var newer: Newer? { outside.official && (published != nil || newerShell) && newerAt != nil ? published ?? Newer(version: nil) : nil }
+    /// The newer Atelier to tell her of, by the signed list where one was read; none in an app that was not built to be given out.
+    private var newer: Newer? { outside.official && newerAt != nil ? updater?.newer ?? published ?? (newerShell ? Newer(version: nil) : nil) : nil }
     /// Where she gets it: her atelier's own address, as the app was built with it.
     private var newerAt: URL? { outside.host().flatMap { $0.scheme == "https" ? $0 : nil } }
     @objc func getNewer() { if newer != nil { newerAt.map(outside.open) } }
@@ -1715,7 +1718,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let can: Home.Can = state == "holds" ? (paused ? .resume : .pause) : connects ? .connect : .nothing
         let command: Home.Terminal? = !setup.steps.contains(.command) ? nil : setup.state(.command) == .given ? .installed : outside.placed() ? .unseen : Home.Terminal.none
         return Home(newer: newer, prompts: prompts == nil && promptsRefused.isEmpty ? nil : .init(on: prompts, refused: promptsRefused), line: standing, can: can, agent: agent, person: standing == .away ? "" : person, mac: mac, why: state == "ended" ? why : "", list: checklist, needed: needed,
-                    did: did?.today(outside.now()), terminal: command, versions: Says.versions(Programs.shellVersion, programNow))
+                    did: did?.today(outside.now()), terminal: command, updates: updater?.says, versions: Says.versions(Programs.shellVersion, programNow))
     }
 
     /// Atelier opened by her, from the menu or as an app that already runs: the page that waits for her where one does,
@@ -2050,6 +2053,7 @@ func snapshots(into folder: String) {
     Look.asked = (true, nil)
     draw(first() + homePictures(d) + homePictures(d, whole: true), "-contrast", into: folder)
     Look.asked = (nil, nil)
+    draw(updaterPictures(d), "", into: folder)
 }
 
 private func draw(_ pages: [(String, NSWindow)], _ kind: String, into folder: String) {
@@ -2339,7 +2343,7 @@ func selfCheck() -> Bool {
     }, "a sentence of \(Lately.saidChars) characters is whole in its row, and in its tooltip")
     check([2, 3].allSatisfy { table.rect(ofRow: $0).height < table.rect(ofRow: 0).height }, "a short one, and a command, keep a row of one line")
 
-    for (part, partFailed) in [programsSelfCheck(root: root), storeSelfCheck(root: root), setupSelfCheck(), flowSelfCheck(), signOutSelfCheck(root: root), updateSelfCheck()] { checks += part; failed += partFailed }
+    for (part, partFailed) in [programsSelfCheck(root: root), storeSelfCheck(root: root), setupSelfCheck(), flowSelfCheck(), signOutSelfCheck(root: root), updateSelfCheck(), updaterSelfCheck(root: root)] { checks += part; failed += partFailed }
     print(failed.isEmpty ? "self-check: \(checks) checks held" : "self-check: \(failed.count) of \(checks) failed:\n" + failed.map { "  \($0)" }.joined(separator: "\n"))
     return failed.isEmpty
 }
@@ -2512,6 +2516,7 @@ if let list = ProcessInfo.processInfo.environment["ATELIER_APP_CHECK_UPDATE"] { 
 let app = NSApplication.shared
 if let folder = ProcessInfo.processInfo.environment["ATELIER_APP_PICTURES"] { snapshots(into: folder); exit(0) }
 let delegate = AppDelegate()
+delegate.updater = Updater.own()
 app.delegate = delegate
 app.setActivationPolicy(.accessory)
 app.run()

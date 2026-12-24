@@ -24,6 +24,8 @@ struct Home: Equatable {
     var did: [Lately.Row]?
     /// nil for an app that does not carry the command.
     var terminal: Terminal?
+    /// nil for an app that does not update itself.
+    var updates: UpdaterSays?
     var versions = ""
 
     /// `on` as the run said it, nil where it can not be switched, and why it did not take her word.
@@ -90,7 +92,7 @@ final class HomeWindow: PageWindow {
 final class HomeView {
     let ground = Ground()
     /// Its parts from the top down; the permissions' cards by their step.
-    let heading = NSStackView(), newer = Card(), connection = Card(), count = Look.label("", Look.quiet), needed = Card(), prompts = Card(), did = Card(), terminal = Card(), foot = NSStackView()
+    let heading = NSStackView(), newer = Card(), connection = Card(), count = Look.label("", Look.quiet), needed = Card(), prompts = Card(), did = Card(), terminal = Card(), updates = UpdaterCard(), foot = NSStackView()
     private(set) var cards: [Step: Card] = [:]
     let scroll = NSScrollView()
     /// How high the window is where its page is whole in it.
@@ -135,6 +137,7 @@ final class HomeView {
         if drawn == nil || drawn?.prompts != next.prompts || drawn?.agent != next.agent { ask(next, target) }
         if drawn?.did != next.did || drawn?.agent != next.agent || drawn?.can != next.can { lately(next, target) }
         if drawn?.terminal != next.terminal || drawn?.agent != next.agent { command(next, target) }
+        if drawn == nil || drawn?.updates != next.updates { updates.show(next.updates, target: (target as? AppDelegate)?.updater, width: inner) }
         if drawn?.versions != next.versions {
             foot.arrangedSubviews.forEach { $0.removeFromSuperview() }
             foot.addArrangedSubview(Look.line(next.versions, Look.small, Look.quiet))
@@ -165,12 +168,13 @@ final class HomeView {
             return card
         }
         let list = Page.column(rows, spacing: 8)
-        for view in [top, newer, connection, allows, list, needed, prompts, did, terminal, foot] { page.addArrangedSubview(view) }
+        for view in [top, newer, connection, allows, list, needed, prompts, did, terminal, updates, foot] { page.addArrangedSubview(view) }
         page.setCustomSpacing(26, after: connection)
         page.setCustomSpacing(10, after: allows)
         page.setCustomSpacing(8, after: list)
         page.setCustomSpacing(26, after: needed)
         page.setCustomSpacing(20, after: terminal)
+        page.setCustomSpacing(20, after: updates)
     }
 
     private func head(_ next: Home) {

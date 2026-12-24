@@ -1,6 +1,6 @@
 // The list of versions that names the newest Atelier (atelier-app-update, written and signed by mac-app/release.sh), and
-// the rules it is held to before anything follows from it. The app fetches none and replaces nothing: a release has the app
-// it publishes check the list beside it (ATELIER_APP_CHECK_UPDATE), and the self-check holds the rules.
+// the rules it is held to before anything follows from it. The app reads it by Updater.swift; a release has the app it
+// publishes check the list beside it (ATELIER_APP_CHECK_UPDATE); the self-check holds the rules.
 import CryptoKit
 import Foundation
 

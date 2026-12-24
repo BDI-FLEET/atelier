@@ -4,6 +4,8 @@ Still pre-1.0 — anything in the shell surface (URLs, ctx shape, config schema)
 
 ## next
 
+**An Atelier app for a Mac can learn of a newer one from the signed list of versions.** Once connected, and then once a day, it looks for the list on this repository's latest release, believes it only by the key it was built with, and names the newer version in its menu and window. "Update Atelier automatically" in the window is the switch; off, you are still told. It puts nothing in place by itself yet, and an app built with no update key, as every one so far, does none of this ([mac-app/README.md](./mac-app/README.md#how-the-app-learns-of-a-newer-one)).
+
 **A release of the Atelier app for a Mac can carry a signed list of its versions.** Nothing changes in the app you use: it fetches no such list and never replaces itself. The list, `atelier-app-update`, is what an app that updates itself will go by: signed by a key that stays in the Mac the releases are made on, and checked by the released app before anything is published ([mac-app/README.md](./mac-app/README.md#the-list-of-versions)).
 
 ## 0.34.0
