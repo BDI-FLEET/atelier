@@ -12,14 +12,13 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { PassThrough } from 'node:stream'
-import { FIXTURE_HOME } from '../connect-home.js'
 import { appWire, APP_SAYS } from '../connect-app.js'
 import { storeOn, SECRETS, STORE_SAYS } from '../connect-store.js'
 import { keptIn, KEPT_SAYS } from '../connect-kept.js'
 import { keyOfSeed, seedIn } from '../connect-agent.js'
 import { KEY_COMMENT, KEY_SAYS, keptKey, keyPlace } from '../connect-key.js'
 import { keepLineSignin, lineSigninAt, lineSigninsPath, SIGNIN_SAYS } from '../connect-signin.js'
-import { appHolds, appPlace, byApp, changeEntry, readState, runAt, runSwitchedOn, sealKeyPath, statePath, BY_APP } from '../connect-state.js'
+import { appHolds, appPlace, byApp, changeEntry, readState, runAt, sealKeyPath, statePath, BY_APP } from '../connect-state.js'
 import { askRun, WORKSPACE_SAYS } from '../connect-workspace.js'
 import { sessionRun } from '../connect-session.js'
 import { sessionWord } from '../machine-session.js'
@@ -27,59 +26,29 @@ import { heldFor, SAYS_HERE } from '../connect-says.js'
 import { RUN_SAYS } from '../machine.js'
 import { lineKeyOf, LINE_HELD_MARK } from '../machine-line.js'
 import { hostName } from '../connect-line.js'
-import { homeEnv, world, atelierGiven, atelierRun, atelierSpawn, givenOf, PERSON, MACHINE, OURS, OURS_PEM } from './connect-world.js'
+import { homeEnv, atelierRun, atelierSpawn, givenOf, PERSON, MACHINE, OURS_PEM } from './connect-world.js'
 import { publicLine } from './fake-ssh-keygen.js'
-import { machinesDoor, fakeSsh, sshRuns, vouchOf, LINE_SESSION } from './machine-door.js'
+import { machinesDoor, LINE_SESSION } from './machine-door.js'
 import { within } from './connect-host.js'
 import { standInApp } from './stand-in-app.js'
+import { KEYGEN, SKIP, SIGNIN, AT, WORKSPACE_BOUNDS as BOUNDS, filesOf, own, started, running } from './app-run.js'
 import { ROOT } from './ours.js'
 import { connectFiles } from '../connect-package.js'
-import { APP_SHELL_VARIABLE, APP_STORE_SINCE, RUN_COMMAND_MS, RUN_OUTPUT_CHARS, RUN_COMMAND_CHARS, SAID_WHY_CHARS, APP_WELCOME_VARIABLE } from '../limits.js'
+import { APP_SHELL_VARIABLE, RUN_COMMAND_MS, RUN_OUTPUT_CHARS, RUN_COMMAND_CHARS, SAID_WHY_CHARS, APP_WELCOME_VARIABLE } from '../limits.js'
 
-const KEYGEN = '/usr/bin/ssh-keygen', SKIP = process.platform === 'darwin' && fs.existsSync(KEYGEN) ? false : `this is not darwin with ${KEYGEN}`
+const HOST = 'https://atelier.example.com', OTHER = 'http://localhost:4100'
 const spawnAdd = (sock) => spawn('/usr/bin/ssh-add', ['-L'], { env: { SSH_AUTH_SOCK: sock }, stdio: ['ignore', 'pipe', 'ignore'] })
-const HOST = 'https://atelier.example.com', OTHER = 'http://localhost:4100', EXPIRES = '2099-01-11T10:00:00.000Z', AT = '2026-12-22T10:00:00.000Z'
-const SIGNIN = { session: LINE_SESSION, expires: EXPIRES, person: { id: PERSON, name: 'Ana' } }
-const COMPUTER = 'computer:1a2b3c4d5e6f7a8b', hostKey = lineKeyOf(publicLine(crypto.randomBytes(32), 'root@computer'))
-const BOUNDS = { chunkBytes: 16 * 1024, windowBytes: 256 * 1024, streams: 2 }
 
 /* A wire of the run's with a stand-in app at its other end. */
 function wired(options) {
   const out = new PassThrough(), back = new PassThrough(), app = standInApp(out, back, options)
   return { wire: appWire(back, out), app, close: () => back.end() }
 }
-/* What a run with files keeps for `host`: a key ssh-keygen made, a sign-in and an entry with her commands on. → its secrets, as each may be written. */
-function filesOf(host) {
-  const at = keyPlace(host)
-  fs.mkdirSync(at.dir, { recursive: true, mode: 0o700 })
-  fs.chmodSync(at.base, 0o700)
-  assert.equal(spawnSync(KEYGEN, ['-q', '-t', 'ed25519', '-N', '', '-C', KEY_COMMENT, '-f', at.file]).status, 0)
-  keepLineSignin(host, SIGNIN)
-  changeEntry(host, (e) => { Object.assign(e, { machine: MACHINE, person: PERSON, key: OURS_PEM, sealed: true, allowed: [] }); runSwitchedOn(e, AT) })
-  return secretsOf(host)
-}
-/* Every form of a host's secrets a line or a file could hold: the key file's own lines, its seed, the sign-in, the seal's key. */
-function secretsOf(host) {
-  const text = fs.readFileSync(keyPlace(host).file, 'utf8'), seed = seedIn(text), seal = fs.readFileSync(sealKeyPath())
-  return [...text.split('\n').filter((l) => l.length > 40 && !l.startsWith('-')).slice(1), seed.toString('base64').replace(/=+$/, ''), seed.toString('hex'), LINE_SESSION, seal.toString('base64').replace(/=+$/, ''), seal.toString('hex')]
-}
 const assertNone = (text, secrets, what) => { for (const s of secrets) assert.ok(!text.includes(s), `a secret in ${what}`) }
 /* Every file under `dir`, read as bytes, by its path. */
 const filesUnder = (dir) => fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => path.join(e.parentPath, e.name))
 const assertNoFile = (dir, secrets) => { for (const f of filesUnder(dir)) assertNone(fs.readFileSync(f, 'latin1') + fs.readFileSync(f).toString('hex'), secrets, path.relative(dir, f)) }
 
-/* A state folder of the test's own, this process holding no entry of the app's as it starts. */
-function own(run) {
-  return async () => {
-    const before = process.env.XDG_CONFIG_HOME, tmp = process.env.TMPDIR
-    // the short name of the system's temporary folder, so a home made there leaves room for a socket's path, as a real one does
-    process.env.TMPDIR = '/tmp'
-    const w = world()
-    process.env.XDG_CONFIG_HOME = w.config
-    appHolds(null)
-    try { await run(w) } finally { appHolds(null); process.env.XDG_CONFIG_HOME = before; process.env.TMPDIR = tmp; fs.rmSync(w.top, { recursive: true, force: true }) }
-  }
-}
 const keptFrom = async (options, host = HOST, asks = async () => true) => {
   const said = [], { wire, app, close } = wired(options), { store } = await storeOn(wire)
   const r = await keptIn({ store, host, system: 'darwin', say: (t) => said.push(t), asks })
@@ -361,28 +330,6 @@ test('a key is made in memory only where there is none, one the store did not ke
   assert.deepEqual([(await refusing.kept.make()).why, refusing.kept.own()], [KEPT_SAYS.notKept(KEPT_SAYS.key, STORE_SAYS.fault('no')), null])
 }))
 
-/* `atelier connect app` started as the app starts it, on the bytes `given` of the program `cli`, in the world `w` with a door
- * of its own whose computer joins it. */
-async function started(w, door, options, env = {}, { cli, given = givenOf(cli) } = {}) {
-  const bin = fakeSsh({ bin: path.join(w.top, 'ssh-bin'), record: path.join(w.top, 'ssh.jsonl') })
-  const child = atelierGiven(['connect', 'app', '--host', door.url], { PATH: `${bin}:${process.env.PATH}`, ...homeEnv(w), BROWSER: '/usr/bin/true', [APP_SHELL_VARIABLE]: APP_STORE_SINCE, ...env }, given)
-  let err = ''
-  child.stderr.on('data', (d) => { err += d })
-  const app = standInApp(child.stdout, child.stdin, { on: { asks: { connect: true } }, ...options })
-  const over = new Promise((done) => child.on('exit', (code) => done(code)))
-  return { app, child, over, err: () => err, runs: () => sshRuns(path.join(w.top, 'ssh.jsonl')),
-    async join(more = {}) {
-      if (!app.held) app.held = await app.heard('the line held', (o) => o.state === 'holds')
-      await door.open()
-      const end = await door.joined(vouchOf({ privateKey: OURS, person: PERSON, computer: COMPUTER, hostKey, at: new Date().toISOString() })).dialled().catch((e) => { throw new Error(`${e.message}: ${JSON.stringify(app.said)} ${err}`) })
-      end.hostKey(hostKey)
-      end.send({ n: 1, joined: { agent: 'Bayard', pageEntries: 50, folderEntries: 1000, here: true, workspace: { ...BOUNDS, key: hostKey, user: 'agent' }, ...more } })
-      end.hello = (await end.next()).hello
-      await app.heard('the joining', (o) => o.state === 'joined')
-      return end
-    },
-    async stop() { app.say({ end: true }); const code = await within(over, 'the run\'s end').catch((e) => { child.kill('SIGKILL'); throw e }); return code } }
-}
 test("the app is told that her computer is joined only while it is: not before the first joining, not once it dropped though her agent's name is still known, and again once it joined again", { skip: SKIP }, own(async (w) => {
   const door = await machinesDoor({ key: OURS_PEM })
   filesOf(door.url)
@@ -436,7 +383,6 @@ test("her press on Disconnect forgets this computer's sign-in and tells the host
 
 /* Every socket the run's door folder holds but its own two. */
 const socketsOf = (dir) => fs.readdirSync(dir, { recursive: true }).filter((f) => !['door.sock', 'work.sock'].includes(f))
-const running = (host) => readState()[host].running
 
 test("the run the app starts with a store moves the files in and joins with no key file and no sign-in handed to ssh, its agent gone once ssh signed in, and leaves no socket at its end", { skip: SKIP }, own(async (w) => {
   const door = await machinesDoor({ key: OURS_PEM })
