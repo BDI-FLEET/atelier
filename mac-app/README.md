@@ -9,7 +9,8 @@
 | `Atelier.entitlements`, `node.entitlements` | what the app's program and the node it carries may do under the hardened runtime |
 | `node-start.cjs` | what the app has node run first: the program out of the bytes the app checked, never its files; `build.sh` builds it into the app's program |
 | `node-check.mjs` | what a signed node must do from a file outside the app; `build.sh` runs it once the app is signed |
-| `notarize.sh` | has Apple's notary check a signed app, by a keychain profile's name, and staples the ticket |
+| `dmg.sh` | makes the disk image a person opens: the built app beside a link to Applications, signed where an identity is named, then opened and checked |
+| `notarize.sh` | has Apple's notary check a signed app or its disk image, by a keychain profile's name, and staples the ticket |
 | `release.sh` | a release's files built, signed and notarized on a Mac that holds a Developer ID; prints the `gh` lines that publish them, and runs them with `--publish` |
 | `node.pin` | the node a whole app carries, by version and sha256 |
 | `host-folders.json` | the hosts' folder names the app's self-check holds to `connect-program.js` |
@@ -99,6 +100,10 @@ and node through the app's defaults, never inside it; a signed app that carries 
 whatever the defaults name. No `codesign --deep`, `lipo`, `strip` or `install_name_tool` over a signed app. The one change allowed is the
 notary's ticket, which `stapler` adds where the seal expects it. Zip it with `ditto -c -k --keepParent`.
 
+**The disk image.** `release.sh` makes it of the app out of the notarized zip, so the app a person drags out carries its own
+ticket, then signs and notarizes the image too, so it opens with no network as well. The zips stay on each release beside
+the disk images: hosts link to them by name.
+
 ## Her steps, once, when the Apple membership is active
 
 1. In Keychain Access: Keychain Access menu, Certificate Assistant, Request a Certificate From a Certificate Authority;
@@ -135,16 +140,16 @@ notary's ticket, which `stapler` adds where the seal expects it. Zip it with `di
    ```
 
    The first signing may ask to let `codesign` use the key: Always Allow. A refusal says what to do.
-5. Unzip and open `Atelier-<version>-apple.zip` from that folder, then run the printed `gh` lines in order. Where one
+5. Open `Atelier-<version>-apple.dmg` from that folder and the app in it, then run the printed `gh` lines in order. Where one
    fails, run it and those after it again: never build again for it, since an app signed again has other bytes and is
    refused. A line answered "already exists" has its file on the release: go on to the next. (`--publish` before the
    host builds and runs those lines in one go.) The last line marks the
-   release latest: run it only once every file is on it. The two addresses that never change,
-   `https://github.com/<owner>/<repository>/releases/latest/download/Atelier-apple.zip` and `…/Atelier-intel.zip`, give
-   the release before until then, and a release left without that line never takes them. For a version older than the
+   release latest: run it only once every file is on it. The addresses that never change,
+   `https://github.com/<owner>/<repository>/releases/latest/download/Atelier-apple.dmg`, `…/Atelier-intel.dmg` and the same
+   two as `.zip`, give the release before until then, and a release left without that line never takes them. For a version older than the
    latest there is no such line, so they stay with the later one.
 6. Put the version and the two sha256 printed last (the app alone, the program) in the core's `services.yaml`, at the keys
    printed beside them.
 
 To try it without publishing: `ATELIER_RELEASE_TRIAL=1 NODE_DIST=<that folder> mac-app/release.sh https://<host> <a new
-folder>`. It needs no identity, no profile and no push.
+folder>`. It needs no identity, no profile and no push, and writes the disk images and the zips a release holds.

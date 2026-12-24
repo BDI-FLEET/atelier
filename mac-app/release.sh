@@ -2,12 +2,13 @@
 # usage: ATELIER_SIGN_IDENTITY="Developer ID Application: … (TEAMID)" ATELIER_NOTARY_PROFILE=<a notarytool profile's name> NODE_DIST=<a folder of the pinned node> mac-app/release.sh [--publish] <the host the whole apps connect to, https://…> <a folder to build into, new or empty>
 #        ATELIER_RELEASE_TRIAL=1 NODE_DIST=… mac-app/release.sh <host> <folder>
 # The files of a release of the Atelier app, app-<version>, made on a Mac that holds a Developer ID: the app alone
-# (atelier-app-<version>.tar.gz) and the whole app for each kind of Mac processor (Atelier-<version>-apple.zip,
-# -intel.zip), signed by the identity named (mac-app/sign.sh) and notarized by the profile named (mac-app/notarize.sh),
+# (atelier-app-<version>.tar.gz) and the whole app for each kind of Mac processor (Atelier-<version>-apple and -intel),
+# as the disk image a person opens (.dmg, mac-app/dmg.sh) and as a zip (.zip), the app in both and the disk image itself
+# signed by the identity named (mac-app/sign.sh) and notarized by the profile named (mac-app/notarize.sh),
 # and the program (atelier-connect-<version>.tgz), which .github/workflows/app.yml publishes too, each file's sha256
-# beside it (<file>.sha256) and in the release's notes (notes.md). Each whole app is there a second time, byte for byte,
-# under a name no version changes (Atelier-apple.zip, Atelier-intel.zip), so one address always gives the latest
-# release's: https://github.com/<owner>/<repository>/releases/latest/download/Atelier-apple.zip. A release is made not
+# beside it (<file>.sha256) and in the release's notes (notes.md). Each whole app's files are there a second time, byte for
+# byte, under names no version changes (Atelier-apple.dmg, Atelier-apple.zip and Intel's), so one address always gives the
+# latest release's: https://github.com/<owner>/<repository>/releases/latest/download/Atelier-apple.dmg. A release is made not
 # latest and marked so by the last line alone, once every file is on it, and never where the latest one is of a later
 # version: until then that address gives the release before. It ends by the `gh` lines that make the release where
 # there is none and add each file to it, and runs them only with --publish.
@@ -78,10 +79,11 @@ export PATH="$NODES/$MINE/bin:$PATH"
 VERSION="$(node -e 'process.stdout.write(require(process.argv[1]).version)' "$ROOT/package.json")"
 case "$VERSION" in *[!0-9.]* | '') refuse "package.json's version is not three numbers: $VERSION" ;; esac
 TAG="app-$VERSION"; ALONE="atelier-app-$VERSION.tar.gz"; PROGRAM="atelier-connect-$VERSION.tgz"
-whole() { echo "Atelier-$VERSION-$1.zip"; }
-lasting() { echo "Atelier-$1.zip"; }
-FILES=("$ALONE" "$PROGRAM" "$(whole apple)" "$(whole intel)")
-LASTING=("$(lasting apple)" "$(lasting intel)")
+whole() { echo "Atelier-$VERSION-$1.$2"; }
+lasting() { echo "Atelier-$1.$2"; }
+KINDS=(apple intel); ENDINGS=(dmg zip); WHOLE=(); LASTING=()
+for kind in "${KINDS[@]}"; do for ending in "${ENDINGS[@]}"; do WHOLE+=("$(whole $kind $ending)"); LASTING+=("$(lasting $kind $ending)"); done; done
+FILES=("$ALONE" "$PROGRAM" "${WHOLE[@]}")
 
 WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT
 sha() { shasum -a 256 "$1" | cut -d' ' -f1; }
@@ -103,7 +105,7 @@ may_be_latest() {
   else grep -q "release not found" "$WORK/latest.err" || refuse "which release GitHub marks latest could not be told: $(cat "$WORK/latest.err")"; fi
   printf '%s' "$now" | grep -Eq '^app-[0-9]+\.[0-9]+\.[0-9]+$' || return 0
   [ "$(printf '%s\n' "${now#app-}" "$VERSION" | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)" = "$VERSION" ] && return 0
-  echo "$TAG is not marked latest: $now, a later version, is, and the two lasting addresses stay with it"
+  echo "$TAG is not marked latest: $now, a later version, is, and the lasting addresses stay with it"
   return 1
 }
 on_it() { printf '%s\n' "$ON_IT" | grep -Fxq "$1"; }
@@ -128,7 +130,7 @@ if takes "$WORK/$PROGRAM"; then echo "the program: not on the release $TAG yet �
 else echo "the program: the same bytes as on the release $TAG · sha256 $(sha "$WORK/$PROGRAM")"; fi
 takes "$WORK/$PROGRAM.sha256" || true
 # A signature carries its time, so an app signed again never has the bytes of the one published.
-for f in "$ALONE" "$(whole apple)" "$(whole intel)"; do
+for f in "$ALONE" "${WHOLE[@]}"; do
   ! on_it "$f" && ! on_it "$f.sha256" || refuse "$f or its sha256 is on the release $TAG already, and an app signed again has other bytes: add what the release lacks from the folder that app was built in, by the lines printed then, or publish under a new version"
 done
 for f in "${LASTING[@]}"; do
@@ -149,10 +151,17 @@ codesign --verify --strict --deep "$WORK/unpacked/Atelier.app" 2>/dev/null || re
 for chip in arm64 x64; do
   case $chip in arm64) kind=apple ;; x64) kind=intel ;; esac
   NODE_BINARY="$NODES/$chip/bin/node" NODE_LICENSE="$NODES/$chip/LICENSE" ZIP_FOR=$kind bash "$HERE/build.sh" "$HOST" "$WORK/$kind"
-  notarize "$WORK/$kind/$(whole $kind)"
-  mv "$WORK/$kind/$(whole $kind)" "$OUT/"
-  cp "$OUT/$(whole $kind)" "$OUT/$(lasting $kind)"
-  cmp -s "$OUT/$(whole $kind)" "$OUT/$(lasting $kind)" || refuse "$(lasting $kind) is not a whole copy of $(whole $kind)"
+  ZIP="$WORK/$kind/$(whole $kind zip)"; DMG="$WORK/$kind/$(whole $kind dmg)"
+  notarize "$ZIP"
+  # The disk image holds the app out of the zip, the notary's ticket on it, so it opens with no network once dragged out.
+  ditto -x -k "$ZIP" "$WORK/$kind/zipped"
+  bash "$HERE/dmg.sh" "$WORK/$kind/zipped/Atelier.app" "$DMG"
+  notarize "$DMG"
+  for ending in "${ENDINGS[@]}"; do
+    mv "$WORK/$kind/$(whole $kind $ending)" "$OUT/"
+    cp "$OUT/$(whole $kind $ending)" "$OUT/$(lasting $kind $ending)"
+    cmp -s "$OUT/$(whole $kind $ending)" "$OUT/$(lasting $kind $ending)" || refuse "$(lasting $kind $ending) is not a whole copy of $(whole $kind $ending)"
+  done
 done
 
 cd "$OUT"
@@ -165,7 +174,7 @@ for f in "${FILES[@]}"; do
   echo "    $(sha "$f")  $f" >> notes.md
 done
 for f in "${LASTING[@]}"; do echo "    $(sha "$f")  $f" >> notes.md; done
-{ echo; echo "$(lasting apple) equals $(whole apple) and $(lasting intel) equals $(whole intel), byte for byte: the same apps under names no version changes."; } >> notes.md
+{ echo; echo "Each file with no version in its name equals the one of its kind that has it, byte for byte: $(lasting apple dmg) is $(whole apple dmg)."; } >> notes.md
 say_files() {
   echo; echo "$TAG, $SIGNED, in $OUT:"
   for f in "${FILES[@]}" "${LASTING[@]}"; do echo "  $(sha "$f")  $f"; done
@@ -197,11 +206,11 @@ if [ -n "$PUBLISH" ]; then echo "publishing $TAG by these lines; where one fails
 else echo "Nothing is published. To publish $TAG, run these lines, in order (gh replaces no file):"; fi
 echo; { cat "$LINES"; [ -z "$MARK" ] || echo "$MARK"; } | sed 's/^/  /'
 if [ -n "$PUBLISH" ]; then
-  echo; bash -euo pipefail "$LINES" || refuse "a line failed, so $TAG is not marked latest and the two lasting addresses give the release before: run that line and those after it again"
-  if [ -n "$MARK" ] && may_be_latest; then bash -c "$MARK" || refuse "every file is on $TAG, but it was not marked latest, so the two lasting addresses give the release before: run the last line again"; fi
+  echo; bash -euo pipefail "$LINES" || refuse "a line failed, so $TAG is not marked latest and the lasting addresses give the release before: run that line and those after it again"
+  if [ -n "$MARK" ] && may_be_latest; then bash -c "$MARK" || refuse "every file is on $TAG, but it was not marked latest, so the lasting addresses give the release before: run the last line again"; fi
   echo "published: $TAG"
 elif [ -n "$MARK" ]; then
-  echo; echo "Run the last line only once every file is on the release: it marks $TAG latest, and until then https://github.com/$REPO/releases/latest/download/$(lasting apple) and $(lasting intel) give the release before."
+  echo; echo "Run the last line only once every file is on the release: it marks $TAG latest, and until then https://github.com/$REPO/releases/latest/download/$(lasting apple dmg) and the others like it (${LASTING[*]:1}) give the release before."
 fi
 say_files
 echo

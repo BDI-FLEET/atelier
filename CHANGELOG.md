@@ -10,6 +10,8 @@ Still pre-1.0 — anything in the shell surface (URLs, ctx shape, config schema)
 
 **Disconnect now also signs this Mac out.** It asks you once more, then ends the connection and forgets this Mac's sign-in, here and on your Profile page. To connect again you approve this Mac in the browser, as the first time. What macOS allowed and the atelier command stay. Pause is the way to stop for now and come back with one press. Before, Disconnect kept the sign-in. Where your atelier cannot be reached the sign-in is forgotten on this Mac all the same, and the window says to sign it out on your Profile page too; `atelier connect logout` says so as well.
 
+**The Atelier app for a Mac comes as a disk image.** Open it and drag Atelier onto Applications. Each release holds one for a Mac with an Apple chip and one for a Mac with an Intel chip, signed and checked by Apple as the app in it is; the zips stay beside them under the names they had.
+
 **macOS now asks you when your agent first needs the microphone, the camera, Bluetooth, your contacts, calendar, reminders or photos.** It refused them without a word before. Atelier itself never asks for them: the question comes on this Mac's screen when a command of your agent reaches for one, and your answer counts for every command of your agent. The window shows what you answered. Your location stays closed.
 
 ## 0.32.5
