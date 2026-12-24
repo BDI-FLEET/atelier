@@ -4,7 +4,7 @@ import AppKit
 import CryptoKit
 
 /// Answers GET on 127.0.0.1 by path, as each is told, and counts what it was asked.
-private final class StandIn {
+final class UpdaterServer {
     enum Answer { case whole(Int, [String: String], Data), endless, silent, drips }
     private let lock = NSLock(), socketAt: Int32
     private var answers: [String: Answer] = [:], asked: [String] = [], sent: [String] = [], open = true
@@ -52,13 +52,13 @@ private final class StandIn {
 }
 
 /// The main thread left to its work for `seconds`, or until `done`.
-private func settle(_ seconds: TimeInterval = 0.1, until done: () -> Bool = { false }) {
+func updaterSettles(_ seconds: TimeInterval = 0.1, until done: () -> Bool = { false }) {
     let end = Date().addingTimeInterval(seconds)
     while Date() < end, !done() { RunLoop.main.run(until: Date().addingTimeInterval(0.005)) }
 }
 
-/// A list of `version` signed by `secret`, its files those of `sizes`, or of none that is there.
-private func signedList(_ version: String, by key: UpdateKey, with secret: P256.Signing.PrivateKey, bytes: Int = 7, sha256: String = String(repeating: "a", count: 64)) -> Data {
+/// A list of `version` signed by `secret`, both its files said to be of `bytes` and `sha256`.
+func updaterList(_ version: String, by key: UpdateKey, with secret: P256.Signing.PrivateKey, bytes: Int = 7, sha256: String = String(repeating: "a", count: 64)) -> Data {
     func file(_ kind: String) -> [String: Any] { ["file": "Atelier-\(version)-\(kind).zip", "bytes": bytes, "sha256": sha256] }
     let o: [String: Any] = ["what": AppUpdate.name, "identifier": Signature.app, "version": version, "leastMacOS": "13.0", "updatesFrom": "0.0.0", "apple": file("apple"), "intel": file("intel")]
     guard let list = try? JSONSerialization.data(withJSONObject: o), let s = try? secret.signature(for: SignedList.words(list)) else { return Data() }
@@ -85,18 +85,18 @@ private final class Bench {
     func locked<T>(_ work: () throws -> T) rethrows -> T { lock.lock(); defer { lock.unlock() }; return try work() }
     var kept: UpdaterKept { UpdaterKept.read(locked { item }) }
     var asks: [URL] { locked { from } }
-    func publishes(_ version: String) { let list = signedList(version, by: key, with: secret); locked { given = .success(list) } }
+    func publishes(_ version: String) { let list = updaterList(version, by: key, with: secret); locked { given = .success(list) } }
     func publishes(_ bytes: Data?) { locked { given = bytes.map { .success($0) } ?? .failure(Fetch.Failed.status(404)) } }
     func hears(_ state: String) { updater.heard(state, agent: "", by: "9.9.9"); quiet() }
     /// What the updater was at is done, and what follows from it on the main thread.
-    func quiet() { for _ in 0..<2 { work.sync {}; settle(0.02) } }
+    func quiet() { for _ in 0..<2 { work.sync {}; updaterSettles(0.02) } }
 }
 
 /// → the number of checks and those that failed. `root`: a folder of the system's temporary one.
 func updaterSelfCheck(root: String) -> (Int, [String]) {
     var failed: [String] = [], checks = 0
     func check(_ holds: Bool, _ what: String) { checks += 1; if !holds { failed.append("updater: \(what)") } }
-    for part in [fetchCheck(), placeCheck(root: root), noticeCheck()] { checks += part.0; failed += part.1.map { "updater: \($0)" } }
+    for part in [fetchCheck(), placeCheck(root: root), noticeCheck(), updaterInstallCheck(root: root)] { checks += part.0; failed += part.1.map { "updater: \($0)" } }
 
     // an app built with none of what an updater goes by
     let key = UpdateKey(.enclave, P256.Signing.PrivateKey().publicKey.rawRepresentation)!.line, app = AppUpdate.App(identifier: Signature.app, version: "1.2.3", kind: "apple", macOS: [14, 0, 0])
@@ -119,7 +119,7 @@ private func fetchCheck() -> (Int, [String]) {
     check(["https://github.com/a", "https://GitHub.com:443/a", "https://release-assets.githubusercontent.com/a?b=c", "https://objects.githubusercontent.com/a"].allSatisfy { UpdateFeed.allows(at($0)) }, "https at the release host, and at the hosts its files are on, is asked")
     check(["http://github.com/a", "ftp://github.com/a", "file:///etc/hosts", "https://github.com:8443/a", "https://a@github.com/a", "https://a:b@github.com/a", "https://github.com.example.com/a", "https://api.example.com/a", "https://githubusercontent.com.example.com/a", "https://agithubusercontent.com/a", "https://gist.github.com/a"].allSatisfy { !UpdateFeed.allows(at($0)) }, "nothing else is")
 
-    guard let server = StandIn(), let other = StandIn() else { check(false, "a server of the check's own is made"); return (checks, failed) }
+    guard let server = UpdaterServer(), let other = UpdaterServer() else { check(false, "a server of the check's own is made"); return (checks, failed) }
     defer { server.close(); other.close() }
     let mine = { (u: URL) in u.scheme == "http" && u.host == "127.0.0.1" && u.port == server.port }
     func fetch(_ path: String, most: Int = 1000, idle: TimeInterval = 5, within: TimeInterval = 10, _ allows: ((URL) -> Bool)? = nil) -> (Data, Fetch.Failed?) {
@@ -213,15 +213,15 @@ private func noticeCheck() -> (Int, [String]) {
     b = Bench(day: 1)
     b.publishes("1.3.0"); b.hears("joined")
     let first = b.asks.count
-    settle(0.1)
+    updaterSettles(0.1)
     let early = b.asks.count
-    settle(5) { b.asks.count > 1 }
+    updaterSettles(5) { b.asks.count > 1 }
     check(first == 1 && early == 1 && b.asks.count == 2, "it is asked for again only once a day has passed")
-    b.publishes("1.2.3"); settle(2) { b.updater.newer == nil }
+    b.publishes("1.2.3"); updaterSettles(2) { b.updater.newer == nil }
     check(b.updater.newer == nil, "a release taken back is told of no more")
     b = Bench(day: 0.3)
     b.publishes("1.3.0"); b.hears("joined")
-    b.publishes(nil as Data?); settle(2) { b.asks.count > 1 }; b.quiet()
+    b.publishes(nil as Data?); updaterSettles(2) { b.asks.count > 1 }; b.quiet()
     check(b.updater.newer?.version == "1.3.0", "a list that could not be read takes nothing back")
 
     b = Bench()
@@ -229,7 +229,7 @@ private func noticeCheck() -> (Int, [String]) {
     check(b.asks.isEmpty && b.updater.newer == nil && b.updater.says == nil, "an app its signature does not vouch for asks and shows nothing")
     let another = P256.Signing.PrivateKey()
     b = Bench()
-    b.publishes(signedList("1.3.0", by: b.key, with: another)); b.hears("joined")
+    b.publishes(updaterList("1.3.0", by: b.key, with: another)); b.hears("joined")
     check(b.asks.count == 1 && b.updater.newer == nil, "a list another key signed is not told of")
 
     // the switch
@@ -259,7 +259,7 @@ private func noticeCheck() -> (Int, [String]) {
     o.open = { opened.append($0) }
     func tells(_ d: AppDelegate) -> Bool { d.items().items.contains { $0.title == Says.newer } }
     let plain = AppDelegate(o)
-    plain.heard(["state": "holds", "paused": false, "agent": "Bayard", "joined": true]); plain.openHome(); settle()
+    plain.heard(["state": "holds", "paused": false, "agent": "Bayard", "joined": true]); plain.openHome(); updaterSettles()
     check(plain.homeDrawn != nil && plain.homeDrawn?.updates == nil && plain.homeWindow?.view.updates.isHidden == true && !tells(plain), "an app with no updater shows no card and no line")
     plain.homeWindow?.close()
     b = Bench(); b.publishes("1.3.0")

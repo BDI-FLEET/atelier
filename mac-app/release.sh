@@ -21,7 +21,10 @@
 # names, unpacked from an archive whose sha256 is the one pinned there.
 #
 # ATELIER_RELEASE_TRIAL=1 builds the same files to be looked at, never to be published: the identity and the profile may
-# be left out (signed ad hoc, not notarized) or be a trial's, and the commit may be one origin does not hold yet.
+# be left out (signed ad hoc, not notarized) or be a trial's, and the commit may be one origin does not hold yet. For a
+# trial of an app that updates itself, ATELIER_TRIAL_REPOSITORY names a repository of the trial's own, `<owner>/<name>`, that
+# its apps look for the list in, and ATELIER_TRIAL_KEY a file for its throwaway key, by its whole path, made where it is not
+# there: two trials that name one file believe each other's lists.
 set -euo pipefail
 refuse() { echo "no release: $1" >&2; exit 1; }
 PUBLISH=""
@@ -97,10 +100,17 @@ later() { printf '%s\n' "$1" "$2" | sort -t. -k1,1n -k2,2n -k3,3n | tail -1; }
 # is every one.
 LIST=atelier-app-update; UPDATES_FROM=0.0.0; SIGNS=""; SPARE="${ATELIER_UPDATE_SPARE:-}"
 [ -z "${ATELIER_UPDATE_KEYS:-}" ] || refuse "ATELIER_UPDATE_KEYS is a trial's own, which makes it itself: an app is built with mac-app/update.keys"
+[ -n "$TRIAL" ] || [ -z "${ATELIER_TRIAL_REPOSITORY:-}${ATELIER_TRIAL_KEY:-}" ] || refuse "ATELIER_TRIAL_REPOSITORY and ATELIER_TRIAL_KEY are a trial's own"
 if [ -n "$TRIAL" ]; then
   SIGNS=1; SPARE="$WORK/update-key"; export ATELIER_UPDATE_KEYS="$WORK/update.keys"; : >| "$ATELIER_UPDATE_KEYS"
-  bash "$HERE/update.sh" spare "$SPARE" >/dev/null || refuse "the trial's own update key could not be made"
-  echo "a trial: the list of versions is signed by a throwaway key made now, the only one the trial's apps believe"
+  if [ -n "${ATELIER_TRIAL_KEY:-}" ]; then
+    case "$ATELIER_TRIAL_KEY" in /*) ;; *) refuse "ATELIER_TRIAL_KEY names a file by its whole path" ;; esac
+    SPARE="$ATELIER_TRIAL_KEY"; ATELIER_UPDATE_KEYS="$SPARE.half"
+    [ -f "$SPARE" ] && [ -f "$ATELIER_UPDATE_KEYS" ] || : >| "$ATELIER_UPDATE_KEYS"
+  fi
+  [ -f "$SPARE" ] || bash "$HERE/update.sh" spare "$SPARE" >/dev/null || refuse "the trial's own update key could not be made"
+  bash "$HERE/update.sh" ready --spare "$SPARE" >/dev/null || refuse "the trial's own update key can not sign: name a file that is not there yet"
+  echo "a trial: the list of versions is signed by a throwaway key, the only one the trial's apps believe"
 elif grep -Evq '^(#|$)' "$HERE/update.keys"; then
   SIGNS=1
   bash "$HERE/update.sh" ready ${SPARE:+--spare "$SPARE"} || refuse "the list of versions can not be signed here, and the apps of mac-app/update.keys look for one"
@@ -229,7 +239,7 @@ say_files() {
   for f in "${FILES[@]}" "${LASTING[@]}"; do echo "  $(sha "$f")  $f"; done
 }
 if [ -n "$TRIAL" ]; then
-  say_files; echo; echo "A TRIAL: none of these files may be published."
+  say_files; echo; echo "A TRIAL: none of these files may be published${ATELIER_TRIAL_REPOSITORY:+, but on a release $TAG of the trial's own repository, $ATELIER_TRIAL_REPOSITORY}."
   exit 0
 fi
 

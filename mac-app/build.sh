@@ -36,11 +36,17 @@ REPO="$({ git -C "$ROOT" remote get-url origin 2>/dev/null || true; node -p 'req
 BRANCH="$(sed -nE 's/^ +branches: \[([A-Za-z0-9._/-]+)\]$/\1/p' "$ROOT/.github/workflows/app.yml")"
 DOCS="https://github.com/$REPO/blob/${BRANCH:-HEAD}/docs"
 # The keys whose word the app takes on a newer Atelier (update.keys, or a trial's own file that ATELIER_UPDATE_KEYS names),
-# the repository it would look in, and the kind of Mac processor it is for (Sources/AppUpdate.swift).
+# the repository it looks in, and the kind of Mac processor it is for (Sources/AppUpdate.swift); and whether it is a trial's
+# (ATELIER_RELEASE_TRIAL=1, as release.sh has it), which alone may look in a repository of its own (ATELIER_TRIAL_REPOSITORY)
+# and put a newer app in its place (Sources/Updater.swift).
 KEYS_FILE="${ATELIER_UPDATE_KEYS:-$HERE/update.keys}"; [ -f "$KEYS_FILE" ] || { echo "there is no $KEYS_FILE to read the update keys from"; exit 1; }
 KEYS="$(grep -Ev '^(#|$)' "$KEYS_FILE" || true)"
 [ -z "$KEYS" ] || ! printf '%s\n' "$KEYS" | grep -Ev '^(enclave|spare) [A-Za-z0-9+/]+=*$' >/dev/null || { echo "a line of $KEYS_FILE is no update key"; exit 1; }
-{ echo "let teamBuiltFor = \"$TEAM\""; echo "let programBuiltIn = \"$DIGEST\""; echo "let docsBuiltFor = \"$DOCS\""; echo "let updateKindBuiltFor = \"${ZIP_FOR:-}\""; echo "let updateRepository = \"$(bash "$HERE/repository.sh")\""
+TRIAL=false; LOOKS_IN="$(bash "$HERE/repository.sh")"
+if [ "${ATELIER_RELEASE_TRIAL:-}" = 1 ]; then TRIAL=true; LOOKS_IN="${ATELIER_TRIAL_REPOSITORY:-$LOOKS_IN}"
+elif [ -n "${ATELIER_TRIAL_REPOSITORY:-}" ]; then echo "ATELIER_TRIAL_REPOSITORY is a trial's own"; exit 1; fi
+case "$LOOKS_IN" in *[!A-Za-z0-9._/-]*) echo "that is no repository on GitHub: $LOOKS_IN"; exit 1 ;; esac
+{ echo "let updateTrialBuiltIn = $TRIAL"; echo "let teamBuiltFor = \"$TEAM\""; echo "let programBuiltIn = \"$DIGEST\""; echo "let docsBuiltFor = \"$DOCS\""; echo "let updateKindBuiltFor = \"${ZIP_FOR:-}\""; echo "let updateRepository = \"$LOOKS_IN\""
 echo 'let updateKeysBuiltIn = """'; echo "$KEYS"; echo '"""'; echo 'let nodeStart = #"""'; cat "$HERE/node-start.cjs"; echo '"""#'; } >| "$BIN/Built.swift"
 for arch in arm64 x86_64; do swiftc -O -target "$arch-apple-macos13.0" -o "$BIN/$arch" "$HERE"/Sources/*.swift "$BIN/Built.swift"; done
 lipo -create -output "$APP/Contents/MacOS/Atelier" "$BIN/arm64" "$BIN/x86_64"

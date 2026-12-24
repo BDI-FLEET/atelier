@@ -2,7 +2,7 @@
 
 | file | what it is |
 |---|---|
-| `Sources/` | the app's own program (Swift): the menu, its pages, the run of the connect program it starts; `Setup.swift` the checklist of what macOS must allow, `Finish.swift` the page it ends with, `Home.swift` the window she opens from the menu, `Needed.swift` what macOS asks about when a command needs it, `Look.swift` how its pages are drawn: colours, letters, sizes, buttons; `FlowCheck.swift` the checks that run its pages and checklist with a stand-in for macOS; `UpdateKeys.swift` and `AppUpdate.swift` whom a list of versions is believed from and the rules it is held to; `Updater.swift` when it is asked for and what follows, `UpdaterFetch.swift` where it may be fetched from, `UpdaterCard.swift` what she sees of it, `UpdaterCheck.swift` the checks of these |
+| `Sources/` | the app's own program (Swift): the menu, its pages, the run of the connect program it starts; `Setup.swift` the checklist of what macOS must allow, `Finish.swift` the page it ends with, `Home.swift` the window she opens from the menu, `Needed.swift` what macOS asks about when a command needs it, `Look.swift` how its pages are drawn: colours, letters, sizes, buttons; `FlowCheck.swift` the checks that run its pages and checklist with a stand-in for macOS; `UpdateKeys.swift` and `AppUpdate.swift` whom a list of versions is believed from and the rules it is held to; `Updater.swift` when it is asked for and what follows, `UpdaterFetch.swift` where it may be fetched from, `UpdaterInstall.swift` how a newer app is fetched, proved and put in place, `UpdaterCard.swift` what she sees of it, `UpdaterCheck.swift` and `UpdaterInstallCheck.swift` the checks of these |
 | `KEYCHAIN.md` | what a signed app keeps in her Keychain for its program (`Sources/Store.swift`), and what that does not stop |
 | `build.sh` | builds `Atelier.app`: signed ad hoc, or by the identity `ATELIER_SIGN_IDENTITY` names |
 | `sign.sh` | signs a built app with a named identity, from the inside out, under the hardened runtime, and checks it |
@@ -25,7 +25,7 @@ since that job cannot hold a Developer ID; `release.sh` the apps a person opens,
 ## The list of versions
 
 `atelier-app-update` on a release names the app's newest version. An app built with a key in `update.keys`, for one kind of
-Mac and signed by a team reads it and tells of a newer version (below). **It puts none in place yet.** An app built with no
+Mac and signed by a team reads it and tells of a newer version (below). **Only a trial's app puts it in place yet.** An app built with no
 key asks, shows and keeps nothing of updates. The list's first line is the id of an update key and that key's signature; every byte after
 that line is signed, together with a fixed word of what it is:
 
@@ -73,6 +73,36 @@ The menu then says "A newer Atelier is ready", and the window names the version:
 stays where no list was read. Its button opens her atelier's own address, as for any other. A list that says this version is
 the newest takes the notice back. The switch "Update Atelier automatically", on until she switches it off, is in the window
 and kept in the Keychain ([KEYCHAIN.md](KEYCHAIN.md#what-the-updater-keeps-and-writes)); off, she is still told.
+
+## How a newer one is put in place
+
+**Only an app of a release's trial does this yet** (`ATELIER_RELEASE_TRIAL=1`); any other fetches and replaces nothing until
+`Updater.released` in `Sources/Updater.swift` says true. Nothing inside an app is ever written. An app is replaced only whole,
+by a whole app that an update key named, Atelier's developer signed and Apple checked, never by an older one. With the switch
+on, and the app at `/Applications/Atelier.app` or `~/Applications/Atelier.app`, hers and in a folder she may write (anywhere
+else the notice is all there is, and no administrator is ever asked for), it goes on from the list:
+
+5. The zip for this kind of Mac is fetched from the release of that version, held to the same hosts, into a new folder in
+   `.Atelier-update` beside the app, which is hers alone (0700), and stopped at the size the list says; its size and its
+   sha256 are the list's.
+6. Unpacked by `ditto`, there is one `Atelier.app` and nothing else, of plain files and folders alone: no link, no second name
+   of a file, nothing that would run as another.
+7. The whole app, every file and every kind of processor in it, is signed by a Developer ID of the team this app was built
+   for and checked by Apple's notary; its node is Atelier's; macOS would open it; it is the version the list named, strictly
+   newer than this one, and for this one's host.
+8. It waits there. "Atelier <version> will be installed when you quit" is in the menu and the window. The two are exchanged at
+   her Quit, once the run has ended, or at the next start, before its run; never while a run is on, and never as she logs out.
+9. The app in place is still the one that runs, the newer one holds check 7 again and is the very one that was fetched; the
+   two are then exchanged in one step (`renameatx_np`, both folders opened through no link); and it is held once more where it
+   lies: where it does not hold there, they are exchanged back at once.
+
+The one before stays beside it until the newer one has joined, and she reads "Atelier was updated to <version>". One that does
+not hold is let go, counted, and noted in What your agent did, and after three times is not fetched again. Switched off, or
+taken back by a newer list, what waited goes.
+
+To see it on a Mac, make two trials that know each other, `ATELIER_TRIAL_KEY=<a file not there yet>` and
+`ATELIER_TRIAL_REPOSITORY=<owner>/<name>` the same for both, the second of a later version, and put the second's files on a
+release `app-<its version>` of that repository, marked latest. Never in this one: a trial's apps believe a key of no worth.
 
 ## Signing with a Developer ID
 

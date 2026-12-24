@@ -1046,6 +1046,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var updater: Updater? { didSet { updater?.changed = { [weak self] in self?.menu(); self?.drawAgain() } } }
 
     func applicationDidFinishLaunching(_ note: Notification) {
+        if updater?.begins(then: { [weak self] in self?.applicationDidFinishLaunching(note) }) == true { return }
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         setup.steps = Step.permissions + (Command.carried(Bundle.main.bundlePath) ? [.command] : [])
         setup.skipped = Set((outside.kept(Setup.skippedKey) as? [String] ?? []).compactMap(Step.init))
@@ -1083,7 +1084,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// The run started with the program Programs.pick picks, `skip` never tried; a version the run let the line go for
     /// that is not then tried is refused, so the two never disagree in a loop.
     private func start(skip: String? = nil, swapped: String? = nil) {
-        guard run == nil else { return }
+        guard run == nil, updater?.busy != true else { return }
         let r = Run()
         r.said = { [weak self] o in self?.heard(o) }
         r.over = { [weak self] in self?.over() }
@@ -1206,6 +1207,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let m = NSMenu(), (under, mark) = sign
         add(m, Says.open, #selector(openHome), "macwindow")
         if newer != nil { add(m, Says.newer, #selector(openHome), "arrow.down.circle") }
+        if let line = updater?.line { add(m, line, #selector(openHome), "arrow.down.circle") }
         m.addItem(.separator())
         let top = m.addItem(withTitle: head, action: nil, keyEquivalent: "")
         top.image = Look.mark(mark, 15)
@@ -1296,7 +1298,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if !told.isEmpty { outside.announce(told) }
     }
     /// Quit by her: the walk ends with it. macOS ends the app by a way of its own as it reopens it.
-    @objc func quit() { forgetWalk(); outside.quit() }
+    @objc func quit() {
+        forgetWalk()
+        guard let updater, updater.installsAtQuit else { return outside.quit() }
+        let running = run?.process
+        endedByHer = true
+        run?.end()
+        updater.quits(running, then: outside.quit)
+    }
     /// A window that comes by itself: no Return decides anything in it until she clicked there.
     private func comes(_ w: NSWindow?) {
         (w as? PageWindow)?.takesReturn = false
