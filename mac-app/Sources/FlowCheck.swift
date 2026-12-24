@@ -59,6 +59,8 @@ private final class Bench {
     /// macOS asked again, and what follows from it done.
     func look() { var told = false; d.look { told = true }; settle(2) { told }; settle() }
     func holds(_ more: [String: Any] = ["agent": "Bayard", "joined": true]) { d.heard(["state": "holds", "paused": false].merging(more) { $1 }); settle(2) { self.d.setupDrawn != nil || self.d.finishDrawn != nil } }
+    /// Her press on Connect, the line held after it, and what follows in the same window.
+    func agrees() { d.heard(["state": "welcome"]); d.agreed(); holds() }
     /// The line held, the checklist open, and Set up pressed.
     func walks() { holds(); d.beginSetup(); settle() }
     var page: PageWindow? { (d.setupWindow ?? d.window) as? PageWindow }
@@ -147,7 +149,7 @@ func flowSelfCheck() -> (Int, [String]) {
     let rest: [Step: Step.Access] = [.fullDisk: .given, .accessibility: .given, .screen: .given, .automation: .given]
     b = Bench(rest.merging([.network: .missing]) { $1 }, network: true)
     b.d.takeNetwork()
-    b.holds(); b.look()
+    b.agrees(); b.look()
     check(b.d.setupDrawn != nil && b.pill(.network)?.title == Says.setupAllow && b.looked(.network) == 0 && b.asks.isEmpty, "an open checklist does not look at the local network, which would ask")
     b.d.beginSetup(); b.settle()
     check(b.asks == [.network] && b.pill(.network)?.title == Says.setupSettings && b.defaults[Setup.networkKey] == nil, "Set up asks, once, and nothing is kept as allowed while macOS keeps it")
@@ -180,10 +182,22 @@ func flowSelfCheck() -> (Int, [String]) {
         check(pressed > 0 && b.looked(.network) == pressed, "after it the row is looked at while that window is open, and no more once it closed, nor when it opens again")
         b.over()
     }
+    b = Bench(rest, network: true)
+    b.d.takeNetwork()
+    b.d.heard(["state": "holds", "paused": false, "agent": "Bayard", "joined": true]); b.look()
+    check(b.d.setupWindow == nil && b.fronts.isEmpty && b.d.setup.state(.network) == .needed, "the local network alone opens no checklist by itself")
+    b.opens()
+    check(b.homePill(.network)?.title == Says.setupAllow, "its row is in Atelier's own window")
+    b.over()
+    b = Bench(rest, network: true)
+    b.d.takeNetwork()
+    b.agrees()
+    check(b.d.setupDrawn != nil && b.pill(.network)?.title == Says.setupAllow, "and in the checklist that follows her press on Connect")
+    b.over()
     b = Bench(rest.merging([.network: .missing]) { $1 }, network: true)
     b.stall(.network)
     b.d.takeNetwork()
-    b.walks(); b.look()
+    b.agrees(); b.d.beginSetup(); b.settle(); b.look()
     check(b.looked(.network) == 1 && b.d.setup.marked == .network && b.pill(.network)?.title == Says.setupSettings && b.pill(.network, #selector(AppDelegate.skipStep(_:))) != nil, "a look at it that stalls holds nothing up, and Skip stays")
     b.over()
 

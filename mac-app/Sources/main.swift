@@ -1392,14 +1392,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     /// The checklist in `opened`, the window her press on Connect left open, or in one of its own: on its own until she
-    /// closed it once, where something is needed, or where macOS reopened the app during the walk, which then stands at
+    /// closed it once, where something but the local network alone is needed, or where macOS reopened the app during the walk, which then stands at
     /// its next step and waits for her press. Where nothing is left to do, her press ends with the finish.
     private func setupOnce(in opened: NSWindow? = nil) {
         guard state == "holds", window == nil, setupWindow == nil, homeWindow == nil else { opened?.close(); return }
         let resumed = resuming
         resuming = nil
         if let resumed { setup.resume(asked: resumed) }
-        let needed = setup.steps.contains { setup.state($0) == .needed }
+        let needed = setup.steps.contains { $0 != .network && setup.state($0) == .needed }
         let lists = resumed != nil ? !setup.complete : !setupEnded && (needed || opened != nil && setup.next != nil)
         guard lists || resumed != nil || opened != nil else { return }
         setupWindow = opened
