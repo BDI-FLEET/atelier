@@ -292,7 +292,7 @@ func joinedIn(_ state: String, agent: String?, by version: String?) -> Bool {
 }
 
 /// A newly placed program on trial: it holds the line and joins her computer within its bound, or the app goes back.
-/// Its clock runs only while nothing waits for her (a sign-in, Connect, a take-over).
+/// Its clock runs only while nothing waits for her (the welcome, a sign-in, Connect, a take-over).
 struct Trial: Equatable {
     let version: String
     /// The current program before it, nil where it was the app's own.
@@ -306,7 +306,7 @@ struct Trial: Equatable {
         guard !joined else { return .none }
         if joinedIn(state, agent: agent, by: version) { joined = true; return .kept }
         switch state {
-        case "signin", "asks", "held": waitsForHer = true; return .disarm
+        case "welcome", "signin", "asks", "held": waitsForHer = true; return .disarm
         case "holds": if waitsForHer { waitsForHer = false; return .arm }; return .none
         default: return .none
         }

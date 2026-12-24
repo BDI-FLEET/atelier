@@ -2,7 +2,7 @@
 
 | file | what it is |
 |---|---|
-| `Sources/` | the app's own program (Swift): the menu, its pages, the run of the connect program it starts |
+| `Sources/` | the app's own program (Swift): the menu, its pages, the run of the connect program it starts; `Setup.swift` the checklist of what macOS must allow |
 | `KEYCHAIN.md` | what a signed app keeps in her Keychain for its program (`Sources/Store.swift`), and what that does not stop |
 | `build.sh` | builds `Atelier.app`: signed ad hoc, or by the identity `ATELIER_SIGN_IDENTITY` names |
 | `sign.sh` | signs a built app with a named identity, from the inside out, under the hardened runtime, and checks it |
@@ -30,7 +30,10 @@ a designated requirement that names the identifier and, for a Developer ID, Appl
 verdict; `build.sh` runs the signed app's self-check and `node-check.mjs` with the signed node. With no identity named
 the app is signed ad hoc as before. The identity is only named: `codesign` finds it in the keychain.
 
-**Entitlements.** The app's program needs none: it compiles nothing at run time and loads only the system's libraries.
+**Entitlements.** The app's program needs `com.apple.security.automation.apple-events` alone: under the hardened runtime
+macOS asks her about Automation only for an app that has it, and refuses silently else, also for a command the app started
+(`osascript`). It compiles nothing at run time and loads only the system's libraries. The words macOS shows beside its own
+questions are the usage texts `build.sh` writes into `Info.plist`.
 The node needs `com.apple.security.cs.allow-jit` alone: V8 maps the memory it compiles JavaScript and WebAssembly into
 with `MAP_JIT`, and without the key node dies at its start. Node's own signed build carries five more, which this app
 leaves out: `allow-unsigned-executable-memory` and `disable-executable-page-protection` (writable code memory without
@@ -48,15 +51,18 @@ bytes it read and checked (`KEYCHAIN.md`); one told where its node or program li
 placed program is vouched for by the sha256 her own computer names and by its tree's digest, which the app checks at its
 start (`Programs.swift`), a signed app against the digest it kept in the Keychain when it was placed. A native addon placed with a program would be refused by library validation.
 
-**Who macOS asks about files.** macOS judges a file access by the process responsible for it. The app starts node,
+**Whom macOS holds a permission against.** macOS judges a file access, a picture of the screen, a click or a word sent to
+another app by the process responsible for it. The app starts node,
 node starts her commands and macOS's own sshd, sshd starts the session and its wrapper (node again): none of them is
 started through launchd, so all are expected to be judged as Atelier, and Full Disk Access given to Atelier to cover
-them. A terminal running the `atelier` command the app places is judged as that terminal. macOS keeps a grant against
+them, as are the others on the checklist. Each process of that chain, sshd's session among them, names the program that
+started the chain as responsible for it (`responsibility_get_pid_responsible_for_pid`, seen with the chain started from a
+terminal). A terminal running the `atelier` command the app places is judged as that terminal. macOS keeps a grant against
 the app's designated requirement. An ad hoc app's is its build's own hash, so each update is a stranger and the grant
 and every folder's answer are lost. A Developer ID app's is its identifier and team, the same for every version signed
 with that identity, so the grant is kept across updates. The ad hoc build's grant does not pass to the first signed
 one: she gives it once more after that update, and the old entry in the list can be removed. Not yet seen on a real
-signed build: Full Disk Access covering a command that came by the session road, and the grant kept over an update.
+signed build: a permission given to Atelier covering a command that came by the session road, and the grant kept over an update.
 
 **ssh and sshd.** The connect program runs macOS's own `/usr/bin/ssh`, `/usr/bin/ssh-keygen` and `/usr/sbin/sshd`
 (`connect-home.js`, `connect-sshd.js`), signed by Apple and outside the app: the app's signature neither covers nor

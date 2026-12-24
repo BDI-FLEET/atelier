@@ -40,16 +40,38 @@ enum Says {
     static let kept = "This Mac's secrets"
     static let latelyTitle = "What your agent did on this Mac"
     static let code = "Code", thisKey = "This Mac's key", systemKey = "The system's key"
-    static let diskTitle = "Let Atelier read every folder"
-    static let diskBody = "macOS asks about each protected folder one at a time: Desktop, Documents, Downloads and your other disks.\n\nGive Atelier Full Disk Access, and those questions end. After an update of Atelier, macOS may ask you to switch it on again."
-    static let diskSteps = "1. Press Open System Settings.\n2. Switch on Atelier in the list (add it with + if it is not there).\n3. Come back here."
-    static let diskUnchecked = "Whether Atelier has this access could not be checked on this Mac."
-    static let diskReopen = "macOS may ask you to quit and reopen Atelier: do that, then this page goes."
-    static let diskGiven = "Atelier can read every folder now."
-    static let diskOpen = "Open System Settings"
-    static let diskDone = "Done"
-    static let diskMenu = "Let Atelier read every folder…"
-    static let commandMenu = "Install the atelier CLI…"
+    static let welcomeTitle = "Welcome to Atelier"
+    static let welcomeBody = "Atelier connects this Mac to your agent.\nOnce it is connected, your agent can work here as you: look into your folders, copy files and run commands."
+    static let welcomeNote = "Your browser opens next, for you to sign in and approve this Mac. Then you come back here: Atelier asks you once more before it connects, and shows what macOS needs you to allow."
+    static let welcomeGo = "Continue in your browser"
+    static let signinNext = "Your browser opens as soon as your Atelier answers."
+    static let connectNext = "This takes a moment."
+    static let setupMenu = "Set up Atelier…"
+    static let setupTitle = "Set up this Mac"
+    static let setupBody = "macOS keeps parts of your Mac closed until you allow them. Set up goes through them one after another. Skip what you do not want: Atelier works with what it has, and its menu brings you back here."
+    static let setupWalks = "macOS asks you for each one in turn. Allow it or skip it here, and the next one follows."
+    static let setupLeft = "Atelier works with what it has. Its menu brings you back here for the rest."
+    static let setupWhole = "Everything here is allowed and installed."
+    static let setupStart = "Set up"
+    static let setupSkip = "Skip for now"
+    static let setupAllow = "Allow…"
+    static let setupSettings = "Open Settings"
+    static let done = "Done"
+    static let stepGiven = "Given", stepInstalled = "Installed", stepNeeded = "Needed", stepSkipped = "Skipped", stepUnchecked = "Not checked"
+    static func stepIs(_ step: String, _ state: String) -> String { "\(step): \(state)" }
+    static let diskName = "Full Disk Access"
+    static let diskWhy = "Lets your agent read every folder you can. Without it, macOS asks about Desktop, Documents, Downloads and other disks one at a time."
+    static let diskHow = "macOS has no question for this one. In the list that opened, switch on Atelier, or add it with +. If macOS wants to quit and reopen Atelier, let it: you come back here."
+    static let accessName = "Accessibility"
+    static let accessWhy = "Lets the commands your agent runs click and type in your other apps."
+    static let screenName: String = { if #available(macOS 15, *) { return "Screen & System Audio Recording" } else { return "Screen Recording" } }()
+    static let screenWhy = "Lets the commands your agent runs take a picture of your screen. macOS may ask you to confirm it again from time to time."
+    static let automationName = "Automation"
+    static let automationWhy = "Lets the commands your agent runs ask your other apps to do things. macOS asks once for each app: Finder now, another when your agent first needs it."
+    static let promptHow = "macOS asks you in a window of its own. If you see none, press Open Settings and switch on Atelier in the list."
+    static let reopenHow = "Once you allow it, macOS wants to quit and reopen Atelier: let it, and you come back here."
+    static let commandWhy = "Lets a terminal on this Mac open a shell in your own computer and ask your agent a question."
+    static func commandIsAt(_ file: String) -> String { "It is at \(file). The menu takes it out again." }
     static let commandRemove = "Remove the atelier CLI"
     static let commandTitle = "Install the atelier CLI"
     static let commandBody = "With it, a terminal on this Mac knows atelier: atelier ssh opens a shell in your own computer, atelier ask asks your agent a question, and a program on this Mac can do the same.\n\nInstall places one small file in a folder of your own, with no administrator password. The file runs the program inside this app, so it keeps working when the app is updated."
@@ -89,33 +111,7 @@ enum Says {
     static let commandLineAdded = "Line added to"
     static let commandFailedTitle = "The atelier CLI was not changed"
     static func commandFailed(_ why: String) -> String { "It could not be done: \(why)" }
-    static let commandDone = "Done"
 }
-
-/// Whether macOS gives this process Full Disk Access, read from places it opens only with that access: each is opened
-/// for reading and closed at once, never read, and a refusal there raises no dialog.
-enum FullDisk {
-    enum Access { case given, notGiven, unknown }
-    static let places = ["Library/Application Support/com.apple.TCC/TCC.db", "Library/Safari/Bookmarks.plist", "Library/Safari/CloudTabs.db"]
-    static let settings = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!
-    /// How often the page asks again while it is open, in seconds.
-    static let every: TimeInterval = 2
-    /// The defaults' key that says the page was shown on its own once.
-    static let asked = "fullDiskAsked"
-
-    /// The first place that is there decides: opened, given; refused, not given. None there: unknown.
-    static func check() -> Access {
-        let home = FileManager.default.homeDirectoryForCurrentUser
-        for place in places {
-            let fd = open(home.appendingPathComponent(place).path, O_RDONLY)
-            if fd >= 0 { close(fd); return .given }
-            if errno == EPERM || errno == EACCES { return .notGiven }
-        }
-        return .unknown
-    }
-}
-
-func hasFullDiskAccess() -> Bool { FullDisk.check() == .given }
 
 /// The `atelier` command this app places for a terminal: a small script in a folder of her own that runs the app's own
 /// node with the app's own program, and, only where her login shell would not find that folder first, one marked line
@@ -130,8 +126,6 @@ enum Command {
     static let fixed = ["/Applications/Atelier.app", "$HOME/Applications/Atelier.app"]
     /// Every profile a line may have been added to.
     static let profilesAll = [".zprofile", ".bash_profile", ".bash_login", ".profile", ".zshrc", ".bashrc"]
-    /// The defaults' key that says the page was shown on its own once.
-    static let asked = "commandAsked"
     /// How long a login shell is given to answer, in seconds.
     static let wait: TimeInterval = 5
     static let begin = "@@atelier-command-begin@@", end = "@@atelier-command-end@@"
@@ -556,6 +550,9 @@ final class Run {
         return Secrets(host: folder, keychain: keychain)
     }
 
+    /// The variable that tells the program this app welcomes her before any sign-in (limits.js APP_WELCOME_VARIABLE).
+    static let welcomes = "ATELIER_APP_WELCOME"
+
     /// The switch that keeps node from opening its inspector to whoever signals it.
     static let quiet = "--disable-sigusr1"
     /// Whether `node` knows it: one that does not ends before it runs anything.
@@ -598,7 +595,7 @@ final class Run {
         let given = try files?.start(words) ?? (words: [at.program.path] + words, bytes: Data())
         self.secrets = secrets
         try begin(node: at.node, requirement: secrets == nil ? nil : Signature.node(team: teamBuiltFor), words: (secrets != nil || Run.isQuiet(at.node.path) ? [Run.quiet] : []) + given.words, first: given.bytes,
-                  environment: nodeEnvironment(ProcessInfo.processInfo.environment, home: secrets == nil ? nil : accountHome()).merging([Programs.shellVariable: Programs.shellVersion]) { $1 })
+                  environment: nodeEnvironment(ProcessInfo.processInfo.environment, home: secrets == nil ? nil : accountHome()).merging([Programs.shellVariable: Programs.shellVersion, Run.welcomes: "1"]) { $1 })
     }
 
     /// `node` started with `words`, `first` what it reads before anything the app says. With a `requirement` it is held
@@ -699,9 +696,11 @@ final class Run {
 
 /// How the app looks, in one place: its marks, its sizes and its colours, each the system's own so it follows light and dark.
 enum Look {
-    static let width: CGFloat = 460
+    static let width: CGFloat = 460, setupWidth: CGFloat = 580
     static let inset = NSEdgeInsets(top: 48, left: 32, bottom: 24, right: 32)
     static let markSize: CGFloat = 44
+    /// A checklist row's mark, the room it stands in, and how wide its buttons are.
+    static let stepMark: CGFloat = 15, stepMarkRoom: CGFloat = 20, stepPress: CGFloat = 112
     /// How wide a fact's value is drawn before it goes on to a next line: a key is shown whole, never cut.
     static let factWidth: CGFloat = 250
     static func mark(_ name: String, _ size: CGFloat, _ weight: NSFont.Weight = .regular) -> NSImage? {
@@ -749,6 +748,7 @@ enum Look {
     static let title = NSFont.systemFont(ofSize: 20, weight: .semibold)
     static let body = NSFont.systemFont(ofSize: 13)
     static let small = NSFont.systemFont(ofSize: 12)
+    static let strong = NSFont.systemFont(ofSize: 13, weight: .semibold)
     static let mono = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
     /// A menu item's title over a smaller grey line, where the system has no subtitle of its own.
     static func twoLines(_ head: String, _ under: String) -> NSAttributedString {
@@ -775,7 +775,7 @@ final class Panel: NSView {
     override func updateLayer() { layer?.backgroundColor = NSColor.quaternaryLabelColor.withAlphaComponent(0.12).cgColor }
 }
 
-/// One page of the app's window: a mark, a title, what it says, a quiet panel where it has one, and its buttons.
+/// One page of the app's window: a mark, a title, what it says, its checklist or a quiet panel where it has one, and its buttons.
 struct Page {
     var mark: String, tint: NSColor = .controlAccentColor
     /// Atelier's own mark in place of `mark`.
@@ -783,6 +783,8 @@ struct Page {
     var title: String, body: String
     var note: String? = nil
     var facts: [(String, String)] = []
+    var rows: [StepRow] = []
+    var width = Look.width
     var buttons: [(String, Selector)]
 
     func view(target: AnyObject) -> NSView {
@@ -794,7 +796,14 @@ struct Page {
         let text = NSTextField(wrappingLabelWithString: body)
         text.font = Look.body
         text.textColor = .secondaryLabelColor
+        let inner = width - Look.inset.left - Look.inset.right
         var views: [NSView] = [icon, head, text]
+        if !rows.isEmpty {
+            let list = NSStackView(views: rows.map { $0.view(target: target, width: inner) })
+            list.orientation = .vertical
+            list.spacing = 16
+            views.append(list)
+        }
         if !facts.isEmpty {
             let grid = NSGridView(views: facts.map { fact in
                 let name = NSTextField(labelWithString: fact.0), value = NSTextField(wrappingLabelWithString: fact.1)
@@ -833,11 +842,10 @@ struct Page {
         stack.translatesAutoresizingMaskIntoConstraints = false
         let content = NSView()
         content.addSubview(stack)
-        let inner = Look.width - Look.inset.left - Look.inset.right
         NSLayoutConstraint.activate([
             stack.topAnchor.constraint(equalTo: content.topAnchor), stack.bottomAnchor.constraint(equalTo: content.bottomAnchor),
             stack.leadingAnchor.constraint(equalTo: content.leadingAnchor), stack.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-            content.widthAnchor.constraint(equalToConstant: Look.width),
+            content.widthAnchor.constraint(equalToConstant: width),
             row.widthAnchor.constraint(equalToConstant: inner),
         ] + views.dropFirst().dropLast().map { $0.widthAnchor.constraint(equalToConstant: inner) })
         return content
@@ -936,7 +944,7 @@ final class Lately: NSObject, NSTableViewDataSource, NSTableViewDelegate {
     }
 }
 
-final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate {
     private var item: NSStatusItem!
     private var run: Run?
     /// The store of the run started last, nil where this app keeps none.
@@ -945,10 +953,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var latelyWindow: NSWindow?
     private var latelyRows: Lately?
     private var state = "none", paused = false, person = "", agent = "", why = ""
-    private var diskWindow: NSWindow?
-    private var diskTimer: Timer?
-    private var diskOpened = false
-    private var commandWindow: NSWindow?
+    /// The checklist's window, which the atelier command's page is shown in too; whether the list is what it shows, and as
+    /// it was last drawn.
+    private var setupWindow: NSWindow?, setupDrawn: Setup?
+    private var setup = Setup()
+    private var setupTimer: Timer?, setupLooking = false
+    /// How often macOS is asked again what is given while the checklist is open, in seconds.
+    static let setupEvery: TimeInterval = 2
+    private static let looks = DispatchQueue(label: "atelier.setup.looks")
     /// What her login shell found when last asked: nil before it answered, or where it did not.
     private var commandFound: Command.Seen?
     private var commandAsking = false
@@ -962,8 +974,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ note: Notification) {
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        setup.steps = Command.carried(Bundle.main.bundlePath) ? Step.allCases : Step.permissions
+        setup.skipped = AppDelegate.kept(Setup.skippedKey)
+        setup.asked = AppDelegate.kept(Setup.askedKey)
         menu()
         connect()
+        look()
         askShell()
         NotificationCenter.default.addObserver(self, selector: #selector(cameBack), name: NSApplication.didBecomeActiveNotification, object: nil)
     }
@@ -1011,6 +1027,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         if let v = swapped, !endedByHer { start(swapped: v); return }
+        if state != "ended" || why.isEmpty { window?.close(); window = nil }
         if state != "ended" { state = "none" }
         menu()
     }
@@ -1019,6 +1036,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard let s = o["state"] as? String else { return }
         heardOnTrial(s, agent: o["agent"] as? String)
         switch s {
+        case "welcome": state = s; page(AppDelegate.welcomePage())
         case "signin": state = s; show(signin: o)
         case "approved": person = o["person"] as? String ?? ""
         case "asks": state = s; show(asks: o["name"] as? String ?? Host.current().localizedName ?? "this Mac", files: o["files"] as? Bool == true)
@@ -1026,9 +1044,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case "holds":
             state = "holds"; paused = o["paused"] as? Bool ?? false
             if let a = o["agent"] as? String, !a.isEmpty { agent = a }
-            window?.close(); window = nil
-            askDiskOnce()
-            askCommandOnce()
+            let opened = window
+            window = nil
+            if setupEnded { opened?.close() } else { look { [weak self] in self?.setupOnce(in: opened) } }
         case "did": show(lately: o["lines"] as? [[String: Any]] ?? [])
         case "ended": state = s; why = o["why"] as? String ?? ""; if !why.isEmpty { show() }
         case "update": heardUpdate(o)
@@ -1047,7 +1065,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         switch state {
         case "holds" where paused: head = Says.pausedHead; under = Says.pausedUnder; mark = Look.paused
         case "holds": head = agent.isEmpty ? Says.connected : Says.connectedTo(agent); under = person; mark = Look.connected
-        case "none", "ended": head = Says.notConnected; under = ""; mark = Look.away
+        case "none", "ended", "welcome": head = Says.notConnected; under = ""; mark = Look.away
         default: head = Says.connecting; under = ""; mark = Look.working
         }
         let top = m.addItem(withTitle: head, action: nil, keyEquivalent: "")
@@ -1065,10 +1083,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else if window != nil {
             add(m, Says.open, #selector(front), "macwindow")
         }
-        if !hasFullDiskAccess() { add(m, Says.diskMenu, #selector(showDisk), "folder") }
-        let home = Command.home(), app = Bundle.main.bundlePath
-        if Command.carried(app), !Command.installed(commandFound, home: home) { add(m, Says.commandMenu, #selector(showCommand), "terminal") }
-        if Command.placed(home: home) { add(m, Says.commandRemove, #selector(removeCommand), "trash") }
+        if setup.missing { add(m, Says.setupMenu, #selector(showSetup), "checklist") }
+        if Command.placed(home: Command.home()) { add(m, Says.commandRemove, #selector(removeCommand), "trash") }
         m.addItem(.separator())
         m.addItem(withTitle: Says.versions(Programs.shellVersion, programNow), action: nil, keyEquivalent: "")
         if newerShell { m.addItem(withTitle: Says.newerShell, action: nil, keyEquivalent: "") }
@@ -1081,12 +1097,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         item.button?.toolTip = under.isEmpty ? head : "\(head)\n\(under)"
     }
 
-    /// The Full Disk Access item, as the check answers when the menu opens: removed once given, put back before Quit else.
+    /// The checklist's item, as macOS answers once the menu opened: taken out once nothing is missing, put back before Quit else.
     func menuNeedsUpdate(_ m: NSMenu) {
-        let shown = m.items.firstIndex { $0.action == #selector(showDisk) }, wanted = !hasFullDiskAccess()
-        if let at = shown, !wanted { m.removeItem(at: at) }
-        if shown == nil, wanted, let before = m.items.lastIndex(where: { $0.isSeparatorItem }) {
-            add(m, Says.diskMenu, #selector(showDisk), "folder", at: before)
+        look { [weak self] in
+            guard let self else { return }
+            let shown = m.items.firstIndex { $0.action == #selector(self.showSetup) }
+            if let shown, !self.setup.missing { m.removeItem(at: shown) }
+            if shown == nil, self.setup.missing, let before = m.items.lastIndex(where: { $0.isSeparatorItem }) {
+                self.add(m, Says.setupMenu, #selector(self.showSetup), "checklist", at: before)
+            }
         }
     }
 
@@ -1100,7 +1119,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func lately() { run?.say("lately") }
     @objc private func pauseOrResume() { run?.say(paused ? "resume" : "pause") }
     @objc private func disconnect() { endedByHer = true; run?.end() }
-    @objc private func front() { NSApp.activate(ignoringOtherApps: true); window?.makeKeyAndOrderFront(nil) }
+    @objc private func front() { raise(window) }
+    private func raise(_ w: NSWindow?) { NSApp.activate(ignoringOtherApps: true); w?.makeKeyAndOrderFront(nil) }
 
     // MARK: the program
 
@@ -1210,6 +1230,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private var signinLink: URL?
 
+    static func welcomePage() -> Page {
+        Page(mark: "", own: true, title: Says.welcomeTitle, body: Says.welcomeBody, note: Says.welcomeNote, buttons: [(Says.welcomeGo, #selector(welcomed))])
+    }
+    /// The page between her press and what the run says next.
+    static func waitPage(_ next: String) -> Page { Page(mark: "", own: true, title: Says.connecting, body: next, buttons: []) }
     static func signinPage(_ o: [String: Any]) -> Page {
         Page(mark: "person.badge.key", own: true, title: Says.signinTitle, body: Says.signinBody,
              facts: [(Says.code, o["code"] as? String ?? ""), (Says.thisKey, o["thisKey"] as? String ?? ""), (Says.systemKey, o["systemKey"] as? String ?? "")],
@@ -1226,14 +1251,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     static func endedPage(_ why: String) -> Page {
         Page(mark: "exclamationmark.circle", tint: .systemOrange, title: Says.endedTitle, body: why, buttons: [(Says.connectAgain, #selector(connectFromWindow))])
     }
-    /// The page that asks for Full Disk Access, as the check answers; `cameBack` once she returned from System Settings.
-    static func diskPage(_ access: FullDisk.Access, cameBack: Bool = false) -> Page {
-        if access == .given {
-            return Page(mark: "checkmark.circle", tint: .systemGreen, title: Says.diskTitle, body: Says.diskGiven, buttons: [(Says.diskDone, #selector(diskDone))])
+    /// The checklist as `setup` stands, `home` the one the command's file is named under.
+    static func setupPage(_ setup: Setup, home: String) -> Page {
+        let rows = setup.steps.map { step -> StepRow in
+            let state = setup.state(step), given = state == .given, asked = setup.asked.contains(step)
+            let press = step == .command ? Says.commandInstall : step.prompts && !asked ? Says.setupAllow : Says.setupSettings
+            let note = given ? (step == .command ? Says.commandIsAt(Command.shown(Command.file(home), home)) : nil) : asked && state != .skipped ? step.how : nil
+            return StepRow(step: step, state: state, note: note, now: setup.at == step, press: given ? nil : press, skip: !given && state != .skipped)
         }
-        let more = [access == .unknown ? Says.diskUnchecked : nil, cameBack ? Says.diskReopen : nil].compactMap { $0 }
-        return Page(mark: "folder.badge.gearshape", title: Says.diskTitle, body: ([Says.diskBody] + more).joined(separator: "\n\n"), note: Says.diskSteps,
-                    buttons: [(Says.notNow, #selector(diskLater)), (Says.diskOpen, #selector(openDiskSettings))])
+        let left = setup.next != nil
+        return Page(mark: "", own: true, title: Says.setupTitle, body: setup.at != nil ? Says.setupWalks : left ? Says.setupBody : setup.missing ? Says.setupLeft : Says.setupWhole,
+                    rows: rows, width: Look.setupWidth,
+                    buttons: setup.at == nil && left ? [(Says.notNow, #selector(endSetup)), (Says.setupStart, #selector(beginSetup))] : [(left ? Says.notNow : Says.done, #selector(endSetup))])
     }
 
     private func show(signin o: [String: Any]) {
@@ -1244,39 +1273,120 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func show() { page(state == "held" ? AppDelegate.heldPage() : AppDelegate.endedPage(why)) }
 
     @objc func openSignin() { if let l = signinLink { NSWorkspace.shared.open(l) } }
-    @objc func agreed() { run?.say("connect", true); state = "connecting"; window?.close(); window = nil; menu() }
+    /// The one press that opens the browser: the run asks for the sign-in only once it is told.
+    @objc func welcomed() { run?.say("signin"); wait(Says.signinNext) }
+    @objc func agreed() { run?.say("connect", true); wait(Says.connectNext) }
     @objc func declined() { run?.say("connect", false); window?.close(); window = nil }
-    @objc func taken() { run?.say("takeOver", true); state = "connecting"; window?.close(); window = nil; menu() }
+    @objc func taken() { run?.say("takeOver", true); wait(Says.connectNext) }
     @objc func left() { run?.say("takeOver", false); window?.close(); window = nil }
     @objc func connectFromWindow() { window?.close(); window = nil; connect() }
 
-    // MARK: Full Disk Access
+    private func wait(_ next: String) { state = "connecting"; page(AppDelegate.waitPage(next)); menu() }
 
-    /// Once ever, as soon as the line holds, where the check answers that the access is not given.
-    private func askDiskOnce() {
-        guard diskWindow == nil, FullDisk.check() == .notGiven, !UserDefaults.standard.bool(forKey: FullDisk.asked) else { return }
-        UserDefaults.standard.set(true, forKey: FullDisk.asked)
-        showDisk()
-    }
+    // MARK: the checklist
 
-    @objc private func showDisk() {
-        diskOpened = false
-        if diskWindow == nil {
-            let w = AppDelegate.window(AppDelegate.diskPage(FullDisk.check()).view(target: self), title: Says.name)
-            w.center()
-            diskWindow = w
-        } else {
-            drawDisk(FullDisk.check())
+    private static func kept(_ key: String) -> Set<Step> { Set((UserDefaults.standard.stringArray(forKey: key) ?? []).compactMap(Step.init)) }
+    private static func keep(_ steps: Set<Step>, _ key: String) { UserDefaults.standard.set(steps.map(\.rawValue).sorted(), forKey: key) }
+
+    /// macOS asked again what is given, off the main thread, and `then` run on it once the checklist holds the answers.
+    private func look(then: (() -> Void)? = nil) {
+        AppDelegate.looks.async { [weak self] in
+            let seen = Step.permissions.map { ($0, $0.seen()) }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                for (step, access) in seen { self.setup.seen[step] = access }
+                self.setupChanged()
+                then?()
+            }
         }
-        diskTimer?.invalidate()
-        diskTimer = Timer.scheduledTimer(withTimeInterval: FullDisk.every, repeats: true) { [weak self] _ in self?.checkDisk() }
-        NSApp.activate(ignoringOtherApps: true)
-        diskWindow?.makeKeyAndOrderFront(nil)
     }
 
-    private func drawDisk(_ access: FullDisk.Access) {
-        guard let w = diskWindow else { return }
-        AppDelegate.redraw(w, AppDelegate.diskPage(access, cameBack: diskOpened && access != .given).view(target: self))
+    /// What the checklist holds changed: the walk gone on where the step it waited at is given or skipped, and the list
+    /// drawn again where it says anything else than it shows, each step newly given said aloud.
+    private func setupChanged() {
+        setup.seen[.command] = commandAsking && commandFound == nil ? .unknown : Command.installed(commandFound, home: Command.home()) ? .given : .missing
+        if setupDrawn != nil, let next = setup.moved() { askStep(next) }
+        AppDelegate.keep(setup.skipped, Setup.skippedKey)
+        AppDelegate.keep(setup.asked, Setup.askedKey)
+        guard let w = setupWindow, let drawn = setupDrawn, setup != drawn else { return }
+        drawSetup()
+        for step in setup.steps where setup.state(step) == .given && drawn.state(step) != .given {
+            NSAccessibility.post(element: w, notification: .announcementRequested,
+                                 userInfo: [.announcement: Says.stepIs(step.name, step.givenWord), .priority: NSAccessibilityPriorityLevel.high.rawValue])
+        }
+    }
+
+    /// The checklist in `opened`, the window her press on Connect left open, or in one of its own: on its own until she
+    /// closed it once, where something is needed; else `opened` is closed.
+    private func setupOnce(in opened: NSWindow? = nil) {
+        guard state == "holds", window == nil, setupWindow == nil, !setupEnded,
+              setup.steps.contains(where: { setup.state($0) == .needed }) else { opened?.close(); return }
+        setupWindow = opened
+        drawSetup()
+        watchSetup()
+        raise(setupWindow)
+    }
+
+    /// The checklist from the menu, or back from the command's page: until she closes it, it comes back where macOS reopens the app.
+    @objc func showSetup() {
+        setupEnded = false
+        drawSetup()
+        watchSetup()
+        raise(setupWindow)
+        look()
+    }
+
+    private func drawSetup() {
+        setupDrawn = setup
+        put(AppDelegate.setupPage(setup, home: Command.home()), in: &setupWindow)
+    }
+
+    private func watchSetup() {
+        setupTimer?.invalidate()
+        setupTimer = Timer.scheduledTimer(withTimeInterval: AppDelegate.setupEvery, repeats: true) { [weak self] _ in self?.lookAgain() }
+    }
+    private func lookAgain() {
+        guard setupWindow != nil, !setupLooking else { return }
+        setupLooking = true
+        look { [weak self] in self?.setupLooking = false }
+    }
+    @objc private func cameBack() { lookAgain() }
+
+    /// The step asked: macOS's own question the first time where it has one, its list in System Settings else, the
+    /// command's page for the atelier command.
+    private func askStep(_ step: Step) {
+        let asks = setup.press(step)
+        if step == .command { setup.stop(); showCommand(); return }
+        guard asks else { step.settings.map { _ = NSWorkspace.shared.open($0) }; return }
+        DispatchQueue.global().async { [weak self] in
+            step.prompt()
+            DispatchQueue.main.async { self?.look() }
+        }
+    }
+
+    private func pressed(_ sender: NSButton) -> Step { Step.allCases[sender.tag] }
+    @objc func pressStep(_ sender: NSButton) { askStep(pressed(sender)); setupChanged() }
+    @objc func skipStep(_ sender: NSButton) { setup.skipped.insert(pressed(sender)); setupChanged() }
+    @objc func beginSetup() { if let first = setup.begin() { askStep(first) }; setupChanged() }
+
+    /// She closed the checklist: it is shown again only from the menu.
+    @objc func endSetup() { setupEnded = true; stopSetup() }
+    private var setupEnded: Bool {
+        get { UserDefaults.standard.bool(forKey: Setup.endedKey) }
+        set { UserDefaults.standard.set(newValue, forKey: Setup.endedKey) }
+    }
+    private func stopSetup() {
+        setupTimer?.invalidate(); setupTimer = nil
+        setupWindow?.close(); setupWindow = nil
+        setupDrawn = nil
+        setup.stop()
+        menu()
+    }
+
+    func windowShouldClose(_ w: NSWindow) -> Bool {
+        guard w === setupWindow else { return true }
+        endSetup()
+        return false
     }
 
     /// A window's page put in place of the one it shows, the window fitted to it and its top left kept.
@@ -1286,32 +1396,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         w.setContentSize(content.fittingSize)
         w.setFrameTopLeftPoint(top)
     }
-
-    private func checkDisk() {
-        guard let w = diskWindow, w.isVisible else { stopDisk(); return }
-        guard hasFullDiskAccess() else { return }
-        diskTimer?.invalidate(); diskTimer = nil
-        drawDisk(.given)
-        menu()
-    }
-
-    @objc private func cameBack() {
-        guard diskOpened, let w = diskWindow, w.isVisible else { return }
-        let access = FullDisk.check()
-        if access != .given { drawDisk(access) }
-    }
-
-    private func stopDisk() {
-        diskTimer?.invalidate(); diskTimer = nil
-        diskWindow?.close(); diskWindow = nil
-        diskOpened = false
-        menu()
-        askCommandOnce()
-    }
-
-    @objc func openDiskSettings() { diskOpened = true; NSWorkspace.shared.open(FullDisk.settings) }
-    @objc func diskLater() { UserDefaults.standard.set(true, forKey: FullDisk.asked); stopDisk() }
-    @objc func diskDone() { stopDisk() }
 
     // MARK: the atelier command
 
@@ -1346,9 +1430,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let facts = placed.changed.map { ($0 == Command.file(home) ? Says.commandFile : Says.commandLineAdded, Command.shown($0, home)) } + [kept].compactMap { $0.map { (Says.commandKeptAs, $0) } }
             return Page(mark: first ? "checkmark.circle" : "exclamationmark.circle", tint: first ? .systemGreen : .systemOrange, title: Says.commandDoneTitle,
                         body: ([[said, programs].compactMap { $0 }.joined(separator: " ")] + [kept.map(Says.commandKeptAt)].compactMap { $0 }).joined(separator: "\n\n"),
-                        facts: facts, buttons: [(Says.commandDone, #selector(commandLater))])
+                        facts: facts, buttons: [(Says.done, #selector(commandDone))])
         case .failed(let why):
-            return Page(mark: "exclamationmark.circle", tint: .systemOrange, title: Says.commandFailedTitle, body: Says.commandFailed(why), buttons: [(Says.commandDone, #selector(commandLater))])
+            return Page(mark: "exclamationmark.circle", tint: .systemOrange, title: Says.commandFailedTitle, body: Says.commandFailed(why), buttons: [(Says.done, #selector(commandDone))])
         }
     }
 
@@ -1362,21 +1446,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 guard let self else { return }
                 self.commandAsking = false
                 self.commandFound = found
+                self.setupChanged()
                 self.menu()
-                if let then { then(found) } else { self.askCommandOnce() }
+                if let then { then(found) } else { self.setupOnce() }
             }
         }
-    }
-
-    /// Once ever, as soon as the line holds and no other page is up, where the app carries its program, has been moved
-    /// out of macOS's temporary place, and her login shell does not find this app's command first.
-    private func askCommandOnce() {
-        let app = Bundle.main.bundlePath
-        guard state == "holds", window == nil, diskWindow == nil, commandWindow == nil, !commandAsking, let found = commandFound,
-              !UserDefaults.standard.bool(forKey: Command.asked), Command.carried(app), !Command.translocated(app),
-              !Command.installed(found, home: Command.home()) else { return }
-        UserDefaults.standard.set(true, forKey: Command.asked)
-        drawCommand(offer(found))
     }
 
     private func offer(_ found: Command.Seen) -> CommandShows {
@@ -1392,14 +1466,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func drawCommand(_ shows: CommandShows) {
-        let content = AppDelegate.commandPage(shows, home: Command.home()).view(target: self)
-        if let w = commandWindow { AppDelegate.redraw(w, content) } else {
-            let w = AppDelegate.window(content, title: Says.name)
-            w.center()
-            commandWindow = w
-        }
-        NSApp.activate(ignoringOtherApps: true)
-        commandWindow?.makeKeyAndOrderFront(nil)
+        setupDrawn = nil
+        put(AppDelegate.commandPage(shows, home: Command.home()), in: &setupWindow)
+        raise(setupWindow)
     }
 
     @objc func installCommand() { place(replace: false) }
@@ -1428,7 +1497,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     private static let commandWrites = DispatchQueue(label: "atelier.command.writes")
 
-    @objc func commandLater() { commandWindow?.close(); commandWindow = nil; menu() }
+    /// Back to the checklist from the command's page, the command skipped for now where she did not take the offer.
+    @objc func commandLater() { setup.skipped.insert(.command); showSetup() }
+    @objc func commandDone() { showSetup() }
 
     static func window(_ content: NSView, title: String, resizable: Bool = false) -> NSWindow {
         let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: Look.width, height: 10), styleMask: resizable ? [.titled, .closable, .resizable, .fullSizeContentView] : [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
@@ -1441,13 +1512,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return w
     }
 
+    /// A page put in `w`, in place of what it shows, or in a window of its own where there is none.
+    private func put(_ p: Page, in w: inout NSWindow?) {
+        let content = p.view(target: self)
+        if let w { AppDelegate.redraw(w, content); return }
+        let made = AppDelegate.window(content, title: Says.name)
+        made.delegate = self
+        made.center()
+        w = made
+    }
+
     private func page(_ p: Page) {
-        if diskWindow != nil { stopDisk() }
-        commandWindow?.close(); commandWindow = nil
-        window?.close()
-        let w = AppDelegate.window(p.view(target: self), title: Says.name)
-        w.center()
-        window = w
+        if setupWindow != nil { stopSetup() }
+        put(p, in: &window)
         front()
     }
 
@@ -1486,21 +1563,15 @@ func snapshots(into folder: String) {
     ]
     let rows = Lately(sample)
     let pages: [(String, NSWindow)] = [
+        ("welcome", AppDelegate.window(AppDelegate.welcomePage().view(target: d), title: Says.name)),
+        ("welcome-wait", AppDelegate.window(AppDelegate.waitPage(Says.signinNext).view(target: d), title: Says.name)),
         ("signin", AppDelegate.window(AppDelegate.signinPage(["code": "KQ7M-2XPD", "thisKey": "SHA256:Yb3kQ0m1vT8dWZ2hN5cE7uR9aLxPq4sJf6GtHo1iUk", "systemKey": "SHA256:9fC2xVn7Bq0LrT5mKp3Zs8WdYh1Ja6EoUg4IiNcRt"]).view(target: d), title: Says.name)),
         ("connect", AppDelegate.window(AppDelegate.asksPage("Anas-MacBook").view(target: d), title: Says.name)),
         ("connect-files", AppDelegate.window(AppDelegate.asksPage("Anas-MacBook", files: true).view(target: d), title: Says.name)),
         ("held", AppDelegate.window(AppDelegate.heldPage().view(target: d), title: Says.name)),
         ("ended", AppDelegate.window(AppDelegate.endedPage("The host does not answer now: this computer asks it again by itself.").view(target: d), title: Says.name)),
         ("lately", AppDelegate.latelyWindow(rows)),
-        ("fulldisk", AppDelegate.window(AppDelegate.diskPage(.notGiven).view(target: d), title: Says.name)),
-        ("fulldisk-again", AppDelegate.window(AppDelegate.diskPage(.notGiven, cameBack: true).view(target: d), title: Says.name)),
-        ("fulldisk-given", {
-            let w = AppDelegate.window(AppDelegate.diskPage(.notGiven).view(target: d), title: Says.name)
-            w.layoutIfNeeded()
-            AppDelegate.redraw(w, AppDelegate.diskPage(.given).view(target: d))
-            return w
-        }()),
-    ] + commandPictures(d) + [("marks", marksPicture())]
+    ] + setupPictures(d) + commandPictures(d) + [("marks", marksPicture())]
     for look in [NSAppearance.Name.aqua, .darkAqua] {
         for (name, w) in pages {
             w.appearance = NSAppearance(named: look)
@@ -1720,7 +1791,7 @@ func selfCheck() -> Bool {
     }, "a sentence of \(Lately.saidChars) characters is whole in its row, and in its tooltip")
     check([2, 3].allSatisfy { table.rect(ofRow: $0).height < table.rect(ofRow: 0).height }, "a short one, and a command, keep a row of one line")
 
-    for (part, partFailed) in [programsSelfCheck(root: root), storeSelfCheck(root: root)] { checks += part; failed += partFailed }
+    for (part, partFailed) in [programsSelfCheck(root: root), storeSelfCheck(root: root), setupSelfCheck()] { checks += part; failed += partFailed }
     print(failed.isEmpty ? "self-check: \(checks) checks held" : "self-check: \(failed.count) of \(checks) failed:\n" + failed.map { "  \($0)" }.joined(separator: "\n"))
     return failed.isEmpty
 }
@@ -1744,6 +1815,23 @@ func marksPicture() -> NSWindow {
     row.alignment = .centerY
     row.edgeInsets = NSEdgeInsets(top: 48, left: 32, bottom: 32, right: 32)
     return AppDelegate.window(row, title: Says.name)
+}
+
+/// The checklist as it stands at each part of a first run, for a home of no one, nothing asked of macOS.
+func setupPictures(_ d: AppDelegate) -> [(String, NSWindow)] {
+    func at(_ given: Set<Step>, skipped: Set<Step> = [], walked: Bool = false) -> Setup {
+        var s = Setup()
+        for step in s.steps { s.seen[step] = given.contains(step) ? .given : .missing }
+        s.skipped = skipped
+        if walked, let next = s.begin() { _ = s.press(next) }
+        return s
+    }
+    let shows: [(String, Setup)] = [
+        ("setup-none", at([])), ("setup-no-prompt", at([], walked: true)), ("setup-prompt", at([.fullDisk], walked: true)),
+        ("setup-some", at([.fullDisk, .accessibility], skipped: [.screen])), ("setup-command", at(Set(Step.permissions))),
+        ("setup-skipped", at([.fullDisk], skipped: [.accessibility, .screen, .automation, .command])), ("setup-whole", at(Set(Step.allCases))),
+    ]
+    return shows.map { name, s in (name, AppDelegate.window(AppDelegate.setupPage(s, home: "/Users/someone").view(target: d), title: Says.name)) }
 }
 
 /// The command's page in each of its states, for a home of no one, nothing asked of a shell.
