@@ -287,7 +287,8 @@ export function givingAt({ host, person, ctx, now = Date.now, run = null }) {
  * the kept file once it watches it, and null once it ended: a change made in this process (the app's Pause) calls it at
  * once rather than wait for the file's next poll. `joinedSealed(joined)`, where given, is handed the first frame of each
  * sealed joining once it was answered, never a later frame of that joining and never a frame of any other road (connect-program.js reads her computer's word of
- * the app's program in it). `kept`, where the app keeps this computer's secrets (connect-kept.js), is the run's own hold of
+ * the app's program in it). `standing(joined)`, where given, is told true once that first frame was answered and false once
+ * the joining ended, however it did. `kept`, where the app keeps this computer's secrets (connect-kept.js), is the run's own hold of
  * them: each joining's ssh then signs in through the run's agent and the pipe is dialled here, and `asked(ask)` answers
  * another process of this program at the run's door (connect-workspace.js askRun). The line is claimed first, in one step (claim): when another
  * run holds it, nothing else is done; as it ends, what it opened is closed only while no other run holds the line, so a
@@ -714,7 +715,10 @@ export async function holdLine(o) {
     }
     await up(f.n, answer, via);
     if (isObject(f.joined) && answer?.hello?.can?.includes(WORKSPACE_CAN)) work?.said(via);
-    if (first && isObject(f.joined) && sealedAt && via) o.joinedSealed?.(f.joined);
+    if (first && isObject(f.joined) && sealedAt && via) {
+      if (joining === via) o.standing?.(true);
+      o.joinedSealed?.(f.joined);
+    }
     if (!('copy' in f) || f.end === true) await report();
   }
 
@@ -730,7 +734,7 @@ export async function holdLine(o) {
     const j = joining;
     joining = null;
     here = false;
-    if (j) { j.end(); running({ joined: false }); runs?.apart(); void road?.apart(j); work?.apart(j); }
+    if (j) { j.end(); running({ joined: false }); o.standing?.(false); runs?.apart(); void road?.apart(j); work?.apart(j); }
     says?.apart();
   }
 
@@ -819,6 +823,7 @@ export async function holdLine(o) {
       joining = null;
       here = false;
       running({ joined: false });
+      o.standing?.(false);
       runs?.apart();
       says?.apart();
       void road?.apart(j);

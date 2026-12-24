@@ -68,26 +68,34 @@ test("the app's run tells her agent's name and the line's joining only from the 
 })
 
 /* The run the app starts on a Mac not signed in yet, at a host with a machines' door that makes one activation nobody approves:
- * `opened` the links its browser was given, `asked` whether the host was asked for a sign-in. */
+ * `opened` the links its browser was given, `reached()` how often anything reached the host at all, a connection with no
+ * request too, counted once a request of the test's own, made after all of them, was answered; `over` the run's end. */
 async function firstRun(env, run) {
   const w = world(), links = path.join(w.top, 'links'), browser = path.join(w.bin, 'browser')
   fs.writeFileSync(links, '')
   fs.writeFileSync(browser, `#!/bin/sh\necho "$1" >> '${links}'\n`, { mode: 0o755 })
   const kernelKey = crypto.generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'pem' }).toString()
-  let asked = false
+  let connections = 0, requests = 0
   const host = http.createServer((req, res) => {
     const send = (code, o) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)) }
-    if (req.url === '/api/activate/new') { asked = true; return send(201, { code: 'ABCDE-FGHJK', handle: 'h-1', expires: new Date(Date.now() + 60_000).toISOString(), kernelKey }) }
+    if (req.url === '/the-test') return send(200, {})
+    requests += 1
+    if (req.url === '/api/activate/new') { return send(201, { code: 'ABCDE-FGHJK', handle: 'h-1', expires: new Date(Date.now() + 60_000).toISOString(), kernelKey }) }
     if (req.url === '/api/activate/h-1') return send(200, { state: 'waiting' })
     send(401, { refused: 'sign in again', door: true })
   })
+  host.on('connection', () => { connections += 1 })
   await new Promise((r) => host.listen(0, '127.0.0.1', r))
   const url = `http://127.0.0.1:${host.address().port}`
   const child = atelierGiven(['connect', 'app', '--host', url], { PATH: process.env.PATH, ...homeEnv(w), BROWSER: browser, ...env }, givenOf())
-  const app = standInApp(child.stdout, child.stdin)
+  const app = standInApp(child.stdout, child.stdin), over = new Promise((done) => child.on('close', done))
+  const reached = async () => {
+    await new Promise((done, fail) => http.get(`${url}/the-test`, { agent: false }, (res) => res.resume().on('end', done)).on('error', fail))
+    return { connections: connections - 1, requests }
+  }
   const opened = () => fs.readFileSync(links, 'utf8').split('\n').filter(Boolean)
   const link = async () => { while (opened().length === 0) await new Promise((r) => setTimeout(r, 20)); return opened() }
-  try { await run({ app, url, opened, link: () => within(link(), 'the browser opened'), asked: () => asked }) } finally {
+  try { await run({ app, url, opened, link: () => within(link(), 'the browser opened'), reached, over: () => within(over, "the run's end") }) } finally {
     child.kill('SIGKILL')
     host.closeAllConnections()
     await new Promise((r) => host.close(r))
@@ -95,15 +103,15 @@ async function firstRun(env, run) {
   }
 }
 
-test("on a Mac not signed in yet, an app that welcomes her has nothing asked of the host and no browser opened before her press, and the browser opened once after it", { skip: process.platform === 'win32' }, () =>
-  firstRun({ [APP_WELCOME_VARIABLE]: '1' }, async ({ app, opened, asked }) => {
+test("on a Mac not signed in yet, an app that welcomes her reaches the host with nothing at all and opens no browser before her press, and opens the browser once after it", { skip: process.platform === 'win32' }, () =>
+  firstRun({ [APP_WELCOME_VARIABLE]: '1' }, async ({ app, opened, reached, over }) => {
     await app.heard('the welcome', (o) => o.state === 'welcome' || o.state === 'signin')
+    // read in this order: were the first word a press, the run would go on to the host and the second would end nothing
     app.say({ connect: true })
-    await new Promise((r) => setTimeout(r, 300))
-    assert.deepEqual([app.said.map((o) => o.state), asked(), opened()], [['welcome'], false, []], 'another word is no press')
     app.say({ signin: 'true' })
     await app.heard('the end', (o) => o.state === 'ended')
-    assert.deepEqual([app.said.map((o) => o.state), asked(), opened()], [['welcome', 'ended'], false, []], 'nor is any value but true, which ends the run')
+    await over()
+    assert.deepEqual([app.said.map((o) => o.state), await reached(), opened()], [['welcome', 'ended'], { connections: 0, requests: 0 }, []], 'neither another word nor any value but true is a press')
   }).then(() => firstRun({ [APP_WELCOME_VARIABLE]: '1' }, async ({ app, url, link }) => {
     await app.heard('the welcome', (o) => o.state === 'welcome')
     app.say({ signin: true })

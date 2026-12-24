@@ -9,7 +9,8 @@
  * code and both keys by their fingerprints, as that page shows them), { state: 'approved', person }, { state: 'asks',
  * name, files } (her word on Connect asked, `files` true where it also moves the files of a run before into the Keychain,
  * connect-kept.js), { state: 'held' } (another atelier connect holds this computer's line: her word
- * asked to take it), { state: 'holds', paused, name, agent } (what this computer gives now, and her agent's name once the line said it), { state: 'line', text } (a line the run
+ * asked to take it), { state: 'holds', paused, name, agent, joined } (what this computer gives now, her agent's name once the line said it,
+ * and whether her computer is joined now: said anew as it joins and as that ends, the name staying known), { state: 'line', text } (a line the run
  * says), { state: 'did', lines } (the last things done), { state: 'joined' } (a sealed joining's first frame came: her
  * computer and this one are joined), { state: 'update', version, placed | refused | failed | newerShell } (her computer's
  * word of the app's program, connect-program.js: placed and waiting, refused with nothing placed and why, its package not

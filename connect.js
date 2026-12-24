@@ -395,9 +395,9 @@ async function app() {
   const gives = () => !!run && run.whole() === true;
   const give = () => (run.on() || run.switchOn()) === true && run.setLevel('whole') === true;
   /* The door this run holds the line by, once it has one: the record its claim writes carries that door's token. */
-  let ownToken = null;
+  let ownToken = null, joined = false;
   const ours = () => ownRun(readState()[host]?.running, ownToken);
-  const holds = () => wire.emit({ state: 'holds', paused: !gives(), name: line.name, agent: nameOf(ours()?.agent ?? '') });
+  const holds = () => wire.emit({ state: 'holds', paused: !gives(), name: line.name, agent: nameOf(ours()?.agent ?? ''), joined });
   if (!run) ended_(APP_SAYS.otherPerson);
   const word = await connectWord({ wire, name: line.name, gives, give, pressed });
   if (word !== true) ended_(word === false ? APP_SAYS.declined : APP_SAYS.otherPerson);
@@ -441,7 +441,7 @@ async function app() {
   /* Each line the run says, the line's own among them, tells the app again what this computer gives and her agent's name once it joined. */
   const sayHolds = (text) => { say(text); holds(); };
   const result = await forgetEnded(await backgroundRun({ host, say: sayHolds, signal: ac.signal, pause, moved: async () => updates.ready() !== null, hold: (door) => { ownToken = door.token; return holdLine({ ...line, say: sayHolds, ...signedAs('door', entry),
-    door, asker: { ...dialog, run: dialog.command }, background: true, looks: (l) => { look = l; }, joinedSealed, yieldsWhen: swapNow, ...(kept ? { kept, asked } : {}) }); } }), signins);
+    door, asker: { ...dialog, run: dialog.command }, background: true, looks: (l) => { look = l; }, joinedSealed, standing: (now) => { joined = now; holds(); }, yieldsWhen: swapNow, ...(kept ? { kept, asked } : {}) }); } }), signins);
   if (result.yielded) { wire.emit({ state: 'swap', version: updates.ready() }); process.exit(0); }
   ended_(backgroundEnd(result).why);
 }

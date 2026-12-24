@@ -383,6 +383,33 @@ async function started(w, door, options, env = {}, { cli, given = givenOf(cli) }
     },
     async stop() { app.say({ end: true }); const code = await within(over, 'the run\'s end').catch((e) => { child.kill('SIGKILL'); throw e }); return code } }
 }
+test("the app is told that her computer is joined only while it is: not before the first joining, not once it dropped though her agent's name is still known, and again once it joined again", { skip: SKIP }, own(async (w) => {
+  const door = await machinesDoor({ key: OURS_PEM })
+  filesOf(door.url)
+  const s = await started(w, door), told = () => s.app.said.filter((o) => o.state === 'holds').at(-1)
+  /* What the app is told after now. */
+  const next = (what, joined) => {
+    const from = s.app.said.length
+    return () => s.app.heard(what, (o) => o.state === 'holds' && o.joined === joined && s.app.said.indexOf(o) >= from)
+  }
+  try {
+    const joins = next('the word that it joined', true)
+    await s.join()
+    assert.deepEqual([s.app.held.joined, s.app.held.agent], [false, ''], 'the line held, no computer joined yet')
+    assert.equal((await joins()).agent, 'Bayard')
+    const drops = next('the word that it dropped', false)
+    door.apart()
+    assert.equal((await drops()).agent, 'Bayard', 'her agent still named')
+    assert.equal(told().joined, false)
+    const again = next('the word that it joined again', true)
+    await s.join()
+    assert.equal((await again()).joined, true)
+    const cut = next('the word that the line was cut', false)
+    door.closeBell('the host restarts')
+    assert.equal((await cut()).agent, 'Bayard')
+  } finally { s.child.kill('SIGKILL'); await door.close() }
+}))
+
 /* Every socket the run's door folder holds but its own two. */
 const socketsOf = (dir) => fs.readdirSync(dir, { recursive: true }).filter((f) => !['door.sock', 'work.sock'].includes(f))
 const running = (host) => readState()[host].running
