@@ -10,11 +10,13 @@ private final class Bench {
     var answer: Step.Access = .missing
     var defaults: [String: Any] = [:], now = Date(timeIntervalSince1970: 1_000_000)
     var opened: [URL] = [], said: [String] = [], fronts: [Bool] = [], reopened = 0, quits = 0, copied: [String] = []
+    var signature = "one"
     private(set) var d: AppDelegate!
     /// Each one made, since a read of it may still run after its check.
     private static var made: [Bench] = []
 
-    init(_ access: [Step: Step.Access] = [:], defaults: [String: Any] = [:]) {
+    /// `network`: with the local network's row, which no other check needs.
+    init(_ access: [Step: Step.Access] = [:], defaults: [String: Any] = [:], network: Bool = false) {
         self.access = [.fullDisk: .missing, .accessibility: .missing, .screen: .missing, .automation: .undetermined].merging(access) { $1 }
         self.defaults = defaults
         var o = Outside()
@@ -32,10 +34,11 @@ private final class Bench {
         o.copy = { [unowned self] in self.copied.append($0) }
         o.kept = { [unowned self] in self.defaults[$0] }
         o.keep = { [unowned self] in self.defaults[$1] = $0 }
+        o.signature = { [unowned self] in self.signature }
         o.now = { [unowned self] in self.now }
         o.fresh = 0.03; o.reads = 0.3
         d = AppDelegate(o)
-        d.setup.steps = Step.permissions
+        d.setup.steps = [.fullDisk, .accessibility, .screen, .automation] + (network ? [.network] : [])
         Bench.made.append(self)
     }
     private func locked<T>(_ work: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return work() }
@@ -130,6 +133,37 @@ func flowSelfCheck() -> (Int, [String]) {
     check(b.asks == [.automation, .automation] && b.pill(.automation)?.title == Says.setupSettings && b.opened.isEmpty, "refused, its button opens the list")
     b.press(.automation)
     check(b.opened == [Step.automation.settings].compactMap { $0 } && b.asks.count == 2, "and asks nothing more")
+    b.over()
+
+    // the local network, where to look is to ask
+    let rest: [Step: Step.Access] = [.fullDisk: .given, .accessibility: .given, .screen: .given, .automation: .given]
+    b = Bench(rest.merging([.network: .missing]) { $1 }, network: true)
+    b.d.takeNetwork()
+    b.holds(); b.look()
+    check(b.d.setupDrawn != nil && b.pill(.network)?.title == Says.setupAllow && b.looked(.network) == 0 && b.asks.isEmpty, "an open checklist does not look at the local network, which would ask")
+    b.d.beginSetup(); b.settle()
+    check(b.asks == [.network] && b.pill(.network)?.title == Says.setupSettings && b.defaults[Setup.networkKey] == nil, "Set up asks, once, and nothing is kept as allowed while macOS keeps it")
+    b.look()
+    check(b.looked(.network) > 0 && b.d.setup.at == .network, "after her press it is looked at, and the walk waits there")
+    b.give(.network); b.look()
+    check(b.d.finishDrawn != nil && b.defaults[Setup.networkKey] as? String == "one" && b.said.contains(Says.stepIs(Says.networkName, Says.stepGiven)), "allowed, it says so by itself and is kept")
+    let known = b.defaults
+    b.over()
+    for (signature, given) in [("one", true), ("another", false)] {
+        b = Bench(rest, defaults: known, network: true)
+        b.signature = signature
+        b.d.takeNetwork(); b.look()
+        check((b.d.setup.state(.network) == .given) == given && b.looked(.network) == 0 && (b.defaults[Setup.networkKey] != nil) == given, "at the next start \(given ? "it is known as allowed" : "an app signed otherwise does not take it for its own"), nothing asked")
+        b.give(.network, .missing)
+        b.d.showSetup(); b.settle(2) { b.looked(.network) > 0 || !given }; b.settle()
+        check(b.d.setup.state(.network) == .needed && (b.looked(.network) > 0) == given && b.defaults[Setup.networkKey] == nil && b.asks.isEmpty, given ? "one switched off since is seen once she opens the checklist, and kept no more" : "nor is it looked at as she opens the checklist")
+        b.over()
+    }
+    b = Bench(rest.merging([.network: .missing]) { $1 }, network: true)
+    b.stall(.network)
+    b.d.takeNetwork()
+    b.walks(); b.look()
+    check(b.looked(.network) == 1 && b.d.setup.marked == .network && b.pill(.network)?.title == Says.setupSettings && b.pill(.network, #selector(AppDelegate.skipStep(_:))) != nil, "a look at it that stalls holds nothing up, and Skip stays")
     b.over()
 
     // Screen Recording, seen only once the app is opened again

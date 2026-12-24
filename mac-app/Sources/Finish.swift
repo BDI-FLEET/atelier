@@ -27,7 +27,7 @@ struct Finish: Equatable {
         }
         return Page(mark: "", own: true, title: title.0, accent: title.1, titleSize: 30, body: body, busy: line == .connecting,
                     more: { target, width in (line == .connected ? [tries(target, width)] : []) + [home(width)] },
-                    aside: [reopens ? Says.finishReopen : nil, left > 0 ? Says.finishLeft(left) : nil].compactMap { $0 }.joined(separator: "\n").nonEmpty,
+                    aside: [line == .connected ? Says.finishApps(agent) : nil, reopens ? Says.finishReopen : nil, left > 0 ? Says.finishLeft(left) : nil].compactMap { $0 }.joined(separator: "\n").nonEmpty,
                     buttons: (reopens ? [(Says.setupReopen, #selector(AppDelegate.reopenNow))] : []) + [(Says.done, #selector(AppDelegate.endSetup))])
     }
 

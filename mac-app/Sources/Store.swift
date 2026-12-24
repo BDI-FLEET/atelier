@@ -35,6 +35,13 @@ enum Signature {
         guard let needed = parsed(requirement), SecCodeCopyGuestWithAttributes(nil, [kSecGuestAttributePid: pid] as CFDictionary, [], &code) == errSecSuccess, let code else { return false }
         return SecCodeCheckValidity(code, [], needed) == errSecSuccess
     }
+    /// What macOS knows this app by, in the words of its own signature: the same for every version signed with one
+    /// Developer ID, another for each build signed ad hoc.
+    static func requirement() -> String? {
+        var needed: SecRequirement?, words: CFString?
+        guard let own = own(), SecCodeCopyDesignatedRequirement(own, [], &needed) == errSecSuccess, let needed, SecRequirementCopyString(needed, [], &words) == errSecSuccess else { return nil }
+        return words as String?
+    }
     /// The app this process runs, as it lies on the disk.
     static func own() -> SecStaticCode? {
         var running: SecCode?, onDisk: SecStaticCode?

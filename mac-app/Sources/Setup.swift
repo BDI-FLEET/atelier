@@ -3,16 +3,18 @@
 // commands and the sshd they come by. What may be asked, what is given and what comes next is decided here with nothing
 // drawn; the app's delegate draws it (main.swift).
 import AppKit
+import Network
 
 /// One row of the checklist, in the order they are asked; `command` is the atelier command, always last.
 enum Step: String, CaseIterable {
-    case fullDisk, accessibility, screen, automation, command
+    case fullDisk, accessibility, screen, automation, network, command
 
     /// What macOS answers: `undetermined` where it was never answered and may ask her, `away` where it cannot ask while the
     /// Finder does not run, `unknown` where it did not say.
     enum Access { case given, missing, undetermined, away, unknown }
 
-    static let permissions = allCases.filter { $0 != .command }
+    /// Those this macOS keeps: one with no question about the local network has no row of it.
+    static let permissions = allCases.filter { $0 != .command && ($0 != .network || LocalNetwork.kept) }
 
     /// Its name, as macOS calls it in System Settings.
     var name: String {
@@ -21,6 +23,7 @@ enum Step: String, CaseIterable {
         case .accessibility: return Says.accessName
         case .screen: return Says.screenName
         case .automation: return Says.automationName
+        case .network: return Says.networkName
         case .command: return Says.commandTitle
         }
     }
@@ -31,6 +34,7 @@ enum Step: String, CaseIterable {
         case .accessibility: return Says.accessWhy(agent)
         case .screen: return Says.screenWhy(agent)
         case .automation: return Says.automationWhy(agent)
+        case .network: return Says.networkWhy(agent)
         case .command: return Says.commandWhy(agent)
         }
     }
@@ -44,17 +48,19 @@ enum Step: String, CaseIterable {
         case .accessibility: list = "Privacy_Accessibility"
         case .screen: list = "Privacy_ScreenCapture"
         case .automation: list = "Privacy_Automation"
+        case .network: list = "Privacy_LocalNetwork"
         case .command: return nil
         }
         return URL(string: "x-apple.systempreferences:com.apple.preference.security?\(list)")
     }
-    /// Whether macOS gives it to this app now; nothing is asked of her. Off the main thread: macOS may take its time.
+    /// Whether macOS gives it to this app now; nothing is asked of her, but about the local network (Setup.reads). Off the main thread: macOS may take its time.
     func seen() -> Access {
         switch self {
         case .fullDisk: return FullDisk.check()
         case .accessibility: return AXIsProcessTrusted() ? .given : .missing
         case .screen: return CGPreflightScreenCaptureAccess() ? .given : .missing
         case .automation: return Step.automates(ask: false)
+        case .network: return LocalNetwork.access()
         case .command: return .unknown
         }
     }
@@ -65,6 +71,7 @@ enum Step: String, CaseIterable {
         case .accessibility: return AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue(): true] as CFDictionary) ? .given : .missing
         case .screen: return CGRequestScreenCaptureAccess() ? .given : .missing
         case .automation: return Step.automates(ask: true)
+        case .network: return LocalNetwork.access()
         case .fullDisk, .command: return .unknown
         }
     }
@@ -145,6 +152,63 @@ enum FullDisk {
     }
 }
 
+/// Whether macOS lets this app reach the devices around this Mac. No call tells it and none asks for it: macOS puts its
+/// question at the first thing a program does there, so to look is to ask. What is done is the least there is: a
+/// connection opened to an address no device has, on each network this Mac is on, and nothing sent.
+enum LocalNetwork {
+    /// Whether this macOS keeps the local network from programs at all.
+    static let kept: Bool = { if #available(macOS 15, *) { return true } else { return false } }()
+    /// How long macOS is waited for, and how long an opened connection must stand to count as allowed, in seconds.
+    static let limit: TimeInterval = 1.5, stands: TimeInterval = 0.3
+
+    /// An address of each network this Mac is on, its last half drawn by chance, at the port whose words are thrown away.
+    static func places() -> [NWEndpoint] {
+        var first: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&first) == 0, let first else { return [] }
+        defer { freeifaddrs(first) }
+        let up = UInt32(IFF_UP | IFF_RUNNING | IFF_BROADCAST)
+        let names = sequence(first: first, next: { $0.pointee.ifa_next }).compactMap { one -> String? in
+            guard one.pointee.ifa_flags & up == up, let address = one.pointee.ifa_addr, address.pointee.sa_family == AF_INET6 else { return nil }
+            let own = UnsafeRawPointer(address).loadUnaligned(as: sockaddr_in6.self).sin6_addr.__u6_addr.__u6_addr8
+            return own.0 == 0xfe && own.1 & 0xc0 == 0x80 ? String(cString: one.pointee.ifa_name) : nil
+        }
+        return Set(names).compactMap { name in
+            let last = (0..<4).map { _ in String(UInt16.random(in: 1...UInt16.max), radix: 16) }.joined(separator: ":")
+            return IPv6Address("fe80::\(last)%\(name)").map { .hostPort(host: .ipv6($0), port: 9) }
+        }
+    }
+    /// What the connections told, one where nothing was heard being `unknown`: refused on any network is refused.
+    static func told(_ each: [Step.Access]) -> Step.Access {
+        each.isEmpty ? .away : each.contains(.missing) ? .missing : each.contains(.given) ? .given : .unknown
+    }
+    /// Off the main thread. `missing` too while macOS's question stands before her, `away` on a Mac that is on no network.
+    static func access(_ places: [NWEndpoint] = places(), within limit: TimeInterval = limit) -> Step.Access {
+        let queue = DispatchQueue(label: "atelier.setup.network"), done = DispatchSemaphore(value: 0)
+        var each = places.map { _ in Step.Access.unknown }
+        let open = places.map { NWConnection(to: $0, using: .udp) }
+        for (i, connection) in open.enumerated() {
+            let refused = { connection.currentPath?.unsatisfiedReason == .localNetworkDenied }
+            let heard = { (access: Step.Access) in
+                each[i] = access
+                if access == .missing || !each.contains(.unknown) { done.signal() }
+            }
+            connection.stateUpdateHandler = { state in
+                switch state {
+                case .waiting, .failed: if refused() { heard(.missing) }
+                case .ready: queue.asyncAfter(deadline: .now() + stands) { if refused() { heard(.missing) } else if connection.state == .ready { heard(.given) } }
+                default: break
+                }
+            }
+            connection.start(queue: queue)
+        }
+        if !places.isEmpty { _ = done.wait(timeout: .now() + limit) }
+        return queue.sync {
+            open.forEach { $0.stateUpdateHandler = nil; $0.cancel() }
+            return told(each)
+        }
+    }
+}
+
 /// The checklist: what each step's check answered, what she skipped, what macOS was asked, and how far the walk through
 /// them is. The walk is hers: it asks macOS only once she pressed a button of it since the app started.
 struct Setup: Equatable {
@@ -155,8 +219,10 @@ struct Setup: Equatable {
 
     /// The defaults' keys: the steps skipped, and that she closed the checklist, after which it is not shown on its own.
     static let skippedKey = "setupSkipped", endedKey = "setupEnded"
+    /// The key of the signature the app had as macOS last let it reach the local network.
+    static let networkKey = "setupNetwork"
 
-    var steps = Step.allCases
+    var steps = Step.permissions + [.command]
     var seen: [Step: Step.Access] = [:]
     var skipped: Set<Step> = []
     /// Those macOS was asked about, and has a question or an answer of; those pressed since the app started; and those
@@ -164,6 +230,8 @@ struct Setup: Equatable {
     private(set) var asked: Set<Step> = [], pressed: Set<Step> = [], waiting: Set<Step> = []
     /// Whether Screen Recording was asked for since the app started: macOS tells a program what she answered at its next start.
     private(set) var screenAsked = false
+    /// Whether she opened the checklist, or pressed a button of it, since the app started.
+    var hers = false
     /// The step the walk waits at, nil where none runs, the permission pressed last, and whether the walk may ask by itself.
     private(set) var at: Step?, last: Step?, goes = false
 
@@ -174,6 +242,16 @@ struct Setup: Equatable {
         return [.missing, .undetermined].contains(seen[step]) ? .needed : .unchecked
     }
     private func open(_ step: Step) -> Bool { [.needed, .unchecked].contains(state(step)) }
+    /// Whether macOS may be looked at for `step` now: for the local network, where to look is to ask, only once she pressed
+    /// for it since the app started, or, where it is known as allowed and may have been switched off since, once she
+    /// opened the checklist or pressed anything in it.
+    func reads(_ step: Step) -> Bool { step != .command && !waiting.contains(step) && (step != .network || pressed.contains(step) || hers && seen[step] == .given) }
+    /// What a look at `step` answered. Once macOS said whether it gives the local network, a Mac that left its network, or a
+    /// slow answer, says nothing else.
+    mutating func saw(_ step: Step, _ access: Step.Access) {
+        if step == .network, asked.contains(step) || seen[step] == .given, ![.given, .missing].contains(access) { return }
+        if !waiting.contains(step) { seen[step] = access }
+    }
     /// The first step she has yet to answer.
     var next: Step? { steps.first(where: open) }
     /// The step marked as hers to do now: the permission pressed last, else the one the walk waits at, while it is open.
@@ -181,7 +259,8 @@ struct Setup: Equatable {
     /// What the row marked says of itself: next, asking, or not given where nothing is before her to answer.
     func word(_ step: Step) -> String {
         guard begun(step) else { return Says.stepNext }
-        return step == .automation && !waiting.contains(step) ? Says.stepNeeded : Says.stepAsking
+        if waiting.contains(step) { return Says.stepAsking }
+        return step == .automation || step == .network && seen[step] != .missing ? Says.stepNeeded : Says.stepAsking
     }
     /// Whether macOS was asked for `step`, or she pressed its button.
     func begun(_ step: Step) -> Bool { asked.contains(step) || pressed.contains(step) }
@@ -201,7 +280,7 @@ struct Setup: Equatable {
         switch step {
         case .command: return .install
         case .fullDisk: return .settings
-        case .accessibility: return asked.contains(step) ? .settings : .ask
+        case .accessibility, .network: return asked.contains(step) ? .settings : .ask
         case .screen: return screenAsked ? .reopen : asked.contains(step) ? .settings : .ask
         case .automation: return seen[step] == .missing ? .settings : .ask
         }
@@ -221,12 +300,19 @@ struct Setup: Equatable {
             case .away: return Says.automationAway
             default: return Says.automationAgain
             }
+        case .network:
+            if waiting.contains(step) { return Says.automationWaits }
+            switch seen[step] {
+            case .missing: return Says.networkHow
+            case .away: return Says.networkAway
+            default: return Says.networkAgain
+            }
         case .command: return nil
         }
     }
 
     /// Set up pressed, or pressed again: → the step to do first.
-    mutating func begin() -> Step? { at = next; goes = true; return at }
+    mutating func begin() -> Step? { hers = true; at = next; goes = true; return at }
     /// On from the step the walk waited at, once that is no longer open: → the step it does now; nil while it waits, where
     /// none runs, and where the next one waits for her press.
     mutating func moved() -> Step? {
@@ -236,14 +322,16 @@ struct Setup: Equatable {
     }
     mutating func stop() { at = nil; last = nil; goes = false }
     /// The walk taken up again where macOS reopened the app during it, `asked` what macOS was asked before: it stands at
-    /// the next step, which waits for her press.
-    mutating func resume(asked before: Set<Step>) { stop(); asked = before; at = next }
+    /// the next step, which waits for her press. About the local network macOS is asked again there, which alone tells
+    /// what she answered.
+    mutating func resume(asked before: Set<Step>) { stop(); asked = before.subtracting([.network]); at = next }
 
     /// She pressed a step's button, or the walk came to it: skipped no more. → what to do for it, nil while macOS's question
     /// about it stands.
     mutating func press(_ step: Step) -> Action? {
         guard let does = action(step), !waiting.contains(step) else { return nil }
         skipped.remove(step)
+        hers = true
         pressed.insert(step)
         last = step == .command ? nil : step
         goes = true
@@ -358,10 +446,11 @@ func setupSelfCheck() -> (Int, [String]) {
     var failed: [String] = [], checks = 0
     func check(_ holds: Bool, _ what: String) { checks += 1; if !holds { failed.append("setup: \(what)") } }
 
-    check(Step.allCases == [.fullDisk, .accessibility, .screen, .automation, .command], "the permissions in their order, the atelier command last")
+    check(Step.allCases == [.fullDisk, .accessibility, .screen, .automation, .network, .command], "the permissions in their order, the atelier command last")
     check(Step.permissions.allSatisfy { $0.settings != nil }, "each permission has its list")
 
     var s = Setup()
+    s.steps = [.fullDisk, .accessibility, .screen, .automation, .command]
     check(s.steps.allSatisfy { s.state($0) == .unchecked } && s.missing, "nothing is given before macOS answered")
     for step in s.steps { s.seen[step] = .missing }
     s.seen[.automation] = .undetermined
@@ -407,6 +496,34 @@ func setupSelfCheck() -> (Int, [String]) {
     check(one.action(.accessibility) == .settings, "a question macOS showed is followed by its list")
     one.seen[.accessibility] = .given
     check(one.marked == nil && one.action(.accessibility) == nil, "and by nothing once it is given")
+
+    var net = Setup()
+    net.steps = [.network, .command]
+    net.seen[.network] = .undetermined
+    check(!net.reads(.network) && net.reads(.accessibility) && net.action(.network) == .ask, "the local network is not looked at before she pressed for it, since to look is to ask")
+    check(net.begin() == .network && net.press(.network) == .ask && !net.reads(.network), "her press asks, and nothing looks beside it")
+    for answer in [Step.Access.away, .unknown] {
+        net.answered(.network, answer)
+        check(net.action(.network) == .ask && net.word(.network) == Says.stepNeeded && net.help(.network) == (answer == .away ? Says.networkAway : Says.networkAgain) && net.moved() == nil, "after \(answer) its button asks again, and the row says why and waits")
+        _ = net.press(.network)
+    }
+    net.answered(.network, .missing)
+    check(net.reads(.network) && net.action(.network) == .settings && net.help(.network) == Says.networkHow && net.word(.network) == Says.stepAsking, "once macOS keeps it from Atelier its question stands or was answered: its list opens, and it is looked at from then on")
+    net.saw(.network, .given)
+    check(net.state(.network) == .given && net.moved() == .command, "allowed, the walk goes on")
+    net.saw(.network, .away); net.saw(.network, .unknown)
+    check(net.state(.network) == .given, "a Mac that left its network takes nothing back")
+    net.saw(.network, .missing)
+    check(net.state(.network) == .needed, "macOS does")
+    net.saw(.network, .unknown)
+    check(net.state(.network) == .needed && net.action(.network) == .settings, "nor does a slow answer change what the row says")
+    var back = Setup()
+    back.steps = net.steps
+    back.resume(asked: [.network, .screen])
+    check(back.asked == [.screen] && !back.reads(.network) && back.action(.network) == .ask, "a walk taken up again asks about the local network only at her press, which alone tells the answer")
+    check(LocalNetwork.told([]) == .away && LocalNetwork.told([.given, .missing]) == .missing && LocalNetwork.told([.unknown, .given]) == .given && LocalNetwork.told([.unknown]) == .unknown, "refused on one network is refused, and nothing heard is not allowed")
+    let here = NWEndpoint.hostPort(host: .ipv6(.loopback), port: 9), began = Date()
+    check(LocalNetwork.access([here], within: 5) == .given && LocalNetwork.access([here], within: 0) == .unknown && Date().timeIntervalSince(began) < 5, "a connection that stands is allowed, and one not heard of in time holds nothing up")
 
     let now = Date(timeIntervalSince1970: 1_000_000), kept = Walk.kept([.accessibility, .screen], at: now)
     check(Walk.asked(kept, now: now) == [.accessibility, .screen] && Walk.asked(kept, now: now.addingTimeInterval(Walk.lasts)) != nil, "a walk kept a moment ago is known again, with what macOS was asked")

@@ -51,11 +51,13 @@ bytes it read and checked (`KEYCHAIN.md`); one told where its node or program li
 placed program is vouched for by the sha256 her own computer names and by its tree's digest, which the app checks at its
 start (`Programs.swift`), a signed app against the digest it kept in the Keychain when it was placed. A native addon placed with a program would be refused by library validation.
 
-**Whom macOS holds a permission against.** macOS judges a file access, a picture of the screen, a click or a word sent to
-another app by the process responsible for it. The app starts node,
+**Whom macOS holds a permission against.** macOS judges a file access, a picture of the screen, a click, a word sent to
+another app or a connection to a device on the local network by the process responsible for it. The app starts node,
 node starts her commands and macOS's own sshd, sshd starts the session and its wrapper (node again): none of them is
 started through launchd, so all are expected to be judged as Atelier, and Full Disk Access given to Atelier to cover
-them, as are the others on the checklist. Each process of that chain, sshd's session among them, names the program that
+them, as are the others on the checklist. For the local network
+Apple says so itself: what a helper an app started does there is judged as the app's (Technical Note TN3179). The note also
+lets commands run over SSH through unasked; whether macOS counts the app's own sshd as that is not seen yet. Each process of that chain, sshd's session among them, names the program that
 started the chain as responsible for it (`responsibility_get_pid_responsible_for_pid`, seen with the chain started from a
 terminal). A terminal running the `atelier` command the app places is judged as that terminal. macOS keeps a grant against
 the app's designated requirement. An ad hoc app's is its build's own hash, so each update is a stranger and the grant

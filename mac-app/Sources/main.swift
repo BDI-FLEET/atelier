@@ -75,7 +75,9 @@ enum Says {
     static let screenName: String = { if #available(macOS 15, *) { return "Screen & System Audio Recording" } else { return "Screen Recording" } }()
     static func screenWhy(_ name: String) -> String { "Lets \(agent(name)) see your screen. macOS may ask you to confirm this again from time to time." }
     static let automationName = "Automation"
-    static func automationWhy(_ name: String) -> String { "Lets \(agent(name)) ask your other apps to do things. macOS asks once per app, starting with Finder." }
+    static func automationWhy(_ name: String) -> String { "Lets \(agent(name)) use your other apps. macOS asks again, once, for each new one (Music, Mail…), on this Mac's screen." }
+    static let networkName = "Local Network"
+    static func networkWhy(_ name: String) -> String { "Lets \(agent(name)) reach speakers, printers and TVs on your network." }
     static let promptHow = "Answer macOS in its own window. No window? Press Open Settings and switch on Atelier in the list."
     static let reopenHow = "If macOS wants to reopen Atelier, let it. You go on from here."
     static let screenHow = "Press Open Settings and switch on Atelier in the list. \(reopenHow)"
@@ -84,6 +86,9 @@ enum Says {
     static let automationAgain = "macOS has no answer yet. Press Allow and it asks again."
     static let automationAway = "macOS can ask this only while the Finder is running, and it is not. Press Allow to try again, or skip it."
     static let automationOff = "This is switched off. Press Open Settings and switch on Finder under Atelier."
+    static let networkHow = "Answer macOS in its own window. No window? Press Open Settings, choose Local Network and switch on Atelier."
+    static let networkAgain = "macOS has no answer yet. No window? Press Allow and it asks again."
+    static let networkAway = "macOS can ask this only while this Mac is on a network, and it is not. Press Allow to try again, or skip it."
     static func commandWhy(_ name: String) -> String { "Lets you ask \(agent(name)) things by typing in the Terminal. Never use the Terminal? Skip this one." }
     static func commandIsAt(_ file: String) -> String { "It is at \(file). The menu removes it." }
     static let finishConnected = "This Mac is connected to", finishConnecting = "Connecting to", finishStands = "This Mac is", finishPaused = "paused", finishAway = "not connected"
@@ -96,6 +101,7 @@ enum Says {
     static let tries = ["What's on my Desktop?", "Find the PDF I downloaded yesterday.", "How much space is left on this Mac?"]
     static let copy = "Copy", copied = "Copied"
     static let finishHome = "Atelier now lives in the menu bar, at the top of your screen. Look for this icon.", finishMenu = "Pause and Disconnect are in its menu."
+    static func finishApps(_ name: String) -> String { "The first time \(agent(name)) uses an app, macOS asks you on this screen." }
     static let finishReopen = "\(screenName) shows once Atelier is reopened."
     static func finishLeft(_ left: Int) -> String { "\(left == 1 ? "1 step is" : "\(left) steps are") left. Choose Set up Atelier… in that menu to do \(left == 1 ? "it" : "them") any time." }
     static let commandRemove = "Remove Atelier from the Terminal"
@@ -843,6 +849,8 @@ struct Outside {
     var kept: (String) -> Any? = { UserDefaults.standard.object(forKey: $0) }
     var keep: (Any?, String) -> Void = { UserDefaults.standard.set($0, forKey: $1) }
     var now: () -> Date = { Date() }
+    /// What macOS knows the app by: what it gave to one signed otherwise is not this one's.
+    var signature: () -> String? = { Signature.requirement() }
     /// How long a step just given says so before the walk goes on, how long macOS is given to say what it gives, and how
     /// long to come back from a question of its own, all in seconds.
     var fresh: TimeInterval = 1.5, reads = Reads.limit, asks: TimeInterval = 180
@@ -892,9 +900,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     func applicationDidFinishLaunching(_ note: Notification) {
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        setup.steps = Command.carried(Bundle.main.bundlePath) ? Step.allCases : Step.permissions
+        setup.steps = Step.permissions + (Command.carried(Bundle.main.bundlePath) ? [.command] : [])
         setup.skipped = Set((outside.kept(Setup.skippedKey) as? [String] ?? []).compactMap(Step.init))
         takeWalk()
+        takeNetwork()
         menu()
         connect()
         look()
@@ -1251,9 +1260,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     /// macOS asked again what is given, and `then` run once the checklist holds what it said.
     func look(then: (() -> Void)? = nil) {
-        reads.all(Step.permissions, within: outside.reads, seen: outside.seen) { [weak self] seen in
+        reads.all(setup.steps.filter(setup.reads), within: outside.reads, seen: outside.seen) { [weak self] seen in
             guard let self else { return }
-            for (step, access) in seen where !self.setup.waiting.contains(step) { self.setup.seen[step] = access }
+            seen.forEach { self.setup.saw($0, $1) }
             self.setupChanged()
             then?()
         }
@@ -1263,6 +1272,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     func takeWalk() {
         resuming = Walk.asked(outside.kept(Walk.key), now: outside.now())
         outside.keep(nil, Walk.key)
+    }
+    /// Whether macOS let this very app reach the local network when it was last asked, which is all there is to know
+    /// before her press; kept as macOS says it, and gone once it says otherwise.
+    func takeNetwork() {
+        let kept = outside.kept(Setup.networkKey) as? String, same = kept != nil && kept == outside.signature()
+        setup.seen[.network] = same ? .given : .undetermined
+        if !same { outside.keep(nil, Setup.networkKey) }
+    }
+    private func keepNetwork() {
+        if setup.seen[.network] == .given, outside.kept(Setup.networkKey) == nil { outside.keep(outside.signature(), Setup.networkKey) }
+        if setup.seen[.network] == .missing { outside.keep(nil, Setup.networkKey) }
     }
     private func keepWalk() { if setup.at != nil { outside.keep(Walk.kept(setup.asked, at: outside.now()), Walk.key) } }
     private func forgetWalk() {
@@ -1287,6 +1307,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         confirmed.formUnion(nowGiven)
         outside.keep(setup.skipped.map(\.rawValue).sorted(), Setup.skippedKey)
         keepWalk()
+        keepNetwork()
         drawAgain()
     }
     /// Whether the command is what comes next while her login shell has not said yet if she has it.
@@ -1332,6 +1353,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     @objc func showSetup() {
         setupEnded = false
         finishDue = false
+        setup.hers = true
         drawSetup()
         watchSetup()
         outside.front(setupWindow, true)
@@ -1879,7 +1901,7 @@ func marksPicture() -> NSWindow {
 func setupPictures(_ d: AppDelegate, most: CGFloat = .greatestFiniteMagnitude) -> [(String, NSWindow)] {
     func at(_ given: Set<Step>, skipped: Set<Step> = [], walked: Bool = false, first: Step? = nil) -> Setup {
         var s = Setup()
-        for step in s.steps { s.seen[step] = given.contains(step) ? .given : step == .automation ? .undetermined : .missing }
+        for step in s.steps { s.seen[step] = given.contains(step) ? .given : [.automation, .network].contains(step) ? .undetermined : .missing }
         s.skipped = skipped
         if let first { s.seen[first] = .missing }
         if walked, let next = s.begin(), s.press(next) == .ask { s.answered(next, .missing) }
@@ -1890,6 +1912,12 @@ func setupPictures(_ d: AppDelegate, most: CGFloat = .greatestFiniteMagnitude) -
     func automation(_ answer: Step.Access?) -> Setup {
         var s = at([.fullDisk, .accessibility, .screen])
         guard let answer else { s.resume(asked: []); return s }
+        if let next = s.begin(), s.press(next) == .ask { s.answered(next, answer) }
+        return s
+    }
+    /// At the local network, pressed and answered so.
+    func network(_ answer: Step.Access) -> Setup {
+        var s = at([.fullDisk, .accessibility, .screen, .automation])
         if let next = s.begin(), s.press(next) == .ask { s.answered(next, answer) }
         return s
     }
@@ -1907,6 +1935,8 @@ func setupPictures(_ d: AppDelegate, most: CGFloat = .greatestFiniteMagnitude) -
         + [("setup-no-name", AppDelegate.Checklist(setup: at([]))), ("setup-screen", AppDelegate.Checklist(setup: at([.fullDisk, .accessibility], walked: true).onward, agent: named)),
            ("setup-resumed", AppDelegate.Checklist(setup: automation(nil), agent: named)), ("setup-automation-off", AppDelegate.Checklist(setup: automation(.missing), agent: named)),
            ("setup-automation-away", AppDelegate.Checklist(setup: automation(.away), agent: named)), ("setup-automation-again", AppDelegate.Checklist(setup: automation(.undetermined), agent: named)),
+           ("setup-network", AppDelegate.Checklist(setup: network(.missing), agent: named)), ("setup-network-away", AppDelegate.Checklist(setup: network(.away), agent: named)),
+           ("setup-network-again", AppDelegate.Checklist(setup: network(.unknown), agent: named)),
            ("setup-fresh", AppDelegate.Checklist(setup: at([.fullDisk], walked: true, first: .fullDisk), agent: named, fresh: [.fullDisk]))]
     return shows.map { name, s in (name, AppDelegate.window(AppDelegate.setupPage(s, home: "/Users/someone").view(target: d, most: most), title: Says.name)) }
         + (most < .greatestFiniteMagnitude ? [] : ends.map { name, f in (name, AppDelegate.window(f.page.view(target: d), title: Says.name)) })
