@@ -867,6 +867,8 @@ struct Outside {
     var announce: (String) -> Void = {
         NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [.announcement: $0, .priority: NSAccessibilityPriorityLevel.high.rawValue])
     }
+    /// The run asked what her agent did lately.
+    var lately: (Run?) -> Void = { $0?.say("lately") }
     /// A question put over a window of the app, which is dimmed and takes nothing until it is answered, and taken away again.
     var cover: (NSWindow, _ over: NSWindow) -> Void = { $1.beginSheet($0) }
     var uncover: (NSWindow) -> Void = { $0.sheetParent?.endSheet($0) }
@@ -913,8 +915,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var needed: [Needed: Needed.State] = [:], neededReads = false, did: Lately?, didAsked: Date?, latelyWanted = false, mac = ""
     /// The newer app published for this host, once the run said so.
     private var published: Newer?
-    /// How often what her agent did is asked for while that window is open, in seconds.
-    private static let latelyEvery: TimeInterval = 10
+    /// How often what her agent did is asked for while that window can be seen, in seconds; as it opens and as Atelier
+    /// comes to the front it is asked for at once.
+    static let latelyEvery: TimeInterval = 60
     private var run: Run?
     /// The store of the run started last, nil where this app keeps none.
     private var store: Secrets?
@@ -1120,7 +1123,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         i.image = Look.mark(mark, 13)
     }
 
-    @objc func lately() { latelyWanted = true; run?.say("lately") }
+    @objc func lately() { latelyWanted = true; outside.lately(run) }
     @objc func pauseOrResume() {
         if !paused { forgetWalk(); drawAgain() }
         run?.say(paused ? "resume" : "pause")
@@ -1463,7 +1466,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         look()
         if homeWindow != nil { readNeeded(); askLately() }
     }
-    @objc private func cameBack() { lookAgain() }
+    @objc func cameBack() {
+        didAsked = nil
+        askLately()
+        lookAgain()
+    }
 
     /// What a step's button does, done.
     private func askStep(_ step: Step) {
@@ -1628,7 +1635,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func askLately() {
         guard homeWindow != nil, state == "holds", didAsked.map({ outside.now().timeIntervalSince($0) >= AppDelegate.latelyEvery }) ?? true else { return }
         didAsked = outside.now()
-        run?.say("lately")
+        outside.lately(run)
     }
     @objc func openNeeded(_ sender: NSButton) { Needed(rawValue: sender.tag)?.settings.map(outside.open) }
     @objc func installFromHome() { commandHome = true; showCommand() }

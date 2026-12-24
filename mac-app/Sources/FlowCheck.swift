@@ -10,7 +10,7 @@ private final class Bench {
     var answer: Step.Access = .missing
     var defaults: [String: Any] = [:], now = Date(timeIntervalSince1970: 1_000_000)
     var opened: [URL] = [], said: [String] = [], fronts: [Bool] = [], reopened = 0, quits = 0, copied: [String] = []
-    var signature = "one", needed: [Needed: Needed.State] = [:], placed = false, host = URL(string: "https://atelier.example.com"), box: NSWindow?
+    var signature = "one", needed: [Needed: Needed.State] = [:], placed = false, host = URL(string: "https://atelier.example.com"), box: NSWindow?, latelies = 0
     private(set) var d: AppDelegate!
     /// Each one made, since a read of it may still run after its check.
     private static var made: [Bench] = []
@@ -29,6 +29,7 @@ private final class Bench {
         o.open = { [unowned self] in self.opened.append($0) }
         o.front = { [unowned self] _, hers in self.fronts.append(hers) }
         o.announce = { [unowned self] in self.said.append($0) }
+        o.lately = { [unowned self] _ in self.latelies += 1 }
         o.cover = { [unowned self] question, _ in self.box = question }
         o.uncover = { [unowned self] in if self.box === $0 { self.box = nil } }
         o.reopen = { [unowned self] _ in self.reopened += 1 }
@@ -332,6 +333,21 @@ func flowSelfCheck() -> (Int, [String]) {
     let front = b.fronts.count
     b.d.openHome()
     check(b.d.homeWindow == nil && b.fronts.count == front + 1 && b.fronts.last == true, "and is what Open Atelier shows while it waits")
+    b.over()
+
+    // the run asked what her agent did, no oftener than there is a reader for it
+    b = Bench(first)
+    let still: [String: Any] = ["state": "holds", "paused": false, "agent": "Bayard", "joined": true]
+    b.d.heard(still)
+    let before = b.latelies
+    b.opens()
+    let asked = b.latelies
+    b.now += AppDelegate.latelyEvery - 1; b.d.heard(still)
+    check(before == 0 && asked == 1 && b.latelies == 1 && AppDelegate.latelyEvery >= 60, "what her agent did is asked for as the window opens, and not again within a minute")
+    b.now += 1; b.d.heard(still)
+    check(b.latelies == 2, "but after it")
+    b.d.cameBack()
+    check(b.latelies == 3, "and at once as Atelier comes to the front")
     b.over()
 
     // Disconnect pressed there asks once more; the walk it forgets tells whether it was done
