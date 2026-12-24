@@ -63,20 +63,26 @@ enum Look {
     /// A small label in spaced capitals, read aloud as it is written.
     static func label(_ words: String, _ colour: NSColor) -> NSTextField {
         let t = line("", spaced, colour)
+        relabel(t, words, colour)
+        return t
+    }
+    static func relabel(_ t: NSTextField, _ words: String, _ colour: NSColor) {
         t.attributedStringValue = NSAttributedString(string: words.uppercased(), attributes: [.font: spaced, .foregroundColor: colour, .kern: scaled(10) * 0.14])
         t.setAccessibilityLabel(words)
-        return t
     }
     /// Words over as many lines as they take in `width`.
     static func paragraph(_ words: String, _ font: NSFont, _ colour: NSColor, width: CGFloat) -> NSTextField {
-        let air = NSMutableParagraphStyle()
-        air.lineSpacing = scaled(2.5)
         let t = NSTextField(wrappingLabelWithString: words)
-        t.attributedStringValue = NSAttributedString(string: words, attributes: [.font: font, .foregroundColor: colour, .paragraphStyle: air])
+        t.attributedStringValue = spelled(words, font, colour)
         t.isSelectable = false
         t.preferredMaxLayoutWidth = width
         t.widthAnchor.constraint(equalToConstant: width).isActive = true
         return t
+    }
+    static func spelled(_ words: String, _ font: NSFont, _ colour: NSColor) -> NSAttributedString {
+        let air = NSMutableParagraphStyle()
+        air.lineSpacing = scaled(2.5)
+        return NSAttributedString(string: words, attributes: [.font: font, .foregroundColor: colour, .paragraphStyle: air])
     }
     /// A page's heading, `accent` after it in the accent's colour, slanted.
     static func heading(_ words: String, accent: String?, size: CGFloat, width: CGFloat) -> NSTextField {
@@ -139,8 +145,62 @@ enum Look {
     }
 }
 
+/// A window of the app's pages. It comes forward by itself, over what she is doing, so Return presses the page's own button
+/// only once she clicked in the window since the page came: a Return meant for another app decides nothing here.
+final class PageWindow: NSWindow {
+    var takesReturn = false { didSet { ground?.own?.keyEquivalent = takesReturn ? "\r" : "" } }
+    var ground: Ground? { contentView as? Ground }
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .leftMouseDown { takesReturn = true }
+        super.sendEvent(event)
+    }
+
+    /// `page` in place of the one shown, the window fitted to it and its top left kept. The same page with other words
+    /// keeps its views, and the keyboard stays on the button it was on, or the nearest one left.
+    func show(_ page: Page, target: AnyObject) {
+        let was = firstResponder as? Pill, same = ground?.page?.title == page.title, top = NSPoint(x: frame.minX, y: frame.maxY)
+        if ground?.turn(to: page, target: target) != true { contentView = page.view(target: target) }
+        contentView.map { setContentSize($0.fittingSize) }
+        setFrameTopLeftPoint(top)
+        takesReturn = takesReturn && same
+        if same, let was, was.window !== self { makeFirstResponder(ground?.nearest(was)) }
+        NSAccessibility.post(element: self, notification: .layoutChanged)
+    }
+}
+
 /// The ground of a page: its colour, and a soft light from its upper right corner where she did not ask for a plainer Mac.
+/// It knows the page drawn on it, and the views of a checklist that change while it is shown.
 final class Ground: NSView {
+    /// What of a checklist is drawn anew in place: its count, its line, its words, its cards, and what its buttons stand in.
+    struct Parts { let count: NSTextField, line: Rule, said: NSTextField, cards: [Card], foot: NSStackView, inner: CGFloat, most: CGFloat }
+    fileprivate(set) var page: Page?, parts: Parts?
+    /// The page's own button, which Return may press.
+    fileprivate(set) var own: Pill?
+
+    /// The page's words, rows and buttons changed to those of `next` where it is the same checklist and still fits.
+    func turn(to next: Page, target: AnyObject) -> Bool {
+        guard let page, let parts, page.title == next.title, page.rows.count == next.rows.count else { return false }
+        Look.relabel(parts.count, Says.setupDone(next.done, next.rows.count), Look.gold)
+        parts.line.part = CGFloat(next.done) / CGFloat(next.rows.count)
+        parts.said.attributedStringValue = Look.spelled(next.body, Look.lead, Look.body)
+        for (i, card) in parts.cards.enumerated() where page.rows[i] != next.rows[i] { next.rows[i].fill(card, target: target, width: parts.inner) }
+        if page.waits != next.waits || page.buttons.map(\.0) != next.buttons.map(\.0) || page.buttons.map(\.1) != next.buttons.map(\.1) {
+            parts.foot.arrangedSubviews.forEach { $0.removeFromSuperview() }
+            own = next.stand(in: parts.foot, target: target)
+        }
+        self.page = next
+        layoutSubtreeIfNeeded()
+        return fittingSize.height <= parts.most
+    }
+
+    private static func pills(in view: NSView) -> [Pill] { view.subviews.flatMap { ($0 as? Pill).map { [$0] } ?? pills(in: $0) } }
+    /// The button that is what `was` was, else another of its row, else one of the next row that has one, else the last.
+    func nearest(_ was: Pill) -> Pill? {
+        let all = Ground.pills(in: self), rows = all.filter(\.inRow)
+        return all.first { $0.action == was.action && $0.tag == was.tag }
+            ?? (was.inRow ? rows.last { $0.tag == was.tag } ?? rows.first { $0.tag > was.tag } : nil) ?? all.last
+    }
+
     private var watch: NSObjectProtocol?
     init() {
         super.init(frame: .zero)
@@ -160,12 +220,17 @@ final class Ground: NSView {
 /// A card behind a few lines, with a thin edge.
 final class Card: NSView {
     enum Edge { case line, gold }
-    private let edge: Edge, warm: Bool
-    /// `warm`: filled for a moment in a tint of the accent's colour.
-    init(_ inner: NSView, edge: Edge = .line, warm: Bool = false) {
+    private var edge = Edge.line, warm = false
+    convenience init(_ inner: NSView) {
+        self.init(frame: .zero)
+        show(inner)
+    }
+    /// `inner` in place of what it shows; `warm`: filled for a moment in a tint of the accent's colour.
+    func show(_ inner: NSView, edge: Edge = .line, warm: Bool = false) {
         self.edge = edge
         self.warm = warm
-        super.init(frame: .zero)
+        subviews.forEach { $0.removeFromSuperview() }
+        needsDisplay = true
         inner.translatesAutoresizingMaskIntoConstraints = false
         addSubview(inner)
         NSLayoutConstraint.activate([
@@ -173,7 +238,6 @@ final class Card: NSView {
             inner.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Look.cardInset.width), inner.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Look.cardInset.width),
         ])
     }
-    required init?(coder: NSCoder) { nil }
     override func draw(_ dirty: NSRect) {
         let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: Look.cardRound, yRadius: Look.cardRound)
         (warm ? Look.warm : Look.card).setFill()
@@ -185,7 +249,8 @@ final class Card: NSView {
 
 /// A thin line across `width`, the first `part` of it, from 0 to 1, in the accent's colour.
 final class Rule: NSView {
-    private let part: CGFloat, thick: CGFloat
+    var part: CGFloat { didSet { needsDisplay = true } }
+    private let thick: CGFloat
     init(_ width: CGFloat, thick: CGFloat = 1, part: CGFloat = 0) {
         self.part = part
         self.thick = thick
@@ -209,6 +274,11 @@ final class Pill: NSButton {
     enum Kind { case primary, outlined, quiet }
     private let kind: Kind, room: NSSize
     private var size: CGFloat = 0
+    /// Whether it is one of a checklist's row, its tag the row's step.
+    var inRow = false
+    /// Whether a click presses it in a window that has not the keyboard yet, as one that came by itself has not.
+    var firstClick = true
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { firstClick }
     init(_ title: String, _ kind: Kind, _ target: AnyObject, _ action: Selector, small: Bool = false) {
         self.kind = kind
         room = small ? NSSize(width: kind == .quiet ? 10 : 15, height: 6) : NSSize(width: kind == .quiet ? 14 : 22, height: 10)
@@ -250,7 +320,7 @@ final class Pill: NSButton {
 }
 
 /// One page of the app's window: a mark, a heading, what it says, what comes next, its checklist or its facts and note
-/// where it has them, and its buttons, the last one the page's own, which the Return key presses, drawn quiet while the page waits for a row.
+/// where it has them, and its buttons, the last one the page's own, but while it `waits` for a row.
 struct Page {
     var mark: String, tint: NSColor = Look.gold
     /// Atelier's own mark in place of `mark`.
@@ -266,6 +336,8 @@ struct Page {
     var rows: [StepRow] = [], done = 0
     var markSize = Look.markSize, width = Look.width
     var waits = false
+    /// Whether its press decides what this Mac gives: a click made as the page comes forward then only brings the window to her.
+    var decides = false
     /// Cards of the page's own, made in the width they are given, and a quiet line under all of them.
     var more: ((AnyObject, CGFloat) -> [NSView])? = nil
     var aside: String? = nil
@@ -286,27 +358,30 @@ struct Page {
         icon.image = own ? Look.ownMarkColoured(markSize) : Look.mark(mark, markSize - 8, .light)
         if !own { icon.contentTintColor = tint }
         icon.setAccessibilityElement(false)
+        let count = Look.label(rows.isEmpty ? "" : Says.setupDone(done, rows.count), Look.gold), line = Rule(inner, thick: 3, part: CGFloat(done) / CGFloat(max(rows.count, 1)))
+        let said = Look.paragraph(body, Look.lead, Look.body, width: inner - (busy ? 26 : 0))
         var views: [NSView]
         if rows.isEmpty {
             views = [icon, Look.heading(title, accent: accent, size: titleSize ?? (accent == nil ? 25 : 36), width: inner)]
         } else {
             let beside = inner - markSize - 16
-            let head = NSStackView(views: [icon, Page.column([Look.heading(title, accent: accent, size: 30, width: beside), Look.label(Says.setupDone(done, rows.count), Look.gold)], spacing: 2)])
+            let head = NSStackView(views: [icon, Page.column([Look.heading(title, accent: accent, size: 30, width: beside), count], spacing: 2)])
             head.spacing = 16
-            views = [head, Rule(inner, thick: 3, part: CGFloat(done) / CGFloat(rows.count))]
+            views = [head, line]
         }
         if busy {
             let wheel = NSProgressIndicator()
             wheel.style = .spinning
             wheel.controlSize = .small
             wheel.startAnimation(nil)
-            let line = NSStackView(views: [wheel, Look.paragraph(body, Look.lead, Look.body, width: inner - 26)])
-            line.spacing = 10
-            views.append(line)
-        } else { views.append(Look.paragraph(body, Look.lead, Look.body, width: inner)) }
-        var list: NSStackView?
+            let turning = NSStackView(views: [wheel, said])
+            turning.spacing = 10
+            views.append(turning)
+        } else { views.append(said) }
+        var list: NSStackView?, cards: [Card] = []
         if !rows.isEmpty {
-            let made = Page.column(rows.map { $0.view(target: target, width: inner) }, spacing: 8)
+            cards = rows.map { $0.view(target: target, width: inner) }
+            let made = Page.column(cards, spacing: 8)
             list = made
             views.append(made)
         }
@@ -339,11 +414,7 @@ struct Page {
         if let note { views.append(Card(Look.paragraph(note, Look.small, Look.body, width: within))) }
         views += more?(target, inner) ?? []
         if let aside { views.append(Look.paragraph(aside, Look.small, Look.quiet, width: inner)) }
-        let row = NSStackView(views: [NSView()] + buttons.enumerated().map { i, b in
-            let own = i == buttons.count - 1, button = Pill(b.0, own && !waits ? .primary : .quiet, target, b.1)
-            if own { button.keyEquivalent = "\r" }
-            return button
-        })
+        let row = NSStackView(), own = stand(in: row, target: target)
         row.spacing = 8
         row.widthAnchor.constraint(equalToConstant: inner).isActive = true
         views.append(row)
@@ -354,6 +425,8 @@ struct Page {
         stack.edgeInsets = Look.inset
         stack.translatesAutoresizingMaskIntoConstraints = false
         let content = Ground()
+        content.page = self
+        content.own = own
         content.addSubview(stack)
         NSLayoutConstraint.activate([
             stack.topAnchor.constraint(equalTo: content.topAnchor), stack.bottomAnchor.constraint(equalTo: content.bottomAnchor),
@@ -362,7 +435,20 @@ struct Page {
         ])
         let over = content.fittingSize.height - most
         if let list, over > 0 { scroll(list, in: stack, height: max(list.fittingSize.height - over, Page.leastList), width: inner) }
+        else if !cards.isEmpty { content.parts = Ground.Parts(count: count, line: line, said: said, cards: cards, foot: row, inner: inner, most: most) }
         return content
+    }
+    /// Its buttons in `row`, from the right: → the page's own.
+    fileprivate func stand(in row: NSStackView, target: AnyObject) -> Pill? {
+        row.addArrangedSubview(NSView())
+        var own: Pill?
+        for (i, b) in buttons.enumerated() {
+            let last = i == buttons.count - 1 && !waits, button = Pill(b.0, last ? .primary : .quiet, target, b.1)
+            button.firstClick = !decides
+            if last { own = button }
+            row.addArrangedSubview(button)
+        }
+        return own
     }
 
     /// The least height a scrolled checklist is left.
@@ -386,7 +472,7 @@ struct Page {
         ])
         stack.insertArrangedSubview(clip, at: at)
         stack.setCustomSpacing(after, after: clip)
-        if let now = rows.firstIndex(where: \.now) {
+        if let now = rows.firstIndex { $0.now != nil } {
             stack.superview?.layoutSubtreeIfNeeded()
             let card = list.arrangedSubviews[now]
             card.scrollToVisible(card.bounds)

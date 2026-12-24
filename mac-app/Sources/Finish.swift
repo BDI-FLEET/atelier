@@ -6,13 +6,13 @@ struct Finish: Equatable {
     enum Line { case connected, connecting, paused, away }
 
     var agent = "", line = Line.connecting
-    /// How many steps of the checklist are not done.
-    var left = 0
+    /// How many steps of the checklist are not done, and whether one shows only once Atelier is opened again.
+    var left = 0, reopens = false
 
     static func line(state: String, joined: Bool, paused: Bool) -> Line {
         switch state {
         case "holds": return paused ? .paused : joined ? .connected : .connecting
-        case "none", "ended": return .away
+        case "none", "ended", "welcome": return .away
         default: return .connecting
         }
     }
@@ -27,7 +27,8 @@ struct Finish: Equatable {
         }
         return Page(mark: "", own: true, title: title.0, accent: title.1, titleSize: 30, body: body, busy: line == .connecting,
                     more: { target, width in (line == .connected ? [tries(target, width)] : []) + [home(width)] },
-                    aside: left > 0 ? Says.finishLeft(left) : nil, buttons: [(Says.done, #selector(AppDelegate.endSetup))])
+                    aside: [reopens ? Says.finishReopen : nil, left > 0 ? Says.finishLeft(left) : nil].compactMap { $0 }.joined(separator: "\n").nonEmpty,
+                    buttons: (reopens ? [(Says.setupReopen, #selector(AppDelegate.reopenNow))] : []) + [(Says.done, #selector(AppDelegate.endSetup))])
     }
 
     /// What she may send her agent now, each with a button that copies it.
@@ -62,3 +63,5 @@ struct Finish: Equatable {
         return Card(row)
     }
 }
+
+private extension String { var nonEmpty: String? { isEmpty ? nil : self } }
