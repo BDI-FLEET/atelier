@@ -184,8 +184,9 @@ belong to; files kept elsewhere by such a variable are not looked for.
 - Use what the program offers at a terminal: a shell in her own computer, a question to her agent, commands switched off, the
   sign-in signed out.
 - **Once you turned prompts on, speak to your agent as you**, with `atelier prompt`: any program of yours, not only the one
-  you turned them on for, and one your agent left running here among them. The agent may act on it as on a message of yours,
-  with all it can reach, and the program reads the answer. It can also read or change the words and the answer of another
+  you turned them on for, and one your agent left running here among them. The agent may act on it as on a message of yours for
+  this Mac, and the program reads the answer; what still waits for your word in the chat, and what only the agent itself
+  holds back from, is in [docs/CLI.md](../docs/CLI.md#a-program-on-this-computer-prompts-her-agent-as-her). It can also read or change the words and the answer of another
   program's prompt as they pass through their folder, and take lines out of the log, or put lines in. Off, as they are until
   your word in the app, none of it can turn them on by a verb, a file or a variable; a program let to click for you in other
   apps could press what you can press. Pause, Disconnect or quitting the app turns them off.

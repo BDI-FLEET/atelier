@@ -11,6 +11,8 @@ struct Home: Equatable {
 
     /// A newer Atelier to get, said at the top.
     var newer: Newer?
+    /// Whether programs on this Mac may ask her agent as her: nil where the run says nothing of it.
+    var prompts: Prompts?
     var line = Finish.Line.connecting, can = Can.nothing
     var agent = "", person = "", mac = ""
     /// Why the run ended, where it said so.
@@ -23,6 +25,9 @@ struct Home: Equatable {
     /// nil for an app that does not carry the command.
     var terminal: Terminal?
     var versions = ""
+
+    /// `on` as the run said it, nil where it can not be switched; why it did not take her word; whether she is asked now.
+    struct Prompts: Equatable { var on: Bool?, refused = "", asks = false }
 
     /// How the connection stands, her agent's name apart from the words before it.
     static func heading(_ line: Finish.Line, agent: String) -> (String, String?) {
@@ -85,7 +90,7 @@ final class HomeWindow: PageWindow {
 final class HomeView {
     let ground = Ground()
     /// Its parts from the top down; the permissions' cards by their step.
-    let heading = NSStackView(), newer = Card(), connection = Card(), count = Look.label("", Look.quiet), needed = Card(), did = Card(), terminal = Card(), foot = NSStackView()
+    let heading = NSStackView(), newer = Card(), connection = Card(), count = Look.label("", Look.quiet), needed = Card(), prompts = Card(), did = Card(), terminal = Card(), foot = NSStackView()
     private(set) var cards: [Step: Card] = [:]
     let scroll = NSScrollView()
     /// How high the window is where its page is whole in it.
@@ -114,7 +119,7 @@ final class HomeView {
             page.topAnchor.constraint(equalTo: back.topAnchor), page.bottomAnchor.constraint(equalTo: back.bottomAnchor),
             page.centerXAnchor.constraint(equalTo: back.centerXAnchor), page.widthAnchor.constraint(equalToConstant: inner),
         ])
-        for card in [newer, connection, needed, did, terminal] { card.widthAnchor.constraint(equalToConstant: inner).isActive = true }
+        for card in [newer, connection, needed, prompts, did, terminal] { card.widthAnchor.constraint(equalToConstant: inner).isActive = true }
     }
 
     /// `next` in place of what is shown, the keyboard kept on the button it was on, or on one of the same part.
@@ -127,14 +132,17 @@ final class HomeView {
         for row in next.rows where drawn?.rows.first(where: { $0.step == row.step }) != row { cards[row.step].map { row.fill($0, target: target, width: inner, calm: true) } }
         if drawn?.rows.map(\.state) != next.rows.map(\.state) { Look.relabel(count, Says.homeAllowed(next.rows.filter { $0.state == .given }.count, next.rows.count), Look.quiet) }
         if drawn?.needed != next.needed || drawn?.agent != next.agent { need(next, target) }
+        if drawn == nil || drawn?.prompts != next.prompts || drawn?.agent != next.agent { ask(next, target) }
         if drawn?.did != next.did || drawn?.agent != next.agent || drawn?.can != next.can { lately(next, target) }
         if drawn?.terminal != next.terminal || drawn?.agent != next.agent { command(next, target) }
         if drawn?.versions != next.versions {
             foot.arrangedSubviews.forEach { $0.removeFromSuperview() }
             foot.addArrangedSubview(Look.line(next.versions, Look.small, Look.quiet))
         }
+        let asks = next.prompts?.asks == true && drawn?.prompts?.asks != true
         drawn = next
-        if let was, was.window == nil { ground.window?.makeFirstResponder(Ground.nearest(was, in: part.flatMap { $0.window == nil ? nil : $0 } ?? ground)) }
+        if let was, was.window == nil, part === prompts, next.prompts?.asks == true { ground.window?.makeFirstResponder(leaves) } else if let was, was.window == nil { ground.window?.makeFirstResponder(Ground.nearest(was, in: part.flatMap { $0.window == nil ? nil : $0 } ?? ground)) }
+        if asks { ground.layoutSubtreeIfNeeded(); prompts.scrollToVisible(prompts.bounds) }
         if let window = ground.window { NSAccessibility.post(element: window, notification: .layoutChanged) }
     }
 
@@ -159,7 +167,7 @@ final class HomeView {
             return card
         }
         let list = Page.column(rows, spacing: 8)
-        for view in [top, newer, connection, allows, list, needed, did, terminal, foot] { page.addArrangedSubview(view) }
+        for view in [top, newer, connection, allows, list, needed, prompts, did, terminal, foot] { page.addArrangedSubview(view) }
         page.setCustomSpacing(26, after: connection)
         page.setCustomSpacing(10, after: allows)
         page.setCustomSpacing(8, after: list)
@@ -228,6 +236,37 @@ final class HomeView {
         all.setCustomSpacing(6, after: title)
         all.setCustomSpacing(8, after: how)
         needed.show(all)
+    }
+
+    /// Not now, where she is asked: the keyboard goes there, never to the press that gives.
+    private weak var leaves: Pill?
+    private func ask(_ next: Home, _ target: AnyObject) {
+        prompts.isHidden = next.prompts == nil
+        guard let now = next.prompts else { return }
+        if now.asks {
+            let leave = Pill(Says.notNow, .quiet, target, #selector(AppDelegate.leavePrompts), small: true), agree = Pill(Says.promptsAgree, .outlined, target, #selector(AppDelegate.agreePrompts), small: true)
+            agree.firstClick = false
+            leaves = leave
+            let title = Look.paragraph(Says.promptsAsk(next.agent), Look.strong, Look.text, width: within), foot = NSStackView(views: [NSView(), leave, agree])
+            title.setAccessibilityRole(HomeView.headingRole)
+            foot.spacing = 4
+            foot.widthAnchor.constraint(equalToConstant: within).isActive = true
+            let all = Page.column([title] + Says.promptsGives(next.agent).map { Look.paragraph($0, Look.small, Look.body, width: within) } + [foot], spacing: 8)
+            prompts.show(all, edge: .gold)
+            return
+        }
+        let press = now.on.map { on -> Pill in
+            let press = Pill(on ? Says.promptsTurnOff : Says.promptsTurnOn, .outlined, target, on ? #selector(AppDelegate.endPrompts) : #selector(AppDelegate.askPrompts), small: true)
+            press.setAccessibilityLabel(Says.stepIs(Says.prompts, press.title))
+            return press
+        }
+        prompts.show(beside([press].compactMap { $0 }) { width in
+            let title = HomeView.title(Says.prompts), state = now.on.map { Look.label($0 ? Says.promptsOn : Says.promptsOff, $0 ? Look.text : Look.quiet) }
+            let top = NSStackView(views: [title, state].compactMap { $0 })
+            top.spacing = 10
+            return [top, Look.paragraph([Says.promptsWhat(next.agent), now.on == true ? Says.promptsUntil : nil].compactMap { $0 }.joined(separator: " "), Look.small, Look.body, width: width)]
+                + (now.refused.isEmpty ? [] : [Look.paragraph(now.refused, Look.small, Look.text, width: width)])
+        })
     }
 
     private func lately(_ next: Home, _ target: AnyObject) {

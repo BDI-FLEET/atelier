@@ -10,7 +10,7 @@ private final class Bench {
     var answer: Step.Access = .missing
     var defaults: [String: Any] = [:], now = Date(timeIntervalSince1970: 1_000_000)
     var opened: [URL] = [], said: [String] = [], fronts: [Bool] = [], reopened = 0, quits = 0, copied: [String] = []
-    var signature = "one", needed: [Needed: Needed.State] = [:], placed = false, host = URL(string: "https://atelier.example.com"), box: NSWindow?, latelies = 0, signOuts = 0, forgets = 0, forgotten: () throws -> Bool = { true }
+    var signature = "one", needed: [Needed: Needed.State] = [:], placed = false, prompted: [Bool] = [], host = URL(string: "https://atelier.example.com"), box: NSWindow?, latelies = 0, signOuts = 0, forgets = 0, forgotten: () throws -> Bool = { true }
     private(set) var d: AppDelegate!
     /// Each one made, since a read of it may still run after its check.
     private static var made: [Bench] = []
@@ -43,6 +43,7 @@ private final class Bench {
         o.signature = { [unowned self] in self.signature }
         o.now = { [unowned self] in self.now }
         o.needed = { [unowned self] in self.locked { self.needed } }
+        o.prompts = { [unowned self] in self.prompted.append($1) }
         o.placed = { [unowned self] in self.placed }
         o.version = "0.33.0"; o.official = official; o.host = { [unowned self] in self.host }
         o.fresh = 0.03; o.reads = 0.3
@@ -448,6 +449,54 @@ func flowSelfCheck() -> (Int, [String]) {
     b.d.commandHome = true
     b.d.commandDone()
     check(b.d.homeWindow != nil && b.d.setupWindow == nil && b.d.finishDrawn == nil && b.fronts.last == true, "the command's page opened from it leads back to it")
+    b.over()
+
+    // programs on this Mac asking her agent as her
+    func press(_ b: Bench, _ action: Selector) -> Pill? { b.homePills.first { $0.action == action } }
+    let turnOn = #selector(AppDelegate.askPrompts), agree = #selector(AppDelegate.agreePrompts), notNow = #selector(AppDelegate.leavePrompts), turnOff = #selector(AppDelegate.endPrompts)
+    func says(_ more: [String: Any]) { b.d.heard(["state": "holds", "paused": false, "agent": "Bayard", "joined": true].merging(more) { $1 }) }
+    b = Bench(rest)
+    b.opens()
+    check(b.d.homeDrawn?.prompts == nil && b.d.homeWindow?.view.prompts.isHidden == true, "a run that says nothing of programs asking has no switch for it")
+    says(["prompts": false])
+    check(b.d.homeDrawn?.prompts?.on == false && press(b, turnOn) != nil && b.prompted.isEmpty, "off as the run says it is, and nothing said to the run")
+    b.d.agreePrompts()
+    check(b.prompted.isEmpty, "nothing turns it on that did not ask her first")
+    b.d.homeWindow?.makeFirstResponder(press(b, turnOn))
+    b.d.askPrompts()
+    check(b.prompted.isEmpty && press(b, agree) != nil && press(b, turnOn) == nil && b.said.last == Says.promptsAsk("Bayard"), "turning it on asks her once more, said aloud, and turns nothing on yet")
+    check((b.d.homeWindow?.firstResponder as? Pill)?.action == notNow, "the keyboard is on Not now")
+    click(b.d.homeWindow)
+    check(b.homePills.allSatisfy { $0.keyEquivalent.isEmpty } && press(b, agree)?.acceptsFirstMouse(for: nil) == false, "what gives is on no Return, and takes no click that only brings the window to her")
+    b.d.leavePrompts()
+    check(b.prompted.isEmpty && press(b, agree) == nil && press(b, turnOn) != nil, "Not now leaves it off")
+    b.d.askPrompts()
+    if let w = b.d.homeWindow { _ = b.d.windowShouldClose(w) }
+    b.d.openHome()
+    check(press(b, agree) == nil && press(b, turnOn) != nil && b.prompted.isEmpty, "a window closed over the question opens without it")
+    b.d.askPrompts(); b.d.agreePrompts()
+    check(b.prompted == [true] && b.d.homeDrawn?.prompts?.on == false, "her press there says it once to the run, and it is on only once the run says so")
+    let line = b.fronts.count
+    says(["prompts": true])
+    check(b.d.homeDrawn?.prompts?.on == true && press(b, turnOff) != nil && b.said.last == Says.stepIs(Says.prompts, Says.promptsOn) && b.fronts.count == line, "then it is, and says so aloud")
+    b.d.endPrompts()
+    check(b.prompted == [true, false] && press(b, agree) == nil, "turning it off asks nothing")
+    says(["prompts": false, "paused": true])
+    check(b.d.homeDrawn?.prompts == .init(on: false), "a pause that ended it shows it off")
+    b.d.askPrompts(); b.d.agreePrompts()
+    b.d.heard(["state": "prompts", "refused": "told why"]); says(["prompts": false, "paused": true])
+    check(b.d.homeDrawn?.prompts == .init(on: false, refused: "told why") && b.said.last == "told why" && press(b, turnOn) != nil, "a word not taken is told there in the run's own sentence")
+    says(["prompts": false])
+    check(b.d.homeDrawn?.prompts == .init(on: false), "and no longer once she resumed")
+    for (what, end) in [("Disconnect", { $0.d.disconnect() }), ("a run that ended", { $0.d.heard(["state": "ended", "why": "told why"]) }), ("the run's end", { $0.d.over() })] as [(String, (Bench) -> Void)] {
+        says(["prompts": true])
+        let was = b.d.homeDrawn?.prompts?.on
+        end(b)
+        check(was == true && b.d.homeDrawn != nil && b.d.homeDrawn?.prompts == nil, "\(what) leaves no switch shown on")
+        b.d.over()
+    }
+    b.d.heard(["state": "prompts", "refused": "told why"])
+    check(b.d.homeDrawn?.prompts == .init(refused: "told why") && press(b, turnOn) == nil && press(b, turnOff) == nil, "where it can not be switched, a word not taken is told with no button beside it")
     b.over()
 
     // a newer Atelier
