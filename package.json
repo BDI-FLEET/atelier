@@ -61,6 +61,7 @@
     "connect-home.js",
     "machine.js",
     "machine-run.js",
+    "machine-prompts.js",
     "machine-key.js",
     "connect-kept.js",
     "connect-key.js",

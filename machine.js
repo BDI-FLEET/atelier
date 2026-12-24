@@ -8,11 +8,12 @@
  * test/machine-run.test.js hold each copy to the contract's values. Then the checks a machine makes on her word before it
  * obeys it: an allowance (checkWord) and her press on a run (checkRun).
  *
- * Kept free of packages (node builtins, limits.js and machine-run.js).
+ * Kept free of packages (node builtins, limits.js, machine-run.js and machine-prompts.js).
  */
 import crypto from 'node:crypto';
 import { MACHINE_ID_BYTES, MACHINE_SAID_CHARS, RUN_KINDS_MOST, RUN_KIND_CHARS } from './limits.js';
 import { RUN_SAYS, runDigest, runRefusedSaid } from './machine-run.js';
+import { PROMPTS_CAN } from './machine-prompts.js';
 
 export {
   REFUSED_GROUPS, RUN_REFUSED_WHYS, REFUSED, ALWAYS_ASKS, EVERYTHING_RUNS, ASKED_BY_WORD, RUN_SHELL, RUN_OWN_PLACES, ownPlace, runClass, runGiven, RUN_REFUSED_SAYS, runRefusedSaid,
@@ -44,8 +45,10 @@ export const MACHINE_DIDS = Object.freeze(['asked', 'allowed', 'declined', 'remo
  * are taken through her computer's own SSH session into this machine's own sshd, said only to a computer whose first
  * frame carried its key for it. `workspace` (connect-workspace.js): a program here opens streams up to the workspace of
  * her own 1:1, on a sealed joining whose computer said its bounds for them, which this machine takes as its own; it asks
- * neither commands nor her whole computer given. */
-export const MACHINE_CANS = Object.freeze(['run', 'run-unwalled', 'run-whole', 'says', 'run-ssh', 'workspace']);
+ * neither commands nor her whole computer given. Beside `run-whole` alone, `prompts` (machine-prompts.js): a program here
+ * may prompt her agent as her, while she switched that on in the Atelier app, said only to a computer that said its bounds
+ * for it. */
+export const MACHINE_CANS = Object.freeze(['run', 'run-unwalled', 'run-whole', 'says', 'run-ssh', 'workspace', PROMPTS_CAN]);
 /* A run ask by the id its computer's supervisor gives it: idShape('ra'). */
 export const RUN_ASK_ID = /^ra-[0-9a-f]{8}(?:[0-9a-f]{24})?$/;
 /* How much runs on her machine without her answer each time, lowest first, said in RUN_LEVEL_SAID: a command runs only at
