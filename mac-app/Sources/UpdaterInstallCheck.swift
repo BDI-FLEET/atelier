@@ -12,6 +12,8 @@ final class UpdaterYard {
     var installs = true, writes = true, assesses = true, reopened = 0, most = 0, ends: TimeInterval = 5
     /// What the app at a path says in place of its own proof, where a check wants it to.
     var says: ((String) throws -> AppProof?)?
+    /// Where the app is said to lie, in place of where it does.
+    var lies: UpdaterPlace?
     private static var made = 0
 
     init?(_ root: String) {
@@ -84,7 +86,7 @@ final class UpdaterYard {
         struct Shut: Error {}
         let i = installer()
         return Updater(Updater.World(keys: [key], repository: "someone/atelier", app: .init(identifier: Signature.app, version: i.version, kind: "apple", macOS: [14, 0, 0]),
-            vouched: { true }, place: { [app, apps] in UpdaterPlace.of(app, folders: [apps]) },
+            vouched: { true }, place: { [unowned self] in self.lies ?? UpdaterPlace.of(self.app, folders: [self.apps]) },
             load: { [unowned self] in self.locked { self.item } }, save: { [unowned self] d in try self.locked { guard self.writes else { throw Shut() }; self.item = d } },
             list: { [unowned self] _ in self.locked { self.list } }, day: 3600, ends: ends, work: work, installs: installs, installer: i,
             vouch: { true }, reopen: { [unowned self] in self.reopened += 1 }, note: { [unowned self] s in self.locked { self.said.append(s) } }))
@@ -257,6 +259,9 @@ private func roadCheck(root: String) -> (Int, [String]) {
     y.joins(u, waits: "1.3.0")
     check(u.kept?.held?.stands == .waits && y.stands == "1.2.3" && y.beside?.count == 1, "what the list names is fetched beside the app, and nothing replaced while it runs")
     check(tells(d, Says.updateWaits("1.3.0")) && d.homeDrawn?.updates?.told == Says.updateWaits("1.3.0") && !tells(d, Says.newer) && d.homeDrawn?.newer == nil, "she is told before, in the menu and the window, and offered nothing to do")
+    let fetched = y.server.asks.count
+    let again = y.starts(); y.joins(again)
+    check(y.server.asks.count == fetched && y.beside?.count == 1, "nor fetched again while it waits")
     d.quit()
     check(quits == 0 && u.busy && tells(d, Says.updating) && !u.installsAtQuit, "her Quit waits for it, and says so")
     let head = d.head
@@ -314,8 +319,9 @@ private func roadCheck(root: String) -> (Int, [String]) {
     u = y.starts(); y.joins(u, waits: "1.6.0")
     toggle.state = .off; u.switched(toggle); y.quiet()
     check(y.beside == nil && y.kept.held == nil && !u.installsAtQuit && u.newer?.version == "1.6.0" && u.line == nil, "switched off, what waited is let go, and she is told of it as one to get")
+    let off = y.server.asks.count
     u = y.starts(); y.joins(u)
-    check(y.beside == nil && u.newer?.version == "1.6.0", "and nothing is fetched")
+    check(y.server.asks.count == off && y.beside == nil && u.newer?.version == "1.6.0", "and nothing is fetched")
     toggle.state = .on; u.switched(toggle); y.quiet { u.kept?.held != nil }
     check(u.kept?.held?.version == "1.6.0", "switched on again it is")
     let folder = u.kept?.held?.folder
@@ -331,7 +337,11 @@ private func roadCheck(root: String) -> (Int, [String]) {
     y.installs = false
     u = y.starts(); y.joins(u)
     check(y.beside == nil && y.kept.held == nil && u.newer?.version == "1.8.0" && !u.installsAtQuit && u.says?.how == Says.updatesHow(true, .good, installs: false), "an app that puts none in place fetches none, and tells of it")
-    y.installs = true
+    y.installs = true; y.lies = .elsewhere
+    let there = y.server.asks.count
+    u = y.starts(); y.joins(u)
+    check(y.server.asks.count == there && y.beside == nil && u.newer?.version == "1.8.0", "nor does one that lies elsewhere")
+    y.lies = nil
     chmod(y.apps, 0o500)
     u = y.starts(); y.joins(u)
     check(y.kept.held == nil && u.newer?.version == "1.8.0" && !u.installsAtQuit && u.says?.how == Says.updatesHow(true, .closed, installs: true), "nor where she may not write, and she is asked for no password")
@@ -341,6 +351,11 @@ private func roadCheck(root: String) -> (Int, [String]) {
     y.installs = false; u = y.starts(); went = 0
     _ = u.begins(then: { went += 1 }); y.quiet { went > 0 }
     check(went == 1 && y.stands == "1.5.0" && y.kept == kept, "nor is one put in place at a start of such an app")
+    check(!u.begins(then: {}), "which looks at that once")
+    y.lies = .closed; y.installs = true; u = y.starts(); went = 0
+    _ = u.begins(then: { went += 1 }); y.quiet { went > 0 }
+    check(went == 1 && y.stands == "1.5.0" && !u.installsAtQuit, "nor where it lies in no good place any more")
+    y.lies = nil
     y.installs = true
     y.writes = false; u = y.starts(); went = 0
     _ = u.begins(then: { went += 1 }); y.quiet { went > 0 }

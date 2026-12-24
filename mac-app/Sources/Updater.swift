@@ -208,7 +208,7 @@ final class Updater: NSObject {
     /// put it in its place, it does not wait there already and did not fail too often. A refusal is counted and noted; one
     /// that could not be fetched is asked for again with the next list.
     private func fetch() {
-        guard wanted, !fetching, !busy, let offer, let installer = world.installer, let kept, mayInstall, kept.held.map({ $0.stands == .waits && $0.version != offer.list.version }) ?? true,
+        guard wanted, !fetching, !busy, let offer, let installer = world.installer, let kept, mayInstall, kept.held?.version != offer.list.version,
               kept.tried(offer.list.version) < UpdaterKept.triesMost else { return }
         wanted = false
         fetching = true
