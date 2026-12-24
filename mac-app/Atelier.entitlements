@@ -1,12 +1,20 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- What the app's own program (Contents/MacOS/Atelier) is allowed under the hardened runtime: to have macOS ask her whether it may
-     send another app what a command her agent runs asks of it (Automation), and nothing beyond it. It
+<!-- What the app's own program (Contents/MacOS/Atelier) is allowed under the hardened runtime: to have macOS ask her,
+     when a command her agent runs first reaches for one of these, whether Atelier may have it: another app (Automation),
+     the microphone, the camera, her contacts, her calendar and reminders, her photos. Under the hardened runtime macOS
+     refuses each of them without a question where its key is missing. Bluetooth and reminders have no key of their own
+     there: their usage texts in Info.plist (build.sh) are what macOS asks for. Not her location. Nothing beyond it: it
      compiles no code at run time, loads only the system's libraries, reads no DYLD variable, and starts its node, the
      system's shells and their commands as programs of their own, which the hardened runtime does not restrict. Full Disk
      Access, Accessibility and Screen Recording are grants she gives in System Settings, never an entitlement. -->
 <plist version="1.0">
 <dict>
   <key>com.apple.security.automation.apple-events</key><true/>
+  <key>com.apple.security.device.audio-input</key><true/>
+  <key>com.apple.security.device.camera</key><true/>
+  <key>com.apple.security.personal-information.addressbook</key><true/>
+  <key>com.apple.security.personal-information.calendars</key><true/>
+  <key>com.apple.security.personal-information.photos-library</key><true/>
 </dict>
 </plist>

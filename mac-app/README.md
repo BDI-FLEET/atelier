@@ -30,10 +30,28 @@ a designated requirement that names the identifier and, for a Developer ID, Appl
 verdict; `build.sh` runs the signed app's self-check and `node-check.mjs` with the signed node. With no identity named
 the app is signed ad hoc as before. The identity is only named: `codesign` finds it in the keychain.
 
-**Entitlements.** The app's program needs `com.apple.security.automation.apple-events` alone: under the hardened runtime
-macOS asks her about Automation only for an app that has it, and refuses silently else, also for a command the app started
-(`osascript`). It compiles nothing at run time and loads only the system's libraries. The words macOS shows beside its own
-questions are the usage texts `build.sh` writes into `Info.plist`.
+**Entitlements.** Under the hardened runtime macOS asks her about these only for an app that holds the key, and refuses
+silently else, also for a command the app started (`osascript`). The app asks for none of them itself: macOS asks when a
+command her agent runs first reaches for one, and her answer then counts for every command her agent runs.
+
+| what | the entitlement of `Atelier.entitlements`, under `com.apple.security.` | the usage texts of `build.sh`, `NS…UsageDescription` |
+|---|---|---|
+| another app (Automation) | `automation.apple-events` | `AppleEvents` |
+| microphone | `device.audio-input` | `Microphone` |
+| camera | `device.camera` | `Camera` |
+| contacts | `personal-information.addressbook` | `Contacts` |
+| calendar | `personal-information.calendars` | `Calendars` (macOS 13), `CalendarsFullAccess`, `CalendarsWriteOnlyAccess` (from 14 on) |
+| reminders | none | `Reminders` (macOS 13), `RemindersFullAccess` (from 14 on) |
+| photos | `personal-information.photos-library` | `PhotoLibrary`, `PhotoLibraryAdd` |
+| Bluetooth | none: `device.bluetooth` is the App Sandbox's | `BluetoothAlways` |
+
+The location is not declared, so macOS refuses it. The keys are those Apple lists as the hardened runtime's resource
+access; that list has none for reminders or Bluetooth. A usage text is the words macOS shows beside its own question, and
+macOS ends a program that asks with none. The program compiles nothing at run time and loads only the system's libraries.
+
+The node needs none of these. It is not what records or reads: a command it started is, and macOS is expected to judge
+that command by the app that started the chain (below). Apple says so for the local network alone; for the others it is
+what terminals rely on, which declare these same keys for the commands run in them.
 The node needs `com.apple.security.cs.allow-jit` alone: V8 maps the memory it compiles JavaScript and WebAssembly into
 with `MAP_JIT`, and without the key node dies at its start. Node's own signed build carries five more, which this app
 leaves out: `allow-unsigned-executable-memory` and `disable-executable-page-protection` (writable code memory without

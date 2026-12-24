@@ -64,10 +64,17 @@ done
 iconutil -c icns -o "$RES/Atelier.icns" "$ICONS"
 rm -rf "$(dirname "$ICONS")"
 # What macOS says beside its own question, as the reason Atelier gives, where a command her agent runs reaches for something
-# macOS asks about: another app, the devices around this Mac, and each kind of folder where Full Disk Access is not given.
+# macOS asks about: another app, the devices around this Mac, what it can hear and see, her own things, and each kind of
+# folder where Full Disk Access is not given. macOS refuses what has no text here, or ends the command that asked. The
+# calendar, the reminders and the photos have a text for each question macOS can ask about them: macOS 13 reads the short
+# names, macOS 14 and later the ones for full access, and the ones for adding alone.
 reason() { printf '  <key>NS%sUsageDescription</key><string>Your agent works on this Mac through Atelier%s</string>\n' "$1" "$2"; }
 asks() { reason "$1" ", and a command it runs needs $2."; }
 REASONS="$(asks AppleEvents "to ask this app to do something"; reason LocalNetwork ". This lets it reach devices on your network, like speakers, printers or a TV."
+asks Microphone "the microphone"; asks Camera "the camera"; asks BluetoothAlways "Bluetooth"; asks Contacts "your contacts"
+for key in Calendars CalendarsFullAccess CalendarsWriteOnlyAccess; do asks "$key" "your calendar"; done
+for key in Reminders RemindersFullAccess; do asks "$key" "your reminders"; done
+for key in PhotoLibrary PhotoLibraryAdd; do asks "$key" "your photos"; done
 for folder in DesktopFolder DocumentsFolder DownloadsFolder RemovableVolumes NetworkVolumes; do asks "$folder" "the files there"; done)"
 VERSION="$(node -e 'process.stdout.write(require(process.argv[1]).version)' "$ROOT/package.json")"
 cat > "$APP/Contents/Info.plist" <<PLIST
