@@ -76,7 +76,7 @@ enum Says {
     /// What turning it on gives; what still waits for her, apart for what her computer refuses and what her agent alone holds back from.
     static func promptsGives(_ name: String) -> [String] {
         ["Any program that runs as you on this Mac can then ask \(agent(name)) to work on this Mac, and read the answer. \(agent(name, starts: true)) treats it as your message for this Mac. Atelier cannot tell one program from another.",
-         "Messages in a chat, your logins and cards, and your other computers still wait for your word in the chat. So do emails, payments, publishing and anything that cannot be undone, but there \(agent(name)) itself has to hold back: Atelier cannot stop it.",
+         "Messages in a chat, publishing, your logins and cards, and your other computers still wait for your word in the chat. So do emails, payments and anything that cannot be undone, but there \(agent(name)) itself has to hold back: Atelier cannot stop it.",
          "Turn it off at any time. Pause, Disconnect and Quit turn it off too."]
     }
     static func homeDid(_ name: String) -> String { "What \(agent(name)) did today" }
