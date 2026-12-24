@@ -9,6 +9,8 @@ struct Home: Equatable {
     /// What she can do about the connection.
     enum Can { case pause, resume, connect, nothing }
 
+    /// A newer Atelier to get, said at the top.
+    var newer: Newer?
     var line = Finish.Line.connecting, can = Can.nothing
     var agent = "", person = "", mac = ""
     /// Why the run ended, where it said so.
@@ -82,7 +84,7 @@ final class HomeWindow: PageWindow {
 final class HomeView {
     let ground = Ground()
     /// Its parts from the top down; the permissions' cards by their step.
-    let heading = NSStackView(), connection = Card(), count = Look.label("", Look.quiet), needed = Card(), did = Card(), terminal = Card(), foot = NSStackView()
+    let heading = NSStackView(), newer = Card(), connection = Card(), count = Look.label("", Look.quiet), needed = Card(), did = Card(), terminal = Card(), foot = NSStackView()
     private(set) var cards: [Step: Card] = [:]
     let scroll = NSScrollView()
     /// How high the window is where its page is whole in it.
@@ -111,7 +113,7 @@ final class HomeView {
             page.topAnchor.constraint(equalTo: back.topAnchor), page.bottomAnchor.constraint(equalTo: back.bottomAnchor),
             page.centerXAnchor.constraint(equalTo: back.centerXAnchor), page.widthAnchor.constraint(equalToConstant: inner),
         ])
-        for card in [connection, needed, did, terminal] { card.widthAnchor.constraint(equalToConstant: inner).isActive = true }
+        for card in [newer, connection, needed, did, terminal] { card.widthAnchor.constraint(equalToConstant: inner).isActive = true }
     }
 
     /// `next` in place of what is shown, the keyboard kept on the button it was on, or on one of the same part.
@@ -119,6 +121,7 @@ final class HomeView {
         let was = ground.window?.firstResponder as? Pill, part = was.flatMap { pill in page.arrangedSubviews.first { pill.isDescendant(of: $0) } }
         if drawn == nil || drawn?.rows.map(\.step) != next.rows.map(\.step) { lay(next, target) }
         if drawn?.head != next.head { head(next) }
+        if drawn == nil || drawn?.newer != next.newer { tell(next, target) }
         if drawn.map(Connection.init) != Connection(next) { connect(next, target) }
         for row in next.rows where drawn?.rows.first(where: { $0.step == row.step }) != row { cards[row.step].map { row.fill($0, target: target, width: inner, calm: true) } }
         if drawn?.rows.map(\.state) != next.rows.map(\.state) { Look.relabel(count, Says.homeAllowed(next.rows.filter { $0.state == .given }.count, next.rows.count), Look.quiet) }
@@ -155,7 +158,7 @@ final class HomeView {
             return card
         }
         let list = Page.column(rows, spacing: 8)
-        for view in [top, connection, allows, list, needed, did, terminal, foot] { page.addArrangedSubview(view) }
+        for view in [top, newer, connection, allows, list, needed, did, terminal, foot] { page.addArrangedSubview(view) }
         page.setCustomSpacing(26, after: connection)
         page.setCustomSpacing(10, after: allows)
         page.setCustomSpacing(8, after: list)
@@ -168,6 +171,15 @@ final class HomeView {
         let (said, name) = Home.heading(next.line, agent: next.agent), words = Look.heading(said, accent: name, size: 30, width: inner - Look.markSize - 16)
         words.setAccessibilityRole(HomeView.headingRole)
         heading.addArrangedSubview(words)
+    }
+
+    private func tell(_ next: Home, _ target: AnyObject) {
+        newer.isHidden = next.newer == nil
+        guard let ready = next.newer else { return }
+        let known = ready.version != nil
+        newer.show(beside([Pill(known ? Says.newerGet : Says.newerPage, .outlined, target, #selector(AppDelegate.getNewer), small: true)]) { width in
+            [Look.paragraph(Says.newerIs(ready.version), Look.strong, Look.text, width: width), Look.paragraph(Says.newerHow(known), Look.small, Look.body, width: width)]
+        })
     }
 
     private func connect(_ next: Home, _ target: AnyObject) {

@@ -875,6 +875,9 @@ struct Outside {
     /// What macOS says of the things it asks about when needed, read off the main thread; and whether the atelier command is there.
     var needed: () -> [Needed: Needed.State] = Needed.all
     var placed: () -> Bool = { Command.placed(home: Command.home()) }
+    /// This app's version, whether it was built to be given out (mac-app/build.sh), and the address of her atelier.
+    var version = Programs.shellVersion, official = !teamBuiltFor.isEmpty
+    var host: () -> URL? = { Run.places().flatMap { URL(string: $0.host) } }
     var copy: (String) -> Void = { NSPasteboard.general.clearContents(); NSPasteboard.general.setString($0, forType: .string) }
     /// The app's own defaults.
     var kept: (String) -> Any? = { UserDefaults.standard.object(forKey: $0) }
@@ -899,6 +902,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// What it shows beside the checklist: macOS's answers, whether they are being read, what her agent did, when that was
     /// last asked for, whether she waits for the whole list, and this Mac's name.
     private var needed: [Needed: Needed.State] = [:], neededReads = false, did: Lately?, didAsked: Date?, latelyWanted = false, mac = ""
+    /// The newer app published for this host, once the run said so.
+    private var published: Newer?
     /// How often what her agent did is asked for while that window is open, in seconds.
     private static let latelyEvery: TimeInterval = 10
     private var run: Run?
@@ -1042,6 +1047,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             did = rows(o["lines"] as? [[String: Any]] ?? [])
             if latelyWanted { latelyWanted = false; did.map(show(lately:)) }
         case "ended": state = s; why = o["why"] as? String ?? ""; if !why.isEmpty { show() }
+        case "app": published = Newer.told(o, shell: outside.version)
         case "update": heardUpdate(o)
         case "kept": if let at = programPlace(), let said = o["said"] as? String { Programs.note(home: at.home, host: at.host, said, once: said, did: s) }
         case "swap": swapTo = o["version"] as? String
@@ -1068,6 +1074,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func items() -> NSMenu {
         let m = NSMenu(), (under, mark) = sign
         add(m, Says.open, #selector(openHome), "macwindow")
+        if newer != nil { add(m, Says.newer, #selector(openHome), "arrow.down.circle") }
         m.addItem(.separator())
         let top = m.addItem(withTitle: head, action: nil, keyEquivalent: "")
         top.image = Look.mark(mark, 15)
@@ -1084,7 +1091,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         m.addItem(.separator())
         m.addItem(withTitle: Says.versions(Programs.shellVersion, programNow), action: nil, keyEquivalent: "")
-        if newerShell { m.addItem(withTitle: Says.newerShell, action: nil, keyEquivalent: "") }
         m.addItem(withTitle: Says.quit, action: #selector(quit), keyEquivalent: "q").target = self
         return m
     }
@@ -1208,8 +1214,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func heardUpdate(_ o: [String: Any]) {
-        guard let at = programPlace() else { return }
         if o["newerShell"] as? Bool == true { newerShell = true; return }
+        guard let at = programPlace() else { return }
         if o["placed"] as? Bool == true, let v = o["version"] as? String {
             do {
                 try store?.keep(version: v, tree: o["tree"] as? String ?? "", there: Programs.versions(home: at.home, host: at.host))
@@ -1517,10 +1523,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     // MARK: Atelier's own window
 
+    /// The newer Atelier to tell her of; none in an app that was not built to be given out.
+    private var newer: Newer? { !outside.official ? nil : published ?? (newerShell ? outside.host().map { Newer(version: nil, from: $0) } : nil) }
+    @objc func getNewer() { newer.map { outside.open($0.from) } }
+
     private var home: Home {
         let can: Home.Can = state == "holds" ? (paused ? .resume : .pause) : run == nil ? .connect : .nothing
         let command: Home.Terminal? = !setup.steps.contains(.command) ? nil : setup.state(.command) == .given ? .installed : outside.placed() ? .unseen : Home.Terminal.none
-        return Home(line: standing, can: can, agent: agent, person: standing == .away ? "" : person, mac: mac, why: state == "ended" ? why : "", list: checklist, needed: needed,
+        return Home(newer: newer, line: standing, can: can, agent: agent, person: standing == .away ? "" : person, mac: mac, why: state == "ended" ? why : "", list: checklist, needed: needed,
                     did: did?.today(outside.now()), terminal: command, versions: Says.versions(Programs.shellVersion, programNow))
     }
 
@@ -1766,14 +1776,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 func snapshots(into folder: String) {
     let d = AppDelegate()
     let sample: [[String: Any]] = [
-        ["at": "2026-12-18T20:02:11.000Z", "did": "ran", "command": "git status", "folder": "bdi/atelier-cloud/core", "exit": 0],
+        ["at": "2026-12-18T20:02:11.000Z", "did": "ran", "command": "git status", "folder": "projects/site", "exit": 0],
         ["at": "2026-12-18T20:01:50.000Z", "did": "kept", "said": "Files of an older Atelier for bayard.atelier.example.com lie unused in ~/.config/atelier. Remove them once no older Atelier runs here."],
         ["at": "2026-12-18T20:01:45.000Z", "did": "update", "said": Says.updated("0.32.4")],
-        ["at": "2026-12-18T20:01:40.000Z", "did": "ran", "command": "git status", "folder": "bdi", "exit": 128],
-        ["at": "2026-12-18T14:18:24.000Z", "did": "ran", "command": "touch test.txt", "folder": "bdi", "exit": 0],
+        ["at": "2026-12-18T20:01:40.000Z", "did": "ran", "command": "git status", "folder": "projects", "exit": 128],
+        ["at": "2026-12-18T14:18:24.000Z", "did": "ran", "command": "touch test.txt", "folder": "projects", "exit": 0],
         ["at": "2026-12-18T11:25:43.000Z", "did": "run-refused", "command": "ls -la"],
-        ["at": "2026-12-18T11:23:03.000Z", "did": "looked", "folder": "bdi/todo"],
-        ["at": "2026-12-17T23:22:39.000Z", "did": "copied", "folder": "bdi/studio/tts-signal"],
+        ["at": "2026-12-18T11:23:03.000Z", "did": "looked", "folder": "projects/notes"],
+        ["at": "2026-12-17T23:22:39.000Z", "did": "copied", "folder": "projects/studio/sounds"],
     ]
     let rows = Lately(sample)
     let first = { () -> [(String, NSWindow)] in [
@@ -1788,7 +1798,7 @@ func snapshots(into folder: String) {
         ("held", AppDelegate.window(AppDelegate.heldPage().view(target: d), title: Says.name)),
         ("ended", AppDelegate.window(AppDelegate.endedPage("not connected: you did not press Connect").view(target: d), title: Says.name)),
         ("lately", AppDelegate.latelyWindow(rows)),
-    ] + commandPictures(d) + homePictures(d) + homePictures(d, whole: true) + [("menu", menuPicture()), ("marks", marksPicture())]
+    ] + commandPictures(d) + homePictures(d) + homePictures(d, whole: true) + [("menu", menuPicture()), ("menu-newer", menuPicture(newer: true)), ("marks", marksPicture())]
     draw(pages, "", into: folder)
     Look.asked = (nil, 1.3)
     draw(first() + commandPictures(d) + homePictures(d) + homePictures(d, whole: true), "-larger", into: folder)
@@ -2107,8 +2117,8 @@ func homePictures(_ d: AppDelegate, whole: Bool = false, most: CGFloat = 860) ->
     let done = Lately(did.enumerated().map { i, line in line.merging(["at": stamp.string(from: now.addingTimeInterval(TimeInterval(-60 * 7 * i)))]) { $1 } }).rows
     let some: [Needed: Needed.State] = [.microphone: .allowed, .camera: .notAsked, .bluetooth: .notAsked, .contacts: .refused, .calendar: .allowed, .reminders: .notAsked, .photos: .notAsked]
     let none = Dictionary(uniqueKeysWithValues: Needed.allCases.map { ($0, Needed.State.notAsked) })
-    func home(_ line: Finish.Line, _ can: Home.Can, _ setup: Setup, _ needed: [Needed: Needed.State], did: [Lately.Row]? = done, terminal: Home.Terminal = .installed) -> Home {
-        Home(line: line, can: can, agent: "Bayard", person: line == .away ? "" : "ana", mac: "Anas-MacBook", list: AppDelegate.Checklist(setup: setup, agent: "Bayard"), needed: needed, did: did, terminal: terminal, versions: Says.versions("0.33.0", "0.33.0"))
+    func home(_ line: Finish.Line, _ can: Home.Can, _ setup: Setup, _ needed: [Needed: Needed.State], did: [Lately.Row]? = done, terminal: Home.Terminal = .installed, newer: Newer? = nil) -> Home {
+        Home(newer: newer, line: line, can: can, agent: "Bayard", person: line == .away ? "" : "ana", mac: "Anas-MacBook", list: AppDelegate.Checklist(setup: setup, agent: "Bayard"), needed: needed, did: did, terminal: terminal, versions: Says.versions("0.33.0", "0.33.0"))
     }
     let all = at(Set(Step.allCases))
     let shows: [(String, Home)] = [
@@ -2116,6 +2126,8 @@ func homePictures(_ d: AppDelegate, whole: Bool = false, most: CGFloat = 860) ->
         ("home-two-left", home(.connected, .pause, at([.fullDisk, .accessibility, .automation, .command], skipped: [.screen]), none, did: [], terminal: .none)),
         ("home-connecting", home(.connecting, .pause, all, some)), ("home-paused", home(.paused, .resume, all, some)),
         ("home-not-signed-in", home(.away, .connect, all, some, terminal: .unseen)),
+        ("home-newer", home(.connected, .pause, all, some, newer: Newer.told(newerSample, shell: "0.33.0"))),
+        ("home-newer-no-version", home(.connected, .pause, all, some, newer: URL(string: "https://atelier.example.com").map { Newer(version: nil, from: $0) })),
     ]
     return shows.map { name, home in
         let w = HomeWindow.make(most: NSSize(width: 1280, height: most))
@@ -2125,13 +2137,16 @@ func homePictures(_ d: AppDelegate, whole: Bool = false, most: CGFloat = 860) ->
     }
 }
 
+private let newerSample: [String: Any] = ["state": "app", "version": "0.34.0", "from": "https://atelier.example.com/Atelier-0.34.0-apple.zip"]
+
 /// The menu's own items, written one under another: macOS draws the menu itself, and only on the screen.
-func menuPicture() -> NSWindow {
+func menuPicture(newer: Bool = false) -> NSWindow {
     var o = Outside()
-    o.seen = { _ in .unknown }; o.kept = { _ in nil }; o.keep = { _, _ in }; o.announce = { _ in }; o.front = { _, _ in }
+    o.seen = { _ in .unknown }; o.kept = { _ in nil }; o.keep = { _, _ in }; o.announce = { _ in }; o.front = { _, _ in }; o.official = true
     let d = AppDelegate(o)
     d.heard(["state": "approved", "person": "ana"])
     d.heard(["state": "holds", "paused": false, "agent": "Bayard", "joined": true])
+    if newer { d.heard(newerSample) }
     let rows = d.items().items.map { i -> NSView in
         if i.isSeparatorItem { return Rule(270) }
         let mark = NSImageView()

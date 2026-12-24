@@ -16,7 +16,7 @@ private final class Bench {
     private static var made: [Bench] = []
 
     /// `network`: with the local network's row, which no other check needs.
-    init(_ access: [Step: Step.Access] = [:], defaults: [String: Any] = [:], network: Bool = false) {
+    init(_ access: [Step: Step.Access] = [:], defaults: [String: Any] = [:], network: Bool = false, official: Bool = true) {
         self.access = [.fullDisk: .missing, .accessibility: .missing, .screen: .missing, .automation: .undetermined].merging(access) { $1 }
         self.defaults = defaults
         var o = Outside()
@@ -38,6 +38,7 @@ private final class Bench {
         o.now = { [unowned self] in self.now }
         o.needed = { [unowned self] in self.locked { self.needed } }
         o.placed = { [unowned self] in self.placed }
+        o.version = "0.33.0"; o.official = official; o.host = { URL(string: "https://atelier.example.com") }
         o.fresh = 0.03; o.reads = 0.3
         d = AppDelegate(o)
         d.setup.steps = [.fullDisk, .accessibility, .screen, .automation] + (network ? [.network] : [])
@@ -334,6 +335,32 @@ func flowSelfCheck() -> (Int, [String]) {
     b.d.commandHome = true
     b.d.commandDone()
     check(b.d.homeWindow != nil && b.d.setupWindow == nil && b.d.finishDrawn == nil && b.fronts.last == true, "the command's page opened from it leads back to it")
+    b.over()
+
+    // a newer Atelier
+    let file = "https://atelier.example.com/Atelier-0.34.0-apple.zip"
+    func tells(_ b: Bench) -> Bool { b.d.items().items.contains { $0.title == Says.newer } }
+    for official in [true, false] {
+        b = Bench(rest, official: official)
+        b.opens()
+        for (version, from) in [("0.33.0", file), ("0.32.9", file), ("x", file), ("0.34.0", "http://atelier.example.com/a.zip"), ("0.34.0", "file:///Applications"), ("0.34.0", "https://a:b@atelier.example.com/a.zip")] {
+            b.d.heard(["state": "app", "version": version, "from": from])
+            check(b.d.homeDrawn?.newer == nil && !tells(b), "\(version) at \(from) is no newer Atelier to tell of")
+        }
+        b.d.heard(["state": "app", "version": "0.34.0", "from": file])
+        let get = b.homePills.first { $0.action == #selector(AppDelegate.getNewer) }
+        check((get != nil) == official && tells(b) == official && (b.d.homeDrawn?.newer?.version == "0.34.0") == official, official ? "a newer one is told in the menu and in the window, by its version" : "but never by an app that was not built to be given out")
+        check(b.opened.isEmpty && b.fronts == [true] && b.quits == 0, "nothing is opened, brought forward or quit for it")
+        if get != nil { b.d.getNewer(); check(b.opened.map(\.absoluteString) == [file], "her press opens its download in her browser, and no more") }
+        b.d.heard(["state": "app", "version": "0.33.0", "from": file])
+        check(b.d.homeDrawn?.newer == nil && !tells(b), "taken back, it is told no more")
+        b.over()
+    }
+    b = Bench(rest)
+    b.opens()
+    b.d.heard(["state": "update", "version": "0.40.0", "newerShell": true])
+    b.d.getNewer()
+    check(tells(b) && b.d.homeDrawn?.newer?.version == nil && b.opened.map(\.absoluteString) == ["https://atelier.example.com"], "a program that needs a newer app says that one is ready, and never the program's version as the app's: her press opens her atelier")
     b.over()
 
     // what macOS wants declared before it asks for a command
