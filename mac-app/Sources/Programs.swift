@@ -148,7 +148,7 @@ enum Programs {
     /// is not newer, or is the very one it was taken in place of (`backFile`), and it joined on one of its last missesMost starts; else the one the app carries (`.floor`, or
     /// `.leftBehind` with the current one's version where it was left for not joining). An app that has a store (`kept`)
     /// starts none from before storeSince, whatever names it. A pointer the current one is not started for is taken away,
-    /// so the atelier CLI runs the app's own program again; a `next` that cannot be tried is taken away too.
+    /// so the atelier command runs the app's own program again; a `next` that cannot be tried is taken away too.
     enum Pick: Equatable { case trial(String), current(String), floor, leftBehind(String) }
     static func pick(home: String, host: String, shell: String, own: String? = nil, skip: String? = nil, kept: [String: String]? = nil) -> Pick {
         guard let base = dir(home: home, host: host) else { return .floor }
@@ -497,7 +497,7 @@ func programsSelfCheck(root: String) -> (Int, [String]) {
     check(Programs.pick(home: home, host: fourth, shell: shell, own: "0.32.7", kept: sixth) == .current("0.32.6"), "joined, it is started at every later start of that app, not the version taken back")
     check(Programs.pick(home: home, host: fourth, shell: shell, own: "0.32.8", kept: sixth) == .floor && Programs.current(home: home, host: fourth) == nil, "an app that carries a newer one since starts its own")
 
-    // the atelier CLI against a stand-in app whose node prints the program it was handed and the command named, and says
+    // the atelier command against a stand-in app whose node prints the program it was handed and the command named, and says
     // the verbs of the program it was handed: one more for a placed one than for the app's own
     let app = "\(root)/Pick/Atelier.app", file = Command.file(home), programs = Programs.dir(home: home, host: host)!
     let own = "\(app)/Contents/Resources/program/cli.js", ownVerbs = ["ssh-config", "help"]
@@ -536,7 +536,7 @@ func programsSelfCheck(root: String) -> (Int, [String]) {
     check(ran() == "\(own) \(file)" && Command.running(app: app, programs: programs) == own, "a pointer that is not a version: the app's own program, and its verbs listed")
     check(Command.isOurs(file), "the command is still this app's")
 
-    // an atelier CLI an earlier app placed is rewritten to run the picked program; a file that is not this app's never
+    // an atelier command an earlier app placed is rewritten to run the picked program; a file that is not this app's never
     try? Command.script(recorded: app, fixed: []).write(toFile: file, atomically: true, encoding: .utf8)
     let refreshed = Command.refresh(app: app, home: home, programs: programs, fixed: [])
     let now = (try? String(contentsOfFile: file, encoding: .utf8)) ?? ""

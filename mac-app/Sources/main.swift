@@ -40,55 +40,57 @@ enum Says {
     static let kept = "This Mac's secrets"
     static let latelyTitle = "What your agent did on this Mac"
     static let code = "Code", thisKey = "This Mac's key", systemKey = "The system's key"
-    static let welcomeTitle = "Welcome to Atelier"
+    static let welcomeTitle = "Welcome to", welcomeAccent = "Atelier"
     static let welcomeBody = "Atelier connects this Mac to your agent.\nOnce it is connected, your agent can work here as you: look into your folders, copy files and run commands."
-    static let welcomeNote = "Your browser opens next, for you to sign in and approve this Mac. Then you come back here: Atelier asks you once more before it connects, and shows what macOS needs you to allow."
+    static let welcomeNext = "What happens next"
+    static let welcomeSteps = ["Sign in in your browser and approve this Mac.", "Come back here and press Connect.", "Allow what macOS asks for, or skip it."]
     static let welcomeGo = "Continue in your browser"
     static let signinNext = "Your browser opens as soon as your Atelier answers."
     static let connectNext = "This takes a moment."
     static let setupMenu = "Set up Atelier…"
-    static let setupTitle = "Set up this Mac"
-    static let setupBody = "macOS keeps parts of your Mac closed until you allow them. Set up goes through them one after another. Skip what you do not want: Atelier works with what it has, and its menu brings you back here."
-    static let setupWalks = "macOS asks you for each one in turn. Allow it or skip it here, and the next one follows."
+    static let setupTitle = "Set up", setupAccent = "this Mac"
+    static let setupBody = "macOS keeps some parts of your Mac closed until you allow them. Go through them one by one, and skip any you do not want."
+    static let setupWalks = "Allow each one or skip it, and the next one follows."
     static let setupLeft = "Atelier works with what it has. Its menu brings you back here for the rest."
     static let setupWhole = "Everything here is allowed and installed."
+    static func setupDone(_ done: Int, _ all: Int) -> String { "\(done) of \(all) done" }
     static let setupStart = "Set up"
-    static let setupSkip = "Skip for now"
-    static let setupAllow = "Allow…"
+    static let setupSkip = "Skip"
+    static let setupAllow = "Allow"
     static let setupSettings = "Open Settings"
     static let done = "Done"
-    static let stepGiven = "Given", stepInstalled = "Installed", stepNeeded = "Needed", stepSkipped = "Skipped", stepUnchecked = "Not checked"
+    static let stepGiven = "Allowed", stepInstalled = "Installed", stepNeeded = "Not yet", stepAsking = "Asking now", stepSkipped = "Skipped", stepUnchecked = "Not checked"
     static func stepIs(_ step: String, _ state: String) -> String { "\(step): \(state)" }
     static let diskName = "Full Disk Access"
-    static let diskWhy = "Lets your agent read every folder you can. Without it, macOS asks about Desktop, Documents, Downloads and other disks one at a time."
-    static let diskHow = "macOS has no question for this one. In the list that opened, switch on Atelier, or add it with +. If macOS wants to quit and reopen Atelier, let it: you come back here."
+    static let diskWhy = "Lets your agent read all your folders. Without it, macOS asks folder by folder."
+    static let diskHow = "Switch on Atelier in the list that opened, or add it with +. If macOS wants to reopen Atelier, let it: you come back here."
     static let accessName = "Accessibility"
-    static let accessWhy = "Lets the commands your agent runs click and type in your other apps."
+    static let accessWhy = "Lets your agent click and type in your other apps."
     static let screenName: String = { if #available(macOS 15, *) { return "Screen & System Audio Recording" } else { return "Screen Recording" } }()
-    static let screenWhy = "Lets the commands your agent runs take a picture of your screen. macOS may ask you to confirm it again from time to time."
+    static let screenWhy = "Lets your agent see your screen. macOS may ask you to confirm this again from time to time."
     static let automationName = "Automation"
-    static let automationWhy = "Lets the commands your agent runs ask your other apps to do things. macOS asks once for each app: Finder now, another when your agent first needs it."
-    static let promptHow = "macOS asks you in a window of its own. If you see none, press Open Settings and switch on Atelier in the list."
-    static let reopenHow = "Once you allow it, macOS wants to quit and reopen Atelier: let it, and you come back here."
-    static let commandWhy = "Lets a terminal on this Mac open a shell in your own computer and ask your agent a question."
-    static func commandIsAt(_ file: String) -> String { "It is at \(file). The menu takes it out again." }
-    static let commandRemove = "Remove the atelier CLI"
-    static let commandTitle = "Install the atelier CLI"
+    static let automationWhy = "Lets your agent ask your other apps to do things. macOS asks once per app, starting with Finder."
+    static let promptHow = "Answer macOS in its own window. If you see none, press Open Settings and switch on Atelier in the list."
+    static let reopenHow = "If macOS wants to reopen Atelier, let it: you come back here."
+    static let commandWhy = "Lets you reach your agent and your computer from the Terminal."
+    static func commandIsAt(_ file: String) -> String { "It is at \(file). The menu removes it." }
+    static let commandRemove = "Remove the atelier command"
+    static let commandTitle = "Install the atelier command"
     static let commandBody = "With it, a terminal on this Mac knows atelier: atelier ssh opens a shell in your own computer, atelier ask asks your agent a question, and a program on this Mac can do the same.\n\nInstall places one small file in a folder of your own, with no administrator password. The file runs the program inside this app, so it keeps working when the app is updated."
     static let commandFile = "The file"
     static func commandAddedTo(_ profile: String) -> String { "Added to \(profile)" }
     static func commandLineNote(_ folder: String) -> String { "The line puts \(folder) first among the folders a new terminal looks in, and its comment names Atelier. Nothing else on your Mac is changed." }
     static func commandOnPath(_ folder: String) -> String { "A new terminal already looks in \(folder) first, so nothing else on your Mac is changed." }
     static func commandRemoves(line: Bool, kept: Bool) -> String {
-        "Remove the atelier CLI, in the menu, takes " + (line ? "the file and the line" : "the file") + " out again" + (kept ? " and puts the kept file back." : ".")
+        "Remove the atelier command, in the menu, takes " + (line ? "the file and the line" : "the file") + " out again" + (kept ? " and puts the kept file back." : ".")
     }
     static func commandOtherVerbs(_ other: String) -> String { "Verbs this app does not have, such as atelier push, still go to \(other)." }
     static let commandNoVerbs = "the app's own program did not say which verbs it knows, so nothing was placed."
     static func commandOther(_ found: String, _ folder: String, first: Bool) -> String {
         "A terminal finds another atelier today, at \(found). It is left as it is. " + (first ? "The one this app places is found first, since \(folder) comes before it." : "The one this app places is found first only if \(folder) comes before it: the line puts it there.")
     }
-    static let commandMove = "Move Atelier into your Applications folder, then install the atelier CLI."
-    static let commandMoveWhy = "macOS runs an app from a temporary place until it is moved into Applications, and the atelier CLI placed now could not find the app later."
+    static let commandMove = "Move Atelier into your Applications folder, then install the atelier command."
+    static let commandMoveWhy = "macOS runs an app from a temporary place until it is moved into Applications, and the atelier command placed now could not find the app later."
     static func commandTaken(_ file: String) -> String { "There is already a file at \(file), and it is not this app's." }
     static func commandReplaceWhat(_ kept: String) -> String { "Replace it moves that file, as it is, to \(kept), and places this app's in its place." }
     static let commandKeptAs = "Kept as"
@@ -97,19 +99,19 @@ enum Says {
     static func commandNotRestored(_ kept: String, _ file: String) -> String { "the file kept at \(kept) could not be moved back to \(file), and it is still there as it was." }
     static let commandInstall = "Install"
     static let commandReplace = "Replace it"
-    static let commandDoneTitle = "The atelier CLI is installed"
+    static let commandDoneTitle = "The atelier command is installed"
     static func commandFinds(_ version: String) -> String { "A new terminal window now finds atelier \(version)." }
-    static let commandNoAnswer = "A new terminal window now finds the atelier CLI, but it gave no version: the Atelier app it runs was not found."
+    static let commandNoAnswer = "A new terminal window now finds the atelier command, but it gave no version: the Atelier app it runs was not found."
     static func commandFindsOther(_ path: String) -> String { "A new terminal window finds \(path) instead of the one this app placed." }
     static let commandFindsNone = "A new terminal window does not find atelier."
     static let commandUnchecked = "Whether a new terminal window finds it could not be checked."
     static func commandProgramsFind(_ path: String?) -> String { path.map { "A program on this Mac still finds \($0) first." } ?? "A program on this Mac does not find it." }
     static func commandShadowed(_ other: String?) -> String {
-        (other.map { "This app's atelier CLI is in place, but a new terminal window finds \($0) first." } ?? "This app's atelier CLI is in place, but a new terminal window does not find it.")
+        (other.map { "This app's atelier command is in place, but a new terminal window finds \($0) first." } ?? "This app's atelier command is in place, but a new terminal window does not find it.")
             + "\n\nInstall adds the one line below and places nothing else."
     }
     static let commandLineAdded = "Line added to"
-    static let commandFailedTitle = "The atelier CLI was not changed"
+    static let commandFailedTitle = "The atelier command was not changed"
     static func commandFailed(_ why: String) -> String { "It could not be done: \(why)" }
 }
 
@@ -694,164 +696,6 @@ final class Run {
     func stop() { if pid != 0 { kill(pid, SIGTERM) } }
 }
 
-/// How the app looks, in one place: its marks, its sizes and its colours, each the system's own so it follows light and dark.
-enum Look {
-    static let width: CGFloat = 460, setupWidth: CGFloat = 580
-    static let inset = NSEdgeInsets(top: 48, left: 32, bottom: 24, right: 32)
-    static let markSize: CGFloat = 44
-    /// A checklist row's mark, the room it stands in, and how wide its buttons are.
-    static let stepMark: CGFloat = 15, stepMarkRoom: CGFloat = 20, stepPress: CGFloat = 112
-    /// How wide a fact's value is drawn before it goes on to a next line: a key is shown whole, never cut.
-    static let factWidth: CGFloat = 250
-    static func mark(_ name: String, _ size: CGFloat, _ weight: NSFont.Weight = .regular) -> NSImage? {
-        NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: size, weight: weight))
-    }
-    static let connected = "link.circle.fill", away = "link.circle", paused = "pause.circle", working = "circle.dotted"
-    /// Atelier's own mark, four rounded squares two by two, as icon.svg draws it: each square's top left in a box of
-    /// `markBox`, its colour, and its weight when the mark is drawn in one colour.
-    static let markBox: CGFloat = 24, markSquare: CGFloat = 8, markRound: CGFloat = 2
-    static let markSquares: [(x: CGFloat, y: CGFloat, colour: NSColor, weight: CGFloat)] = [
-        (3, 3, rgb(0xF2ECE0), 1), (13, 3, rgb(0x837C6F), 0.45), (3, 13, rgb(0x837C6F), 0.45), (13, 13, rgb(0xE6C178), 1),
-    ]
-    /// The dark ground the mark sits on in the app's icon, and on its pages.
-    static let markGround = rgb(0x211E1A)
-    static func rgb(_ hex: Int) -> NSColor {
-        NSColor(srgbRed: CGFloat(hex >> 16 & 0xFF) / 255, green: CGFloat(hex >> 8 & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
-    }
-    /// The mark's squares as paths in a square of `side`, the four of them filling `fill` of it, centred.
-    static func markPaths(_ side: CGFloat, fill: CGFloat) -> [NSBezierPath] {
-        let k = side * fill / (markBox - 2 * 3), at = (side - k * (markBox - 2 * 3)) / 2 - 3 * k
-        return markSquares.map { NSBezierPath(roundedRect: NSRect(x: at + $0.x * k, y: at + $0.y * k, width: markSquare * k, height: markSquare * k), xRadius: markRound * k, yRadius: markRound * k) }
-    }
-    /// The mark for the menu bar, a template image the system colours: the two grey squares lighter so it reads in one
-    /// colour; whole where `filled`, else the squares' outlines alone.
-    static func ownMark(_ side: CGFloat, filled: Bool) -> NSImage {
-        let image = NSImage(size: NSSize(width: side, height: side), flipped: true) { _ in
-            for (path, square) in zip(markPaths(side, fill: 0.9), markSquares) {
-                NSColor.black.withAlphaComponent(square.weight).set()
-                if filled { path.fill() } else { path.lineWidth = side / 16; path.stroke() }
-            }
-            return true
-        }
-        image.isTemplate = true
-        return image
-    }
-    /// The mark in its own colours on its dark rounded ground, as the app's icon draws it: for the pages, in both themes.
-    static func ownMarkColoured(_ side: CGFloat) -> NSImage {
-        NSImage(size: NSSize(width: side, height: side), flipped: true) { _ in
-            markGround.set()
-            NSBezierPath(roundedRect: NSRect(x: 0, y: 0, width: side, height: side), xRadius: side * 0.225, yRadius: side * 0.225).fill()
-            for (path, square) in zip(markPaths(side, fill: 0.66), markSquares) { square.colour.set(); path.fill() }
-            return true
-        }
-    }
-    static let title = NSFont.systemFont(ofSize: 20, weight: .semibold)
-    static let body = NSFont.systemFont(ofSize: 13)
-    static let small = NSFont.systemFont(ofSize: 12)
-    static let strong = NSFont.systemFont(ofSize: 13, weight: .semibold)
-    static let mono = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
-    /// A menu item's title over a smaller grey line, where the system has no subtitle of its own.
-    static func twoLines(_ head: String, _ under: String) -> NSAttributedString {
-        let both = NSMutableAttributedString(string: head, attributes: [.font: NSFont.menuFont(ofSize: 0)])
-        both.append(NSAttributedString(string: "\n" + under, attributes: [.font: NSFont.menuFont(ofSize: NSFont.smallSystemFontSize), .foregroundColor: NSColor.secondaryLabelColor]))
-        return both
-    }
-}
-
-/// A quiet rounded panel behind a few lines: the note under Connect, the code and the keys of a sign-in.
-final class Panel: NSView {
-    init(_ inner: NSView) {
-        super.init(frame: .zero)
-        wantsLayer = true
-        layer?.cornerRadius = 10
-        inner.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(inner)
-        NSLayoutConstraint.activate([
-            inner.topAnchor.constraint(equalTo: topAnchor, constant: 12), inner.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -12),
-            inner.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14), inner.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
-        ])
-    }
-    required init?(coder: NSCoder) { nil }
-    override func updateLayer() { layer?.backgroundColor = NSColor.quaternaryLabelColor.withAlphaComponent(0.12).cgColor }
-}
-
-/// One page of the app's window: a mark, a title, what it says, its checklist or a quiet panel where it has one, and its buttons.
-struct Page {
-    var mark: String, tint: NSColor = .controlAccentColor
-    /// Atelier's own mark in place of `mark`.
-    var own = false
-    var title: String, body: String
-    var note: String? = nil
-    var facts: [(String, String)] = []
-    var rows: [StepRow] = []
-    var width = Look.width
-    var buttons: [(String, Selector)]
-
-    func view(target: AnyObject) -> NSView {
-        let icon = NSImageView()
-        icon.image = own ? Look.ownMarkColoured(Look.markSize) : Look.mark(mark, Look.markSize, .light)
-        if !own { icon.contentTintColor = tint }
-        let head = NSTextField(wrappingLabelWithString: title)
-        head.font = Look.title
-        let text = NSTextField(wrappingLabelWithString: body)
-        text.font = Look.body
-        text.textColor = .secondaryLabelColor
-        let inner = width - Look.inset.left - Look.inset.right
-        var views: [NSView] = [icon, head, text]
-        if !rows.isEmpty {
-            let list = NSStackView(views: rows.map { $0.view(target: target, width: inner) })
-            list.orientation = .vertical
-            list.spacing = 16
-            views.append(list)
-        }
-        if !facts.isEmpty {
-            let grid = NSGridView(views: facts.map { fact in
-                let name = NSTextField(labelWithString: fact.0), value = NSTextField(wrappingLabelWithString: fact.1)
-                name.font = Look.small; name.textColor = .secondaryLabelColor
-                name.setContentCompressionResistancePriority(.required, for: .horizontal)
-                value.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-                value.font = Look.mono; value.isSelectable = true; value.lineBreakMode = .byCharWrapping; value.preferredMaxLayoutWidth = Look.factWidth
-                return [name, value]
-            })
-            grid.rowSpacing = 6; grid.columnSpacing = 14
-            views.append(Panel(grid))
-        }
-        if let note {
-            let quiet = NSTextField(wrappingLabelWithString: note)
-            quiet.font = Look.small
-            quiet.textColor = .secondaryLabelColor
-            views.append(Panel(quiet))
-        }
-        let row = NSStackView(views: [NSView()] + buttons.enumerated().map { i, b in
-            let button = NSButton(title: b.0, target: target, action: b.1)
-            button.controlSize = .large
-            if i == buttons.count - 1 { button.keyEquivalent = "\r" }
-            return button
-        })
-        row.orientation = .horizontal
-        row.spacing = 10
-        views.append(row)
-        let stack = NSStackView(views: views)
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 14
-        stack.setCustomSpacing(18, after: icon)
-        stack.setCustomSpacing(8, after: head)
-        stack.setCustomSpacing(22, after: views[views.count - 2])
-        stack.edgeInsets = Look.inset
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        let content = NSView()
-        content.addSubview(stack)
-        NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: content.topAnchor), stack.bottomAnchor.constraint(equalTo: content.bottomAnchor),
-            stack.leadingAnchor.constraint(equalTo: content.leadingAnchor), stack.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-            content.widthAnchor.constraint(equalToConstant: width),
-            row.widthAnchor.constraint(equalToConstant: inner),
-        ] + views.dropFirst().dropLast().map { $0.widthAnchor.constraint(equalToConstant: inner) })
-        return content
-    }
-}
-
 /// The list of what the agent did, as a table: when, what, and the command or the folder.
 final class Lately: NSObject, NSTableViewDataSource, NSTableViewDelegate {
     struct Row { let when: String, what: String, about: String, off: Bool, said: Bool }
@@ -890,7 +734,7 @@ final class Lately: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         let r = rows[row], id = column?.identifier.rawValue ?? ""
         let text = id == "about" && r.said ? Lately.sentence(r.about) : NSTextField(labelWithString: id == "when" ? r.when : id == "what" ? r.what : r.about)
         if !(id == "about" && r.said) {
-            text.font = id == "about" ? Look.mono : id == "what" ? .systemFont(ofSize: 12, weight: .medium) : Look.small
+            text.font = id == "about" ? Look.mono : .systemFont(ofSize: 12, weight: id == "what" ? .medium : .regular)
             text.lineBreakMode = .byTruncatingMiddle
         }
         text.textColor = id == "when" ? .secondaryLabelColor : r.off && id == "what" ? .systemOrange : .labelColor
@@ -1223,7 +1067,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         if let why = o["failed"] as? String, let v = o["version"] as? String { Programs.note(home: at.home, host: at.host, Says.updateNotFetched(v, why), once: "fetch \(v)") }
     }
 
-    /// The folder of the programs this app picks among for its host, whose pointer the atelier CLI reads.
+    /// The folder of the programs this app picks among for its host, whose pointer the atelier command reads.
     private func programsFolder() -> String? { programPlace().flatMap { Programs.dir(home: $0.home, host: $0.host) } }
 
     // MARK: the window
@@ -1231,7 +1075,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private var signinLink: URL?
 
     static func welcomePage() -> Page {
-        Page(mark: "", own: true, title: Says.welcomeTitle, body: Says.welcomeBody, note: Says.welcomeNote, buttons: [(Says.welcomeGo, #selector(welcomed))])
+        Page(mark: "", own: true, title: Says.welcomeTitle, accent: Says.welcomeAccent, body: Says.welcomeBody, next: Says.welcomeSteps, markSize: Look.welcomeMark, buttons: [(Says.welcomeGo, #selector(welcomed))])
     }
     /// The page between her press and what the run says next.
     static func waitPage(_ next: String) -> Page { Page(mark: "", own: true, title: Says.connecting, body: next, buttons: []) }
@@ -1254,14 +1098,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     /// The checklist as `setup` stands, `home` the one the command's file is named under.
     static func setupPage(_ setup: Setup, home: String) -> Page {
         let rows = setup.steps.map { step -> StepRow in
-            let state = setup.state(step), given = state == .given, asked = setup.asked.contains(step)
-            let press = step == .command ? Says.commandInstall : step.prompts && !asked ? Says.setupAllow : Says.setupSettings
-            let note = given ? (step == .command ? Says.commandIsAt(Command.shown(Command.file(home), home)) : nil) : asked && state != .skipped ? step.how : nil
-            return StepRow(step: step, state: state, note: note, now: setup.at == step, press: given ? nil : press, skip: !given && state != .skipped)
+            let state = setup.state(step), given = state == .given, asking = setup.asking == step
+            let press = step == .command ? Says.commandInstall : step.prompts && !setup.asked.contains(step) ? Says.setupAllow : Says.setupSettings
+            let why = given && step == .command ? Says.commandIsAt(Command.shown(Command.file(home), home)) : step.why
+            return StepRow(step: step, state: state, why: why, how: asking ? step.how : nil, now: asking, press: given ? nil : press, skip: !given && state != .skipped)
         }
         let left = setup.next != nil
-        return Page(mark: "", own: true, title: Says.setupTitle, body: setup.at != nil ? Says.setupWalks : left ? Says.setupBody : setup.missing ? Says.setupLeft : Says.setupWhole,
-                    rows: rows, width: Look.setupWidth,
+        return Page(mark: "", own: true, title: Says.setupTitle, accent: Says.setupAccent, body: setup.at != nil ? Says.setupWalks : left ? Says.setupBody : setup.missing ? Says.setupLeft : Says.setupWhole,
+                    rows: rows, done: setup.given, width: Look.setupWidth, waits: setup.at != nil,
                     buttons: setup.at == nil && left ? [(Says.notNow, #selector(endSetup)), (Says.setupStart, #selector(beginSetup))] : [(left ? Says.notNow : Says.done, #selector(endSetup))])
     }
 
@@ -1428,7 +1272,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             let first = seen.map { s in Command.isFirst(s.login, home: home) && s.window.map { Command.isFirst($0, home: home) } == true } == true
             let kept = placed.kept.map { Command.shown($0, home) }
             let facts = placed.changed.map { ($0 == Command.file(home) ? Says.commandFile : Says.commandLineAdded, Command.shown($0, home)) } + [kept].compactMap { $0.map { (Says.commandKeptAs, $0) } }
-            return Page(mark: first ? "checkmark.circle" : "exclamationmark.circle", tint: first ? .systemGreen : .systemOrange, title: Says.commandDoneTitle,
+            return Page(mark: first ? "checkmark.circle" : "exclamationmark.circle", tint: first ? Look.gold : .systemOrange, title: Says.commandDoneTitle,
                         body: ([[said, programs].compactMap { $0 }.joined(separator: " ")] + [kept.map(Says.commandKeptAt)].compactMap { $0 }).joined(separator: "\n\n"),
                         facts: facts, buttons: [(Says.done, #selector(commandDone))])
         case .failed(let why):
@@ -1505,6 +1349,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: Look.width, height: 10), styleMask: resizable ? [.titled, .closable, .resizable, .fullSizeContentView] : [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
         w.title = title
         w.titlebarAppearsTransparent = !resizable
+        if !resizable { w.backgroundColor = Look.ground }
         w.titleVisibility = resizable ? .visible : .hidden
         w.isMovableByWindowBackground = true
         w.isReleasedWhenClosed = false
@@ -1548,7 +1393,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     }
 }
 
-/// Pictures of the app's pages, drawn off screen into a folder and nothing shown: for looking at the app's design.
+/// Pictures of the app's pages, drawn off screen into a folder and nothing shown: for looking at the app's design. Each
+/// for a light and a dark Mac, and the first run's again with larger text, on a small screen, and with more contrast.
 func snapshots(into folder: String) {
     let d = AppDelegate()
     let sample: [[String: Any]] = [
@@ -1562,23 +1408,35 @@ func snapshots(into folder: String) {
         ["at": "2026-12-17T23:22:39.000Z", "did": "copied", "folder": "bdi/studio/tts-signal"],
     ]
     let rows = Lately(sample)
-    let pages: [(String, NSWindow)] = [
+    let first = { () -> [(String, NSWindow)] in [
         ("welcome", AppDelegate.window(AppDelegate.welcomePage().view(target: d), title: Says.name)),
         ("welcome-wait", AppDelegate.window(AppDelegate.waitPage(Says.signinNext).view(target: d), title: Says.name)),
         ("signin", AppDelegate.window(AppDelegate.signinPage(["code": "KQ7M-2XPD", "thisKey": "SHA256:Yb3kQ0m1vT8dWZ2hN5cE7uR9aLxPq4sJf6GtHo1iUk", "systemKey": "SHA256:9fC2xVn7Bq0LrT5mKp3Zs8WdYh1Ja6EoUg4IiNcRt"]).view(target: d), title: Says.name)),
         ("connect", AppDelegate.window(AppDelegate.asksPage("Anas-MacBook").view(target: d), title: Says.name)),
         ("connect-files", AppDelegate.window(AppDelegate.asksPage("Anas-MacBook", files: true).view(target: d), title: Says.name)),
+    ] + setupPictures(d) }
+    let pages = first() + [
         ("held", AppDelegate.window(AppDelegate.heldPage().view(target: d), title: Says.name)),
         ("ended", AppDelegate.window(AppDelegate.endedPage("The host does not answer now: this computer asks it again by itself.").view(target: d), title: Says.name)),
         ("lately", AppDelegate.latelyWindow(rows)),
-    ] + setupPictures(d) + commandPictures(d) + [("marks", marksPicture())]
+    ] + commandPictures(d) + [("marks", marksPicture())]
+    draw(pages, "", into: folder)
+    Look.asked = (nil, 1.3)
+    draw(first() + commandPictures(d), "-larger", into: folder)
+    draw(setupPictures(d, most: 640), "-larger-small-screen", into: folder)
+    Look.asked = (true, nil)
+    draw(first(), "-contrast", into: folder)
+    Look.asked = (nil, nil)
+}
+
+private func draw(_ pages: [(String, NSWindow)], _ kind: String, into folder: String) {
     for look in [NSAppearance.Name.aqua, .darkAqua] {
         for (name, w) in pages {
             w.appearance = NSAppearance(named: look)
             w.layoutIfNeeded(); w.displayIfNeeded()
             guard let frame = w.contentView?.superview ?? w.contentView, let rep = frame.bitmapImageRepForCachingDisplay(in: frame.bounds) else { continue }
             frame.cacheDisplay(in: frame.bounds, to: rep)
-            let file = "\(folder)/\(name)-\(look == .aqua ? "light" : "dark").png"
+            let file = "\(folder)/\(name)\(kind)-\(look == .aqua ? "light" : "dark").png"
             try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: file))
         }
     }
@@ -1818,7 +1676,7 @@ func marksPicture() -> NSWindow {
 }
 
 /// The checklist as it stands at each part of a first run, for a home of no one, nothing asked of macOS.
-func setupPictures(_ d: AppDelegate) -> [(String, NSWindow)] {
+func setupPictures(_ d: AppDelegate, most: CGFloat = .greatestFiniteMagnitude) -> [(String, NSWindow)] {
     func at(_ given: Set<Step>, skipped: Set<Step> = [], walked: Bool = false) -> Setup {
         var s = Setup()
         for step in s.steps { s.seen[step] = given.contains(step) ? .given : .missing }
@@ -1831,7 +1689,7 @@ func setupPictures(_ d: AppDelegate) -> [(String, NSWindow)] {
         ("setup-some", at([.fullDisk, .accessibility], skipped: [.screen])), ("setup-command", at(Set(Step.permissions))),
         ("setup-skipped", at([.fullDisk], skipped: [.accessibility, .screen, .automation, .command])), ("setup-whole", at(Set(Step.allCases))),
     ]
-    return shows.map { name, s in (name, AppDelegate.window(AppDelegate.setupPage(s, home: "/Users/someone").view(target: d), title: Says.name)) }
+    return shows.map { name, s in (name, AppDelegate.window(AppDelegate.setupPage(s, home: "/Users/someone").view(target: d, most: most), title: Says.name)) }
 }
 
 /// The command's page in each of its states, for a home of no one, nothing asked of a shell.

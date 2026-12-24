@@ -118,8 +118,8 @@ struct Setup: Equatable {
     var steps = Step.allCases
     var seen: [Step: Step.Access] = [:]
     var skipped: Set<Step> = [], asked: Set<Step> = []
-    /// The step the walk waits at, nil where none runs.
-    private(set) var at: Step?
+    /// The step the walk waits at, nil where none runs, and the permission she was asked about last.
+    private(set) var at: Step?, last: Step?
 
     func state(_ step: Step) -> State {
         if seen[step] == .given { return .given }
@@ -128,6 +128,10 @@ struct Setup: Equatable {
     }
     /// The first step neither given nor skipped.
     var next: Step? { steps.first { [.needed, .unchecked].contains(state($0)) } }
+    /// The step she is being asked about now: the permission asked last, else the one the walk waits at, while it waits.
+    var asking: Step? { [last, at].compactMap { $0 }.first { [.needed, .unchecked].contains(state($0)) } }
+    /// How many of the steps are given.
+    var given: Int { steps.filter { state($0) == .given }.count }
     /// Whether anything is not given, skipped or not.
     var missing: Bool { steps.contains { state($0) != .given } }
 
@@ -138,81 +142,82 @@ struct Setup: Equatable {
         guard at != nil, next != at else { return nil }
         return begin()
     }
-    mutating func stop() { at = nil }
+    mutating func stop() { at = nil; last = nil }
 
     /// She pressed a step's button: skipped no more, and asked. → whether macOS asks her now, which it does once a
     /// permission; else its list in System Settings is where it is allowed.
     mutating func press(_ step: Step) -> Bool {
         skipped.remove(step)
+        last = step == .command ? nil : step
         return asked.insert(step).inserted && step.prompts
     }
 }
 
-/// A row of the checklist as it is drawn: its mark, name and state, why, what to do now, and its two buttons.
+/// A row of the checklist as it is drawn, a card of its own: its mark, name and state, one line of why, its buttons, and
+/// below a line, on the one she is asked about now, what to do.
 struct StepRow {
-    let step: Step, state: Setup.State
-    var note: String? = nil
-    /// Whether the walk waits at it.
-    var now = false
+    let step: Step, state: Setup.State, why: String
+    var how: String? = nil, now = false
     var press: String? = nil, skip = false
 
     private var shown: (mark: String, tint: NSColor, word: String) {
+        if now { return ("arrow.right.circle.fill", Look.gold, Says.stepAsking) }
         switch state {
-        case .given: return ("checkmark.circle.fill", .systemGreen, step.givenWord)
-        case .needed: return (now ? "arrow.right.circle.fill" : "circle", now ? .controlAccentColor : .secondaryLabelColor, Says.stepNeeded)
-        case .skipped: return ("minus.circle", .secondaryLabelColor, Says.stepSkipped)
-        case .unchecked: return ("questionmark.circle", .secondaryLabelColor, Says.stepUnchecked)
+        case .given: return ("checkmark.circle.fill", Look.gold, step.givenWord)
+        case .needed: return ("circle", Look.quiet, Says.stepNeeded)
+        case .skipped: return ("minus", Look.quiet, Says.stepSkipped)
+        case .unchecked: return ("circle.dotted", Look.quiet, Says.stepUnchecked)
         }
     }
 
     /// The row in `width`, its buttons sent to `target` with the step's place among all steps as their tag.
     func view(target: AnyObject, width: CGFloat) -> NSView {
         let mark = NSImageView()
-        mark.image = Look.mark(shown.mark, Look.stepMark, .medium)
+        mark.image = Look.mark(shown.mark, Look.scaled(Look.stepMark), .regular)
         mark.contentTintColor = shown.tint
         mark.setAccessibilityElement(false)
-        let name = NSTextField(labelWithString: step.name), word = NSTextField(labelWithString: shown.word)
-        name.font = Look.strong
-        word.font = Look.small
-        word.textColor = state == .given ? .systemGreen : .secondaryLabelColor
+        let name = Look.line(step.name, Look.strong, Look.text), word = Look.label(shown.word, now ? Look.gold : Look.quiet)
         word.setAccessibilityLabel(Says.stepIs(step.name, shown.word))
         let head = NSStackView(views: [name, word])
-        head.spacing = 8
+        head.spacing = 10
         head.alignment = .firstBaseline
-        let texts = [step.why, note].compactMap { $0 }.enumerated().map { i, text in
-            let t = NSTextField(wrappingLabelWithString: text)
-            t.font = Look.small
-            t.textColor = i == 0 ? .secondaryLabelColor : .labelColor
-            return t
-        }
-        let said = NSStackView(views: [head] + texts)
-        said.orientation = .vertical
-        said.alignment = .leading
-        said.spacing = 3
-        let presses = [press.map { ($0, #selector(AppDelegate.pressStep(_:))) }, skip ? (Says.setupSkip, #selector(AppDelegate.skipStep(_:))) : nil].compactMap { $0 }.map { title, action in
-            let b = NSButton(title: title, target: target, action: action)
-            b.controlSize = .small
-            b.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        let presses = [skip ? Pill(Says.setupSkip, .quiet, target, #selector(AppDelegate.skipStep(_:)), small: true) : nil,
+                       press.map { Pill($0, state == .skipped ? .outlined : .primary, target, #selector(AppDelegate.pressStep(_:)), small: true) }].compactMap { $0 }
+        for b in presses {
             b.tag = Step.allCases.firstIndex(of: step) ?? 0
-            b.setAccessibilityLabel(Says.stepIs(step.name, title))
-            b.widthAnchor.constraint(equalToConstant: Look.stepPress).isActive = true
-            return b
+            b.setAccessibilityLabel(Says.stepIs(step.name, b.title))
         }
         let buttons = NSStackView(views: presses)
-        buttons.orientation = .vertical
-        buttons.spacing = 6
-        let row = NSStackView(views: [mark, said, buttons])
-        row.alignment = .top
-        row.spacing = 12
-        row.setAccessibilityElement(true)
-        row.setAccessibilityRole(.group)
-        row.setAccessibilityLabel(Says.stepIs(step.name, shown.word))
-        let text = width - Look.stepMarkRoom - Look.stepPress - 2 * row.spacing
-        NSLayoutConstraint.activate([
-            row.widthAnchor.constraint(equalToConstant: width), mark.widthAnchor.constraint(equalToConstant: Look.stepMarkRoom),
-            said.widthAnchor.constraint(equalToConstant: text), buttons.widthAnchor.constraint(equalToConstant: Look.stepPress),
-        ] + texts.map { $0.widthAnchor.constraint(equalToConstant: text) })
-        return row
+        buttons.spacing = 4
+        let room = width - 2 * Look.cardInset.width, side = Look.scaled(Look.stepMark) + 6
+        let beside = presses.isEmpty ? 0 : buttons.fittingSize.width + 16
+        let why = Look.paragraph(why, Look.small, Look.body, width: room - side - Look.stepGap - beside)
+        let said = NSStackView(views: [head, why])
+        said.orientation = .vertical
+        said.alignment = .leading
+        said.spacing = 4
+        let top = NSStackView(views: [mark, said, NSView()] + (presses.isEmpty ? [] : [buttons]))
+        top.spacing = 0
+        top.setCustomSpacing(Look.stepGap, after: mark)
+        top.widthAnchor.constraint(equalToConstant: room).isActive = true
+        mark.widthAnchor.constraint(equalToConstant: side).isActive = true
+        var parts: [NSView] = [top]
+        if let how {
+            let told = Look.paragraph(how, Look.small, Look.text, width: room - side - Look.stepGap)
+            let below = NSStackView(views: [told])
+            below.edgeInsets = NSEdgeInsets(top: 0, left: side + Look.stepGap, bottom: 0, right: 0)
+            parts += [Rule(room), below]
+        }
+        let inner = NSStackView(views: parts)
+        inner.orientation = .vertical
+        inner.alignment = .leading
+        inner.spacing = 12
+        let card = Card(inner, edge: now ? .gold : .line)
+        card.widthAnchor.constraint(equalToConstant: width).isActive = true
+        card.setAccessibilityElement(true)
+        card.setAccessibilityRole(.group)
+        card.setAccessibilityLabel(Says.stepIs(step.name, shown.word))
+        return card
     }
 }
 
@@ -242,9 +247,15 @@ func setupSelfCheck() -> (Int, [String]) {
     check(s.state(.screen) == .given, "a step skipped and given since is given")
     s.seen[.automation] = .unknown
     check(s.state(.automation) == .unchecked && s.moved() == nil, "one macOS did not answer for is never shown as given, and waited at")
+    check(s.asking == .automation, "the row marked as asked is the one the walk waits at, never one given or skipped")
     s.skipped = [.automation, .command]
     check(s.moved() == nil && s.at == nil && s.next == nil && s.missing, "the walk ends once every step is given or skipped, and what was skipped is still missing")
     _ = s.press(.command)
     check(s.next == .command, "a step skipped and pressed is needed again")
+    check(s.asking == nil, "no row is marked as asked where the walk does not run and no permission was pressed")
+    _ = s.press(.automation)
+    check(s.at == nil && s.asking == .automation, "a permission pressed on its own is the one marked as asked")
+    s.seen[.automation] = .given
+    check(s.asking == nil, "and no longer once it is given")
     return (checks, failed)
 }
