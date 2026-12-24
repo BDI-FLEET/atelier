@@ -62,7 +62,7 @@ const firstLine = (words) => cutToLine((saidWords(words, Number.MAX_SAFE_INTEGER
 /* The first `most` characters of `text`, no half of one left at its end. */
 const beginning = (text, most) => (text.length > most ? text.slice(0, most).replace(/[\ud800-\udbff]$/, '') : text);
 /* What became of a prompt her computer said `away` of: not answered, where her agent may have acted on it, else refused. */
-const awayDid = (away) => (away === PROMPT_AWAY.gone || away.endsWith(PROMPT_AWAY.noAnswer('')) ? 'unanswered' : 'refused');
+const awayDid = (away) => ([PROMPT_AWAY.gone, PROMPT_AWAY.herFirst].includes(away) || away.endsWith(PROMPT_AWAY.noAnswer('')) ? 'unanswered' : 'refused');
 const count = (words) => (typeof words === 'string' ? words.length : 0);
 
 /**

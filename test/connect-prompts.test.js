@@ -244,10 +244,13 @@ test('the run gives up a prompt at the end of her computer\'s own bounds, as it 
     p.watch()
     assert.deepEqual([await said(ref(3)), p.busy()], [{ away: PROMPTS_HERE.turnedOff }, false])
     on = true
-    hand(ref(7))
-    while (sent.length < 3) await new Promise((k) => setTimeout(k, 5))
-    assert.deepEqual(p.heard({ n: 2, prompted: { ref: ref(7), away: PROMPT_AWAY.noAnswer('Bayard') } }), { ok: true })
-    assert.deepEqual([await said(ref(7)), logged().at(-1).prompt], [{ away: PROMPT_AWAY.noAnswer('Bayard') }, 'unanswered'], 'what her agent may have acted on is no refusal')
+    for (const [n, away] of [[7, PROMPT_AWAY.noAnswer('Bayard')], [8, PROMPT_AWAY.herFirst]]) {
+      const before = sent.length
+      hand(ref(n))
+      while (sent.length === before) await new Promise((k) => setTimeout(k, 5))
+      assert.deepEqual(p.heard({ n: 2, prompted: { ref: ref(n), away } }), { ok: true })
+      assert.deepEqual([await said(ref(n)), logged().at(-1).prompt], [{ away }, 'unanswered'], 'what her agent may have acted on is no refusal')
+    }
     p.apart()
     woken = 'your computer was woken too often'
     hand(ref(4))
@@ -257,7 +260,7 @@ test('the run gives up a prompt at the end of her computer\'s own bounds, as it 
     p = run({ wakeJoinMs: 20 })
     p.start()
     hand(ref(5))
-    assert.deepEqual([await said(ref(5)), sent.length], [{ away: PROMPTS_HERE.notAwake }, 3])
+    assert.deepEqual([await said(ref(5)), sent.length], [{ away: PROMPTS_HERE.notAwake }, 4])
     fs.chmodSync(promptsHanded(HOST).path(), 0o755)
     hand(ref(6))
     await new Promise((k) => setTimeout(k, 60))

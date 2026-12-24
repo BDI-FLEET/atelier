@@ -19,6 +19,7 @@ const PROMPTS = {
     tooLong: 'the prompt is empty or longer than 20 characters: nothing was asked',
     notStarted: 'Bayard could not be started now: nothing was asked',
     noAnswer: 'Bayard took the prompt and gave no answer in time: what it did stays done',
+    herFirst: 'she wrote to her agent herself: the prompt was stopped, what it did stays done',
     gone: 'the line to her computer went before the answer came: the prompt may have been acted on',
   },
 }
