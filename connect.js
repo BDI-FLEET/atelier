@@ -64,7 +64,7 @@ import { atTerminal } from './value-in.js';
 import { readState, changeEntry, changeAs, isOwn, allowedNow, allowedOut, lately, logLine, liveAt, runAt, runSwitchedOff, byApp, appPlace } from './connect-state.js';
 import { runGiving, RUN_SYSTEMS, RUN_OFF_SAYS } from './connect-run.js';
 import { backgroundRun, windowRun, movedToThisCopy } from './connect-window.js';
-import { appWire, connectPressed, connectWord, ownRun, APP_SAYS, APP_LATELY_MOST } from './connect-app.js';
+import { appWire, connectPressed, connectWord, ownRun, signinPressed, APP_SAYS, APP_LATELY_MOST } from './connect-app.js';
 import { programUpdates, olderThan } from './connect-program.js';
 import { storeOn, STORE_SAYS } from './connect-store.js';
 import { keptIn, KEPT_SAYS } from './connect-kept.js';
@@ -72,7 +72,7 @@ import { askRun, WORKSPACE_SAYS } from './connect-workspace.js';
 import { fingerprintOf } from './machine-key.js';
 import { programVersion } from './login-screen.js';
 import { folderPath, notAFolder } from './machine.js';
-import { APP_SHELL_VARIABLE, APP_STORE_NAMED_MS, APP_STORE_SINCE, MACHINE_STATUS_LINES, MACHINE_OFF_WAIT_MS, MACHINE_WATCH_MS, MACHINE_RETRY_FIRST_MS, MACHINE_RETRY_MAX_MS, SAID_LINE_CHARS, SAID_NAME_CHARS, SAID_PATH_CHARS } from './limits.js';
+import { APP_SHELL_VARIABLE, APP_STORE_NAMED_MS, APP_STORE_SINCE, APP_WELCOME_VARIABLE, MACHINE_STATUS_LINES, MACHINE_OFF_WAIT_MS, MACHINE_WATCH_MS, MACHINE_RETRY_FIRST_MS, MACHINE_RETRY_MAX_MS, SAID_LINE_CHARS, SAID_NAME_CHARS, SAID_PATH_CHARS } from './limits.js';
 
 /* The program the system starts to keep this computer connected: this package's own launcher. */
 const LAUNCHER = fileURLToPath(new URL('./cli.js', import.meta.url));
@@ -362,7 +362,7 @@ async function takenOver(held, person, ended_) {
   if (held.background) await stayDown(); else if (!(await ended(held))) ended_(APP_SAYS.notEnded);
 }
 /* The run the Atelier app starts (connect-app.js): this computer's own sign-in asked through the app where none is
- * kept, her word on Connect asked once, which gives her agent this whole computer as her (commands at Run as me, with
+ * kept, once she pressed on to it in an app that welcomes her, her word on Connect asked once, which gives her agent this whole computer as her (commands at Run as me, with
  * no wall, in any folder, none asked), then the line held as the background holds it, its dialogs the system's own. Pause switches
  * commands off and Resume on again, each her press in the app; the app's end, or its word, ends the line. Where the app has
  * a store for this computer's secrets, the run keeps them there (connect-kept.js), else in files. */
@@ -373,10 +373,11 @@ async function app() {
   ac.signal.addEventListener('abort', () => setTimeout(() => ended_(), MACHINE_OFF_WAIT_MS).unref(), { once: true });
   const { kept, files, why, pressed } = await heldByApp(ended_), signins = kept ?? SIGNIN_FILE;
   if (why) ended_(why);
+  let entry = signins.at(host);
+  if (!entry && process.env[APP_WELCOME_VARIABLE] && !await signinPressed({ wire })) ended_();
   const way = await road(signins);
   if (!way) ended_();
   if (way !== 'door') ended_(APP_SAYS.noDoor(hostName(host)));
-  let entry = signins.at(host);
   if (!entry) {
     const own = kept ? await kept.make() : await machineKey({ host, env: process.env, system: process.platform });
     if (own.why) ended_(own.why);

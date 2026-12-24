@@ -495,6 +495,10 @@ export const PROGRAM_REFUSED_TRIES = 3;
  * up to date, so an app that cannot pick a placed program never has one placed. */
 export const APP_SHELL_VARIABLE = 'ATELIER_APP_SHELL';
 
+/* The variable an Atelier app sets that shows her what connecting is before any sign-in: only a run that has it waits for
+ * her press in the app before it asks the host for a sign-in and opens the browser (main.swift Run.welcomes). */
+export const APP_WELCOME_VARIABLE = 'ATELIER_APP_WELCOME';
+
 /* The variable the Atelier app's atelier command names its own whole path in, which atelier ssh-config writes as the
  * ProxyCommand in place of this copy's own path, and the line that file holds to be taken as the app's (main.swift Command.marker). */
 export const APP_COMMAND_VARIABLE = 'ATELIER_APP_COMMAND';

@@ -1,10 +1,11 @@
 /* atelier connect app · the run the Atelier app for a Mac starts and reads: what it says goes out as one JSON object a
  * line, what the app answers comes in the same way, and nothing is asked at a terminal. The app is the person's side of
- * it: her press on Connect there is the word that this computer works with her agent as her, where a terminal asks her
+ * it: her press on its first page is the word that the browser may open for the sign-in; her press on Connect there is the word that this computer works with her agent as her, where a terminal asks her
  * to type this computer's name; her press on Pause switches commands off, Resume on again, and the end of the app ends
  * the line.
  *
- * Out, each with `at`: { state: 'signin', link, code, thisKey, systemKey } (her approval asked on the Activate page, the
+ * Out, each with `at`: { state: 'welcome' } (this computer has no sign-in yet: her press asked before the host is asked for
+ * one and the browser opens, said only to an app that names APP_WELCOME_VARIABLE), { state: 'signin', link, code, thisKey, systemKey } (her approval asked on the Activate page, the
  * code and both keys by their fingerprints, as that page shows them), { state: 'approved', person }, { state: 'asks',
  * name, files } (her word on Connect asked, `files` true where it also moves the files of a run before into the Keychain,
  * connect-kept.js), { state: 'held' } (another atelier connect holds this computer's line: her word
@@ -15,13 +16,13 @@
  * downloaded and why, or needing a newer app),
  * { state: 'swap', version } (the line was let go at a quiet moment for the program placed, which the app starts now),
  * { state: 'kept', said } (what became of files of this computer's secrets, for What your agent did), { state: 'store', … } (the run asks for one of its secrets, or gives one to keep, connect-store.js), { state: 'ended', why }.
- * In: { connect: true | false }, { takeOver: true | false }, { pause: true }, { resume: true }, { lately: true },
+ * In: { signin: true }, { connect: true | false }, { takeOver: true | false }, { pause: true }, { resume: true }, { lately: true },
  * { end: true }, { store: { id, … } } (the answer to one of those asks). A line that is no JSON object, or says none of these, is dropped.
  */
 import readline from 'node:readline';
 import { APP_LINE_BYTES, APP_LATELY_MOST } from './limits.js';
 
-export const APP_IN = Object.freeze(['connect', 'takeOver', 'pause', 'resume', 'lately', 'end', 'store']);
+export const APP_IN = Object.freeze(['signin', 'connect', 'takeOver', 'pause', 'resume', 'lately', 'end', 'store']);
 export const APP_SAYS = Object.freeze({
   noDoor: (host) => `${host} has no door for a computer's own sign-in: the app connects only where it has one`,
   declined: 'not connected: you did not press Connect',
@@ -74,8 +75,12 @@ export async function connectWord({ wire, name, gives, give, pressed = false }) 
   if (!pressed && !await connectPressed({ wire, name })) return false;
   return give() === true ? true : null;
 }
-/* Whether she pressed Connect, asked now with what `more` says of it. */
-export async function connectPressed({ wire, name, ...more }) {
-  wire.emit({ state: 'asks', name, ...more });
-  return await Promise.race([wire.heard('connect'), wire.closed]) === true;
+/* Whether she pressed what the state `said` asks, answered by `word`: only the value true itself, never the app's end. */
+async function pressedFor(wire, said, word) {
+  wire.emit(said);
+  return await Promise.race([wire.heard(word), wire.closed]) === true;
 }
+/* Whether she pressed Connect, asked now with what `more` says of it. */
+export const connectPressed = ({ wire, name, ...more }) => pressedFor(wire, { state: 'asks', name, ...more }, 'connect');
+/* Whether she pressed on to the sign-in. */
+export const signinPressed = ({ wire }) => pressedFor(wire, { state: 'welcome' }, 'signin');

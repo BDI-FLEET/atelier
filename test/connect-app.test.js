@@ -1,8 +1,15 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import http from 'node:http'
+import path from 'node:path'
 import { PassThrough } from 'node:stream'
 import { appWire, connectWord, ownRun, APP_IN } from '../connect-app.js'
-import { APP_LINE_BYTES } from '../limits.js'
+import { APP_LINE_BYTES, APP_WELCOME_VARIABLE } from '../limits.js'
+import { standInApp } from './stand-in-app.js'
+import { atelierGiven, givenOf, homeEnv, world } from './connect-world.js'
+import { within } from './connect-host.js'
 
 const tick = () => new Promise((done) => setImmediate(done))
 
@@ -59,3 +66,53 @@ test("the app's run tells her agent's name and the line's joining only from the 
   const own = { ...left, token: 'this-run' }
   assert.equal(ownRun(own, 'this-run'), own)
 })
+
+/* The run the app starts on a Mac not signed in yet, at a host with a machines' door that makes one activation nobody approves:
+ * `opened` the links its browser was given, `asked` whether the host was asked for a sign-in. */
+async function firstRun(env, run) {
+  const w = world(), links = path.join(w.top, 'links'), browser = path.join(w.bin, 'browser')
+  fs.writeFileSync(links, '')
+  fs.writeFileSync(browser, `#!/bin/sh\necho "$1" >> '${links}'\n`, { mode: 0o755 })
+  const kernelKey = crypto.generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'pem' }).toString()
+  let asked = false
+  const host = http.createServer((req, res) => {
+    const send = (code, o) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)) }
+    if (req.url === '/api/activate/new') { asked = true; return send(201, { code: 'ABCDE-FGHJK', handle: 'h-1', expires: new Date(Date.now() + 60_000).toISOString(), kernelKey }) }
+    if (req.url === '/api/activate/h-1') return send(200, { state: 'waiting' })
+    send(401, { refused: 'sign in again', door: true })
+  })
+  await new Promise((r) => host.listen(0, '127.0.0.1', r))
+  const url = `http://127.0.0.1:${host.address().port}`
+  const child = atelierGiven(['connect', 'app', '--host', url], { PATH: process.env.PATH, ...homeEnv(w), BROWSER: browser, ...env }, givenOf())
+  const app = standInApp(child.stdout, child.stdin)
+  const opened = () => fs.readFileSync(links, 'utf8').split('\n').filter(Boolean)
+  const link = async () => { while (opened().length === 0) await new Promise((r) => setTimeout(r, 20)); return opened() }
+  try { await run({ app, url, opened, link: () => within(link(), 'the browser opened'), asked: () => asked }) } finally {
+    child.kill('SIGKILL')
+    host.closeAllConnections()
+    await new Promise((r) => host.close(r))
+    fs.rmSync(w.top, { recursive: true, force: true })
+  }
+}
+
+test("on a Mac not signed in yet, an app that welcomes her has nothing asked of the host and no browser opened before her press, and the browser opened once after it", { skip: process.platform === 'win32' }, () =>
+  firstRun({ [APP_WELCOME_VARIABLE]: '1' }, async ({ app, opened, asked }) => {
+    await app.heard('the welcome', (o) => o.state === 'welcome' || o.state === 'signin')
+    app.say({ connect: true })
+    await new Promise((r) => setTimeout(r, 300))
+    assert.deepEqual([app.said.map((o) => o.state), asked(), opened()], [['welcome'], false, []], 'another word is no press')
+    app.say({ signin: 'true' })
+    await app.heard('the end', (o) => o.state === 'ended')
+    assert.deepEqual([app.said.map((o) => o.state), asked(), opened()], [['welcome', 'ended'], false, []], 'nor is any value but true, which ends the run')
+  }).then(() => firstRun({ [APP_WELCOME_VARIABLE]: '1' }, async ({ app, url, link }) => {
+    await app.heard('the welcome', (o) => o.state === 'welcome')
+    app.say({ signin: true })
+    const said = await app.heard('the sign-in', (o) => o.state === 'signin')
+    assert.deepEqual([await link(), said.link.startsWith(`${url}/activate?code=`)], [[said.link], true])
+  })))
+
+test('an app that has no welcome of its own is asked for no press: its run asks for the sign-in at once, as before', { skip: process.platform === 'win32' }, () =>
+  firstRun({}, async ({ app, link }) => {
+    const said = await app.heard('the sign-in', (o) => o.state === 'signin')
+    assert.deepEqual([await link(), app.said.some((o) => o.state === 'welcome')], [[said.link], false])
+  }))
