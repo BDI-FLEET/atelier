@@ -519,6 +519,31 @@ It works only while a run of `atelier connect` holds the sealed line for the per
 
 **On the line** (sealed joinings alone): her computer's first frame says its bounds, `joined.says` `{ wordsChars, answerChars, answerWaitMs }`, and only then, while her agent is given this computer, does the hello say `says` after `run-whole`; to a computer that said none, nothing is ever sent. Up, unasked and with no `n`: `{ says: { ref, kind: 'ask' | 'tell', words } }`. Down: `{ n, heard: { ref, said } | { ref, told: true } | { ref, away } }`, answered `{ n, ok: true }`.
 
+### A program on this computer prompts her agent as her
+
+`atelier prompt "<words>"` (`connect-prompts.js`; the contract's words, bounds and frames in `machine-prompts.js`, held to their values by `test/machine-prompts.test.js`) hands her agent a prompt as a message of hers in her own chat is handed, and prints its final text. **It speaks as her**: the agent is woken for it and may act on it, a message to a person, a change or a command on this computer among them. `atelier ask` hands words the agent takes as information; use that one wherever it is enough.
+
+```
+$ atelier prompt "sum up the open invoices"
+three are open, 1240 in all
+$ git diff | atelier prompt
+the change renames one field and touches no test
+$ atelier prompt "hello"
+atelier prompt: prompts are off on this computer: turn them on in the Atelier app
+```
+
+**The switch.** Off until she turns it on in the Atelier app, whose word on its own pipe to the run (`{ prompts: true }`, `connect-app.js`) is the one thing that does: no verb, flag, file or variable, and no ask at the run's door. It is kept as `prompts` inside the sealed record of her commands, beside her whole computer alone, and counts only where the app keeps the key that seals it in the Keychain: where that key is the file `seal.key`, which any program can read, the word is refused in one sentence. Pause, Disconnect, quitting the app (the same word on the pipe as Disconnect), commands turned off on her Profile page or at a terminal, `off`, `logout` and another person or key end it, and Resume does not bring it back; an update of the app's program keeps it. **Once it is on, any program run as her can use it**, not only the one she had in mind: this computer cannot tell them apart.
+
+**The verb.** The words are its arguments, or its input where none are given. The final text is printed on stdout and nothing else, exit 0, every character a screen hides made a space and everything shaped like a key hidden, both ways, as for `ask`; an answer past the bound is printed to there and one line on stderr says so. Any other end is one sentence on stderr, nothing on stdout, exit 1; exit 2 where it is typed wrongly. Before it hands anything it checks that a run holds the sealed line and that prompts are on; the run checks the switch again as it takes the words and as they go up.
+
+**The limits.** One prompt at a time from this computer, a second refused at once; at most `MACHINE_PROMPT_CHARS` characters, refused whole past it; an answer of at most `MACHINE_PROMPT_ANSWER_CHARS`; waited for at most `MACHINE_PROMPT_QUEUE_MS` for the agent to be quiet and `MACHINE_PROMPT_WAIT_MS` for its answer; each the lower of it and her computer's, whose own bound an hour comes on top. Her computer asleep is woken first, as for `atelier ssh`, within that road's bound an hour. A line that goes while the answer is waited for, or prompts turned off then, says that the prompt may have been acted on: nothing here takes it back.
+
+**What is kept.** Each prompt is a line of `connect.log` as it starts and one as it ends (`agent-prompted`, with `prompt` `asked`, `answered`, `unanswered` or `refused`, how many characters the words or the answer held, and why there was none), one refused at once a single line: of its words the first line alone, everything shaped like a key hidden, cut as a command's line is; of the answer nothing. The machine's report says the same to her computer, in an app that keeps the key: `prompts: { on, at, lately: [{ at, did, words }] }`.
+
+**How the verb reaches the run** is as for `ask` (`connect-handed.js`), in a folder of the host's own, `prompts/<host>/`, so no run of another host takes the words. The words and the answer lie there for a moment, readable by any program run as her.
+
+**On the line** (sealed joinings alone): her computer's first frame says its bounds, `joined.prompts` `{ wordsChars, answerChars, queueMs, answerWaitMs }`, all of them, and only then, while prompts are on beside her whole computer in force, does the hello say `prompts`, last; to a computer that said none, nothing is ever sent, and the verb says so. Turned on or off, the hello is said again on a new joining. Up, unasked and with no `n`: `{ prompt: { ref, words } }`. Down: `{ n, prompted: { ref, said, cut? } | { ref, away } }`, answered `{ n, ok: true }`.
+
 ### A shell in her own computer
 
 `atelier ssh` opens a shell in the workspace of her own 1:1, or runs one command there (`atelier ssh -- ls -la`), its output and exit code hers; `atelier ssh-config` prints the same as a block for `~/.ssh/config`, so `ssh my.atelier` does it too, and writes nothing (`connect-workspace.js`). Both work only while a run of `atelier connect` holds the sealed line for the person this computer is signed in as, and her computer told the door of its workspace on it: the system's ssh goes through a stream up that line (`atelier ssh-proxy`), signs in with this computer's own line key alone, and takes the one host key her computer told, never asking. With that block the system's own `scp`, `sftp` and `rsync` copy files to and from the workspace where her computer serves them (`scp my.atelier:notes.md .`). There is no forwarding of any kind.

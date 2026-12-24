@@ -142,11 +142,12 @@ printed before are refused at the run's door in one sentence.
 socket that takes one connection.
 
 **Other processes of the program** (a terminal's `atelier connect status`, `forget`, `run off`, `off`, `logout`, `key`,
-`atelier ask`, the session road's wrapper) cannot read the seal, so they ask the run at its door with its token. What would
+`atelier ask`, `atelier prompt`, the session road's wrapper) cannot read the seal, so they ask the run at its door with its token. What would
 connect without the app says that the app connects this Mac.
 
-**What each act forgets**, as with files: Pause and quitting nothing; Disconnect in the app, `atelier connect logout`, and a
-sign-in ended on her Profile page, the sign-in alone. Disconnect is that logout, asked of the run: the sign-in is taken out
+**What each act forgets**, as with files: Pause and quitting nothing of the secrets; Disconnect in the app, `atelier connect
+logout`, and a sign-in ended on her Profile page, the sign-in alone. Each of them turns prompts off (`atelier prompt`).
+Disconnect is that logout, asked of the run: the sign-in is taken out
 of the Keychain first, then the host is told with it, so a host that does not answer leaves none here either, and the app
 says so. A program older than the word is ended instead, and the app takes the sign-in out itself.
 
@@ -174,13 +175,20 @@ belong to; files kept elsewhere by such a variable are not looked for.
   her as after an update from a version that kept files, and her press on Connect takes them. Files alone, beside what the
   store holds, are not taken. The same with a copy of the key file from before the move, where it removes `app/<host>` alone.
 - Remove the item, or the state: she is asked to approve this Mac again.
-- Put back an earlier copy of `app/<host>/machine.json`: its seal still checks, so a Pause since then is undone.
+- Put back an earlier copy of `app/<host>/machine.json`: its seal still checks, so a Pause since then is undone, and
+  prompts are on again where that copy had them on.
 - Ask the agent to sign an ssh sign-in in the moments its socket stands, and open such a moment itself, since it can read
   the run's token and ask for a stream as `atelier ssh` does. The agent protocol names no connection, so the agent cannot
   tell whose sign-in it signs. The key is not copied.
 - Take the one connection of a joining's pipe before ssh does, and with the agent sign in as this Mac on it.
 - Use what the program offers at a terminal: a shell in her own computer, a question to her agent, commands switched off, the
   sign-in signed out.
+- **Once you turned prompts on, speak to your agent as you**, with `atelier prompt`: any program of yours, not only the one
+  you turned them on for, and one your agent left running here among them. The agent may act on it as on a message of yours,
+  with all it can reach, and the program reads the answer. It can also read or change the words and the answer of another
+  program's prompt as they pass through their folder, and take lines out of the log, or put lines in. Off, as they are until
+  your word in the app, none of it can turn them on by a verb, a file or a variable; a program let to click for you in other
+  apps could press what you can press. Pause, Disconnect or quitting the app turns them off.
 - Move where the run makes its door and its agent's socket, through `TMPDIR` in the environment the app is started with.
 - Use her terminal's own sign-in (`credentials`), a file as before.
 
