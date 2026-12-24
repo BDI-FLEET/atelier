@@ -29,7 +29,13 @@ TEAM="$(printf '%s' "${ATELIER_SIGN_IDENTITY:-}" | sed -nE 's/^Developer ID Appl
 # program, so the bytes it gives node are held to what was built, not to a file beside them.
 DIGEST=""
 [ -n "${SHELL_ONLY:-}" ] || DIGEST="$(cd "$ROOT" && node --input-type=module -e 'process.stdout.write((await import("./connect-program.js")).treeDigest(process.argv[1]))' "$RES/program")"
-{ echo "let teamBuiltFor = \"$TEAM\""; echo "let programBuiltIn = \"$DIGEST\""; echo 'let nodeStart = #"""'; cat "$HERE/node-start.cjs"; echo '"""#'; } >| "$BIN/Built.swift"
+# Where this repository's docs are read, for the app's own links: the repository on GitHub this checkout comes from, else the
+# one package.json names, on the branch the app is published from, as mac-app/release.sh reads both.
+REPO="$({ git -C "$ROOT" remote get-url origin 2>/dev/null || true; node -p 'require(process.argv[1]).repository.url.replace(/^git\+/, "")' "$ROOT/package.json"; } | sed -nE 's#^(https://([^/@]+@)?github\.com/|git@github\.com:)([^/]+/[^/]+)$#\3#p' | sed -n '1s/\.git$//;1p')"
+[ -n "$REPO" ] || { echo "neither origin nor package.json names a repository on GitHub, where the app's docs are read"; exit 1; }
+BRANCH="$(sed -nE 's/^ +branches: \[([A-Za-z0-9._/-]+)\]$/\1/p' "$ROOT/.github/workflows/app.yml")"
+DOCS="https://github.com/$REPO/blob/${BRANCH:-HEAD}/docs"
+{ echo "let teamBuiltFor = \"$TEAM\""; echo "let programBuiltIn = \"$DIGEST\""; echo "let docsBuiltFor = \"$DOCS\""; echo 'let nodeStart = #"""'; cat "$HERE/node-start.cjs"; echo '"""#'; } >| "$BIN/Built.swift"
 for arch in arm64 x86_64; do swiftc -O -target "$arch-apple-macos13.0" -o "$BIN/$arch" "$HERE"/Sources/*.swift "$BIN/Built.swift"; done
 lipo -create -output "$APP/Contents/MacOS/Atelier" "$BIN/arm64" "$BIN/x86_64"
 rm -rf "$BIN"

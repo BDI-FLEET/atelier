@@ -49,8 +49,10 @@ test('every link of the README to a heading of its own lands on one', () => {
   const links = [...readme.matchAll(/\]\(#([^)]+)\)/g)].map((m) => m[1])
   assert.ok(links.length > 10)
   assert.deepEqual([...new Set(links.filter((l) => !headings.has(l)))], [])
-  // and every link into a page of docs/ lands on one of its headings
-  const into = [...readme.matchAll(/\]\((docs\/[A-Z]+\.md)#([^)]+)\)/g)].map((m) => [m[1], m[2]])
+  // and every link into a page of docs/ lands on one of its headings, the Atelier app's own among them
+  const app = [...read('mac-app/Sources/main.swift').matchAll(/\\\(docsBuiltFor\)\/([A-Z]+\.md)#([^"]+)"/g)].map((m) => [`docs/${m[1]}`, m[2]])
+  assert.equal(app.length, 1)
+  const into = [...readme.matchAll(/\]\((docs\/[A-Z]+\.md)#([^)]+)\)/g)].map((m) => [m[1], m[2]]).concat(app)
   assert.ok(into.length > 3)
   const missed = into.filter(([file, anchor]) => ![...read(file).matchAll(/^#{1,6} (.+)$/gm)].some((m) => slug(m[1]) === anchor))
   assert.deepEqual(missed, [])

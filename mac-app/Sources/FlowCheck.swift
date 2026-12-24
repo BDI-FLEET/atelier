@@ -255,7 +255,7 @@ func flowSelfCheck() -> (Int, [String]) {
     b.over()
 
     // Return
-    func click(_ w: PageWindow?) {
+    func click(_ w: NSWindow?) {
         guard let w, let e = NSEvent.mouseEvent(with: .leftMouseDown, location: NSPoint(x: 3, y: 3), modifierFlags: [], timestamp: 0, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { return }
         w.sendEvent(e)
     }
@@ -360,10 +360,10 @@ func flowSelfCheck() -> (Int, [String]) {
     b.homePress(.accessibility)
     func boxed(_ action: Selector) -> Pill? { b.box?.contentView.flatMap { Ground.pills(in: $0).first { $0.action == action } } }
     func asksToEnd() { b.homePills.first { $0.title == Says.disconnect }?.performClick(nil) }
-    let stay = #selector(AppDelegate.stayConnected), leave = #selector(AppDelegate.disconnect), words = Says.disconnectAsk("Bayard")
+    let stay = #selector(AppDelegate.leaveAsked), leave = #selector(AppDelegate.disconnect), words = Says.disconnectAsk("Bayard")
     asksToEnd()
     let box = b.box
-    check(box != nil && box === b.d.homeWindow?.question && b.walk != nil && b.said.last == "\(words.title) \(words.line)", "Disconnect in Atelier's own window asks once more, said aloud, and ends nothing yet")
+    check(box != nil && box === b.d.homeWindow?.question && b.walk != nil && b.said.last == words.aloud, "Disconnect in Atelier's own window asks once more, said aloud, and ends nothing yet")
     check((box?.firstResponder as? Pill)?.action == stay && boxed(leave)?.acceptsFirstMouse(for: nil) == false, "the keyboard is on Cancel, and Disconnect takes no click that only brings the app to her")
     check(!b.pressed(box, "\r") && b.box != nil && b.walk != nil, "Return does nothing")
     b.d.heard(["state": "holds", "paused": false, "agent": "Clara", "joined": true])
@@ -453,7 +453,12 @@ func flowSelfCheck() -> (Int, [String]) {
 
     // programs on this Mac asking her agent as her
     func press(_ b: Bench, _ action: Selector) -> Pill? { b.homePills.first { $0.action == action } }
-    let turnOn = #selector(AppDelegate.askPrompts), agree = #selector(AppDelegate.agreePrompts), notNow = #selector(AppDelegate.leavePrompts), turnOff = #selector(AppDelegate.endPrompts)
+    let turnOn = #selector(AppDelegate.askPrompts), agree = #selector(AppDelegate.agreePrompts), turnOff = #selector(AppDelegate.endPrompts), more = #selector(AppDelegate.morePrompts)
+    /// The words of `w` in the order VoiceOver goes over them.
+    func read(_ w: NSWindow?) -> [String] {
+        func words(_ view: NSView) -> [String] { (view as? Pill).map { [$0.title] } ?? (view as? NSTextField).map { [$0.stringValue] } ?? view.subviews.flatMap(words) }
+        return w?.contentView.map(words) ?? []
+    }
     func says(_ more: [String: Any]) { b.d.heard(["state": "holds", "paused": false, "agent": "Bayard", "joined": true].merging(more) { $1 }) }
     b = Bench(rest)
     b.opens()
@@ -464,23 +469,46 @@ func flowSelfCheck() -> (Int, [String]) {
     check(b.prompted.isEmpty, "nothing turns it on that did not ask her first")
     b.d.homeWindow?.makeFirstResponder(press(b, turnOn))
     b.d.askPrompts()
-    check(b.prompted.isEmpty && press(b, agree) != nil && press(b, turnOn) == nil && b.said.last == Says.promptsAsk("Bayard"), "turning it on asks her once more, said aloud, and turns nothing on yet")
-    check((b.d.homeWindow?.firstResponder as? Pill)?.action == notNow, "the keyboard is on Not now")
-    click(b.d.homeWindow)
-    check(b.homePills.allSatisfy { $0.keyEquivalent.isEmpty } && press(b, agree)?.acceptsFirstMouse(for: nil) == false, "what gives is on no Return, and takes no click that only brings the window to her")
-    b.d.leavePrompts()
-    check(b.prompted.isEmpty && press(b, agree) == nil && press(b, turnOn) != nil, "Not now leaves it off")
+    let gives = Says.promptsAsk("Bayard"), over = b.box
+    check(b.prompted.isEmpty && over != nil && over === b.d.homeWindow?.question && b.said.last == gives.aloud, "turning it on asks her once more in a box over the window, all of it said aloud, and turns nothing on yet")
+    check(b.d.homeDrawn?.prompts?.on == false && press(b, turnOn) != nil && !b.homePills.contains { $0.action == agree }, "the row under it stays as it was")
+    check(read(over) == [gives.title] + gives.lines + [Says.promptsMore, Says.notNow, Says.promptsAgree], "it is read from its title over its three lines to its buttons")
+    check((over?.firstResponder as? Pill)?.action == stay && (over?.initialFirstResponder as? Pill)?.action == stay, "the keyboard is on Not now")
+    click(over); click(b.d.homeWindow)
+    check(b.pressed(over, "\r") == false && b.prompted.isEmpty && b.box != nil && Ground.pills(in: over?.contentView ?? NSView()).allSatisfy { $0.keyEquivalent != "\r" } && b.homePills.allSatisfy { $0.keyEquivalent.isEmpty }, "no button is on Return")
+    check(boxed(agree)?.acceptsFirstMouse(for: nil) == false, "and what gives takes no click that only brings the app to her")
+    check(over?.preventsApplicationTerminationWhenModal == false, "Atelier can be quit, and macOS can reopen it, while it asks")
+    boxed(more)?.performClick(nil)
+    check(b.opened == [Docs.prompts].compactMap { $0 } && b.opened.first?.scheme == "https" && b.opened.first?.fragment != nil && b.box != nil && b.prompted.isEmpty, "Learn more opens the docs of it in her browser, and the question waits")
+    says(["prompts": false, "agent": "Clara"])
+    check(b.box === over && read(over).first == Says.promptsAsk("Clara").title && (over?.firstResponder as? Pill)?.action == stay, "her agent's new name is in the same box, the keyboard on Not now")
+    says(["prompts": false])
+    over?.makeFirstResponder(boxed(agree))
+    check(b.pressed(over, "\u{1b}") && b.box == nil && b.d.homeWindow?.question == nil && b.prompted.isEmpty && press(b, turnOn) != nil, "Escape is Not now, from any button of it, and leaves it off")
+    check((b.d.homeWindow?.firstResponder as? Pill)?.action == turnOn, "the keyboard is back on Turn on")
+    b.d.askPrompts(); boxed(stay)?.performClick(nil)
+    check(b.box == nil && b.prompted.isEmpty, "as does Not now")
     b.d.askPrompts()
     if let w = b.d.homeWindow { _ = b.d.windowShouldClose(w) }
+    check(b.box == nil, "a window that goes takes its question with it")
     b.d.openHome()
-    check(press(b, agree) == nil && press(b, turnOn) != nil && b.prompted.isEmpty, "a window closed over the question opens without it")
-    b.d.askPrompts(); b.d.agreePrompts()
+    check(b.box == nil && press(b, turnOn) != nil && b.prompted.isEmpty, "and opens without it")
+    for (what, end) in [("prompts turned on elsewhere", { _ in says(["prompts": true]) }), ("a run that says no more of them", { _ in says([:]) }), ("Disconnect", { $0.d.disconnect() }), ("the run's end", { $0.d.over() })] as [(String, (Bench) -> Void)] {
+        says(["prompts": false]); b.d.askPrompts()
+        let was = b.box != nil
+        end(b)
+        check(was && b.box == nil && b.d.homeWindow != nil && b.prompted.isEmpty, "\(what) takes the question away")
+        b.d.over()
+    }
+    says(["prompts": false])
+    b.d.askPrompts(); boxed(agree)?.performClick(nil)
+    check(b.box == nil, "her press on Turn it on takes it away")
     check(b.prompted == [true] && b.d.homeDrawn?.prompts?.on == false, "her press there says it once to the run, and it is on only once the run says so")
     let line = b.fronts.count
     says(["prompts": true])
     check(b.d.homeDrawn?.prompts?.on == true && press(b, turnOff) != nil && b.said.last == Says.stepIs(Says.prompts, Says.promptsOn) && b.fronts.count == line, "then it is, and says so aloud")
     b.d.endPrompts()
-    check(b.prompted == [true, false] && press(b, agree) == nil, "turning it off asks nothing")
+    check(b.prompted == [true, false] && b.box == nil, "turning it off asks nothing")
     says(["prompts": false, "paused": true])
     check(b.d.homeDrawn?.prompts == .init(on: false), "a pause that ended it shows it off")
     b.d.askPrompts(); b.d.agreePrompts()
@@ -498,6 +526,13 @@ func flowSelfCheck() -> (Int, [String]) {
     b.d.heard(["state": "prompts", "refused": "told why"])
     check(b.d.homeDrawn?.prompts == .init(refused: "told why") && press(b, turnOn) == nil && press(b, turnOff) == nil, "where it can not be switched, a word not taken is told with no button beside it")
     b.over()
+
+    for scale in [1.3, 3.2] as [CGFloat] {
+        Look.asked = (nil, scale)
+        let size = Question.make(Asks.prompts.words("Bayard"), target: b.d, Asks.prompts.presses, most: 1280).frame.size
+        check(size.width <= 1280 && size.height <= 640, "the question fits a small screen with text \(scale) times as large")
+    }
+    Look.asked = (nil, nil)
 
     // a newer Atelier
     func tells(_ b: Bench) -> Bool { b.d.items().items.contains { $0.title == Says.newer } }

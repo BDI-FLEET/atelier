@@ -26,7 +26,7 @@ enum Says {
     static let resume = "Resume"
     static let disconnect = "Disconnect", cancel = "Cancel"
     static func disconnectAsk(_ name: String) -> Question.Words {
-        Question.Words(title: "Disconnect this Mac from \(agent(name))?", line: "\(agent(name, starts: true)) can no longer reach this Mac, and this Mac is signed out. To connect again you approve it in the browser.", leave: cancel, act: disconnect)
+        Question.Words(title: "Disconnect this Mac from \(agent(name))?", lines: ["\(agent(name, starts: true)) can no longer reach this Mac, and this Mac is signed out. To connect again you approve it in the browser."], leave: cancel, act: disconnect)
     }
     static let signedOutUntold = "This Mac is disconnected and signed out here, but your atelier was not reached: sign this Mac out on your Profile page too."
     static func notSignedOut(_ why: String) -> String { "This Mac is disconnected, but still signed in\(why.isEmpty ? "" : ": \(why)"). Sign it out on your Profile page." }
@@ -69,15 +69,16 @@ enum Says {
     static let neededTitle = "Asked when needed", neededNotAsked = "Not asked yet", neededRefused = "Not allowed", neededPartly = "Allowed in part"
     static func neededHow(_ name: String) -> String { "macOS asks you on this screen when \(agent(name)) first needs one of these. Nothing to do now." }
     static let microphone = "Microphone", camera = "Camera", bluetooth = "Bluetooth", contacts = "Contacts", calendar = "Calendar", reminders = "Reminders", photos = "Photos"
-    static let prompts = "Programs on this Mac", promptsOn = "On", promptsOff = "Off", promptsTurnOn = "Turn on…", promptsTurnOff = "Turn off", promptsAgree = "Turn it on"
-    static func promptsWhat(_ name: String) -> String { "A program on this Mac can ask \(agent(name)) to work on this Mac, with “atelier prompt”, and read the answer. Nothing of it goes into a chat." }
-    static let promptsUntil = "It stays on until you turn it off, pause, disconnect or quit Atelier."
-    static func promptsAsk(_ name: String) -> String { "Let programs on this Mac ask \(agent(name)) as you?" }
-    /// What turning it on gives; what still waits for her, apart for what her computer refuses and what her agent alone holds back from.
-    static func promptsGives(_ name: String) -> [String] {
-        ["Any program that runs as you on this Mac can then ask \(agent(name)) to work on this Mac, and read the answer. \(agent(name, starts: true)) treats it as your message for this Mac. Atelier cannot tell one program from another.",
-         "Messages in a chat, publishing, your logins and cards, and your other computers still wait for your word in the chat. So do emails, payments and anything that cannot be undone, but there \(agent(name)) itself has to hold back: Atelier cannot stop it.",
-         "Turn it off at any time. Pause, Disconnect and Quit turn it off too."]
+    static let prompts = "Programs on this Mac", promptsOn = "On", promptsOff = "Off", promptsTurnOn = "Turn on…", promptsTurnOff = "Turn off", promptsAgree = "Turn it on", promptsMore = "Learn more"
+    static func promptsWhat(_ name: String) -> String { "Let your scripts and tools on this Mac ask \(agent(name)) for help. Its answers go to them, not to your chat." }
+    static let promptsUntil = "On until you pause, disconnect or quit."
+    /// What turning it on gives, what stays closed, and until when; the rest is behind Learn more (Docs.prompts).
+    static func promptsAsk(_ name: String) -> Question.Words {
+        Question.Words(title: "Let programs on this Mac ask \(agent(name))?", lines: [
+            "Any program on this Mac can then ask \(agent(name)) to work here, as if you had asked.",
+            "Your chats, logins, cards and other computers stay closed to them.",
+            "Off again when you pause, disconnect or quit.",
+        ], leave: notNow, act: promptsAgree, more: promptsMore)
     }
     static func homeDid(_ name: String) -> String { "What \(agent(name)) did today" }
     static let homeQuiet = "Nothing yet today."
@@ -907,6 +908,11 @@ final class Lately: NSObject, NSTableViewDataSource, NSTableViewDelegate {
     }
 }
 
+/// The pages of this repository's docs the app opens, where they are read (mac-app/build.sh).
+enum Docs {
+    static let prompts = URL(string: "\(docsBuiltFor)/CLI.md#a-program-on-this-computer-prompts-her-agent-as-her")
+}
+
 /// What the app does to this Mac beside drawing its windows and running its program, in one place a check stands in for.
 struct Outside {
     var seen: (Step) -> Step.Access = { $0.seen() }
@@ -968,8 +974,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// whether the command's page was opened from there.
     private(set) var homeWindow: HomeWindow?, homeDrawn: Home?
     private var homeAgain = false
-    /// Whether she pressed Disconnect in it and is asked once more.
-    private var leaving = false
+    /// What it asks her once more, over it.
+    private var asks: Asks?
     /// What became of this Mac's sign-in since she disconnected it, until that run is over: asked, forgotten with whether her
     /// atelier was told, or why it is still kept.
     private enum SigningOut { case asked, done(told: Bool), kept(String) }
@@ -978,9 +984,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// What it shows beside the checklist: macOS's answers, whether they are being read, what her agent did, when that was
     /// last asked for, whether she waits for the whole list, and this Mac's name.
     private var needed: [Needed: Needed.State] = [:], neededReads = false, did: Lately?, didAsked: Date?, latelyWanted = false, mac = ""
-    /// Whether programs here may ask her agent as her, as the run said it, nil where it says nothing of it; why it did not
-    /// take her word; and whether the window asks her about it.
-    private var prompts: Bool?, promptsRefused = "", promptsAsks = false
+    /// Whether programs here may ask her agent as her, as the run said it, nil where it says nothing of it; and why it did
+    /// not take her word.
+    private var prompts: Bool?, promptsRefused = ""
     /// The newer app published for this host, once the run said so.
     private var published: Newer?
     /// How often what her agent did is asked for while that window can be seen, in seconds; as it opens and as Atelier
@@ -1118,7 +1124,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             state = "holds"; paused = o["paused"] as? Bool ?? false
             prompts = o["prompts"] as? Bool
             if prompts == true || still != paused { promptsRefused = "" }
-            if prompts != false { promptsAsks = false }
             mac = o["name"] as? String ?? mac
             askLately()
             let named = o["agent"] as? String ?? ""
@@ -1136,7 +1141,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             if latelyWanted { latelyWanted = false; did.map(show(lately:)) }
         case "prompts":
             promptsRefused = o["refused"] as? String ?? ""
-            promptsAsks = false
+            if asks == .prompts { asks = nil }
             if homeWindow != nil, !promptsRefused.isEmpty { outside.announce(promptsRefused) }
         case "ended": state = s; forgetPrompts(); why = o["why"] as? String ?? ""; if !why.isEmpty { show() }
         case "app": published = Newer.told(o, shell: outside.version)
@@ -1212,7 +1217,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// say so in time is ended, and the app forgets the sign-in itself (`signedOut`).
     @objc func disconnect() {
         guard signing == nil else { return }
-        endedByHer = true; leaving = false; signing = .asked
+        endedByHer = true; asks = nil; signing = .asked
         state = "leaving"
         forgetWalk()
         forgetPrompts()
@@ -1659,7 +1664,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var home: Home {
         let can: Home.Can = state == "holds" ? (paused ? .resume : .pause) : run == nil ? .connect : .nothing
         let command: Home.Terminal? = !setup.steps.contains(.command) ? nil : setup.state(.command) == .given ? .installed : outside.placed() ? .unseen : Home.Terminal.none
-        return Home(newer: newer, prompts: prompts == nil && promptsRefused.isEmpty ? nil : .init(on: prompts, refused: promptsRefused, asks: promptsAsks), line: standing, can: can, agent: agent, person: standing == .away ? "" : person, mac: mac, why: state == "ended" ? why : "", list: checklist, needed: needed,
+        return Home(newer: newer, prompts: prompts == nil && promptsRefused.isEmpty ? nil : .init(on: prompts, refused: promptsRefused), line: standing, can: can, agent: agent, person: standing == .away ? "" : person, mac: mac, why: state == "ended" ? why : "", list: checklist, needed: needed,
                     did: did?.today(outside.now()), terminal: command, versions: Says.versions(Programs.shellVersion, programNow))
     }
 
@@ -1703,41 +1708,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// Disconnect, in the window or in the menu, asks once more over the window, opened for it in place of any other page.
     @objc func askDisconnect() {
         if homeWindow == nil { stopSetup(); showHome(hers: true) }
-        leaving = true
-        drawAgain()
-        let words = Says.disconnectAsk(agent)
-        outside.announce("\(words.title) \(words.line)")
+        ask(.disconnect)
     }
-    @objc func stayConnected() { leaving = false; drawAgain() }
-    /// That question over the window while there is something to disconnect: put there, said again where her agent's name
-    /// changed, or taken away.
+    private func ask(_ what: Asks) {
+        asks = what
+        drawAgain()
+        if asks == what { outside.announce(what.words(agent).aloud) }
+    }
+    /// Things left as they are.
+    @objc func leaveAsked() { asks = nil; drawAgain() }
+    /// What she is asked, over the window while there is something to ask it for: put there, said again where her agent's
+    /// name or what she is asked changed, or taken away.
     private func askHome() {
-        leaving = leaving && homeWindow != nil && state == "holds"
+        if homeWindow == nil || asks == .disconnect && state != "holds" || asks == .prompts && prompts != false { asks = nil }
         guard let window = homeWindow else { return }
-        guard leaving else { window.question.map(outside.uncover); window.question = nil; return }
-        let words = Says.disconnectAsk(agent), leave = #selector(stayConnected), act = #selector(disconnect)
-        if let open = window.question { open.show(words, target: self, leave: leave, act: act); return }
-        let made = Question.make(words, target: self, leave: leave, act: act)
+        guard let asks else { window.question.map(outside.uncover); window.question = nil; return }
+        if let open = window.question { open.show(asks.words(agent), target: self, asks.presses); return }
+        let made = Question.make(asks.words(agent), target: self, asks.presses)
         window.question = made
         outside.cover(made, window)
     }
     private func closeHome() {
-        leaving = false
+        asks = nil; promptsRefused = ""
         askHome()
         homeWindow?.close(); homeWindow = nil
         homeDrawn = nil
-        promptsAsks = false; promptsRefused = ""
         fresh = []
         rest()
         forgetWalk()
     }
-    private func forgetPrompts() { prompts = nil; promptsRefused = ""; promptsAsks = false }
-    /// Turning it on asks her once more in the window, and only her press there says it to the run; what is shown is what the run says after.
-    @objc func askPrompts() { promptsAsks = prompts == false; promptsRefused = ""; drawAgain(); if promptsAsks { outside.announce(Says.promptsAsk(agent)) } }
-    @objc func leavePrompts() { promptsAsks = false; drawAgain() }
+    private func forgetPrompts() { prompts = nil; promptsRefused = "" }
+    /// Turning it on asks her once more over the window, and only her press there says it to the run; what is shown is what the run says after.
+    @objc func askPrompts() { promptsRefused = ""; ask(.prompts) }
+    @objc func morePrompts() { Docs.prompts.map(outside.open) }
     @objc func agreePrompts() {
-        guard promptsAsks else { return }
-        promptsAsks = false
+        guard asks == .prompts else { return }
+        asks = nil
         outside.prompts(run, true)
         drawAgain()
     }
@@ -2380,7 +2386,7 @@ func homePictures(_ d: AppDelegate, whole: Bool = false, most: CGFloat = 860) ->
         ("home-two-left", home(.connected, .pause, at([.fullDisk, .accessibility, .automation, .command], skipped: [.screen]), none, did: [], terminal: .none)),
         ("home-connecting", home(.connecting, .pause, all, some)), ("home-paused", home(.paused, .resume, all, some)),
         ("home-not-signed-in", home(.away, .connect, all, some, terminal: .unseen)),
-        ("home-prompts-off", home(.connected, .pause, all, some)), ("home-prompts-consent", home(.connected, .pause, all, some, prompts: .init(on: false, asks: true))),
+        ("home-prompts-off", home(.connected, .pause, all, some)), ("home-prompts-consent", home(.connected, .pause, all, some)),
         ("home-prompts-on", home(.connected, .pause, all, some, prompts: .init(on: true))),
         ("home-prompts-refused-paused", home(.paused, .resume, all, some, prompts: .init(on: false, refused: "Prompts were not turned on: your agent is not given this Mac now. Press Resume first."))),
         ("home-prompts-refused-key-in-file", home(.connected, .pause, all, some, prompts: .init(refused: "Prompts were not turned on: on this Mac Atelier keeps its key in a file, which any program can read. They need the Atelier app that keeps it in your Keychain."))),
@@ -2390,7 +2396,8 @@ func homePictures(_ d: AppDelegate, whole: Bool = false, most: CGFloat = 860) ->
     return shows.map { name, home in
         let w = HomeWindow.make(most: NSSize(width: 1280, height: most))
         w.view.show(home, target: d)
-        if name == "home-disconnect" { w.question = Question.make(Says.disconnectAsk(home.agent), target: d, leave: #selector(AppDelegate.stayConnected), act: #selector(AppDelegate.disconnect), most: w.frame.width) }
+        let asks: Asks? = name == "home-disconnect" ? .disconnect : name == "home-prompts-consent" ? .prompts : nil
+        if let asks { w.question = Question.make(asks.words(home.agent), target: d, asks.presses, most: w.frame.width) }
         if !whole, name.hasPrefix("home-prompts") { w.layoutIfNeeded(); w.view.prompts.scrollToVisible(w.view.prompts.bounds.insetBy(dx: 0, dy: -26)) }
         if whole { w.setContentSize(NSSize(width: w.frame.width, height: w.view.height)) }
         return (whole ? "\(name)-whole" : name, w)

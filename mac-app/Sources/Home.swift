@@ -26,8 +26,8 @@ struct Home: Equatable {
     var terminal: Terminal?
     var versions = ""
 
-    /// `on` as the run said it, nil where it can not be switched; why it did not take her word; whether she is asked now.
-    struct Prompts: Equatable { var on: Bool?, refused = "", asks = false }
+    /// `on` as the run said it, nil where it can not be switched, and why it did not take her word.
+    struct Prompts: Equatable { var on: Bool?, refused = "" }
 
     /// How the connection stands, her agent's name apart from the words before it.
     static func heading(_ line: Finish.Line, agent: String) -> (String, String?) {
@@ -139,10 +139,8 @@ final class HomeView {
             foot.arrangedSubviews.forEach { $0.removeFromSuperview() }
             foot.addArrangedSubview(Look.line(next.versions, Look.small, Look.quiet))
         }
-        let asks = next.prompts?.asks == true && drawn?.prompts?.asks != true
         drawn = next
-        if let was, was.window == nil, part === prompts, next.prompts?.asks == true { ground.window?.makeFirstResponder(leaves) } else if let was, was.window == nil { ground.window?.makeFirstResponder(Ground.nearest(was, in: part.flatMap { $0.window == nil ? nil : $0 } ?? ground)) }
-        if asks { ground.layoutSubtreeIfNeeded(); prompts.scrollToVisible(prompts.bounds) }
+        if let was, was.window == nil { ground.window?.makeFirstResponder(Ground.nearest(was, in: part.flatMap { $0.window == nil ? nil : $0 } ?? ground)) }
         if let window = ground.window { NSAccessibility.post(element: window, notification: .layoutChanged) }
     }
 
@@ -238,23 +236,9 @@ final class HomeView {
         needed.show(all)
     }
 
-    /// Not now, where she is asked: the keyboard goes there, never to the press that gives.
-    private weak var leaves: Pill?
     private func ask(_ next: Home, _ target: AnyObject) {
         prompts.isHidden = next.prompts == nil
         guard let now = next.prompts else { return }
-        if now.asks {
-            let leave = Pill(Says.notNow, .quiet, target, #selector(AppDelegate.leavePrompts), small: true), agree = Pill(Says.promptsAgree, .outlined, target, #selector(AppDelegate.agreePrompts), small: true)
-            agree.firstClick = false
-            leaves = leave
-            let title = Look.paragraph(Says.promptsAsk(next.agent), Look.strong, Look.text, width: within), foot = NSStackView(views: [NSView(), leave, agree])
-            title.setAccessibilityRole(HomeView.headingRole)
-            foot.spacing = 4
-            foot.widthAnchor.constraint(equalToConstant: within).isActive = true
-            let all = Page.column([title] + Says.promptsGives(next.agent).map { Look.paragraph($0, Look.small, Look.body, width: within) } + [foot], spacing: 8)
-            prompts.show(all, edge: .gold)
-            return
-        }
         let press = now.on.map { on -> Pill in
             let press = Pill(on ? Says.promptsTurnOff : Says.promptsTurnOn, .outlined, target, on ? #selector(AppDelegate.endPrompts) : #selector(AppDelegate.askPrompts), small: true)
             press.setAccessibilityLabel(Says.stepIs(Says.prompts, press.title))
@@ -264,7 +248,7 @@ final class HomeView {
             let title = HomeView.title(Says.prompts), state = now.on.map { Look.label($0 ? Says.promptsOn : Says.promptsOff, $0 ? Look.text : Look.quiet) }
             let top = NSStackView(views: [title, state].compactMap { $0 })
             top.spacing = 10
-            return [top, Look.paragraph([Says.promptsWhat(next.agent), now.on == true ? Says.promptsUntil : nil].compactMap { $0 }.joined(separator: " "), Look.small, Look.body, width: width)]
+            return [top] + [Says.promptsWhat(next.agent), now.on == true ? Says.promptsUntil : nil].compactMap { $0 }.map { Look.paragraph($0, Look.small, Look.body, width: width) }
                 + (now.refused.isEmpty ? [] : [Look.paragraph(now.refused, Look.small, Look.text, width: width)])
         })
     }
@@ -333,39 +317,62 @@ final class HomeView {
     }
 }
 
-/// A question in a small box over Atelier's own window, before a press that ends something: Escape is the button that
-/// leaves things as they are, where the keyboard is as it comes; the other is on no key, and takes no click that only
+/// What Atelier's own window asks her once more.
+enum Asks {
+    case disconnect, prompts
+    func words(_ agent: String) -> Question.Words { self == .disconnect ? Says.disconnectAsk(agent) : Says.promptsAsk(agent) }
+    var presses: Question.Presses {
+        switch self {
+        case .disconnect: return .init(leave: #selector(AppDelegate.leaveAsked), act: #selector(AppDelegate.disconnect))
+        case .prompts: return .init(leave: #selector(AppDelegate.leaveAsked), act: #selector(AppDelegate.agreePrompts), more: #selector(AppDelegate.morePrompts))
+        }
+    }
+}
+
+/// A question in a small box over Atelier's own window, before a press that ends or gives something: Escape is the button
+/// that leaves things as they are, where the keyboard is as it comes; the other is on no key, and takes no click that only
 /// brings the app to her.
 final class Question: NSWindow {
-    struct Words: Equatable { let title: String, line: String, leave: String, act: String }
+    /// `more`: the words of a link to a page that says more.
+    struct Words: Equatable {
+        let title: String, lines: [String], leave: String, act: String
+        var more: String? = nil
+        /// All that is said before she presses, as it is said aloud.
+        var aloud: String { ([title] + lines).joined(separator: " ") }
+    }
+    /// What each of its buttons does.
+    struct Presses { let leave: Selector, act: Selector; var more: Selector? = nil }
     /// How wide it is, where there is room, and what is free around its words.
     static let width: CGFloat = 440, inset: CGFloat = 24
     private var words: Words?, within: CGFloat = 0
 
-    static func make(_ words: Words, target: AnyObject, leave: Selector, act: Selector, most: CGFloat = NSScreen.main?.visibleFrame.width ?? .greatestFiniteMagnitude) -> Question {
+    static func make(_ words: Words, target: AnyObject, _ presses: Presses, most: CGFloat = NSScreen.main?.visibleFrame.width ?? .greatestFiniteMagnitude) -> Question {
         let w = Question(contentRect: .zero, styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
         AppDelegate.dress(w, title: Says.name)
         w.backgroundColor = Look.card
         w.preventsApplicationTerminationWhenModal = false
         w.autorecalculatesKeyViewLoop = true
         w.within = min(Look.scaled(width), most) - 2 * inset
-        w.show(words, target: target, leave: leave, act: act)
+        w.show(words, target: target, presses)
         return w
     }
     /// Other words in it, where they changed.
-    func show(_ words: Words, target: AnyObject, leave: Selector, act: Selector) {
+    func show(_ words: Words, target: AnyObject, _ presses: Presses) {
         guard words != self.words else { return }
         self.words = words
         let title = Look.heading(words.title, accent: nil, size: 20, width: within)
         title.setAccessibilityRole(HomeView.headingRole)
-        let leaves = Pill(words.leave, .quiet, target, leave, small: true), acts = Pill(words.act, .outlined, target, act, small: true)
+        let more = words.more.flatMap { said in presses.more.map { Pill(said, .link, target, $0, small: true) } }
+        let leaves = Pill(words.leave, .quiet, target, presses.leave, small: true), acts = Pill(words.act, .outlined, target, presses.act, small: true)
         leaves.keyEquivalent = "\u{1b}"
         acts.firstClick = false
         let foot = NSStackView(views: [NSView(), leaves, acts])
         foot.spacing = 4
         foot.widthAnchor.constraint(equalToConstant: within).isActive = true
-        let all = Page.column([title, Look.paragraph(words.line, Look.small, Look.body, width: within), foot], spacing: 12)
-        all.setCustomSpacing(18, after: all.arrangedSubviews[1])
+        let said = words.lines.map { Look.paragraph($0, Look.small, Look.body, width: within) } + [more].compactMap { $0 }
+        let all = Page.column([title] + said + [foot], spacing: 8)
+        all.setCustomSpacing(12, after: title)
+        said.last.map { all.setCustomSpacing(18, after: $0) }
         all.edgeInsets = NSEdgeInsets(top: Question.inset, left: Question.inset, bottom: Question.inset, right: Question.inset)
         contentView = all
         setContentSize(all.fittingSize)

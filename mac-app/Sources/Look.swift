@@ -269,9 +269,10 @@ final class Rule: NSView {
     }
 }
 
-/// A button: the one a page or a row is for, filled; one she may still press, outlined; one she may leave, words alone.
+/// A button: the one a page or a row is for, filled; one she may still press, outlined; one she may leave, words alone; one
+/// that opens a page to read, words in the accent's colour that stand where the text around them does.
 final class Pill: NSButton {
-    enum Kind { case primary, outlined, quiet }
+    enum Kind { case primary, outlined, quiet, link }
     private let kind: Kind, room: NSSize
     private var size: CGFloat = 0
     /// Whether it is one of a checklist's row, its tag the row's step.
@@ -285,7 +286,7 @@ final class Pill: NSButton {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { firstClick }
     init(_ title: String, _ kind: Kind, _ target: AnyObject, _ action: Selector, small: Bool = false) {
         self.kind = kind
-        room = small ? NSSize(width: kind == .quiet ? 10 : 15, height: 6) : NSSize(width: kind == .quiet ? 14 : 22, height: 10)
+        room = kind == .link ? NSSize(width: 0, height: 2) : small ? NSSize(width: kind == .quiet ? 10 : 15, height: 6) : NSSize(width: kind == .quiet ? 14 : 22, height: 10)
         super.init(frame: .zero)
         self.title = title
         self.target = target
@@ -296,12 +297,13 @@ final class Pill: NSButton {
         say(title)
         setContentCompressionResistancePriority(.required, for: .horizontal)
         setContentHuggingPriority(.required, for: .horizontal)
+        if kind == .link { setAccessibilityRole(.link) }
     }
     required init?(coder: NSCoder) { nil }
     /// Its words, or others in their place.
     func say(_ words: String) {
-        let colour = kind == .primary ? Look.onPress : kind == .outlined ? Look.text : Look.body
-        attributedTitle = NSAttributedString(string: words, attributes: [.font: NSFont.systemFont(ofSize: size, weight: kind == .quiet ? .medium : .semibold), .foregroundColor: colour])
+        let colour = kind == .primary ? Look.onPress : kind == .outlined ? Look.text : kind == .link ? Look.gold : Look.body
+        attributedTitle = NSAttributedString(string: words, attributes: [.font: NSFont.systemFont(ofSize: size, weight: [.quiet, .link].contains(kind) ? .medium : .semibold), .foregroundColor: colour])
         invalidateIntrinsicContentSize()
     }
     override var intrinsicContentSize: NSSize {
