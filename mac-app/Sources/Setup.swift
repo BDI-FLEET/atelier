@@ -424,7 +424,7 @@ struct StepRow: Equatable {
             let b = Pill(title, kind, target, action, small: true)
             b.tag = Step.allCases.firstIndex(of: step) ?? 0
             b.inRow = true
-            b.flush = calm && kind == .quiet
+            b.flush = (calm || state == .given) && kind == .quiet
             b.setAccessibilityLabel(Says.stepIs(step.name, title))
             return b
         }
