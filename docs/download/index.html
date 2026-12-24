@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta name="color-scheme" content="light dark">
+<meta name="description" content="Download the Atelier app for your computer.">
+<!-- The repository whose latest release holds the downloads, as owner/repository. Left empty, it is the one GitHub Pages serves this page from; on any other host, name it here. -->
+<meta name="atelier-repository" content="">
+<title>Download Atelier</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1024 1024'%3E%3Crect x='100' y='100' width='824' height='824' rx='185' fill='%23211E1A'/%3E%3Cg transform='translate(152 152) scale(30)'%3E%3Crect x='3' y='3' width='8' height='8' rx='2' fill='%23F2ECE0'/%3E%3Crect x='13' y='3' width='8' height='8' rx='2' fill='%23837C6F'/%3E%3Crect x='3' y='13' width='8' height='8' rx='2' fill='%23837C6F'/%3E%3Crect x='13' y='13' width='8' height='8' rx='2' fill='%23E6C178'/%3E%3C/g%3E%3C/svg%3E">
+<style>
+  :root { --ground: #faf7f1; --text: #211e1a; --quiet: #655f54; --line: #ddd5c6; --press: #211e1a; --on-press: #f2ece0 }
+  @media (prefers-color-scheme: dark) {
+    :root { --ground: #1a1815; --text: #f2ece0; --quiet: #aaa294; --line: #3a352e; --press: #e6c178; --on-press: #211e1a }
+  }
+  * { box-sizing: border-box }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 32px 24px; background: var(--ground); color: var(--text); font: 17px/1.5 system-ui, sans-serif }
+  main { width: 100%; max-width: 460px }
+  #mark { display: block; width: 72px; height: 72px; margin-left: -7px }
+  h1 { margin: 16px 0 4px; font-size: 30px; line-height: 1.2; font-weight: 600 }
+  p { margin: 0 0 12px }
+  a { color: inherit }
+  :focus-visible { outline: 3px solid var(--quiet); outline-offset: 3px }
+  #downloads { display: flex; flex-wrap: wrap; gap: 12px; margin: 24px 0 12px }
+  #downloads a { flex: 1 1 200px; padding: 14px 20px; border-radius: 10px; background: var(--press); color: var(--on-press); font-weight: 600; text-align: center; text-decoration: none }
+  .quiet { color: var(--quiet); font-size: 15px }
+  #others a { display: block; width: fit-content; margin-bottom: 4px }
+  ol { margin: 28px 0 0; padding: 20px 0 0 22px; border-top: 1px solid var(--line) }
+  li { padding-left: 4px; margin-bottom: 6px }
+  [hidden] { display: none !important }
+</style>
+</head>
+<body>
+<main>
+  <img id="mark" alt="">
+  <h1 id="title">Atelier for Mac</h1>
+  <p id="lead">The app that connects your Mac to your agent.</p>
+  <noscript><p>This page finds the download for your computer with JavaScript, which is switched off here.</p></noscript>
+  <div id="downloads" hidden></div>
+  <p id="about" class="quiet" hidden></p>
+  <p id="others" class="quiet" hidden></p>
+  <ol id="after" hidden>
+    <li>Open the file you downloaded.</li>
+    <li>Drag Atelier onto Applications.</li>
+    <li>Open Atelier from Applications and press Connect.</li>
+  </ol>
+</main>
+<script id="choice">
+  const DOWNLOADS = { from: 'https://github.com/{repository}/releases/latest/download/', apple: 'Atelier-apple.dmg', intel: 'Atelier-intel.dmg' };
+  const MAC = 'Mac', PHONE = 'phones and tablets';
+
+  /* The visitor's system, null where the browser names none of these. An iPad calls itself a Mac, told from one by its touch screen where the browser does not name its platform. */
+  function systemOf({ userAgent, maxTouchPoints, userAgentData }) {
+    const iPad = /Macintosh/.test(userAgent) && maxTouchPoints > 1 && userAgentData?.platform !== 'macOS';
+    if (iPad || /iPhone|iPad|iPod|Android/.test(userAgent)) return PHONE;
+    const named = [[/Windows/, 'Windows'], [/CrOS/, 'ChromeOS'], [/Macintosh/, MAC], [/Linux/, 'Linux']].find(([word]) => word.test(userAgent));
+    return named ? named[1] : null;
+  }
+
+  /* A Mac's chip, null where the browser does not say. Every Mac browser's user agent says Intel, whatever the chip, so it is never read for this. */
+  function chipOf({ architecture, renderer }) {
+    if (architecture === 'arm' || (!architecture && /Apple [AM]\d/.test(renderer))) return 'apple';
+    if (architecture === 'x86' || (!architecture && /Intel|AMD|Radeon|NVIDIA/.test(renderer))) return 'intel';
+    return null;
+  }
+
+  /* The downloads shown as buttons, and those behind a small link. */
+  function offerFor(system, chip) {
+    const both = ['apple', 'intel'];
+    if (system && system !== MAC) return { main: [], others: both };
+    return chip ? { main: [chip], others: both.filter((kind) => kind !== chip) } : { main: both, others: [] };
+  }
+
+  /* The repository the downloads are in: the one named in the page's head, else the one GitHub Pages serves this address from, else null. */
+  function repositoryOf(named, { hostname, pathname }) {
+    if (named) return named;
+    const owner = /^([^.]+)\.github\.io$/.exec(hostname), repository = pathname.split('/')[1];
+    return owner && repository ? `${owner[1]}/${repository}` : null;
+  }
+
+  const addressOf = (kind, repository) => DOWNLOADS.from.replace('{repository}', repository) + DOWNLOADS[kind];
+</script>
+<script>
+  const NEEDS = 'macOS 13 or newer';
+  const at = (id) => document.getElementById(id);
+  const say = (id, text) => { at(id).textContent = text; at(id).hidden = false; };
+
+  /* The graphics card's name, which some browsers say and others hide. */
+  function rendererHere() {
+    const gl = document.createElement('canvas').getContext('webgl');
+    if (!gl) return '';
+    const named = gl.getExtension('WEBGL_debug_renderer_info');
+    return String(gl.getParameter(named ? named.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+  }
+
+  async function chipHere() {
+    const hints = await navigator.userAgentData?.getHighEntropyValues(['architecture']).catch(() => null);
+    return chipOf({ architecture: hints?.architecture, renderer: rendererHere() });
+  }
+
+  function link(kind, text) {
+    const a = document.createElement('a');
+    a.href = addressOf(kind, repository);
+    a.textContent = text;
+    return a;
+  }
+
+  const CHIP = { apple: 'an Apple chip', intel: 'an Intel chip' };
+  const repository = repositoryOf(document.querySelector('meta[name=atelier-repository]').content, location);
+
+  function draw(system, { main, others }) {
+    if (main.length === 1) say('about', `For a Mac with ${CHIP[main[0]]}, ${NEEDS}.`);
+    else if (main.length) {
+      say('about', `Needs ${NEEDS}. To see which chip your Mac has, open the Apple menu, then About This Mac: it says Chip for an Apple chip and Processor for an Intel one.`);
+      if (!system) say('lead', 'The app that connects your Mac to your agent. This page could not tell which computer you are on: the app is for a Mac only.');
+    } else {
+      say('title', `Not for ${system} yet`);
+      say('lead', `The Atelier app connects your computer to your agent. Today there is one for Mac only, ${NEEDS}.${system === PHONE ? ' Open this page on your Mac to download it.' : ''}`);
+    }
+    at('downloads').append(...main.map((kind) => link(kind, main.length === 1 ? 'Download for Mac' : `Download for ${CHIP[kind]}`)));
+    at('others').append(...others.map((kind) => link(kind, `Download for a Mac with ${CHIP[kind]}`)));
+    at('downloads').hidden = at('after').hidden = !main.length;
+    at('others').hidden = !others.length;
+  }
+
+  at('mark').src = document.querySelector('link[rel=icon]').href;
+  if (!repository) say('about', 'The downloads cannot be shown: this page was not told which repository they are in.');
+  else {
+    const system = systemOf(navigator);
+    (system === MAC ? chipHere() : Promise.resolve(null)).then((chip) => draw(system, offerFor(system, chip)));
+  }
+</script>
+</body>
+</html>
