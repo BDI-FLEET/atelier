@@ -317,18 +317,17 @@ struct Trial: Equatable {
     func ended() -> Outcome { joined || waitsForHer ? .none : .back }
 }
 
-/// A newer Atelier than the one that runs: its version and where its download is, or, where the run said only that this
-/// app is too old for a program, no version and her atelier's own address. The app opens the address in her browser, and
-/// gets and replaces nothing itself.
+/// A newer Atelier than the one that runs, by its version; none where the run said only that this app is too old for a
+/// program. Where to get it is never the run's to say: the app opens her atelier's own address, and gets and replaces
+/// nothing itself.
 struct Newer: Equatable {
-    let version: String?, from: URL
+    let version: String?
 
-    /// What the run said of the app published for this host, `{ state: 'app', version, from }`: nil for one that is not newer
-    /// than `shell`, or whose address is not a plain https one.
+    /// What the run said of the app published for this host, `{ state: 'app', version }`: nil for one that is not newer than
+    /// `shell`.
     static func told(_ o: [String: Any], shell: String) -> Newer? {
-        guard let version = o["version"] as? String, Programs.isVersion(version), Programs.olderThan(shell, version),
-              let from = (o["from"] as? String).flatMap(URLComponents.init(string:)), from.scheme == "https", from.host?.isEmpty == false, from.user == nil, from.password == nil, let url = from.url else { return nil }
-        return Newer(version: version, from: url)
+        guard let version = o["version"] as? String, Programs.isVersion(version), Programs.olderThan(shell, version) else { return nil }
+        return Newer(version: version)
     }
 }
 
@@ -337,8 +336,8 @@ extension Says {
     static func versions(_ shell: String, _ program: String?) -> String { "Atelier \(shell)" + (program.map { " · program \($0)" } ?? "") }
     static let newer = "A newer Atelier is ready"
     static func newerIs(_ version: String?) -> String { version.map { "Atelier \($0) is ready" } ?? newer }
-    static func newerHow(_ known: Bool) -> String { (known ? "Quit" : "Download it from your Profile page. Then quit") + " Atelier, put the new one in Applications, open it." }
-    static let newerGet = "Download", newerPage = "Open in browser"
+    static let newerHow = "Download it from your Profile page. Then quit Atelier, put the new one in Applications, open it."
+    static let newerPage = "Open in browser"
     static func updated(_ version: String) -> String { "Updated to \(version)" }
     static func updateRefused(_ why: String) -> String { "An update was refused: \(why)" }
     static func updateBack(_ version: String) -> String { "An update did not connect: back to \(version)" }

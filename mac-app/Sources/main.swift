@@ -1524,8 +1524,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     // MARK: Atelier's own window
 
     /// The newer Atelier to tell her of; none in an app that was not built to be given out.
-    private var newer: Newer? { !outside.official ? nil : published ?? (newerShell ? outside.host().map { Newer(version: nil, from: $0) } : nil) }
-    @objc func getNewer() { newer.map { outside.open($0.from) } }
+    private var newer: Newer? { outside.official && (published != nil || newerShell) && newerAt != nil ? published ?? Newer(version: nil) : nil }
+    /// Where she gets it: her atelier's own address, as the app was built with it.
+    private var newerAt: URL? { outside.host().flatMap { $0.scheme == "https" ? $0 : nil } }
+    @objc func getNewer() { if newer != nil { newerAt.map(outside.open) } }
 
     private var home: Home {
         let can: Home.Can = state == "holds" ? (paused ? .resume : .pause) : run == nil ? .connect : .nothing
@@ -2127,7 +2129,7 @@ func homePictures(_ d: AppDelegate, whole: Bool = false, most: CGFloat = 860) ->
         ("home-connecting", home(.connecting, .pause, all, some)), ("home-paused", home(.paused, .resume, all, some)),
         ("home-not-signed-in", home(.away, .connect, all, some, terminal: .unseen)),
         ("home-newer", home(.connected, .pause, all, some, newer: Newer.told(newerSample, shell: "0.33.0"))),
-        ("home-newer-no-version", home(.connected, .pause, all, some, newer: URL(string: "https://atelier.example.com").map { Newer(version: nil, from: $0) })),
+        ("home-newer-no-version", home(.connected, .pause, all, some, newer: Newer(version: nil))),
     ]
     return shows.map { name, home in
         let w = HomeWindow.make(most: NSSize(width: 1280, height: most))
@@ -2137,7 +2139,7 @@ func homePictures(_ d: AppDelegate, whole: Bool = false, most: CGFloat = 860) ->
     }
 }
 
-private let newerSample: [String: Any] = ["state": "app", "version": "0.34.0", "from": "https://atelier.example.com/Atelier-0.34.0-apple.zip"]
+private let newerSample: [String: Any] = ["state": "app", "version": "0.34.0"]
 
 /// The menu's own items, written one under another: macOS draws the menu itself, and only on the screen.
 func menuPicture(newer: Bool = false) -> NSWindow {

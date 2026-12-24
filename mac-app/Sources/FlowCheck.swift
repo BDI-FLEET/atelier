@@ -10,7 +10,7 @@ private final class Bench {
     var answer: Step.Access = .missing
     var defaults: [String: Any] = [:], now = Date(timeIntervalSince1970: 1_000_000)
     var opened: [URL] = [], said: [String] = [], fronts: [Bool] = [], reopened = 0, quits = 0, copied: [String] = []
-    var signature = "one", needed: [Needed: Needed.State] = [:], placed = false
+    var signature = "one", needed: [Needed: Needed.State] = [:], placed = false, host = URL(string: "https://atelier.example.com")
     private(set) var d: AppDelegate!
     /// Each one made, since a read of it may still run after its check.
     private static var made: [Bench] = []
@@ -38,7 +38,7 @@ private final class Bench {
         o.now = { [unowned self] in self.now }
         o.needed = { [unowned self] in self.locked { self.needed } }
         o.placed = { [unowned self] in self.placed }
-        o.version = "0.33.0"; o.official = official; o.host = { URL(string: "https://atelier.example.com") }
+        o.version = "0.33.0"; o.official = official; o.host = { [unowned self] in self.host }
         o.fresh = 0.03; o.reads = 0.3
         d = AppDelegate(o)
         d.setup.steps = [.fullDisk, .accessibility, .screen, .automation] + (network ? [.network] : [])
@@ -338,21 +338,28 @@ func flowSelfCheck() -> (Int, [String]) {
     b.over()
 
     // a newer Atelier
-    let file = "https://atelier.example.com/Atelier-0.34.0-apple.zip"
     func tells(_ b: Bench) -> Bool { b.d.items().items.contains { $0.title == Says.newer } }
     for official in [true, false] {
         b = Bench(rest, official: official)
         b.opens()
-        for (version, from) in [("0.33.0", file), ("0.32.9", file), ("x", file), ("0.34.0", "http://atelier.example.com/a.zip"), ("0.34.0", "file:///Applications"), ("0.34.0", "https://a:b@atelier.example.com/a.zip")] {
-            b.d.heard(["state": "app", "version": version, "from": from])
-            check(b.d.homeDrawn?.newer == nil && !tells(b), "\(version) at \(from) is no newer Atelier to tell of")
+        for version in ["0.33.0", "0.32.9", "x"] {
+            b.d.heard(["state": "app", "version": version])
+            check(b.d.homeDrawn?.newer == nil && !tells(b), "\(version) is no newer Atelier to tell of")
         }
-        b.d.heard(["state": "app", "version": "0.34.0", "from": file])
+        b.d.heard(["state": "app", "version": "0.34.0", "from": "https://elsewhere.example.com/Atelier-0.34.0-apple.zip"])
         let get = b.homePills.first { $0.action == #selector(AppDelegate.getNewer) }
         check((get != nil) == official && tells(b) == official && (b.d.homeDrawn?.newer?.version == "0.34.0") == official, official ? "a newer one is told in the menu and in the window, by its version" : "but never by an app that was not built to be given out")
         check(b.opened.isEmpty && b.fronts == [true] && b.quits == 0, "nothing is opened, brought forward or quit for it")
-        if get != nil { b.d.getNewer(); check(b.opened.map(\.absoluteString) == [file], "her press opens its download in her browser, and no more") }
-        b.d.heard(["state": "app", "version": "0.33.0", "from": file])
+        if let get {
+            check(get.accessibilityLabel() == Says.stepIs(Says.newerIs("0.34.0"), Says.newerPage), "its button says aloud what it is for")
+            b.d.getNewer()
+            check(b.opened.map(\.absoluteString) == ["https://atelier.example.com"], "her press opens her atelier's own address, never one the run names, and no more")
+        }
+        b.host = URL(string: "file:///Applications")
+        b.d.heard(["state": "app", "version": "0.34.0"]); b.d.getNewer()
+        check(b.d.homeDrawn?.newer == nil && !tells(b) && b.opened.count == (official ? 1 : 0), "where that is no https address nothing is told or opened")
+        b.host = URL(string: "https://atelier.example.com")
+        b.d.heard(["state": "app", "version": "0.33.0"])
         check(b.d.homeDrawn?.newer == nil && !tells(b), "taken back, it is told no more")
         b.over()
     }

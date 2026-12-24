@@ -176,9 +176,10 @@ final class HomeView {
     private func tell(_ next: Home, _ target: AnyObject) {
         newer.isHidden = next.newer == nil
         guard let ready = next.newer else { return }
-        let known = ready.version != nil
-        newer.show(beside([Pill(known ? Says.newerGet : Says.newerPage, .outlined, target, #selector(AppDelegate.getNewer), small: true)]) { width in
-            [Look.paragraph(Says.newerIs(ready.version), Look.strong, Look.text, width: width), Look.paragraph(Says.newerHow(known), Look.small, Look.body, width: width)]
+        let get = Pill(Says.newerPage, .outlined, target, #selector(AppDelegate.getNewer), small: true)
+        get.setAccessibilityLabel(Says.stepIs(Says.newerIs(ready.version), Says.newerPage))
+        newer.show(beside([get]) { width in
+            [Look.paragraph(Says.newerIs(ready.version), Look.strong, Look.text, width: width), Look.paragraph(Says.newerHow, Look.small, Look.body, width: width)]
         })
     }
 
