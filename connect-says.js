@@ -7,11 +7,8 @@
  * Any program run as her may call it. It works only while a run of atelier connect (the Atelier app's, the background's,
  * or one in a terminal) holds the sealed line for the person this computer is signed in as, and her commands are given
  * here at Run as me (connect-run.js, the level `unwalled` in force on the joining now): the run checks that again for
- * every call, and refuses in one sentence where it does not hold. A program hands its words to the run the way the other
- * verbs speak to it, through a file under this program's own folder (session.js credentialsDir), in a folder of its own,
- * `says/`, which only this user may enter (its owner, its mode and that it is no link checked at every use): `<ref>.ask`
- * the words, which the run takes by renaming it, and `<ref>.said` what came of them, which the program reads and removes.
- * A file left unread past MACHINE_SAYS_KEPT_MS is removed by the run.
+ * every call, and refuses in one sentence where it does not hold. A program hands its words to the run through a folder of
+ * its own, `says/` (connect-handed.js).
  *
  * Up the line (contract/machine-says.ts): { says: { ref, kind, words } }, no `n`, only where her computer said its bounds
  * for them in its first frame (MachineJoined `says`), which this computer then answers with `says` in its hello; one at a
@@ -22,11 +19,8 @@
  * The copy of the core's contract/machine-says.ts this program reads is the first part below (test/connect-says.test.js
  * and the core's contract/machine-says.test.ts hold it to the contract's values).
  */
-import crypto from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
 import { UNSEEN, hideSecrets } from './machine.js';
-import { credentialsDir } from './session.js';
+import { handedIn } from './connect-handed.js';
 import { readState, runOf, answers, logLine, lineHost } from './connect-state.js';
 import { linePerson } from './connect-signin.js';
 import { askRun } from './connect-workspace.js';
@@ -76,25 +70,8 @@ export const SAYS_HERE = Object.freeze({
 /* The log's words for a program's words: asked, told, refused before it went up. */
 export const SAYS_DIDS = Object.freeze({ ask: 'agent-asked', tell: 'agent-told', refused: 'agent-refused' });
 
-/* The folder a program's words are handed through, under this program's own. */
-export const saysFolderPath = () => path.join(credentialsDir(), 'says');
-/* That folder, made where it is not and `make` says so, when only this user may enter it: a folder, no link, its owner
- * this user where the system names one, no one else's rights on it; else null. */
-export function saysFolder({ make = false } = {}) {
-  const at = saysFolderPath();
-  if (make) { try { fs.mkdirSync(at, { recursive: true, mode: 0o700 }); } catch { return null; } }
-  let st;
-  try { st = fs.lstatSync(at); } catch { return null; }
-  const own = process.getuid === undefined || (st.uid === process.getuid() && (st.mode & 0o077) === 0);
-  return st.isDirectory() && !st.isSymbolicLink() && own ? at : null;
-}
-/* A file written whole, readable by this user alone, renamed into place. */
-const writeWhole = (file, body) => {
-  const tmp = `${file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(body), { mode: 0o600 });
-  fs.renameSync(tmp, file);
-};
-const readJson = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
+/* The folder a program's words are handed through. */
+const HANDED = handedIn('says');
 const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 /* The lower of this program's own bound and her computer's, where hers is a whole number above 0. */
 const lower = (own, theirs) => Math.min(own, Number.isInteger(theirs) && theirs > 0 ? theirs : own);
@@ -117,14 +94,12 @@ export function saysAt(o) {
   /* Her computer's bounds on the joining now, and whether this joining's hello said SAYS_CAN: words go up only where both hold and her agent is given this computer now. */
   let bounds = null, inHello = false, inHand = null, timer = null;
   const given = () => !!bounds && o.given() === true;
-  /* What came of a call, for its program to read. */
-  const result = (ref, body) => { const dir = saysFolder(); if (dir) { try { writeWhole(path.join(dir, `${ref}.said`), body); } catch {} } };
-  const settle = (body) => { const h = inHand; inHand = null; if (h) { clearTimeout(h.timer); result(h.ref, body); } };
+  const settle = (body) => { const h = inHand; inHand = null; if (h) { clearTimeout(h.timer); HANDED.result(h.ref, body); } };
 
   function handle(ref, body) {
     const kind = body?.kind;
     if (!SAYS_KINDS.includes(kind)) return;
-    const refused = (why) => { o.did(SAYS_DIDS.refused, typeof body.words === 'string' ? body.words.length : 0, why); result(ref, { away: why }); };
+    const refused = (why) => { o.did(SAYS_DIDS.refused, typeof body.words === 'string' ? body.words.length : 0, why); HANDED.result(ref, { away: why }); };
     if (!inHello || !given()) return refused(SAYS_HERE.notGiven);
     if (inHand) return refused(SAYS_AWAY.busy);
     const most = lower(S.wordsChars, bounds.wordsChars), words = saidWords(body.words, most);
@@ -133,27 +108,6 @@ export function saysAt(o) {
     inHand = { ref, timer: setTimeout(() => settle({ away: SAYS_AWAY.noAnswer(o.agent()) }), lower(S.waitMs, bounds.answerWaitMs) + S.marginMs) };
     inHand.timer.unref?.();
     o.did(SAYS_DIDS[kind], words.length);
-  }
-
-  /* One look at the folder: each program's words taken in one step (renamed, so no two runs take the same), then
-   * handled; a file left past keptMs removed. */
-  function look() {
-    const dir = saysFolder();
-    if (!dir) return;
-    let names = [];
-    try { names = fs.readdirSync(dir); } catch { return; }
-    for (const name of names) {
-      const at = path.join(dir, name), asked = /^([0-9a-f]{32})\.ask$/.exec(name);
-      if (asked) {
-        const taken = path.join(dir, `${asked[1]}.taken`);
-        try { fs.renameSync(at, taken); } catch { continue; }
-        const body = readJson(taken);
-        fs.rmSync(taken, { force: true });
-        handle(asked[1], body);
-        continue;
-      }
-      try { if (Date.now() - fs.statSync(at).mtimeMs > S.keptMs) fs.rmSync(at, { force: true }); } catch {}
-    }
   }
 
   return {
@@ -169,7 +123,7 @@ export function saysAt(o) {
     },
     busy: () => !!inHand,
     apart() { bounds = null; inHello = false; settle({ away: SAYS_AWAY.gone }); },
-    start() { saysFolder({ make: true }); timer ??= setInterval(look, S.lookMs); timer.unref?.(); },
+    start() { HANDED.make(); timer ??= setInterval(() => HANDED.look(handle, S.keptMs), S.lookMs); timer.unref?.(); },
     end() { clearInterval(timer); timer = null; settle({ away: SAYS_AWAY.gone }); },
   };
 }
@@ -196,18 +150,9 @@ export async function saysCall({ host, person, kind, words, settings = {}, now =
   if (saidWords(words, S.wordsChars) === null) return refused(SAYS_AWAY.tooLong(S.wordsChars));
   const not = await heldFor(host, person);
   if (not) return refused(not);
-  const dir = saysFolder({ make: true });
-  if (!dir) return refused(SAYS_HERE.folder(saysFolderPath()));
-  const ref = crypto.randomBytes(16).toString('hex'), asked = path.join(dir, `${ref}.ask`), said = path.join(dir, `${ref}.said`);
-  writeWhole(asked, { kind, words });
-  const pause = () => new Promise((r) => setTimeout(r, S.lookMs));
-  for (const until = now() + S.takeMs; fs.existsSync(asked) && now() < until;) await pause();
-  if (fs.existsSync(asked)) {
-    try { fs.rmSync(asked); return refused(SAYS_HERE.notHeld); } catch {}
-  }
-  for (const until = now() + S.waitMs + 2 * S.marginMs; !fs.existsSync(said) && now() < until;) await pause();
-  const body = readJson(said);
-  fs.rmSync(said, { force: true });
+  if (!HANDED.make()) return refused(SAYS_HERE.folder(HANDED.path()));
+  const { untaken, said: body } = await HANDED.over({ kind, words }, { takeMs: S.takeMs, waitMs: S.waitMs + 2 * S.marginMs, lookMs: S.lookMs, now });
+  if (untaken) return refused(SAYS_HERE.notHeld);
   if (typeof body?.said === 'string') return { code: 0, out: saidWords(body.said, Number.MAX_SAFE_INTEGER) ?? '' };
   if (body?.told === true) return { code: 0 };
   return { code: 1, err: typeof body?.away === 'string' ? outsideLine(body.away, SAID_HOST_CHARS) : SAYS_HERE.noAnswer };

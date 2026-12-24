@@ -72,6 +72,7 @@
     "connect-session-start.js",
     "connect-store.js",
     "connect-streams.js",
+    "connect-handed.js",
     "connect-says.js",
     "ask.js",
     "tell.js",
