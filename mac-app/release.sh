@@ -243,7 +243,7 @@ say_files() {
   for f in "${FILES[@]}" "${LASTING[@]}"; do echo "  $(sha "$f")  $f"; done
 }
 if [ -n "$TRIAL" ]; then
-  say_files; echo; echo "A TRIAL: none of these files may be published${ATELIER_TRIAL_REPOSITORY:+, but on a release $TAG of the trial's own repository, $ATELIER_TRIAL_REPOSITORY}."
+  say_files; echo; echo "A TRIAL: none of these files may be published${ATELIER_TRIAL_REPOSITORY:+, but on a release $TAG of $ATELIER_TRIAL_REPOSITORY}."
   exit 0
 fi
 
