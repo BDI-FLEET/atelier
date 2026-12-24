@@ -132,7 +132,7 @@ export const LINE_SAYS = Object.freeze({
   kernelKey: (fingerprint) => `The system's key: ${fingerprint}. Your approve page shows it under the same name: if the two differ, type atelier connect logout here at once.`,
   noKey: (host) => `the host at ${host} gave no key to check her answers with`,
   noRoute: (host) => `the host at ${host} does not take a connected machine: it runs an older version`,
-  hostAway: (name) => `The host at ${name} does not answer now: this computer asks it again by itself.`,
+  hostAway: (name) => `${name} does not answer now. This computer keeps trying by itself.`,
   heldByOther: 'this computer\'s line is held as another person',
   noDoorNow: (name) => `The machines' door at ${name} does not answer now, so this computer is not connected: the line is opened again by itself.`,
   notJoinedWhy: (why) => `Your computer was not joined to this one and nothing was read here: ${why}.`,
