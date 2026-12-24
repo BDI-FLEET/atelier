@@ -8,10 +8,10 @@ enum Says {
     static let name = "Atelier"
     static let notConnected = "Not connected"
     static let connecting = "Connecting…"
-    static let connected = "Connected"
+    static let connected = "Connected", connectedHead = "Connected to"
     /// What the program says for an agent that gave no name.
     static let unnamed = "?"
-    static func connectedTo(_ agent: String) -> String { "Connected to \(agent)" }
+    static func connectedTo(_ agent: String) -> String { "\(connectedHead) \(agent)" }
     /// Her agent by its name, or what it is called until the app knows it.
     static func agent(_ name: String, starts: Bool = false) -> String { !name.isEmpty ? name : starts ? "Your agent" : "your agent" }
     static let pausedHead = "Paused"
@@ -52,7 +52,26 @@ enum Says {
     static let welcomeGo = "Continue in your browser"
     static let signinNext = "Your browser opens in a moment."
     static let connectNext = "This takes a moment."
-    static let setupMenu = "Set up Atelier…"
+    static func homeReady(_ name: String) -> String { "Ask \(agent(name)) for something on this Mac." }
+    static let homeWaits = "This changes by itself once it is done."
+    static func homePaused(_ name: String) -> String { "\(agent(name, starts: true)) can do nothing on this Mac until you press Resume." }
+    static func homeAway(_ name: String) -> String { "Press Connect to connect this Mac to \(agent(name)) again." }
+    static func homeAs(_ person: String) -> String { "Signed in as \(person)" }
+    static func homeMac(_ mac: String) -> String { "This Mac is \(mac)" }
+    static let homeAllows = "What macOS allows"
+    static func homeAllowed(_ given: Int, _ all: Int) -> String { "\(given) of \(all) allowed" }
+    static let networkLast = "This is what macOS last said.", networkCheck = "Check again"
+    static let neededTitle = "Asked when needed", neededNotAsked = "Not asked yet", neededRefused = "Not allowed", neededPartly = "Allowed in part"
+    static func neededHow(_ name: String) -> String { "macOS asks you on this screen when \(agent(name)) first needs one of these. Nothing to do now." }
+    static let microphone = "Microphone", camera = "Camera", bluetooth = "Bluetooth", contacts = "Contacts", calendar = "Calendar", reminders = "Reminders", photos = "Photos"
+    static func homeDid(_ name: String) -> String { "What \(agent(name)) did today" }
+    static let homeQuiet = "Nothing yet today."
+    static func homeMore(_ more: Int) -> String { more > 0 ? "Show all, \(more) more today" : "Show all" }
+    static let ranOff = "Ran, with an error"
+    static let homeTerminal = "The Terminal"
+    static func homeTerminalThere(_ name: String) -> String { "Installed. Type “atelier ask” there to ask \(agent(name)) a question." }
+    static func homeTerminalNone(_ name: String) -> String { "Install the atelier command to ask \(agent(name)) things by typing." }
+    static let homeTerminalUnseen = "Installed, but the Terminal does not find it. Press Install."
     static let setupTitle = "Set up", setupAccent = "this Mac"
     static let setupBody = "macOS keeps some parts of your Mac closed until you allow them. Go through them one by one. Skip any you do not want."
     static let setupWalks = "Allow each one, or skip it."
@@ -73,11 +92,11 @@ enum Says {
     static let accessName = "Accessibility"
     static func accessWhy(_ name: String) -> String { "Lets \(agent(name)) click and type in your other apps." }
     static let screenName: String = { if #available(macOS 15, *) { return "Screen & System Audio Recording" } else { return "Screen Recording" } }()
-    static func screenWhy(_ name: String) -> String { "Lets \(agent(name)) see your screen. macOS may ask you to confirm this again from time to time." }
+    static func screenWhy(_ name: String) -> String { "Lets \(agent(name)) see your screen. About once a month macOS asks again. That is Apple's reminder: press Allow and it keeps working." }
     static let automationName = "Automation"
     static func automationWhy(_ name: String) -> String { "Lets \(agent(name)) use your other apps. macOS asks again, once, for each new one (Music, Mail…), on this Mac's screen." }
     static let networkName = "Local Network"
-    static func networkWhy(_ name: String) -> String { "Lets \(agent(name)) reach speakers, printers and TVs on your network." }
+    static func networkWhy(_ name: String) -> String { "For programs \(agent(name)) uses that reach speakers, printers or TVs on your network. Some work without it." }
     static let promptHow = "Answer macOS in its own window. No window? Press Open Settings and switch on Atelier in the list."
     static let reopenHow = "If macOS wants to reopen Atelier, let it. You go on from here."
     static let screenHow = "Press Open Settings and switch on Atelier in the list. \(reopenHow)"
@@ -90,7 +109,7 @@ enum Says {
     static let networkAgain = "macOS has no answer yet. No window? Press Allow and it asks again."
     static let networkAway = "macOS can ask this only while this Mac is on a network, and it is not. Press Allow to try again, or skip it."
     static func commandWhy(_ name: String) -> String { "Lets you ask \(agent(name)) things by typing in the Terminal. Never use the Terminal? Skip this one." }
-    static func commandIsAt(_ file: String) -> String { "It is at \(file). The menu removes it." }
+    static func commandIsAt(_ file: String) -> String { "It is at \(file). You can remove it in the Atelier window." }
     static let finishConnected = "This Mac is connected to", finishConnecting = "Connecting to", finishStands = "This Mac is", finishPaused = "paused", finishAway = "not connected"
     static func finishBody(_ name: String) -> String { "Ask \(agent(name)) for something on this Mac, and it does it right here." }
     static let finishWaits = "This page changes by itself once it is done."
@@ -103,8 +122,8 @@ enum Says {
     static let finishHome = "Atelier now lives in the menu bar, at the top of your screen. Look for this icon.", finishMenu = "Pause and Disconnect are in its menu."
     static func finishApps(_ name: String) -> String { "The first time \(agent(name)) uses an app, macOS asks you on this screen." }
     static let finishReopen = "\(screenName) shows once Atelier is reopened."
-    static func finishLeft(_ left: Int) -> String { "\(left == 1 ? "1 step is" : "\(left) steps are") left. Choose Set up Atelier… in that menu to do \(left == 1 ? "it" : "them") any time." }
-    static let commandRemove = "Remove Atelier from the Terminal"
+    static func finishLeft(_ left: Int) -> String { "\(left == 1 ? "1 step is" : "\(left) steps are") left. Choose Open Atelier… in that menu to do \(left == 1 ? "it" : "them") any time." }
+    static let commandRemove = "Remove"
     static let commandTitle = "Use Atelier from the Terminal"
     static func commandBody(_ name: String) -> String { "Type “atelier ask” in the Terminal to ask \(agent(name)) a question. Type “atelier ssh” to open your own computer at Atelier. Other programs on this Mac can use it too.\n\nInstall adds what you see below. It needs no password, and it is updated with this app." }
     static let commandFile = "The file"
@@ -112,7 +131,7 @@ enum Says {
     static func commandLineNote(_ folder: String) -> String { "The added line tells the Terminal to look in \(folder) first. Nothing else on your Mac changes." }
     static func commandOnPath(_ folder: String) -> String { "The Terminal already looks in \(folder) first. Nothing else on your Mac changes." }
     static func commandRemoves(line: Bool, kept: Bool) -> String {
-        "To undo it, choose \(commandRemove) in the menu. That removes " + (line ? "the file and the line" : "the file") + (kept ? " and puts the old file back." : ".")
+        "To undo it, choose Open Atelier… in the menu and press \(commandRemove). That removes " + (line ? "the file and the line" : "the file") + (kept ? " and puts the old file back." : ".")
     }
     static func commandOtherVerbs(_ other: String) -> String { "What this app does not know, such as “atelier push”, still goes to \(other)." }
     static let commandNoVerbs = "the app's own program did not say which verbs it knows, so nothing was placed."
@@ -731,7 +750,12 @@ final class Run {
 
 /// The list of what the agent did, as a table: when, what, and the command or the folder.
 final class Lately: NSObject, NSTableViewDataSource, NSTableViewDelegate {
-    struct Row { let when: String, what: String, about: String, off: Bool, said: Bool }
+    struct Row: Equatable {
+        let at: Date?, when: String, what: String, about: String, off: Bool, said: Bool
+        /// What was done in words with no number, and the time alone, for a list of one day.
+        let plain: String
+        var time: String { at.map { Lately.hour.string(from: $0) } ?? "" }
+    }
     private(set) var rows: [Row] = []
     let table = NSTableView()
     /// The most characters of a sentence said of updates or of this Mac's secrets (limits.js SAID_ROW_CHARS), and the most
@@ -747,19 +771,23 @@ final class Lately: NSObject, NSTableViewDataSource, NSTableViewDelegate {
     private static let off: Set<String> = ["run-refused", "refused", "run-declined", "declined", "run-unanswered", "run-stopped"]
     private static let stamp: ISO8601DateFormatter = { let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]; return f }()
     private static let shown: DateFormatter = { let f = DateFormatter(); f.dateFormat = "d MMM  HH:mm"; return f }()
+    private static let hour: DateFormatter = { let f = DateFormatter(); f.dateFormat = "HH:mm"; return f }()
 
     init(_ lines: [[String: Any]]) {
         rows = lines.map { l in
             let word = l["did"] as? String ?? "", exit = l["exit"] as? Int
-            let when = (l["at"] as? String).flatMap { Lately.stamp.date(from: $0) }.map { Lately.shown.string(from: $0) } ?? ""
-            var what = word == "update" ? Says.update : word == "kept" ? Says.kept : Lately.did[word] ?? word.replacingOccurrences(of: "-", with: " ").capitalized
-            if word == "ran", let exit, exit != 0 { what += " · exit \(exit)" }
+            let at = (l["at"] as? String).flatMap { Lately.stamp.date(from: $0) }
+            let plain = word == "update" ? Says.update : word == "kept" ? Says.kept : Lately.did[word] ?? word.replacingOccurrences(of: "-", with: " ").capitalized
+            let failed = word == "ran" ? exit.flatMap { $0 == 0 ? nil : $0 } : nil
             let said = ["update", "kept"].contains(word)
             let command = l["command"] as? String ?? (said ? l["said"] as? String : nil), folder = l["folder"] as? String
             let about = [command, command != nil ? folder.map { "in \($0)" } : folder].compactMap { $0 }.joined(separator: "   ")
-            return Row(when: when, what: what, about: about, off: Lately.off.contains(word) || (word == "ran" && (exit ?? 0) != 0), said: said)
+            return Row(at: at, when: at.map { Lately.shown.string(from: $0) } ?? "", what: plain + (failed.map { " · exit \($0)" } ?? ""), about: about,
+                       off: Lately.off.contains(word) || failed != nil, said: said, plain: failed == nil ? plain : Says.ranOff)
         }
     }
+    /// Those of the day `now` is in, in the order they are.
+    func today(_ now: Date) -> [Row] { rows.filter { $0.at.map { Calendar.current.isDate($0, inSameDayAs: now) } ?? false } }
 
     func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
 
@@ -844,6 +872,9 @@ struct Outside {
         if (try? p.run()) != nil { NSApp.terminate(nil) }
     }
     var quit: () -> Void = { NSApp.terminate(nil) }
+    /// What macOS says of the things it asks about when needed, read off the main thread; and whether the atelier command is there.
+    var needed: () -> [Needed: Needed.State] = Needed.all
+    var placed: () -> Bool = { Command.placed(home: Command.home()) }
     var copy: (String) -> Void = { NSPasteboard.general.clearContents(); NSPasteboard.general.setString($0, forType: .string) }
     /// The app's own defaults.
     var kept: (String) -> Any? = { UserDefaults.standard.object(forKey: $0) }
@@ -856,10 +887,20 @@ struct Outside {
     var fresh: TimeInterval = 1.5, reads = Reads.limit, asks: TimeInterval = 180
 }
 
-final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let outside: Outside
     init(_ outside: Outside = Outside()) { self.outside = outside }
     private var item: NSStatusItem?
+    /// Atelier's own window, while it is open, and what it shows; whether macOS reopened the app while she was in it; and
+    /// whether the command's page was opened from there.
+    private(set) var homeWindow: HomeWindow?, homeDrawn: Home?
+    private var homeAgain = false
+    var commandHome = false
+    /// What it shows beside the checklist: macOS's answers, whether they are being read, what her agent did, when that was
+    /// last asked for, whether she waits for the whole list, and this Mac's name.
+    private var needed: [Needed: Needed.State] = [:], neededReads = false, did: Lately?, didAsked: Date?, latelyWanted = false, mac = ""
+    /// How often what her agent did is asked for while that window is open, in seconds.
+    private static let latelyEvery: TimeInterval = 10
     private var run: Run?
     /// The store of the run started last, nil where this app keeps none.
     private var store: Secrets?
@@ -908,14 +949,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         connect()
         look()
         askShell()
+        homeBack()
         NotificationCenter.default.addObserver(self, selector: #selector(cameBack), name: NSApplication.didBecomeActiveNotification, object: nil)
     }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool { openHome(); return false }
 
     func applicationWillTerminate(_ note: Notification) { endedByHer = true; run?.end() }
 
     // MARK: the run
 
-    @objc private func connect() { start() }
+    @objc func connect() { start() }
 
     /// The run started with the program Programs.pick picks, `skip` never tried; a version the run let the line go for
     /// that is not then tried is refused, so the two never disagree in a loop.
@@ -940,6 +984,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         state = "connecting"
         joined = false
         menu()
+        drawAgain()
     }
 
     func over() {
@@ -949,6 +994,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         watch = nil; disarmWatch(); watchMissed = false
         let tried = trial, swapped = swapTo
         trial = nil; swapTo = nil; suspect = nil
+        latelyWanted = false
         if let t = tried, !endedByHer, t.ended() == .back {
             suspect = (t.version, Date().addingTimeInterval(Programs.trialSeconds()))
             start(skip: t.version)
@@ -971,12 +1017,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         case "signin": state = s; show(signin: o)
         case "approved":
             let by = o["person"] as? String ?? ""
-            if by != person { agent = "" }
+            if by != person { agent = ""; did = nil }
             person = by
-        case "asks": state = s; show(asks: o["name"] as? String ?? Host.current().localizedName ?? "this Mac", files: o["files"] as? Bool == true)
+        case "asks":
+            state = s
+            mac = o["name"] as? String ?? mac
+            show(asks: o["name"] as? String ?? Host.current().localizedName ?? "this Mac", files: o["files"] as? Bool == true)
         case "held": state = s; show()
         case "holds":
             state = "holds"; paused = o["paused"] as? Bool ?? false
+            mac = o["name"] as? String ?? mac
+            askLately()
             let named = o["agent"] as? String ?? ""
             if !named.isEmpty { agent = named == Says.unnamed ? "" : named }
             // a program older than the word says no more than the name it once joined by
@@ -987,7 +1038,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             waiting = false
             if opened != nil || !setupEnded || resuming != nil { look { [weak self] in self?.setupOnce(in: opened) } }
         case "line": if waiting, window != nil, let said = o["text"] as? String { put(AppDelegate.waitPage(said), in: &window) }
-        case "did": show(lately: o["lines"] as? [[String: Any]] ?? [])
+        case "did":
+            did = rows(o["lines"] as? [[String: Any]] ?? [])
+            if latelyWanted { latelyWanted = false; did.map(show(lately:)) }
         case "ended": state = s; why = o["why"] as? String ?? ""; if !why.isEmpty { show() }
         case "update": heardUpdate(o)
         case "kept": if let at = programPlace(), let said = o["said"] as? String { Programs.note(home: at.home, host: at.host, said, once: said, did: s) }
@@ -1002,24 +1055,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     /// How the connection stands, the one fact the menu and the finish both tell.
     private var standing: Finish.Line { Finish.line(state: state, joined: joined, paused: paused) }
-    var head: String {
+    var head: String { Home.head(standing, agent: agent) }
+
+    private var sign: (under: String, mark: String) {
         switch standing {
-        case .paused: return Says.pausedHead
-        case .connected: return agent.isEmpty ? Says.connected : Says.connectedTo(agent)
-        case .away: return Says.notConnected
-        case .connecting: return Says.connecting
+        case .paused: return (Says.pausedUnder(agent), Look.paused)
+        case .connected: return (person, Look.connected)
+        case .away: return ("", Look.away)
+        case .connecting: return ("", Look.working)
         }
     }
-
-    private func menu() {
-        guard let item else { return }
-        let m = NSMenu(), head = head, under: String, mark: String
-        switch standing {
-        case .paused: under = Says.pausedUnder(agent); mark = Look.paused
-        case .connected: under = person; mark = Look.connected
-        case .away: under = ""; mark = Look.away
-        case .connecting: under = ""; mark = Look.working
-        }
+    func items() -> NSMenu {
+        let m = NSMenu(), (under, mark) = sign
+        add(m, Says.open, #selector(openHome), "macwindow")
+        m.addItem(.separator())
         let top = m.addItem(withTitle: head, action: nil, keyEquivalent: "")
         top.image = Look.mark(mark, 15)
         if !under.isEmpty {
@@ -1033,41 +1082,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         } else if run == nil {
             add(m, Says.connectAgain, #selector(connect), "link")
         }
-        if window != nil || setupWindow != nil { add(m, Says.open, #selector(front), "macwindow") }
-        if setup.missing { add(m, Says.setupMenu, #selector(showSetup), "checklist") }
-        if Command.placed(home: Command.home()) { add(m, Says.commandRemove, #selector(removeCommand), "trash") }
         m.addItem(.separator())
         m.addItem(withTitle: Says.versions(Programs.shellVersion, programNow), action: nil, keyEquivalent: "")
         if newerShell { m.addItem(withTitle: Says.newerShell, action: nil, keyEquivalent: "") }
         m.addItem(withTitle: Says.quit, action: #selector(quit), keyEquivalent: "q").target = self
-        m.delegate = self
-        item.menu = m
+        return m
+    }
+
+    private func menu() {
+        guard let item else { return }
+        item.menu = items()
+        let (under, mark) = sign
         let image = mark == Look.paused ? Look.mark(mark, 16, .medium) : Look.ownMark(18, filled: mark == Look.connected)
         image?.isTemplate = true
         item.button?.image = image
         item.button?.toolTip = under.isEmpty ? head : "\(head)\n\(under)"
     }
 
-    /// The checklist's item, as macOS answers once the menu opened: taken out once nothing is missing, put back before Quit else.
-    func menuNeedsUpdate(_ m: NSMenu) {
-        look { [weak self] in
-            guard let self else { return }
-            let shown = m.items.firstIndex { $0.action == #selector(self.showSetup) }
-            if let shown, !self.setup.missing { m.removeItem(at: shown) }
-            if shown == nil, self.setup.missing, let before = m.items.lastIndex(where: { $0.isSeparatorItem }) {
-                self.add(m, Says.setupMenu, #selector(self.showSetup), "checklist", at: before)
-            }
-        }
-    }
-
-    private func add(_ m: NSMenu, _ title: String, _ action: Selector, _ mark: String, at: Int? = nil) {
-        let i = NSMenuItem(title: title, action: action, keyEquivalent: "")
-        m.insertItem(i, at: at ?? m.numberOfItems)
+    private func add(_ m: NSMenu, _ title: String, _ action: Selector, _ mark: String) {
+        let i = m.addItem(withTitle: title, action: action, keyEquivalent: "")
         i.target = self
         i.image = Look.mark(mark, 13)
     }
 
-    @objc private func lately() { run?.say("lately") }
+    @objc func lately() { latelyWanted = true; run?.say("lately") }
     @objc func pauseOrResume() {
         if !paused { forgetWalk(); drawAgain() }
         run?.say(paused ? "resume" : "pause")
@@ -1075,7 +1113,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     @objc func disconnect() { endedByHer = true; forgetWalk(); drawAgain(); run?.end() }
     /// Quit by her: the walk ends with it. macOS ends the app by a way of its own as it reopens it.
     @objc func quit() { forgetWalk(); outside.quit() }
-    @objc private func front() { outside.front(window ?? setupWindow, true) }
     /// A window that comes by itself: no Return decides anything in it until she clicked there.
     private func comes(_ w: NSWindow?) {
         (w as? PageWindow)?.takesReturn = false
@@ -1222,14 +1259,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         }
     }
 
+    static func row(_ step: Step, of list: Checklist) -> StepRow {
+        let setup = list.setup, state = setup.state(step)
+        return StepRow(step: step, state: state, why: step.why(list.agent), how: setup.help(step), list: state == .reopen, now: setup.marked == step ? setup.word(step) : nil, fresh: list.fresh.contains(step),
+                       press: setup.action(step).map(title), skip: state != .given && state != .skipped)
+    }
+
     /// `home`: the one the command's file is named under.
     static func setupPage(_ list: Checklist, home: String) -> Page {
         let setup = list.setup
         let rows = setup.steps.map { step -> StepRow in
-            let state = setup.state(step), given = state == .given
-            let why = given && step == .command ? Says.commandIsAt(Command.shown(Command.file(home), home)) : step.why(list.agent)
-            return StepRow(step: step, state: state, why: why, how: setup.help(step), list: state == .reopen, now: setup.marked == step ? setup.word(step) : nil, fresh: list.fresh.contains(step),
-                           press: setup.action(step).map(title), skip: !given && state != .skipped)
+            var row = AppDelegate.row(step, of: list)
+            if step == .command, row.state == .given { row.why = Says.commandIsAt(Command.shown(Command.file(home), home)) }
+            return row
         }
         let left = setup.next != nil
         let body = setup.at != nil ? Says.setupWalks : left ? Says.setupBody : !setup.complete ? Says.finishReopen : setup.missing ? Says.setupLeft : Says.setupWhole
@@ -1243,7 +1285,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         page(AppDelegate.signinPage(o))
     }
     private func show(asks mac: String, files: Bool) { page(AppDelegate.asksPage(mac, agent: agent, files: files)) }
-    private func show() { page(state == "held" ? AppDelegate.heldPage() : AppDelegate.endedPage(why)) }
+    private func show() {
+        if homeWindow != nil, state == "ended" { drawAgain(); return }
+        page(state == "held" ? AppDelegate.heldPage() : AppDelegate.endedPage(why))
+    }
 
     @objc func openSignin() { if let l = signinLink { NSWorkspace.shared.open(l) } }
     /// The one press that opens the browser: the run asks for the sign-in only once it is told.
@@ -1270,7 +1315,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     /// The walk kept as macOS ended the app, taken once: it goes on only where the line holds in this run.
     func takeWalk() {
-        resuming = Walk.asked(outside.kept(Walk.key), now: outside.now())
+        let kept = outside.kept(Walk.key), asked = Walk.asked(kept, now: outside.now())
+        homeAgain = asked != nil && Walk.home(kept)
+        if homeAgain { asked.map { setup.recall(asked: $0) } } else { resuming = asked }
         outside.keep(nil, Walk.key)
     }
     /// Whether macOS let this very app reach the local network when it was last asked, which is all there is to know
@@ -1284,22 +1331,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         if setup.seen[.network] == .given, outside.kept(Setup.networkKey) == nil { outside.keep(outside.signature(), Setup.networkKey) }
         if setup.seen[.network] == .missing { outside.keep(nil, Setup.networkKey) }
     }
-    private func keepWalk() { if setup.at != nil { outside.keep(Walk.kept(setup.asked, at: outside.now()), Walk.key) } }
+    private func keepWalk() {
+        if setup.at != nil { outside.keep(Walk.kept(setup.asked, at: outside.now()), Walk.key) }
+        else if homeWindow != nil { outside.keep(setup.waits ? Walk.kept(setup.asked, at: outside.now(), home: true) : nil, Walk.key) }
+    }
     private func forgetWalk() {
         resuming = nil
         setup.stop()
         outside.keep(nil, Walk.key)
     }
 
-    /// What the checklist holds changed: a step newly given is confirmed first, then the walk goes on where the step it
+    /// What the checklist holds changed: a step newly given, not one Atelier's own window opened too early to know of, is confirmed first, then the walk goes on where the step it
     /// waited at is given or skipped, and the finish follows the last one.
     private func setupChanged() {
         setup.seen[.command] = commandAsking && commandFound == nil ? .unknown : Command.installed(commandFound, home: Command.home()) ? .given : .missing
         let nowGiven = setup.steps.filter { setup.state($0) == .given }
         for step in setup.steps where setup.state(step) == .needed { confirmed.remove(step) }
-        if let drawn = setupDrawn?.setup {
-            let given = nowGiven.filter { drawn.state($0) != .given && !confirmed.contains($0) }
+        if let drawn = setupDrawn?.setup ?? homeDrawn?.list.setup {
+            let given = nowGiven.filter { drawn.state($0) != .given && !confirmed.contains($0) && (setupDrawn != nil || drawn.state($0) != .unchecked) }
             if !given.isEmpty { confirm(given) }
+        }
+        if let drawn = setupDrawn?.setup {
             finishDue = setup.complete && (finishDue || !drawn.complete)
             if fresh.isEmpty, finishDue { drawFinish() }
             else if fresh.isEmpty, !commandUnsure, let next = setup.moved() { askStep(next) }
@@ -1313,10 +1365,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     /// Whether the command is what comes next while her login shell has not said yet if she has it.
     private var commandUnsure: Bool { commandAsking && setup.next == .command }
 
-    /// Steps newly given: their rows say so for a moment and aloud, in a window brought in front of System Settings.
+    /// Steps newly given: their rows say so for a moment and aloud, the walk's window brought in front of System Settings.
     private func confirm(_ given: [Step]) {
         fresh.formUnion(given)
-        comes(setupWindow)
+        if setupDrawn != nil { comes(setupWindow) }
         for step in given { outside.announce(Says.stepIs(step.name, step.givenWord)) }
         DispatchQueue.main.asyncAfter(deadline: .now() + outside.fresh) { [weak self] in
             guard let self else { return }
@@ -1325,8 +1377,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         }
     }
 
-    /// The checklist or the finish drawn again where it would say anything else than it shows.
+    /// Each window drawn again where it would say anything else than it shows.
     private func drawAgain() {
+        if homeDrawn != nil, home != homeDrawn { drawHome() }
         if setupDrawn != nil, checklist != setupDrawn { drawSetup() }
         if finishDrawn != nil, finish != finishDrawn { drawFinish() }
     }
@@ -1335,7 +1388,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     /// closed it once, where something is needed, or where macOS reopened the app during the walk, which then stands at
     /// its next step and waits for her press. Where nothing is left to do, her press ends with the finish.
     private func setupOnce(in opened: NSWindow? = nil) {
-        guard state == "holds", window == nil, setupWindow == nil else { opened?.close(); return }
+        guard state == "holds", window == nil, setupWindow == nil, homeWindow == nil else { opened?.close(); return }
         let resumed = resuming
         resuming = nil
         if let resumed { setup.resume(asked: resumed) }
@@ -1349,11 +1402,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         keepWalk()
     }
 
-    /// The checklist from the menu, or back from the command's page: until she closes it, it comes back where macOS reopens the app.
-    @objc func showSetup() {
+    /// Back to the checklist from the command's page: until she closes it, it comes back where macOS reopens the app.
+    private func showSetup() {
         setupEnded = false
         finishDue = false
-        setup.hers = true
         drawSetup()
         watchSetup()
         outside.front(setupWindow, true)
@@ -1369,7 +1421,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     private var finish: Finish { Finish(agent: agent, line: standing, left: setup.steps.count - setup.given - (setup.reopens ? 1 : 0), reopens: setup.reopens) }
     private func drawFinish() {
-        setupTimer?.invalidate(); setupTimer = nil
+        rest()
         forgetWalk()
         finishDue = false
         setupDrawn = nil
@@ -1388,7 +1440,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         setupTimer?.invalidate()
         setupTimer = Timer.scheduledTimer(withTimeInterval: AppDelegate.setupEvery, repeats: true) { [weak self] _ in self?.keepWalk(); self?.lookAgain() }
     }
-    private func lookAgain() { if setupWindow != nil { look() } }
+    /// macOS looked at no more, but for a window still open.
+    private func rest() { if homeWindow == nil { setupTimer?.invalidate(); setupTimer = nil } }
+    private func lookAgain() {
+        guard setupWindow != nil || homeWindow?.occlusionState.contains(.visible) == true else { return }
+        look()
+        if homeWindow != nil { readNeeded(); askLately() }
+    }
     @objc private func cameBack() { lookAgain() }
 
     /// What a step's button does, done.
@@ -1412,20 +1470,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private func answered(_ step: Step, _ access: Step.Access) { setup.answered(step, access); setupChanged() }
     /// Atelier opened again by her press, the checklist standing where it was.
     @objc func reopenNow() {
-        outside.keep(Walk.kept(setup.asked, at: outside.now()), Walk.key)
+        outside.keep(Walk.kept(setup.asked, at: outside.now(), home: homeWindow != nil), Walk.key)
         endedByHer = true
         outside.reopen(run?.process)
     }
     @objc func openList(_ sender: NSButton) { pressed(sender).settings.map(outside.open) }
 
     private func pressed(_ sender: NSButton) -> Step { Step.allCases[sender.tag] }
-    @objc func pressStep(_ sender: NSButton) { askStep(pressed(sender)); setupChanged() }
+    @objc func pressStep(_ sender: NSButton) {
+        let step = pressed(sender)
+        if setup.remembers(step) { setup.seen[step] = .undetermined }
+        askStep(step)
+        setupChanged()
+    }
     @objc func skipStep(_ sender: NSButton) { setup.skipped.insert(pressed(sender)); setupChanged() }
     @objc func beginSetup() { if let first = setup.begin() { askStep(first) }; setupChanged() }
 
-    /// She closed the checklist: it is shown again only from the menu.
+    /// She closed the checklist: it does not come back on its own.
     @objc func endSetup() { setupEnded = true; stopSetup() }
-    /// Not now: the checklist that opened on its own ends with the finish, one from the menu is closed.
+    /// Not now: the checklist that opened on its own ends with the finish, any other is closed.
     @objc func leaveSetup() {
         guard setupFirst else { endSetup(); return }
         setupEnded = true
@@ -1436,9 +1499,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         set { outside.keep(newValue, Setup.endedKey) }
     }
     private func stopSetup() {
-        setupTimer?.invalidate(); setupTimer = nil
+        rest()
         setupWindow?.close(); setupWindow = nil
-        commandWaits = false
+        commandWaits = false; commandHome = false
         setupDrawn = nil; finishDrawn = nil
         finishDue = false; setupFirst = false; fresh = []
         forgetWalk()
@@ -1446,10 +1509,85 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     }
 
     func windowShouldClose(_ w: NSWindow) -> Bool {
+        if w === homeWindow { closeHome(); return false }
         guard w === setupWindow else { return true }
-        endSetup()
+        if commandHome { stopSetup() } else { endSetup() }
         return false
     }
+
+    // MARK: Atelier's own window
+
+    private var home: Home {
+        let can: Home.Can = state == "holds" ? (paused ? .resume : .pause) : run == nil ? .connect : .nothing
+        let command: Home.Terminal? = !setup.steps.contains(.command) ? nil : setup.state(.command) == .given ? .installed : outside.placed() ? .unseen : Home.Terminal.none
+        return Home(line: standing, can: can, agent: agent, person: standing == .away ? "" : person, mac: mac, why: state == "ended" ? why : "", list: checklist, needed: needed,
+                    did: did?.today(outside.now()), terminal: command, versions: Says.versions(Programs.shellVersion, programNow))
+    }
+
+    /// Atelier opened by her, from the menu or as an app that already runs: the page that waits for her where one does,
+    /// the first run where that is open, else where things stand. Nothing here asks macOS anything.
+    @objc func openHome() {
+        let asks = window != nil && (waiting || ["welcome", "signin", "asks", "held"].contains(state))
+        if let open = asks ? window : setupWindow { outside.front(open, true) } else { showHome(hers: true) }
+    }
+    /// The window back where macOS, or her press, reopened the app while she was in it.
+    func homeBack() {
+        guard homeAgain else { return }
+        homeAgain = false
+        showHome(hers: false)
+    }
+    private func showHome(hers: Bool) {
+        window?.close(); window = nil
+        if homeWindow == nil {
+            let made = HomeWindow.make()
+            made.delegate = self
+            made.center()
+            homeWindow = made
+        }
+        drawHome()
+        watchSetup()
+        if hers { outside.front(homeWindow, true) } else { comes(homeWindow) }
+        look()
+        readNeeded()
+        didAsked = nil
+        askLately()
+    }
+    private func drawHome() {
+        let was = homeDrawn, now = home
+        homeDrawn = now
+        homeWindow?.view.show(now, target: self)
+        guard let was else { return }
+        if was.head != now.head { outside.announce(now.head) }
+        for one in Needed.allCases { if let before = was.needed[one], let after = now.needed[one], before != after { outside.announce(Says.stepIs(one.name, Needed.word(after))) } }
+    }
+    private func closeHome() {
+        homeWindow?.close(); homeWindow = nil
+        homeDrawn = nil
+        fresh = []
+        rest()
+        forgetWalk()
+    }
+    private func readNeeded() {
+        guard !neededReads else { return }
+        neededReads = true
+        let read = outside.needed
+        DispatchQueue.global().async { [weak self] in
+            let all = read()
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.neededReads = false
+                self.needed = all
+                self.drawAgain()
+            }
+        }
+    }
+    private func askLately() {
+        guard homeWindow != nil, state == "holds", didAsked.map({ outside.now().timeIntervalSince($0) >= AppDelegate.latelyEvery }) ?? true else { return }
+        didAsked = outside.now()
+        run?.say("lately")
+    }
+    @objc func openNeeded(_ sender: NSButton) { Needed(rawValue: sender.tag)?.settings.map(outside.open) }
+    @objc func installFromHome() { commandHome = true; showCommand() }
 
     // MARK: the atelier command
 
@@ -1543,8 +1681,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         askShell(version: true) { [weak self] found in if self?.commandWaits == true { self?.drawCommand(.done(found, placed)) } }
     }
 
-    @objc private func removeCommand() {
-        do { _ = try Command.remove(home: Command.home()) } catch { drawCommand(.failed(error.localizedDescription)) }
+    @objc func removeCommand() {
+        do { _ = try Command.remove(home: Command.home()) } catch { commandHome = true; drawCommand(.failed(error.localizedDescription)) }
         askShell { _ in }
     }
 
@@ -1558,24 +1696,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private static let commandWrites = DispatchQueue(label: "atelier.command.writes")
 
     /// On from the command's page, the command skipped for now where she did not take the offer: to the finish, or back to
-    /// the checklist where it has more to ask.
-    @objc func commandLater() { setup.skipped.insert(.command); afterCommand() }
+    /// the checklist where it has more to ask; or to Atelier's own window where she came from there.
+    @objc func commandLater() { if !commandHome { setup.skipped.insert(.command) }; afterCommand() }
     @objc func commandDone() { afterCommand() }
     private func afterCommand() {
+        if commandHome { stopSetup(); showHome(hers: true); return }
         setupChanged()
         if setup.complete { drawFinish() } else { showSetup() }
     }
 
     static func window(_ content: NSView, title: String, resizable: Bool = false) -> NSWindow {
         let w = (resizable ? NSWindow.self : PageWindow.self).init(contentRect: NSRect(x: 0, y: 0, width: Look.width, height: 10), styleMask: resizable ? [.titled, .closable, .resizable, .fullSizeContentView] : [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
-        w.title = title
-        w.titlebarAppearsTransparent = !resizable
-        if !resizable { w.backgroundColor = Look.ground }
-        w.titleVisibility = resizable ? .visible : .hidden
-        w.isMovableByWindowBackground = true
-        w.isReleasedWhenClosed = false
+        dress(w, title: title, plain: resizable)
         w.contentView = content
         return w
+    }
+    /// How a window of the app is, its title written across it where it is `plain`.
+    static func dress(_ w: NSWindow, title: String, plain: Bool = false) {
+        w.title = title
+        w.titlebarAppearsTransparent = !plain
+        if !plain { w.backgroundColor = Look.ground }
+        w.titleVisibility = plain ? .visible : .hidden
+        w.isMovableByWindowBackground = true
+        w.isReleasedWhenClosed = false
     }
 
     /// A page put in `w`, in place of what it shows, or in a window of its own where there is none.
@@ -1590,6 +1733,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private func page(_ p: Page) {
         waiting = false
         if setupWindow != nil { stopSetup() }
+        if homeWindow != nil { closeHome() }
         put(p, in: &window)
         comes(window)
         outside.announce([p.title, p.accent].compactMap { $0 }.joined(separator: " "))
@@ -1602,10 +1746,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         return w
     }
 
-    private func show(lately lines: [[String: Any]]) {
-        latelyWindow?.close()
+    /// What the program says was done, and what this app noted beside it, newest first.
+    private func rows(_ lines: [[String: Any]]) -> Lately {
         let notes = programPlace().map { Programs.notes(home: $0.home, host: $0.host) } ?? []
-        let rows = Lately((lines + notes).sorted { ($0["at"] as? String ?? "") > ($1["at"] as? String ?? "") })
+        return Lately((lines + notes).sorted { ($0["at"] as? String ?? "") > ($1["at"] as? String ?? "") })
+    }
+    private func show(lately rows: Lately) {
+        latelyWindow?.close()
         latelyRows = rows
         let w = AppDelegate.latelyWindow(rows, agent: agent)
         w.center()
@@ -1641,13 +1788,13 @@ func snapshots(into folder: String) {
         ("held", AppDelegate.window(AppDelegate.heldPage().view(target: d), title: Says.name)),
         ("ended", AppDelegate.window(AppDelegate.endedPage("not connected: you did not press Connect").view(target: d), title: Says.name)),
         ("lately", AppDelegate.latelyWindow(rows)),
-    ] + commandPictures(d) + [("marks", marksPicture())]
+    ] + commandPictures(d) + homePictures(d) + homePictures(d, whole: true) + [("menu", menuPicture()), ("marks", marksPicture())]
     draw(pages, "", into: folder)
     Look.asked = (nil, 1.3)
-    draw(first() + commandPictures(d), "-larger", into: folder)
-    draw(setupPictures(d, most: 640), "-larger-small-screen", into: folder)
+    draw(first() + commandPictures(d) + homePictures(d) + homePictures(d, whole: true), "-larger", into: folder)
+    draw(setupPictures(d, most: 640) + homePictures(d, most: 640), "-larger-small-screen", into: folder)
     Look.asked = (true, nil)
-    draw(first(), "-contrast", into: folder)
+    draw(first() + homePictures(d) + homePictures(d, whole: true), "-contrast", into: folder)
     Look.asked = (nil, nil)
 }
 
@@ -1940,6 +2087,67 @@ func setupPictures(_ d: AppDelegate, most: CGFloat = .greatestFiniteMagnitude) -
            ("setup-fresh", AppDelegate.Checklist(setup: at([.fullDisk], walked: true, first: .fullDisk), agent: named, fresh: [.fullDisk]))]
     return shows.map { name, s in (name, AppDelegate.window(AppDelegate.setupPage(s, home: "/Users/someone").view(target: d, most: most), title: Says.name)) }
         + (most < .greatestFiniteMagnitude ? [] : ends.map { name, f in (name, AppDelegate.window(f.page.view(target: d), title: Says.name)) })
+}
+
+/// Atelier's own window as it stands for someone, at the size it opens in, or `whole`, as high as its page.
+func homePictures(_ d: AppDelegate, whole: Bool = false, most: CGFloat = 860) -> [(String, NSWindow)] {
+    func at(_ given: Set<Step>, skipped: Set<Step> = []) -> Setup {
+        var s = Setup()
+        for step in s.steps { s.seen[step] = given.contains(step) ? .given : [.automation, .network].contains(step) ? .undetermined : .missing }
+        s.skipped = skipped
+        return s
+    }
+    let now = Date(), stamp = ISO8601DateFormatter()
+    stamp.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    let did: [[String: Any]] = [
+        ["did": "ran", "command": "osascript -e 'tell application \"Notes\" to make new note'", "exit": 0], ["did": "copied", "folder": "Documents/Invoices"],
+        ["did": "ran", "command": "python3 report.py --month 11", "folder": "Documents", "exit": 1], ["did": "looked", "folder": "Downloads"],
+        ["did": "update", "said": Says.updated("0.33.0")], ["did": "looked", "folder": "Desktop"], ["did": "ran", "command": "df -h", "exit": 0],
+    ]
+    let done = Lately(did.enumerated().map { i, line in line.merging(["at": stamp.string(from: now.addingTimeInterval(TimeInterval(-60 * 7 * i)))]) { $1 } }).rows
+    let some: [Needed: Needed.State] = [.microphone: .allowed, .camera: .notAsked, .bluetooth: .notAsked, .contacts: .refused, .calendar: .allowed, .reminders: .notAsked, .photos: .notAsked]
+    let none = Dictionary(uniqueKeysWithValues: Needed.allCases.map { ($0, Needed.State.notAsked) })
+    func home(_ line: Finish.Line, _ can: Home.Can, _ setup: Setup, _ needed: [Needed: Needed.State], did: [Lately.Row]? = done, terminal: Home.Terminal = .installed) -> Home {
+        Home(line: line, can: can, agent: "Bayard", person: line == .away ? "" : "ana", mac: "Anas-MacBook", list: AppDelegate.Checklist(setup: setup, agent: "Bayard"), needed: needed, did: did, terminal: terminal, versions: Says.versions("0.33.0", "0.33.0"))
+    }
+    let all = at(Set(Step.allCases))
+    let shows: [(String, Home)] = [
+        ("home-connected", home(.connected, .pause, all, some)),
+        ("home-two-left", home(.connected, .pause, at([.fullDisk, .accessibility, .automation, .command], skipped: [.screen]), none, did: [], terminal: .none)),
+        ("home-connecting", home(.connecting, .pause, all, some)), ("home-paused", home(.paused, .resume, all, some)),
+        ("home-not-signed-in", home(.away, .connect, all, some, terminal: .unseen)),
+    ]
+    return shows.map { name, home in
+        let w = HomeWindow.make(most: NSSize(width: 1280, height: most))
+        w.view.show(home, target: d)
+        if whole { w.setContentSize(NSSize(width: w.frame.width, height: w.view.height)) }
+        return (whole ? "\(name)-whole" : name, w)
+    }
+}
+
+/// The menu's own items, written one under another: macOS draws the menu itself, and only on the screen.
+func menuPicture() -> NSWindow {
+    var o = Outside()
+    o.seen = { _ in .unknown }; o.kept = { _ in nil }; o.keep = { _, _ in }; o.announce = { _ in }; o.front = { _, _ in }
+    let d = AppDelegate(o)
+    d.heard(["state": "approved", "person": "ana"])
+    d.heard(["state": "holds", "paused": false, "agent": "Bayard", "joined": true])
+    let rows = d.items().items.map { i -> NSView in
+        if i.isSeparatorItem { return Rule(270) }
+        let mark = NSImageView()
+        mark.image = i.image
+        mark.contentTintColor = .labelColor
+        mark.widthAnchor.constraint(equalToConstant: 18).isActive = true
+        var under = ""
+        if #available(macOS 14.4, *) { under = i.subtitle ?? "" }
+        let words = Page.column([Look.line(i.title, .menuFont(ofSize: 0), i.action == nil ? .secondaryLabelColor : .labelColor)] + (under.isEmpty ? [] : [Look.line(under, .menuFont(ofSize: NSFont.smallSystemFontSize), .secondaryLabelColor)]), spacing: 1)
+        let row = NSStackView(views: [mark, words])
+        row.spacing = 8
+        return row
+    }
+    let all = Page.column(rows, spacing: 7)
+    all.edgeInsets = NSEdgeInsets(top: 40, left: 16, bottom: 14, right: 16)
+    return AppDelegate.window(all, title: Says.name)
 }
 
 private extension Setup { var onward: Setup { var s = self; _ = s.moved(); return s } }

@@ -230,7 +230,7 @@ struct Setup: Equatable {
     private(set) var asked: Set<Step> = [], pressed: Set<Step> = [], waiting: Set<Step> = []
     /// Whether Screen Recording was asked for since the app started: macOS tells a program what she answered at its next start.
     private(set) var screenAsked = false
-    /// Whether she opened the checklist, or pressed a button of it, since the app started.
+    /// Whether she pressed a button of the checklist since the app started.
     var hers = false
     /// The step the walk waits at, nil where none runs, the permission pressed last, and whether the walk may ask by itself.
     private(set) var at: Step?, last: Step?, goes = false
@@ -244,8 +244,10 @@ struct Setup: Equatable {
     private func open(_ step: Step) -> Bool { [.needed, .unchecked].contains(state(step)) }
     /// Whether macOS may be looked at for `step` now: for the local network, where to look is to ask, only once she pressed
     /// for it since the app started, or, where it is known as allowed and may have been switched off since, once she
-    /// opened the checklist or pressed anything in it.
+    /// pressed anything in the checklist.
     func reads(_ step: Step) -> Bool { step != .command && !waiting.contains(step) && (step != .network || pressed.contains(step) || hers && seen[step] == .given) }
+    /// Whether `step` is allowed only as far as macOS last said: nothing looks at it before she presses.
+    func remembers(_ step: Step) -> Bool { step == .network && state(step) == .given && !reads(step) }
     /// What a look at `step` answered. Once macOS said whether it gives the local network, a Mac that left its network, or a
     /// slow answer, says nothing else.
     mutating func saw(_ step: Step, _ access: Step.Access) {
@@ -254,6 +256,8 @@ struct Setup: Equatable {
     }
     /// The first step she has yet to answer.
     var next: Step? { steps.first(where: open) }
+    /// Whether the permission pressed last is not given yet: macOS may reopen the app for it.
+    var waits: Bool { last.map { state($0) != .given } ?? false }
     /// The step marked as hers to do now: the permission pressed last, else the one the walk waits at, while it is open.
     var marked: Step? { [last, at].compactMap { $0 }.first(where: open) }
     /// What the row marked says of itself: next, asking, or not given where nothing is before her to answer.
@@ -324,7 +328,9 @@ struct Setup: Equatable {
     /// The walk taken up again where macOS reopened the app during it, `asked` what macOS was asked before: it stands at
     /// the next step, which waits for her press. About the local network macOS is asked again there, which alone tells
     /// what she answered.
-    mutating func resume(asked before: Set<Step>) { stop(); asked = before.subtracting([.network]); at = next }
+    mutating func resume(asked before: Set<Step>) { recall(asked: before); at = next }
+    /// What macOS was asked before it reopened the app, with no walk to go on with.
+    mutating func recall(asked before: Set<Step>) { stop(); asked = before.subtracting([.network]) }
 
     /// She pressed a step's button, or the walk came to it: skipped no more. → what to do for it, nil while macOS's question
     /// about it stands.
@@ -350,13 +356,16 @@ struct Setup: Equatable {
     }
 }
 
-/// That the walk was running, kept so that it stands where it was when macOS reopens the app for a permission, and for
-/// nothing else: written while the walk runs, taken away as it ends, and of no worth soon after the app is gone.
+/// That the walk was running, or that a permission pressed in Atelier's own window was not given yet, kept so that either
+/// stands where it was when macOS reopens the app for a permission, and for nothing else: written while it lasts, taken
+/// away as it ends, and of no worth soon after the app is gone.
 enum Walk {
     static let key = "setupWalk"
     /// How long after it was last written it still counts, in seconds: macOS ends the app and opens it again within it.
     static let lasts: TimeInterval = 60
-    static func kept(_ asked: Set<Step>, at: Date) -> [String: Any] { ["at": at, "asked": asked.map(\.rawValue).sorted()] }
+    static func kept(_ asked: Set<Step>, at: Date, home: Bool = false) -> [String: Any] { ["at": at, "asked": asked.map(\.rawValue).sorted(), "home": home] }
+    /// Whether what was kept is of Atelier's own window, not of a walk.
+    static func home(_ kept: Any?) -> Bool { (kept as? [String: Any])?["home"] as? Bool == true }
     /// What macOS had been asked in a walk kept a moment ago; nil for none, one too old and one from the future.
     static func asked(_ kept: Any?, now: Date) -> Set<Step>? {
         guard let kept = kept as? [String: Any], let at = kept["at"] as? Date, (0...lasts).contains(now.timeIntervalSince(at)) else { return nil }
@@ -367,7 +376,8 @@ enum Walk {
 /// A row of the checklist as it is drawn, a card of its own: its mark, name and state, one line of why, its buttons, and
 /// below a line, where there is something to do for it now, what that is.
 struct StepRow: Equatable {
-    let step: Step, state: Setup.State, why: String
+    let step: Step, state: Setup.State
+    var why: String
     /// What to do, `list` with a button for macOS's list beside it; `now`, what the row marked says, nil on any other.
     var how: String? = nil, list = false, now: String? = nil
     /// Whether it was given a moment ago, which the card then shows.
@@ -385,17 +395,18 @@ struct StepRow: Equatable {
         }
     }
 
-    /// The row in `width`, its buttons sent to `target` with the step's place among all steps as their tag.
-    func view(target: AnyObject, width: CGFloat) -> Card {
+    /// The row in `width`, its buttons sent to `target` with the step's place among all steps as their tag; `calm`: none of
+    /// them the page's own.
+    func view(target: AnyObject, width: CGFloat, calm: Bool = false) -> Card {
         let card = Card()
         card.widthAnchor.constraint(equalToConstant: width).isActive = true
         card.setAccessibilityElement(true)
         card.setAccessibilityRole(.group)
-        fill(card, target: target, width: width)
+        fill(card, target: target, width: width, calm: calm)
         return card
     }
     /// The row in place of what `card` shows: the card stays the one it was, so VoiceOver stays on it.
-    func fill(_ card: Card, target: AnyObject, width: CGFloat) {
+    func fill(_ card: Card, target: AnyObject, width: CGFloat, calm: Bool = false) {
         let mark = NSImageView()
         mark.image = Look.mark(shown.mark, Look.scaled(Look.stepMark), .regular)
         mark.contentTintColor = shown.tint
@@ -410,11 +421,12 @@ struct StepRow: Equatable {
             let b = Pill(title, kind, target, action, small: true)
             b.tag = Step.allCases.firstIndex(of: step) ?? 0
             b.inRow = true
+            b.flush = calm && kind == .quiet
             b.setAccessibilityLabel(Says.stepIs(step.name, title))
             return b
         }
         let presses = [skip ? button(Says.setupSkip, .quiet, #selector(AppDelegate.skipStep(_:))) : nil,
-                       press.map { button($0, state == .skipped || state == .reopen ? .outlined : .primary, #selector(AppDelegate.pressStep(_:))) }].compactMap { $0 }
+                       press.map { button($0, state == .given ? .quiet : calm || state == .skipped || state == .reopen ? .outlined : .primary, #selector(AppDelegate.pressStep(_:))) }].compactMap { $0 }
         let buttons = NSStackView(views: presses)
         buttons.spacing = 4
         let room = width - 2 * Look.cardInset.width, side = Look.scaled(Look.stepMark) + 6

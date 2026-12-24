@@ -10,7 +10,7 @@ private final class Bench {
     var answer: Step.Access = .missing
     var defaults: [String: Any] = [:], now = Date(timeIntervalSince1970: 1_000_000)
     var opened: [URL] = [], said: [String] = [], fronts: [Bool] = [], reopened = 0, quits = 0, copied: [String] = []
-    var signature = "one"
+    var signature = "one", needed: [Needed: Needed.State] = [:], placed = false
     private(set) var d: AppDelegate!
     /// Each one made, since a read of it may still run after its check.
     private static var made: [Bench] = []
@@ -36,6 +36,8 @@ private final class Bench {
         o.keep = { [unowned self] in self.defaults[$1] = $0 }
         o.signature = { [unowned self] in self.signature }
         o.now = { [unowned self] in self.now }
+        o.needed = { [unowned self] in self.locked { self.needed } }
+        o.placed = { [unowned self] in self.placed }
         o.fresh = 0.03; o.reads = 0.3
         d = AppDelegate(o)
         d.setup.steps = [.fullDisk, .accessibility, .screen, .automation] + (network ? [.network] : [])
@@ -46,7 +48,7 @@ private final class Bench {
     func looked(_ step: Step) -> Int { locked { looks[step] ?? 0 } }
     func give(_ step: Step, _ now: Step.Access = .given) { locked { access[step] = now } }
     func stall(_ step: Step) { locked { _ = stalled.insert(step) } }
-    func over() { let n = locked { () -> Int in stalled = []; return looks.values.reduce(0, +) }; (0..<n).forEach { _ in held.signal() }; settle(0.02); d.setupWindow?.close(); d.window?.close() }
+    func over() { let n = locked { () -> Int in stalled = []; return looks.values.reduce(0, +) }; (0..<n).forEach { _ in held.signal() }; settle(0.02); [d.setupWindow, d.window, d.homeWindow].forEach { $0?.close() } }
 
     /// The main thread left to its work for `seconds`, or until `done`.
     func settle(_ seconds: TimeInterval = 0.12, until done: () -> Bool = { false }) {
@@ -59,11 +61,16 @@ private final class Bench {
     /// The line held, the checklist open, and Set up pressed.
     func walks() { holds(); d.beginSetup(); settle() }
     var page: PageWindow? { (d.setupWindow ?? d.window) as? PageWindow }
-    var pills: [Pill] { page?.contentView.map(Bench.pills) ?? [] }
-    private static func pills(in view: NSView) -> [Pill] { view.subviews.flatMap { ($0 as? Pill).map { [$0] } ?? pills(in: $0) } }
+    var pills: [Pill] { page?.contentView.map(Ground.pills) ?? [] }
     func pill(_ step: Step, _ action: Selector = #selector(AppDelegate.pressStep(_:))) -> Pill? { pills.first { $0.inRow && $0.tag == Step.allCases.firstIndex(of: step) && $0.action == action } }
     func press(_ step: Step) { if let p = pill(step) { d.pressStep(p) }; settle() }
     var walk: Any? { defaults[Walk.key] }
+    /// Atelier's own window on a Mac whose first run is done, the line held.
+    func opens(_ more: [String: Any] = ["agent": "Bayard", "joined": true]) { defaults[Setup.endedKey] = true; d.heard(["state": "holds", "paused": false].merging(more) { $1 }); d.openHome(); look() }
+    var homePills: [Pill] { d.homeWindow.map { Ground.pills(in: $0.view.ground) } ?? [] }
+    func homePill(_ step: Step) -> Pill? { homePills.first { $0.inRow && $0.tag == Step.allCases.firstIndex(of: step) && $0.action == #selector(AppDelegate.pressStep(_:)) } }
+    func homePress(_ step: Step) { if let p = homePill(step) { d.pressStep(p) }; settle() }
+    func row(_ step: Step) -> StepRow? { d.homeDrawn?.rows.first { $0.step == step } }
 }
 
 /// → the number of checks and those that failed.
@@ -155,8 +162,10 @@ func flowSelfCheck() -> (Int, [String]) {
         b.d.takeNetwork(); b.look()
         check((b.d.setup.state(.network) == .given) == given && b.looked(.network) == 0 && (b.defaults[Setup.networkKey] != nil) == given, "at the next start \(given ? "it is known as allowed" : "an app signed otherwise does not take it for its own"), nothing asked")
         b.give(.network, .missing)
-        b.d.showSetup(); b.settle(2) { b.looked(.network) > 0 || !given }; b.settle()
-        check(b.d.setup.state(.network) == .needed && (b.looked(.network) > 0) == given && b.defaults[Setup.networkKey] == nil && b.asks.isEmpty, given ? "one switched off since is seen once she opens the checklist, and kept no more" : "nor is it looked at as she opens the checklist")
+        b.opens(); b.look()
+        check(b.asks.isEmpty && b.looked(.network) == 0 && b.homePill(.network)?.title == (given ? Says.networkCheck : Says.setupAllow) && b.row(.network)?.why.contains(Says.networkLast) == given, "nor by Atelier's own window, whose row \(given ? "says it is what macOS last said, with a button to check again" : "offers to ask")")
+        b.homePress(.network)
+        check(b.asks == [.network] && b.d.setup.state(.network) == .needed && b.defaults[Setup.networkKey] == nil && b.row(.network)?.why.contains(Says.networkLast) == false, "her press there asks once, and one switched off since is kept as allowed no more")
         b.over()
     }
     b = Bench(rest.merging([.network: .missing]) { $1 }, network: true)
@@ -246,6 +255,93 @@ func flowSelfCheck() -> (Int, [String]) {
     if let copy = b.pills.first(where: { $0.action == #selector(AppDelegate.copyTry(_:)) }) { b.d.copyTry(copy) }
     check(b.copied == [Says.tries[0]] && b.said.last == Says.copied, "an example copied is said aloud")
     b.over()
+
+    // Atelier's own window
+    let first: [Step: Step.Access] = [.fullDisk: .given, .automation: .given]
+    b = Bench(first)
+    b.d.setup.skipped = [.accessibility]
+    b.needed = [.camera: .refused, .microphone: .notAsked]
+    b.opens()
+    let opened = b.d.homeWindow
+    check(opened != nil && b.d.setupWindow == nil && b.fronts == [true] && b.asks.isEmpty && b.opened.isEmpty, "Open Atelier shows its window at her press, and asks macOS nothing")
+    check(b.homePills.allSatisfy { $0.keyEquivalent.isEmpty }, "no button of it is on Return")
+    click(opened)
+    check(b.homePills.allSatisfy { $0.keyEquivalent.isEmpty }, "nor once she clicked in it")
+    let stands = opened?.view.cards ?? [:]
+    opened?.makeFirstResponder(b.homePill(.accessibility))
+    check(b.homePill(.accessibility)?.title == Says.setupAllow && !b.homePills.contains { $0.action == #selector(AppDelegate.skipStep(_:)) }, "a permission skipped is found there with its button, and nothing is skipped there")
+    b.homePress(.accessibility)
+    check(b.asks == [.accessibility] && b.homePill(.accessibility)?.title == Says.setupSettings, "her press asks that one, once, and no other after it")
+    check(Walk.home(b.walk), "a permission pressed there is kept for macOS reopening Atelier")
+    b.give(.accessibility); b.look()
+    check(b.said == [Says.stepIs(Says.accessName, Says.stepGiven)] && b.fronts == [true] && b.asks == [.accessibility] && b.walk == nil, "given, it says so aloud, and the window does not come forward by itself")
+    check(stands.count == 4 && stands.allSatisfy { b.d.homeWindow?.view.cards[$0.key] === $0.value } && (opened?.firstResponder as? Pill)?.window === opened, "its rows stay the ones they were, and the keyboard in them")
+    b.homePress(.screen)
+    check(b.homePill(.screen)?.title == Says.setupReopen, "Screen Recording once asked for offers to reopen Atelier there too")
+    b.homePress(.screen)
+    let reopened = b.defaults
+    check(b.reopened == 1 && Walk.home(b.walk), "which keeps that she was there")
+    // what macOS asks about when needed
+    let camera = b.homePills.first { $0.action == #selector(AppDelegate.openNeeded(_:)) }
+    check(b.d.homeDrawn?.needed == b.needed && camera?.tag == Needed.camera.rawValue && b.homePills.filter { $0.action == #selector(AppDelegate.openNeeded(_:)) }.count == 1, "one macOS refuses has a button to its list, and no other has any")
+    if let camera { b.d.openNeeded(camera) }
+    check(b.opened == [Needed.camera.settings].compactMap { $0 }, "which opens that list")
+    // its connection, the one fact the menu tells
+    let told: [([String: Any], Finish.Line)] = [(["agent": "Bayard", "joined": false], .connecting), (["agent": "Bayard", "joined": true], .connected), (["agent": "Bayard", "joined": true, "paused": true], .paused)]
+    for (o, line) in told {
+        b.d.heard(["state": "holds", "paused": false].merging(o) { $1 })
+        check(b.d.homeDrawn?.line == line && b.d.homeDrawn?.head == b.d.head && b.said.last == b.d.head, "it says \(b.d.head) as the menu does, and aloud as that changes")
+    }
+    b.d.heard(["state": "ended", "why": "told why"])
+    check(b.d.window == nil && b.d.homeDrawn?.line == .away && b.d.homeDrawn?.says == "told why" && b.homePills.contains { $0.title == Says.connectAgain }, "a run that ended is told there, with the button that connects again, and no page beside it")
+    b.d.heard(["state": "welcome"])
+    check(b.d.homeWindow == nil && b.d.window != nil, "a page that waits for her takes its place")
+    let front = b.fronts.count
+    b.d.openHome()
+    check(b.d.homeWindow == nil && b.fronts.count == front + 1 && b.fronts.last == true, "and is what Open Atelier shows while it waits")
+    b.over()
+
+    // back where macOS, or her press, reopened the app; and only then
+    for (ago, back) in [(5.0, true), (Walk.lasts + 1, false)] {
+        b = Bench(first, defaults: reopened)
+        b.now = start.addingTimeInterval(ago)
+        b.d.takeWalk(); b.d.homeBack(); b.look()
+        check((b.d.homeWindow != nil) == back && b.d.setupWindow == nil && b.asks.isEmpty && b.opened.isEmpty && b.walk == nil && b.fronts == (back ? [false] : []), "\(back ? "a window left for a reopening comes back, takes no key of another app" : "one left long ago does not come back"), and nothing is asked")
+        b.over()
+    }
+
+    // opened again from the Finder, and closed
+    b = Bench(rest)
+    b.defaults[Setup.endedKey] = true
+    b.d.heard(["state": "holds", "paused": false, "agent": "Bayard", "joined": true]); b.look()
+    check(b.d.homeWindow == nil, "it does not open on its own")
+    check(!b.d.applicationShouldHandleReopen(NSApplication.shared, hasVisibleWindows: false) && b.d.homeWindow != nil && b.fronts == [true], "Atelier opened again while it runs shows it")
+    if let w = b.d.homeWindow { _ = b.d.windowShouldClose(w) }
+    b.d.heard(["state": "holds", "paused": false, "agent": "Bayard", "joined": true]); b.look()
+    check(b.d.homeWindow == nil && b.quits == 0 && b.d.head == Says.connectedTo("Bayard") && b.fronts == [true], "closed, it stays closed, nothing is quit and the line holds")
+    // what her agent did, and the way back from the command's page
+    b.d.openHome()
+    let stamp = ISO8601DateFormatter(), day: TimeInterval = 86400
+    stamp.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    let lines = [0, 60, 2 * day].map { ["at": stamp.string(from: start.addingTimeInterval(-$0)), "did": "ran", "command": "date", "exit": $0 == 60 ? 1 : 0] as [String: Any] }
+    b.d.heard(["state": "did", "lines": lines])
+    check(b.d.homeDrawn?.did?.count == 2 && b.d.homeDrawn?.did?.last?.plain == Says.ranOff && b.fronts.count == 2, "it lists what was done today alone, and the answer it asked for opens no window")
+    b.d.lately(); b.d.over()
+    b.d.heard(["state": "holds", "paused": false, "agent": "Bayard", "joined": true]); b.d.heard(["state": "did", "lines": lines])
+    check(b.fronts.count == 2, "nor does a later one, for a list she asked of a run that ended")
+    b.d.heard(["state": "approved", "person": "another"])
+    check(b.d.homeDrawn?.did == nil, "what was done for one person is not shown to another")
+    b.d.commandHome = true
+    b.d.commandDone()
+    check(b.d.homeWindow != nil && b.d.setupWindow == nil && b.d.finishDrawn == nil && b.fronts.last == true, "the command's page opened from it leads back to it")
+    b.over()
+
+    // what macOS wants declared before it asks for a command
+    check(Needed.undeclared(info: [:], held: nil).count == Needed.allCases.count, "an app with no usage texts declares nothing")
+    if let info = Bundle.main.infoDictionary, info["CFBundleIdentifier"] != nil {
+        let missing = Needed.undeclared(info: info, held: Needed.held())
+        check(missing.isEmpty, "this app declares what macOS asks about when needed, but not \(missing.map(\.name).joined(separator: ", "))")
+    }
 
     // a run that ends while something is waited for
     b = Bench()

@@ -147,7 +147,7 @@ enum Look {
 
 /// A window of the app's pages. It comes forward by itself, over what she is doing, so Return presses the page's own button
 /// only once she clicked in the window since the page came: a Return meant for another app decides nothing here.
-final class PageWindow: NSWindow {
+class PageWindow: NSWindow {
     var takesReturn = false { didSet { ground?.own?.keyEquivalent = takesReturn ? "\r" : "" } }
     var ground: Ground? { contentView as? Ground }
     override func sendEvent(_ event: NSEvent) {
@@ -163,7 +163,7 @@ final class PageWindow: NSWindow {
         contentView.map { setContentSize($0.fittingSize) }
         setFrameTopLeftPoint(top)
         takesReturn = takesReturn && same
-        if same, let was, was.window !== self { makeFirstResponder(ground?.nearest(was)) }
+        if same, let was, was.window !== self { makeFirstResponder(ground.flatMap { Ground.nearest(was, in: $0) }) }
         NSAccessibility.post(element: self, notification: .layoutChanged)
     }
 }
@@ -193,10 +193,10 @@ final class Ground: NSView {
         return fittingSize.height <= parts.most
     }
 
-    private static func pills(in view: NSView) -> [Pill] { view.subviews.flatMap { ($0 as? Pill).map { [$0] } ?? pills(in: $0) } }
-    /// The button that is what `was` was, else another of its row, else one of the next row that has one, else the last.
-    func nearest(_ was: Pill) -> Pill? {
-        let all = Ground.pills(in: self), rows = all.filter(\.inRow)
+    static func pills(in view: NSView) -> [Pill] { view.subviews.flatMap { ($0 as? Pill).map { [$0] } ?? pills(in: $0) } }
+    /// The button in `view` that is what `was` was, else another of its row, else one of the next row that has one, else the last.
+    static func nearest(_ was: Pill, in view: NSView) -> Pill? {
+        let all = pills(in: view), rows = all.filter(\.inRow)
         return all.first { $0.action == was.action && $0.tag == was.tag }
             ?? (was.inRow ? rows.last { $0.tag == was.tag } ?? rows.first { $0.tag > was.tag } : nil) ?? all.last
     }
@@ -276,6 +276,10 @@ final class Pill: NSButton {
     private var size: CGFloat = 0
     /// Whether it is one of a checklist's row, its tag the row's step.
     var inRow = false
+    /// Whether its words, not the room around them, end where its row ends: for one with no shape drawn, last in its row.
+    var flush = false
+    private var over: CGFloat { flush && !Look.contrast ? room.width : 0 }
+    override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsets(top: 0, left: 0, bottom: 0, right: over) }
     /// Whether a click presses it in a window that has not the keyboard yet, as one that came by itself has not.
     var firstClick = true
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { firstClick }
@@ -302,7 +306,7 @@ final class Pill: NSButton {
     }
     override var intrinsicContentSize: NSSize {
         let words = attributedTitle.size()
-        return NSSize(width: ceil(words.width) + 2 * room.width, height: ceil(words.height) + 2 * room.height)
+        return NSSize(width: ceil(words.width) + 2 * room.width - over, height: ceil(words.height) + 2 * room.height)
     }
     private var shape: NSBezierPath {
         let r = bounds.insetBy(dx: 0.5, dy: 0.5)
@@ -314,6 +318,11 @@ final class Pill: NSButton {
         if kind == .outlined || (kind == .quiet && Look.contrast) { Look.quiet.setStroke(); shape.stroke() }
         let words = attributedTitle.size()
         attributedTitle.draw(at: NSPoint(x: (bounds.width - words.width) / 2, y: (bounds.height - words.height) / 2))
+    }
+    override func becomeFirstResponder() -> Bool {
+        guard super.becomeFirstResponder() else { return false }
+        scrollToVisible(bounds.insetBy(dx: 0, dy: -Look.cardInset.height))
+        return true
     }
     override var focusRingMaskBounds: NSRect { bounds }
     override func drawFocusRingMask() { shape.fill() }
@@ -478,6 +487,7 @@ struct Page {
             card.scrollToVisible(card.bounds)
         }
     }
-    /// What a scrolled checklist lies on, from its top down.
-    private final class Down: NSView { override var isFlipped: Bool { true } }
 }
+
+/// What a scrolled page lies on, from its top down.
+final class Down: NSView { override var isFlipped: Bool { true } }

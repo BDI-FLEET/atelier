@@ -2,7 +2,7 @@
 
 | file | what it is |
 |---|---|
-| `Sources/` | the app's own program (Swift): the menu, its pages, the run of the connect program it starts; `Setup.swift` the checklist of what macOS must allow, `Finish.swift` the page it ends with, `Look.swift` how its pages are drawn: colours, letters, sizes, buttons; `FlowCheck.swift` the checks that run its pages and checklist with a stand-in for macOS |
+| `Sources/` | the app's own program (Swift): the menu, its pages, the run of the connect program it starts; `Setup.swift` the checklist of what macOS must allow, `Finish.swift` the page it ends with, `Home.swift` the window she opens from the menu, `Needed.swift` what macOS asks about when a command needs it, `Look.swift` how its pages are drawn: colours, letters, sizes, buttons; `FlowCheck.swift` the checks that run its pages and checklist with a stand-in for macOS |
 | `KEYCHAIN.md` | what a signed app keeps in her Keychain for its program (`Sources/Store.swift`), and what that does not stop |
 | `build.sh` | builds `Atelier.app`: signed ad hoc, or by the identity `ATELIER_SIGN_IDENTITY` names |
 | `sign.sh` | signs a built app with a named identity, from the inside out, under the hardened runtime, and checks it |
@@ -51,7 +51,9 @@ macOS ends a program that asks with none. The program compiles nothing at run ti
 
 The node needs none of these. It is not what records or reads: a command it started is, and macOS is expected to judge
 that command by the app that started the chain (below). Apple says so for the local network alone; for the others it is
-what terminals rely on, which declare these same keys for the commands run in them.
+what terminals rely on, which declare these same keys for the commands run in them. A program that never asked was seen to
+read, on macOS 27, the answers given to the app that started it, not some of its own: that is why the app's window shows
+what macOS says of the app itself. The app's self-check holds a built app to this table (`Needed.swift` `declared`).
 The node needs `com.apple.security.cs.allow-jit` alone: V8 maps the memory it compiles JavaScript and WebAssembly into
 with `MAP_JIT`, and without the key node dies at its start. Node's own signed build carries five more, which this app
 leaves out: `allow-unsigned-executable-memory` and `disable-executable-page-protection` (writable code memory without
@@ -75,7 +77,9 @@ node starts her commands and macOS's own sshd, sshd starts the session and its w
 started through launchd, so all are expected to be judged as Atelier, and Full Disk Access given to Atelier to cover
 them, as are the others on the checklist. For the local network
 Apple says so itself: what a helper an app started does there is judged as the app's (Technical Note TN3179). The note also
-lets commands run over SSH through unasked; whether macOS counts the app's own sshd as that is not seen yet. Each process of that chain, sshd's session among them, names the program that
+lets command-line tools run from Terminal or over SSH through unasked, and names no exception for Apple's own tools. Seen:
+`curl` and a search for devices raised no question, a program that is not Apple's did; whether that is for whose program it
+is, or for the road it came by (the app's own sshd), is not known. Each process of that chain, sshd's session among them, names the program that
 started the chain as responsible for it (`responsibility_get_pid_responsible_for_pid`, seen with the chain started from a
 terminal). A terminal running the `atelier` command the app places is judged as that terminal. macOS keeps a grant against
 the app's designated requirement. An ad hoc app's is its build's own hash, so each update is a stranger and the grant
