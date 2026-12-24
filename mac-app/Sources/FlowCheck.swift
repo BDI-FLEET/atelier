@@ -10,7 +10,7 @@ private final class Bench {
     var answer: Step.Access = .missing
     var defaults: [String: Any] = [:], now = Date(timeIntervalSince1970: 1_000_000)
     var opened: [URL] = [], said: [String] = [], fronts: [Bool] = [], reopened = 0, quits = 0, copied: [String] = []
-    var signature = "one", needed: [Needed: Needed.State] = [:], placed = false, host = URL(string: "https://atelier.example.com")
+    var signature = "one", needed: [Needed: Needed.State] = [:], placed = false, host = URL(string: "https://atelier.example.com"), box: NSWindow?
     private(set) var d: AppDelegate!
     /// Each one made, since a read of it may still run after its check.
     private static var made: [Bench] = []
@@ -29,6 +29,8 @@ private final class Bench {
         o.open = { [unowned self] in self.opened.append($0) }
         o.front = { [unowned self] _, hers in self.fronts.append(hers) }
         o.announce = { [unowned self] in self.said.append($0) }
+        o.cover = { [unowned self] question, _ in self.box = question }
+        o.uncover = { [unowned self] in if self.box === $0 { self.box = nil } }
         o.reopen = { [unowned self] _ in self.reopened += 1 }
         o.quit = { [unowned self] in self.quits += 1 }
         o.copy = { [unowned self] in self.copied.append($0) }
@@ -73,6 +75,11 @@ private final class Bench {
     var homePills: [Pill] { d.homeWindow.map { Ground.pills(in: $0.view.ground) } ?? [] }
     func homePill(_ step: Step) -> Pill? { homePills.first { $0.inRow && $0.tag == Step.allCases.firstIndex(of: step) && $0.action == #selector(AppDelegate.pressStep(_:)) } }
     func homePress(_ step: Step) { if let p = homePill(step) { d.pressStep(p) }; settle() }
+    /// `key` pressed in `w`: → whether a button of it took it.
+    func pressed(_ w: NSWindow?, _ key: String) -> Bool {
+        guard let w, let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: w.windowNumber, context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: 0) else { return false }
+        return w.performKeyEquivalent(with: e)
+    }
     func row(_ step: Step) -> StepRow? { d.homeDrawn?.rows.first { $0.step == step } }
 }
 
@@ -325,6 +332,37 @@ func flowSelfCheck() -> (Int, [String]) {
     let front = b.fronts.count
     b.d.openHome()
     check(b.d.homeWindow == nil && b.fronts.count == front + 1 && b.fronts.last == true, "and is what Open Atelier shows while it waits")
+    b.over()
+
+    // Disconnect pressed there asks once more; the walk it forgets tells whether it was done
+    b = Bench(first)
+    b.opens()
+    b.homePress(.accessibility)
+    func boxed(_ action: Selector) -> Pill? { b.box?.contentView.flatMap { Ground.pills(in: $0).first { $0.action == action } } }
+    func asksToEnd() { b.homePills.first { $0.title == Says.disconnect }?.performClick(nil) }
+    let stay = #selector(AppDelegate.stayConnected), leave = #selector(AppDelegate.disconnect), words = Says.disconnectAsk("Bayard")
+    asksToEnd()
+    let box = b.box
+    check(box != nil && box === b.d.homeWindow?.question && b.walk != nil && b.said.last == "\(words.title) \(words.line)", "Disconnect in Atelier's own window asks once more, said aloud, and ends nothing yet")
+    check((box?.firstResponder as? Pill)?.action == stay && boxed(leave)?.acceptsFirstMouse(for: nil) == false, "the keyboard is on Cancel, and Disconnect takes no click that only brings the app to her")
+    check(!b.pressed(box, "\r") && b.box != nil && b.walk != nil, "Return does nothing")
+    b.d.heard(["state": "holds", "paused": false, "agent": "Clara", "joined": true])
+    check(b.box === box && (box?.firstResponder as? Pill)?.action == stay && b.d.homeDrawn?.agent == "Clara", "her agent's new name is said in the same box")
+    check(b.pressed(box, "\u{1b}") && b.box == nil && b.d.homeWindow?.question == nil && b.walk != nil, "Escape is Cancel, and leaves the Mac connected")
+    asksToEnd(); boxed(stay)?.performClick(nil)
+    check(b.box == nil && b.walk != nil, "as Cancel does")
+    asksToEnd(); boxed(leave)?.performClick(nil)
+    check(b.box == nil && b.walk == nil, "her press on Disconnect there does it")
+    for (what, end) in [("the run's end", { $0.d.over() }), ("a run that ended", { $0.d.heard(["state": "ended", "why": "told why"]) }), ("a page that waits for her", { $0.d.heard(["state": "welcome"]) })] as [(String, (Bench) -> Void)] {
+        b.over()
+        b = Bench(first)
+        b.opens(); asksToEnd()
+        let was = b.box != nil
+        end(b)
+        check(was && b.box == nil, "\(what) takes the question away")
+    }
+    b.d.heard(["state": "holds", "paused": false, "agent": "Bayard", "joined": true]); b.d.openHome()
+    check(b.box == nil, "and it does not come back with the window")
     b.over()
 
     // back where macOS, or her press, reopened the app; and only then

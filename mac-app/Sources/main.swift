@@ -24,7 +24,10 @@ enum Says {
     static func lately(_ name: String) -> String { "What \(agent(name)) did…" }
     static let pause = "Pause"
     static let resume = "Resume"
-    static let disconnect = "Disconnect"
+    static let disconnect = "Disconnect", cancel = "Cancel"
+    static func disconnectAsk(_ name: String) -> Question.Words {
+        Question.Words(title: "Disconnect this Mac from \(agent(name))?", line: "\(agent(name, starts: true)) can no longer reach this Mac until you connect again.", leave: cancel, act: disconnect)
+    }
     static let connectAgain = "Connect"
     static let quit = "Quit Atelier"
     static let signinTitle = "Sign in to connect this Mac"
@@ -864,6 +867,9 @@ struct Outside {
     var announce: (String) -> Void = {
         NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [.announcement: $0, .priority: NSAccessibilityPriorityLevel.high.rawValue])
     }
+    /// A question put over a window of the app, which is dimmed and takes nothing until it is answered, and taken away again.
+    var cover: (NSWindow, _ over: NSWindow) -> Void = { $1.beginSheet($0) }
+    var uncover: (NSWindow) -> Void = { $0.sheetParent?.endSheet($0) }
     /// Atelier ended and opened again, once it and the process it runs, if any, are gone.
     var reopen: (pid_t?) -> Void = { running in
         let p = Process(), own = String(getpid())
@@ -899,6 +905,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// whether the command's page was opened from there.
     private(set) var homeWindow: HomeWindow?, homeDrawn: Home?
     private var homeAgain = false
+    /// Whether she pressed Disconnect in it and is asked once more.
+    private var leaving = false
     var commandHome = false
     /// What it shows beside the checklist: macOS's answers, whether they are being read, what her agent did, when that was
     /// last asked for, whether she waits for the whole list, and this Mac's name.
@@ -1117,7 +1125,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if !paused { forgetWalk(); drawAgain() }
         run?.say(paused ? "resume" : "pause")
     }
-    @objc func disconnect() { endedByHer = true; forgetWalk(); drawAgain(); run?.end() }
+    @objc func disconnect() { endedByHer = true; leaving = false; forgetWalk(); drawAgain(); run?.end() }
     /// Quit by her: the walk ends with it. macOS ends the app by a way of its own as it reopens it.
     @objc func quit() { forgetWalk(); outside.quit() }
     /// A window that comes by itself: no Return decides anything in it until she clicked there.
@@ -1387,6 +1395,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// Each window drawn again where it would say anything else than it shows.
     private func drawAgain() {
         if homeDrawn != nil, home != homeDrawn { drawHome() }
+        askHome()
         if setupDrawn != nil, checklist != setupDrawn { drawSetup() }
         if finishDrawn != nil, finish != finishDrawn { drawFinish() }
     }
@@ -1573,7 +1582,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if was.head != now.head { outside.announce(now.head) }
         for one in Needed.allCases { if let before = was.needed[one], let after = now.needed[one], before != after { outside.announce(Says.stepIs(one.name, Needed.word(after))) } }
     }
+    /// Disconnect pressed in the window asks once more, over it; in the menu, two presses deep, it does not.
+    @objc func askDisconnect() {
+        leaving = true
+        drawAgain()
+        let words = Says.disconnectAsk(agent)
+        outside.announce("\(words.title) \(words.line)")
+    }
+    @objc func stayConnected() { leaving = false; drawAgain() }
+    /// That question over the window while there is something to disconnect: put there, said again where her agent's name
+    /// changed, or taken away.
+    private func askHome() {
+        leaving = leaving && homeWindow != nil && state == "holds"
+        guard let window = homeWindow else { return }
+        guard leaving else { window.question.map(outside.uncover); window.question = nil; return }
+        let words = Says.disconnectAsk(agent), leave = #selector(stayConnected), act = #selector(disconnect)
+        if let open = window.question { open.show(words, target: self, leave: leave, act: act); return }
+        let made = Question.make(words, target: self, leave: leave, act: act)
+        window.question = made
+        outside.cover(made, window)
+    }
     private func closeHome() {
+        leaving = false
+        askHome()
         homeWindow?.close(); homeWindow = nil
         homeDrawn = nil
         fresh = []
@@ -1815,13 +1846,35 @@ private func draw(_ pages: [(String, NSWindow)], _ kind: String, into folder: St
     for look in [NSAppearance.Name.aqua, .darkAqua] {
         for (name, w) in pages {
             w.appearance = NSAppearance(named: look)
-            w.layoutIfNeeded(); w.displayIfNeeded()
-            guard let frame = w.contentView?.superview ?? w.contentView, let rep = frame.bitmapImageRepForCachingDisplay(in: frame.bounds) else { continue }
-            frame.cacheDisplay(in: frame.bounds, to: rep)
+            guard let rep = picture(w) else { continue }
+            if let question = (w as? HomeWindow)?.question { question.appearance = w.appearance; put(question, over: rep) }
             let file = "\(folder)/\(name)\(kind)-\(look == .aqua ? "light" : "dark").png"
             try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: file))
         }
     }
+}
+
+private func picture(_ w: NSWindow) -> NSBitmapImageRep? {
+    w.layoutIfNeeded(); w.displayIfNeeded()
+    guard let frame = w.contentView?.superview ?? w.contentView, let rep = frame.bitmapImageRepForCachingDisplay(in: frame.bounds) else { return nil }
+    frame.cacheDisplay(in: frame.bounds, to: rep)
+    return rep
+}
+/// `question` in the middle of a picture of its window, with a thin edge, the rest dimmed: macOS does this itself, and only
+/// on the screen.
+private func put(_ question: NSWindow, over rep: NSBitmapImageRep) {
+    guard let box = picture(question), let within = NSGraphicsContext(bitmapImageRep: rep) else { return }
+    let all = NSRect(origin: .zero, size: rep.size), at = NSRect(x: ((all.width - box.size.width) / 2).rounded(), y: ((all.height - box.size.height) / 2).rounded(), width: box.size.width, height: box.size.height)
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = within
+    NSColor.black.withAlphaComponent(0.3).setFill()
+    all.fill(using: .sourceOver)
+    let edge = NSBezierPath(roundedRect: at, xRadius: Look.cardRound, yRadius: Look.cardRound)
+    edge.addClip()
+    box.draw(in: at)
+    question.effectiveAppearance.performAsCurrentDrawingAppearance { Look.line.setStroke() }
+    edge.stroke()
+    NSGraphicsContext.restoreGraphicsState()
 }
 
 /// The command's rules checked in a folder of the system's temporary one, a home made there and a stand-in Atelier.app
@@ -2125,7 +2178,7 @@ func homePictures(_ d: AppDelegate, whole: Bool = false, most: CGFloat = 860) ->
     }
     let all = at(Set(Step.allCases))
     let shows: [(String, Home)] = [
-        ("home-connected", home(.connected, .pause, all, some)),
+        ("home-connected", home(.connected, .pause, all, some)), ("home-disconnect", home(.connected, .pause, all, some)),
         ("home-two-left", home(.connected, .pause, at([.fullDisk, .accessibility, .automation, .command], skipped: [.screen]), none, did: [], terminal: .none)),
         ("home-connecting", home(.connecting, .pause, all, some)), ("home-paused", home(.paused, .resume, all, some)),
         ("home-not-signed-in", home(.away, .connect, all, some, terminal: .unseen)),
@@ -2135,6 +2188,7 @@ func homePictures(_ d: AppDelegate, whole: Bool = false, most: CGFloat = 860) ->
     return shows.map { name, home in
         let w = HomeWindow.make(most: NSSize(width: 1280, height: most))
         w.view.show(home, target: d)
+        if name == "home-disconnect" { w.question = Question.make(Says.disconnectAsk(home.agent), target: d, leave: #selector(AppDelegate.stayConnected), act: #selector(AppDelegate.disconnect), most: w.frame.width) }
         if whole { w.setContentSize(NSSize(width: w.frame.width, height: w.view.height)) }
         return (whole ? "\(name)-whole" : name, w)
     }

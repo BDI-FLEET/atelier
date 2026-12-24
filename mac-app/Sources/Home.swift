@@ -61,6 +61,8 @@ final class HomeWindow: PageWindow {
     /// The least of it, how much wider than its page it may be, and how high it opens where there is room.
     static let least: CGFloat = 360, wider: CGFloat = 1.5, opens: CGFloat = 780
     let view = HomeView()
+    /// What it asks her now, over it.
+    var question: Question?
 
     static func make(most: NSSize = NSScreen.main?.visibleFrame.size ?? NSSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)) -> HomeWindow {
         let size = NSSize(width: min(Look.scaled(Look.setupWidth), most.width), height: min(Look.scaled(opens), most.height))
@@ -184,7 +186,7 @@ final class HomeView {
 
     private func connect(_ next: Home, _ target: AnyObject) {
         var presses: [Pill] = []
-        let ends = Pill(Says.disconnect, .quiet, target, #selector(AppDelegate.disconnect), small: true)
+        let ends = Pill(Says.disconnect, .quiet, target, #selector(AppDelegate.askDisconnect), small: true)
         ends.firstClick = false
         switch next.can {
         case .pause, .resume:
@@ -276,7 +278,7 @@ final class HomeView {
         row.widthAnchor.constraint(equalToConstant: within).isActive = true
         return row
     }
-    private static let headingRole = NSAccessibility.Role(rawValue: "AXHeading")
+    fileprivate static let headingRole = NSAccessibility.Role(rawValue: "AXHeading")
     private static func title(_ words: String) -> NSTextField {
         let t = Look.label(words, Look.gold)
         t.setAccessibilityRole(headingRole)
@@ -292,3 +294,43 @@ final class HomeView {
     }
 }
 
+/// A question in a small box over Atelier's own window, before a press that ends something: Escape is the button that
+/// leaves things as they are, where the keyboard is as it comes; the other is on no key, and takes no click that only
+/// brings the app to her.
+final class Question: NSWindow {
+    struct Words: Equatable { let title: String, line: String, leave: String, act: String }
+    /// How wide it is, where there is room, and what is free around its words.
+    static let width: CGFloat = 440, inset: CGFloat = 24
+    private var words: Words?, within: CGFloat = 0
+
+    static func make(_ words: Words, target: AnyObject, leave: Selector, act: Selector, most: CGFloat = NSScreen.main?.visibleFrame.width ?? .greatestFiniteMagnitude) -> Question {
+        let w = Question(contentRect: .zero, styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
+        AppDelegate.dress(w, title: Says.name)
+        w.backgroundColor = Look.card
+        w.preventsApplicationTerminationWhenModal = false
+        w.autorecalculatesKeyViewLoop = true
+        w.within = min(Look.scaled(width), most) - 2 * inset
+        w.show(words, target: target, leave: leave, act: act)
+        return w
+    }
+    /// Other words in it, where they changed.
+    func show(_ words: Words, target: AnyObject, leave: Selector, act: Selector) {
+        guard words != self.words else { return }
+        self.words = words
+        let title = Look.heading(words.title, accent: nil, size: 20, width: within)
+        title.setAccessibilityRole(HomeView.headingRole)
+        let leaves = Pill(words.leave, .quiet, target, leave, small: true), acts = Pill(words.act, .outlined, target, act, small: true)
+        leaves.keyEquivalent = "\u{1b}"
+        acts.firstClick = false
+        let foot = NSStackView(views: [NSView(), leaves, acts])
+        foot.spacing = 4
+        foot.widthAnchor.constraint(equalToConstant: within).isActive = true
+        let all = Page.column([title, Look.paragraph(words.line, Look.small, Look.body, width: within), foot], spacing: 12)
+        all.setCustomSpacing(18, after: all.arrangedSubviews[1])
+        all.edgeInsets = NSEdgeInsets(top: Question.inset, left: Question.inset, bottom: Question.inset, right: Question.inset)
+        contentView = all
+        setContentSize(all.fittingSize)
+        initialFirstResponder = leaves
+        makeFirstResponder(leaves)
+    }
+}
