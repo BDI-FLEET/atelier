@@ -71,6 +71,7 @@ struct Secrets {
     static let service = "cloud.atelier.connect.2", earlier = "cloud.atelier.connect"
     /// The secrets the program may ask for (connect-store.js SECRETS), and the one the app keeps for itself: the digests of the programs placed.
     static let asked = ["machine-key", "line-signin", "seal.key"], programs = "programs"
+    static let signin = asked[1]
     let host: String
     let keychain: SecKeychain
 

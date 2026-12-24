@@ -10,7 +10,7 @@ private final class Bench {
     var answer: Step.Access = .missing
     var defaults: [String: Any] = [:], now = Date(timeIntervalSince1970: 1_000_000)
     var opened: [URL] = [], said: [String] = [], fronts: [Bool] = [], reopened = 0, quits = 0, copied: [String] = []
-    var signature = "one", needed: [Needed: Needed.State] = [:], placed = false, host = URL(string: "https://atelier.example.com"), box: NSWindow?, latelies = 0
+    var signature = "one", needed: [Needed: Needed.State] = [:], placed = false, host = URL(string: "https://atelier.example.com"), box: NSWindow?, latelies = 0, signOuts = 0, forgets = 0, forgotten: () throws -> Bool = { true }
     private(set) var d: AppDelegate!
     /// Each one made, since a read of it may still run after its check.
     private static var made: [Bench] = []
@@ -30,6 +30,9 @@ private final class Bench {
         o.front = { [unowned self] _, hers in self.fronts.append(hers) }
         o.announce = { [unowned self] in self.said.append($0) }
         o.lately = { [unowned self] _ in self.latelies += 1 }
+        o.signOut = { [unowned self] _ in self.signOuts += 1 }
+        o.forget = { [unowned self] _ in self.forgets += 1; return try self.forgotten() }
+        o.signsOut = 0.03
         o.cover = { [unowned self] question, _ in self.box = question }
         o.uncover = { [unowned self] in if self.box === $0 { self.box = nil } }
         o.reopen = { [unowned self] _ in self.reopened += 1 }
@@ -367,8 +370,39 @@ func flowSelfCheck() -> (Int, [String]) {
     check(b.pressed(box, "\u{1b}") && b.box == nil && b.d.homeWindow?.question == nil && b.walk != nil, "Escape is Cancel, and leaves the Mac connected")
     asksToEnd(); boxed(stay)?.performClick(nil)
     check(b.box == nil && b.walk != nil, "as Cancel does")
+    check(b.signOuts == 0 && b.forgets == 0, "and neither signs this Mac out")
+    b.d.pauseOrResume(); b.settle(0.05)
+    check(b.signOuts == 0 && b.forgets == 0 && b.d.items().items.contains { $0.title == Says.disconnect }, "nor does Pause")
+    b.homePress(.accessibility)
     asksToEnd(); boxed(leave)?.performClick(nil)
     check(b.box == nil && b.walk == nil, "her press on Disconnect there does it")
+    check(b.signOuts == 1 && b.d.homeDrawn?.line == .away, "it asks the run to sign this Mac out, and says at once that it is not connected")
+    b.d.heard(["state": "holds", "paused": false, "agent": "Bayard", "joined": true])
+    check(b.d.homeDrawn?.line == .away, "whatever the run still says of the line")
+    b.d.heard(["state": "signedOut", "told": true]); b.d.heard(["state": "ended", "why": "a line closed under it"]); b.d.over()
+    check(b.forgets == 0 && b.d.homeDrawn?.line == .away && b.d.homeDrawn?.why == "" && b.d.homeDrawn?.can == .connect && b.d.homeDrawn?.person == "", "signed out and her atelier told, it says no more than how to connect")
+    let sent = b.opened.count
+    b.d.heard(["state": "welcome"])
+    check(b.d.window != nil && b.d.homeWindow == nil && b.opened.count == sent, "a start after it is the first page again, which opens no browser before her press")
+    for (what, answer, forgotten, says) in [
+        ("her atelier not reached", ["state": "signedOut", "told": false], { true }, Says.signedOutUntold),
+        ("a program older than the word, whose sign-in the app forgets itself", nil, { true }, Says.signedOutUntold),
+        ("a sign-in that could not be forgotten", ["state": "signedOut", "why": "told why"], { true }, Says.notSignedOut("told why")),
+        ("an older program and no store", nil, { false }, Says.notSignedOut("")),
+    ] as [(String, [String: Any]?, () throws -> Bool, String)] {
+        b.over()
+        b = Bench(first)
+        b.forgotten = forgotten
+        b.opens(); asksToEnd(); boxed(leave)?.performClick(nil)
+        if let answer { b.d.heard(answer); b.d.over() } else { b.settle(1) { b.forgets == 1 } }
+        check(b.forgets == (answer == nil ? 1 : 0) && b.d.homeDrawn?.why == says && b.said.contains(says) && b.d.homeDrawn?.can == .connect, "\(what) is said")
+    }
+    b.over()
+    b = Bench()
+    b.holds()
+    let ask = b.d.items().items.first { $0.title == Says.disconnect }?.action
+    if let ask { _ = b.d.perform(ask) }
+    check(b.d.homeWindow != nil && b.d.setupWindow == nil && b.box != nil && b.signOuts == 0 && b.fronts.last == true, "Disconnect in the menu asks the same question, over Atelier's own window opened for it")
     for (what, end) in [("the run's end", { $0.d.over() }), ("a run that ended", { $0.d.heard(["state": "ended", "why": "told why"]) }), ("a page that waits for her", { $0.d.heard(["state": "welcome"]) })] as [(String, (Bench) -> Void)] {
         b.over()
         b = Bench(first)

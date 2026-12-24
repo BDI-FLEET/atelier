@@ -12,7 +12,7 @@ struct Finish: Equatable {
     static func line(state: String, joined: Bool, paused: Bool) -> Line {
         switch state {
         case "holds": return paused ? .paused : joined ? .connected : .connecting
-        case "none", "ended", "welcome": return .away
+        case "none", "ended", "welcome", "leaving": return .away
         default: return .connecting
         }
     }

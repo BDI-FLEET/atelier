@@ -409,6 +409,15 @@ async function app() {
   wire.on('pause', () => { run.off(); look?.(); holds(); });
   wire.on('resume', () => { give(); look?.(); holds(); });
   wire.on('lately', () => wire.emit({ state: 'did', lines: lately(host, APP_LATELY_MOST) }));
+  const signOut = async () => {
+    const out = await lineSignOut({ host, kept: signins });
+    changeEntry(host, (e) => { delete e.sealed; });
+    return out;
+  };
+  wire.on('logout', async () => {
+    wire.emit({ state: 'signedOut', ...await signOut().then(({ told }) => ({ told }), (e) => ({ why: e.message })) });
+    ac.abort();
+  });
   /* Her computer's word of the app's program on each sealed joining (connect-program.js): once a version is placed, the
    * line goes to it at a quiet moment (holdLine's quiet: no ask, command, session or stream open) while her computer is
    * joined and she has not paused, and the app starts it. */
@@ -429,11 +438,7 @@ async function app() {
     if (ask === 'off') { off(); return { ok: true }; }
     if (ask === 'forget' && typeof folder === 'string') return { was: forgotten(folder) };
     if (ask === 'run off') { const was = runOff(person); look?.(); holds(); return { was }; }
-    if (ask === 'logout') {
-      const { said } = await lineSignOut({ host, kept });
-      changeEntry(host, (e) => { delete e.sealed; });
-      return { said };
-    }
+    if (ask === 'logout') return { said: (await signOut()).said };
     return { refused: WORKSPACE_SAYS.notAnAsk };
   };
   holds();

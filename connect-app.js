@@ -16,14 +16,16 @@
  * word of the app's program, connect-program.js: placed and waiting, refused with nothing placed and why, its package not
  * downloaded and why, or needing a newer app),
  * { state: 'swap', version } (the line was let go at a quiet moment for the program placed, which the app starts now),
+ * { state: 'signedOut', told } or { state: 'signedOut', why } (her word to sign this computer out done: its sign-in is
+ * forgotten here, `told` whether the host took it too, or why it is still kept; the line then ends),
  * { state: 'kept', said } (what became of files of this computer's secrets, for What your agent did), { state: 'store', … } (the run asks for one of its secrets, or gives one to keep, connect-store.js), { state: 'ended', why }.
  * In: { signin: true }, { connect: true | false }, { takeOver: true | false }, { pause: true }, { resume: true }, { lately: true },
- * { end: true }, { store: { id, … } } (the answer to one of those asks). A line that is no JSON object, or says none of these, is dropped.
+ * { logout: true } (her press on Disconnect: signed out as atelier connect logout does, then ended), { end: true }, { store: { id, … } } (the answer to one of those asks). A line that is no JSON object, or says none of these, is dropped.
  */
 import readline from 'node:readline';
 import { APP_LINE_BYTES, APP_LATELY_MOST } from './limits.js';
 
-export const APP_IN = Object.freeze(['signin', 'connect', 'takeOver', 'pause', 'resume', 'lately', 'end', 'store']);
+export const APP_IN = Object.freeze(['signin', 'connect', 'takeOver', 'pause', 'resume', 'lately', 'logout', 'end', 'store']);
 export const APP_SAYS = Object.freeze({
   noDoor: (host) => `${host} has no door for a computer's own sign-in: the app connects only where it has one`,
   declined: 'not connected: you did not press Connect',

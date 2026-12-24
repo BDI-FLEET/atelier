@@ -20,7 +20,7 @@ import { lineActivation, fingerprintOf } from './machine-key.js';
 import { isLineHeld, kernelKeyFingerprint } from './machine-line.js';
 import { hostName } from './connect-line.js';
 import { readState } from './connect-state.js';
-import { LOGIN_ASK_MS, LOGIN_CODE_MS } from './limits.js';
+import { LOGIN_ASK_MS, LOGIN_CODE_MS, MACHINE_LOGOUT_MS } from './limits.js';
 
 /* The portal's refusal of a line start while it cannot read the system's key (contract signin.ts LINE_KEY_UNREAD). */
 export const LINE_KEY_UNREAD = "the system's key cannot be read now, so this computer cannot be connected: try again in a moment";
@@ -47,6 +47,7 @@ export const SIGNIN_SAYS = Object.freeze({
   atTerminal: (name) => `This computer has no sign-in of its own at ${name} yet: a person approves it, so type atelier connect in a terminal on this computer.`,
   ended: (name) => `This computer's own sign-in at ${name} ended, as when it is disconnected on your Profile page, so its line was closed: type atelier connect in a terminal on this computer to approve it again.`,
   signedOut: (name) => `This computer's own sign-in at ${name} is signed out and its line is closed. atelier login's sign-in here, if any, is as it was.`,
+  untold: (name) => `This computer's own sign-in at ${name} is forgotten here and its line is closed, but ${name} did not answer: sign this computer out on your Profile page too.`,
   none: (name) => `This computer holds no sign-in of its own at ${name}: there is nothing to sign out.`,
 });
 
@@ -141,11 +142,13 @@ export async function askLineSignin({ host, name, key, kept = SIGNIN_FILE, say, 
   return { why: SIGNIN_SAYS.expired };
 }
 
-/* This computer's own sign-in at `host` signed out at the host with itself, and forgotten here; login's is not touched. → { said }. */
+/* This computer's own sign-in at `host` forgotten here, then signed out at the host with itself, `told` whether the host
+ * took it: one that does not answer leaves none here either; login's is not touched. → { said, told }. */
 export async function lineSignOut({ host, kept = SIGNIN_FILE }) {
   const entry = kept.at(host);
-  if (!entry) { await kept.forget(host); return { said: SIGNIN_SAYS.none(hostName(host)) }; }
-  await askHost(host, 'POST', LOGOUT_PATH, { session: entry.session });
+  if (!entry) { await kept.forget(host); return { said: SIGNIN_SAYS.none(hostName(host)), told: true }; }
   await kept.forget(host);
-  return { said: SIGNIN_SAYS.signedOut(hostName(host)) };
+  const { status } = await askHost(host, 'POST', LOGOUT_PATH, { session: entry.session, signal: AbortSignal.timeout(MACHINE_LOGOUT_MS) });
+  const told = status !== 0 && status < 500;
+  return { said: SIGNIN_SAYS[told ? 'signedOut' : 'untold'](hostName(host)), told };
 }

@@ -26,8 +26,10 @@ enum Says {
     static let resume = "Resume"
     static let disconnect = "Disconnect", cancel = "Cancel"
     static func disconnectAsk(_ name: String) -> Question.Words {
-        Question.Words(title: "Disconnect this Mac from \(agent(name))?", line: "\(agent(name, starts: true)) can no longer reach this Mac until you connect again.", leave: cancel, act: disconnect)
+        Question.Words(title: "Disconnect this Mac from \(agent(name))?", line: "\(agent(name, starts: true)) can no longer reach this Mac, and this Mac is signed out. To connect again you approve it in the browser.", leave: cancel, act: disconnect)
     }
+    static let signedOutUntold = "This Mac is disconnected and signed out here, but your atelier was not reached: sign this Mac out on your Profile page too."
+    static func notSignedOut(_ why: String) -> String { "This Mac is disconnected, but still signed in\(why.isEmpty ? "" : ": \(why)"). Sign it out on your Profile page." }
     static let connectAgain = "Connect"
     static let quit = "Quit Atelier"
     static let signinTitle = "Sign in to connect this Mac"
@@ -911,6 +913,11 @@ struct Outside {
     }
     /// The run asked what her agent did lately.
     var lately: (Run?) -> Void = { $0?.say("lately") }
+    /// The run asked to sign this Mac out, how long it is waited for, in seconds, and this Mac's sign-in taken out of the
+    /// store by the app itself, for a program older than that word: → whether there was a store.
+    var signOut: (Run?) -> Void = { $0?.say("logout") }
+    var signsOut: TimeInterval = 8
+    var forget: (Secrets?) throws -> Bool = { try $0?.forget(Secrets.signin); return $0 != nil }
     /// A question put over a window of the app, which is dimmed and takes nothing until it is answered, and taken away again.
     var cover: (NSWindow, _ over: NSWindow) -> Void = { $1.beginSheet($0) }
     var uncover: (NSWindow) -> Void = { $0.sheetParent?.endSheet($0) }
@@ -951,6 +958,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var homeAgain = false
     /// Whether she pressed Disconnect in it and is asked once more.
     private var leaving = false
+    /// What became of this Mac's sign-in since she disconnected it, until that run is over: asked, forgotten with whether her
+    /// atelier was told, or why it is still kept.
+    private enum SigningOut { case asked, done(told: Bool), kept(String) }
+    private var signing: SigningOut?
     var commandHome = false
     /// What it shows beside the checklist: macOS's answers, whether they are being read, what her agent did, when that was
     /// last asked for, whether she waits for the whole list, and this Mac's name.
@@ -1048,6 +1059,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func over() {
         run = nil
+        if let signed = signing { signedOut(signed) }
         disarmTrial()
         if let w = watch, !endedByHer, w.ended() == .back { missed(w) }
         watch = nil; disarmWatch(); watchMissed = false
@@ -1070,6 +1082,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func heard(_ o: [String: Any]) {
         guard let s = o["state"] as? String else { return }
+        if s == "signedOut", signing != nil { signing = (o["why"] as? String).map(SigningOut.kept) ?? .done(told: o["told"] as? Bool == true) }
+        if signing != nil, ["holds", "ended"].contains(s) { return }
         heardOnTrial(s, agent: o["agent"] as? String)
         switch s {
         case "welcome": state = s; page(AppDelegate.welcomePage())
@@ -1139,7 +1153,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if state == "holds" {
             add(m, Says.lately(agent), #selector(lately), "list.bullet")
             add(m, paused ? Says.resume : Says.pause, #selector(pauseOrResume), paused ? "play" : "pause")
-            add(m, Says.disconnect, #selector(disconnect), "xmark.circle")
+            add(m, Says.disconnect, #selector(askDisconnect), "xmark.circle")
         } else if run == nil {
             add(m, Says.connectAgain, #selector(connect), "link")
         }
@@ -1170,7 +1184,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if !paused { forgetWalk(); drawAgain() }
         run?.say(paused ? "resume" : "pause")
     }
-    @objc func disconnect() { endedByHer = true; leaving = false; forgetWalk(); drawAgain(); run?.end() }
+    /// Her word on Disconnect: the run signs this Mac out, as `atelier connect logout` does, and ends; one that does not
+    /// say so in time is ended, and the app forgets the sign-in itself (`signedOut`).
+    @objc func disconnect() {
+        guard signing == nil else { return }
+        endedByHer = true; leaving = false; signing = .asked
+        state = "leaving"
+        forgetWalk()
+        menu()
+        drawAgain()
+        outside.signOut(run)
+        DispatchQueue.main.asyncAfter(deadline: .now() + outside.signsOut) { [weak self, asked = run] in
+            guard let self, case .asked = self.signing, self.run === asked else { return }
+            if let asked { asked.end() } else { self.over() }
+        }
+    }
+    /// What she is told once the run she signed out is over: nothing but that it is not connected where her atelier was told.
+    private func signedOut(_ signed: SigningOut) {
+        signing = nil
+        person = ""; agent = ""; did = nil
+        var told = "", left = signed
+        if case .asked = signed { do { left = try outside.forget(store) ? .done(told: false) : .kept("") } catch { left = .kept(error.localizedDescription) } }
+        switch left {
+        case .done(true): break
+        case .done, .asked: told = Says.signedOutUntold
+        case .kept(let why): told = Says.notSignedOut(why)
+        }
+        why = told
+        state = told.isEmpty ? "none" : "ended"
+        if !told.isEmpty { outside.announce(told) }
+    }
     /// Quit by her: the walk ends with it. macOS ends the app by a way of its own as it reopens it.
     @objc func quit() { forgetWalk(); outside.quit() }
     /// A window that comes by itself: no Return decides anything in it until she clicked there.
@@ -1631,8 +1674,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if was.head != now.head { outside.announce(now.head) }
         for one in Needed.allCases { if let before = was.needed[one], let after = now.needed[one], before != after { outside.announce(Says.stepIs(one.name, Needed.word(after))) } }
     }
-    /// Disconnect pressed in the window asks once more, over it; in the menu, two presses deep, it does not.
+    /// Disconnect, in the window or in the menu, asks once more over the window, opened for it in place of any other page.
     @objc func askDisconnect() {
+        if homeWindow == nil { stopSetup(); showHome(hers: true) }
         leaving = true
         drawAgain()
         let words = Says.disconnectAsk(agent)

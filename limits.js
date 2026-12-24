@@ -350,6 +350,8 @@ export const MACHINE_HANDOVER_MS = 30_000;
 /* How often a run holding the line looks whether it should let the line go to another: a background waiting where this computer stays connected, or a new copy of the program after an update. */
 export const MACHINE_YIELD_LOOK_MS = 5000;
 
+/* How long the host is waited for to take a sign-out of this computer's own sign-in, which is forgotten here first. */
+export const MACHINE_LOGOUT_MS = 5_000;
 /* How long atelier connect off waits for the running one to end before it says it did not. */
 export const MACHINE_OFF_WAIT_MS = 10_000;
 

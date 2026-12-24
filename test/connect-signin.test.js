@@ -122,13 +122,21 @@ test("signing the line out is atelier connect's own act: the host is told with t
   const p = place(), host = await activations()
   try {
     keepSession(host.url, { session: LOGIN, expires: '2027-01-01T00:00:00.000Z', person: PERSON })
-    assert.deepEqual(await lineSignOut({ host: host.url }), { said: SIGNIN_SAYS.none(new URL(host.url).host) })
+    assert.deepEqual(await lineSignOut({ host: host.url }), { said: SIGNIN_SAYS.none(new URL(host.url).host), told: true })
     assert.equal(host.calls.length, 0, 'with none kept nothing is asked')
     keepLineSignin(host.url, { session: LINE_SESSION, expires: '2027-01-11T10:00:00.000Z', person: PERSON })
-    assert.deepEqual(await lineSignOut({ host: host.url }), { said: SIGNIN_SAYS.signedOut(new URL(host.url).host) })
+    assert.deepEqual(await lineSignOut({ host: host.url }), { said: SIGNIN_SAYS.signedOut(new URL(host.url).host), told: true })
     assert.deepEqual(host.calls, [{ method: 'POST', url: '/api/logout', body: null, authorization: `Session ${LINE_SESSION}` }])
     assert.equal(lineSigninAt(host.url), null)
     assert.equal(readCredentials()[host.url].session, LOGIN)
+    // a host that takes the ask and never answers it, and one that is not there
+    const silent = http.createServer(() => {}), quiet = `http://localhost:${await new Promise((done) => silent.listen(0, () => done(silent.address().port)))}`
+    keepLineSignin(quiet, { session: LINE_SESSION, expires: '2027-01-11T10:00:00.000Z', person: PERSON })
+    const asked = lineSignOut({ host: quiet })
+    await new Promise((done) => silent.once('request', done))
+    assert.equal(lineSigninAt(quiet), null, 'forgotten here before the host answers')
+    assert.deepEqual(await asked, { said: SIGNIN_SAYS.untold(new URL(quiet).host), told: false }, 'and one that never answers is not waited for beyond a bound, and said')
+    silent.closeAllConnections(); silent.close()
   } finally { await host.close(); p.end() }
 })
 

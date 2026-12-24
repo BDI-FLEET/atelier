@@ -34,7 +34,7 @@ import { within } from './connect-host.js'
 import { standInApp } from './stand-in-app.js'
 import { ROOT } from './ours.js'
 import { connectFiles } from '../connect-package.js'
-import { APP_SHELL_VARIABLE, APP_STORE_SINCE, RUN_COMMAND_MS, RUN_OUTPUT_CHARS, RUN_COMMAND_CHARS, SAID_WHY_CHARS } from '../limits.js'
+import { APP_SHELL_VARIABLE, APP_STORE_SINCE, RUN_COMMAND_MS, RUN_OUTPUT_CHARS, RUN_COMMAND_CHARS, SAID_WHY_CHARS, APP_WELCOME_VARIABLE } from '../limits.js'
 
 const KEYGEN = '/usr/bin/ssh-keygen', SKIP = process.platform === 'darwin' && fs.existsSync(KEYGEN) ? false : `this is not darwin with ${KEYGEN}`
 const spawnAdd = (sock) => spawn('/usr/bin/ssh-add', ['-L'], { env: { SSH_AUTH_SOCK: sock }, stdio: ['ignore', 'pipe', 'ignore'] })
@@ -410,6 +410,30 @@ test("the app is told that her computer is joined only while it is: not before t
   } finally { s.child.kill('SIGKILL'); await door.close() }
 }))
 
+test("her press on Disconnect forgets this computer's sign-in and tells the host with itself, one that does not answer too, and the next start welcomes her and asks the browser; Pause forgets nothing", { skip: SKIP }, own(async (w) => {
+  for (const answers of [true, false]) {
+    const door = await machinesDoor({ key: OURS_PEM })
+    filesOf(door.url)
+    const s = await started(w, door)
+    let next
+    try {
+      await s.join()
+      s.app.say({ pause: true })
+      await s.app.heard('paused', (o) => o.state === 'holds' && o.paused === true)
+      assert.ok(s.app.kept.has(SECRETS.signin) && !door.others.some((o) => o.url === '/api/logout'), 'Pause leaves the sign-in here and at the host')
+      if (!answers) await door.close()
+      s.app.say({ logout: true })
+      const out = await s.app.heard('the word that it is signed out', (o) => o.state === 'signedOut')
+      assert.deepEqual([out.told, out.why, [...s.app.kept.keys()].sort()], [answers, undefined, [SECRETS.key, SECRETS.seal].sort()], 'the sign-in alone forgotten')
+      if (answers) assert.deepEqual(door.others.at(-1), { method: 'POST', url: '/api/logout', authorization: `Session ${LINE_SESSION}` })
+      assert.equal(await within(s.over, 'the run ends'), 0)
+      next = await started(w, door, { kept: s.app.kept, on: {} }, { [APP_WELCOME_VARIABLE]: '1' })
+      await next.app.heard('the welcome', (o) => o.state === 'welcome')
+      assert.ok(!next.app.said.some((o) => ['signin', 'approved', 'holds'].includes(o.state)), 'nothing is asked or held before her press')
+    } finally { s.child.kill('SIGKILL'); next?.child.kill('SIGKILL'); if (answers) await door.close() }
+  }
+}))
+
 /* Every socket the run's door folder holds but its own two. */
 const socketsOf = (dir) => fs.readdirSync(dir, { recursive: true }).filter((f) => !['door.sock', 'work.sock'].includes(f))
 const running = (host) => readState()[host].running
@@ -435,7 +459,7 @@ test("the run the app starts with a store moves the files in and joins with no k
     assertNoFile(w.config, secrets)
     assertNone(JSON.stringify(s.app.said) + s.err(), secrets, 'what the run said')
     assert.ok(s.app.said.length > 4)
-    assert.deepEqual([...s.app.kept.keys()].sort(), Object.values(SECRETS).sort(), 'Disconnect forgets nothing, as before')
+    assert.deepEqual([...s.app.kept.keys()].sort(), Object.values(SECRETS).sort(), 'its end forgets nothing')
   } finally { s.child.kill('SIGKILL'); await door.close() }
 }))
 
