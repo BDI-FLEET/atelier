@@ -15,6 +15,7 @@ enum Look {
     static var ground: NSColor { themed(0xF8F4EC, 0x0B0A0C) }
     static var glow: NSColor { themed(0xEFE0BF, 0x2B2114) }
     static var card: NSColor { themed(0xFFFDF8, 0x131114) }
+    static var warm: NSColor { themed(0xF6EBD2, 0x241D12) }
     static var line: NSColor { themed(0xE4DAC8, 0x2B2727, strong: (0x6B6459, 0x968E82)) }
     static var text: NSColor { themed(0x211E1A, 0xF2ECE0, strong: (0x000000, 0xFFFFFF)) }
     static var body: NSColor { themed(0x57514A, 0xB5ADA0, strong: (0x211E1A, 0xF2ECE0)) }
@@ -82,7 +83,7 @@ enum Look {
         let t = paragraph(words, serif(size), text, width: width)
         if let accent {
             let both = NSMutableAttributedString(string: "\(words) ", attributes: [.font: serif(size), .foregroundColor: text])
-            both.append(NSAttributedString(string: accent, attributes: [.font: serif(size, italic: true), .foregroundColor: gold]))
+            both.append(NSAttributedString(string: accent.replacingOccurrences(of: " ", with: "\u{a0}"), attributes: [.font: serif(size, italic: true), .foregroundColor: gold]))
             t.attributedStringValue = both
         }
         return t
@@ -159,9 +160,11 @@ final class Ground: NSView {
 /// A card behind a few lines, with a thin edge.
 final class Card: NSView {
     enum Edge { case line, gold }
-    private let edge: Edge
-    init(_ inner: NSView, edge: Edge = .line) {
+    private let edge: Edge, warm: Bool
+    /// `warm`: filled for a moment in a tint of the accent's colour.
+    init(_ inner: NSView, edge: Edge = .line, warm: Bool = false) {
         self.edge = edge
+        self.warm = warm
         super.init(frame: .zero)
         inner.translatesAutoresizingMaskIntoConstraints = false
         addSubview(inner)
@@ -173,7 +176,7 @@ final class Card: NSView {
     required init?(coder: NSCoder) { nil }
     override func draw(_ dirty: NSRect) {
         let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: Look.cardRound, yRadius: Look.cardRound)
-        Look.card.setFill()
+        (warm ? Look.warm : Look.card).setFill()
         shape.fill()
         (edge == .gold ? Look.gold : Look.line).setStroke()
         shape.stroke()
@@ -205,6 +208,7 @@ final class Rule: NSView {
 final class Pill: NSButton {
     enum Kind { case primary, outlined, quiet }
     private let kind: Kind, room: NSSize
+    private var size: CGFloat = 0
     init(_ title: String, _ kind: Kind, _ target: AnyObject, _ action: Selector, small: Bool = false) {
         self.kind = kind
         room = small ? NSSize(width: kind == .quiet ? 10 : 15, height: 6) : NSSize(width: kind == .quiet ? 14 : 22, height: 10)
@@ -214,12 +218,18 @@ final class Pill: NSButton {
         self.action = action
         isBordered = false
         setButtonType(.momentaryChange)
-        let colour = kind == .primary ? Look.onPress : kind == .outlined ? Look.text : Look.body
-        attributedTitle = NSAttributedString(string: title, attributes: [.font: NSFont.systemFont(ofSize: Look.scaled(small ? 12 : 13), weight: kind == .quiet ? .medium : .semibold), .foregroundColor: colour])
+        size = Look.scaled(small ? 12 : 13)
+        say(title)
         setContentCompressionResistancePriority(.required, for: .horizontal)
         setContentHuggingPriority(.required, for: .horizontal)
     }
     required init?(coder: NSCoder) { nil }
+    /// Its words, or others in their place.
+    func say(_ words: String) {
+        let colour = kind == .primary ? Look.onPress : kind == .outlined ? Look.text : Look.body
+        attributedTitle = NSAttributedString(string: words, attributes: [.font: NSFont.systemFont(ofSize: size, weight: kind == .quiet ? .medium : .semibold), .foregroundColor: colour])
+        invalidateIntrinsicContentSize()
+    }
     override var intrinsicContentSize: NSSize {
         let words = attributedTitle.size()
         return NSSize(width: ceil(words.width) + 2 * room.width, height: ceil(words.height) + 2 * room.height)
@@ -245,7 +255,9 @@ struct Page {
     var mark: String, tint: NSColor = Look.gold
     /// Atelier's own mark in place of `mark`.
     var own = false
-    var title: String, accent: String? = nil, body: String
+    var title: String, accent: String? = nil, titleSize: CGFloat? = nil, body: String
+    /// Whether something is waited for, which a turning wheel beside `body` shows.
+    var busy = false
     var note: String? = nil
     /// What happens after this page, numbered.
     var next: [String] = []
@@ -254,9 +266,12 @@ struct Page {
     var rows: [StepRow] = [], done = 0
     var markSize = Look.markSize, width = Look.width
     var waits = false
+    /// Cards of the page's own, made in the width they are given, and a quiet line under all of them.
+    var more: ((AnyObject, CGFloat) -> [NSView])? = nil
+    var aside: String? = nil
     var buttons: [(String, Selector)]
 
-    private static func column(_ views: [NSView], spacing: CGFloat) -> NSStackView {
+    static func column(_ views: [NSView], spacing: CGFloat) -> NSStackView {
         let s = NSStackView(views: views)
         s.orientation = .vertical
         s.alignment = .leading
@@ -273,14 +288,22 @@ struct Page {
         icon.setAccessibilityElement(false)
         var views: [NSView]
         if rows.isEmpty {
-            views = [icon, Look.heading(title, accent: accent, size: accent == nil ? 25 : 36, width: inner)]
+            views = [icon, Look.heading(title, accent: accent, size: titleSize ?? (accent == nil ? 25 : 36), width: inner)]
         } else {
             let beside = inner - markSize - 16
             let head = NSStackView(views: [icon, Page.column([Look.heading(title, accent: accent, size: 30, width: beside), Look.label(Says.setupDone(done, rows.count), Look.gold)], spacing: 2)])
             head.spacing = 16
             views = [head, Rule(inner, thick: 3, part: CGFloat(done) / CGFloat(rows.count))]
         }
-        views.append(Look.paragraph(body, Look.lead, Look.body, width: inner))
+        if busy {
+            let wheel = NSProgressIndicator()
+            wheel.style = .spinning
+            wheel.controlSize = .small
+            wheel.startAnimation(nil)
+            let line = NSStackView(views: [wheel, Look.paragraph(body, Look.lead, Look.body, width: inner - 26)])
+            line.spacing = 10
+            views.append(line)
+        } else { views.append(Look.paragraph(body, Look.lead, Look.body, width: inner)) }
         var list: NSStackView?
         if !rows.isEmpty {
             let made = Page.column(rows.map { $0.view(target: target, width: inner) }, spacing: 8)
@@ -314,6 +337,8 @@ struct Page {
             views.append(Card(grid))
         }
         if let note { views.append(Card(Look.paragraph(note, Look.small, Look.body, width: within))) }
+        views += more?(target, inner) ?? []
+        if let aside { views.append(Look.paragraph(aside, Look.small, Look.quiet, width: inner)) }
         let row = NSStackView(views: [NSView()] + buttons.enumerated().map { i, b in
             let own = i == buttons.count - 1, button = Pill(b.0, own && !waits ? .primary : .quiet, target, b.1)
             if own { button.keyEquivalent = "\r" }

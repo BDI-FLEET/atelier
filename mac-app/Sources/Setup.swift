@@ -23,13 +23,14 @@ enum Step: String, CaseIterable {
         case .command: return Says.commandTitle
         }
     }
-    var why: String {
+    /// What it is for, her agent called by the name the app knows.
+    func why(_ agent: String) -> String {
         switch self {
-        case .fullDisk: return Says.diskWhy
-        case .accessibility: return Says.accessWhy
-        case .screen: return Says.screenWhy
-        case .automation: return Says.automationWhy
-        case .command: return Says.commandWhy
+        case .fullDisk: return Says.diskWhy(agent)
+        case .accessibility: return Says.accessWhy(agent)
+        case .screen: return Says.screenWhy(agent)
+        case .automation: return Says.automationWhy(agent)
+        case .command: return Says.commandWhy(agent)
         }
     }
     /// What it is once it is there: a permission given, the command installed.
@@ -111,9 +112,9 @@ enum FullDisk {
 struct Setup: Equatable {
     enum State { case given, needed, skipped, unchecked }
 
-    /// The defaults' keys: the steps skipped, those asked once, and that she closed the checklist, after which it is not
-    /// shown on its own.
-    static let skippedKey = "setupSkipped", askedKey = "setupAsked", endedKey = "setupEnded"
+    /// The defaults' keys: the steps skipped, those asked once, that she closed the checklist, after which it is not
+    /// shown on its own, and that the walk was running.
+    static let skippedKey = "setupSkipped", askedKey = "setupAsked", endedKey = "setupEnded", walkingKey = "setupWalking"
 
     var steps = Step.allCases
     var seen: [Step: Step.Access] = [:]
@@ -143,6 +144,14 @@ struct Setup: Equatable {
         return begin()
     }
     mutating func stop() { at = nil; last = nil }
+    /// The walk taken up again, where macOS reopened the app during it: → the step to ask; nil where none is left, or where
+    /// the one it stands at was asked before and is waited at, its list not opened over her again.
+    mutating func resume() -> Step? {
+        guard let next = begin() else { return nil }
+        guard next != .command, asked.contains(next) else { return next }
+        last = next
+        return nil
+    }
 
     /// She pressed a step's button: skipped no more, and asked. → whether macOS asks her now, which it does once a
     /// permission; else its list in System Settings is where it is allowed.
@@ -158,6 +167,8 @@ struct Setup: Equatable {
 struct StepRow {
     let step: Step, state: Setup.State, why: String
     var how: String? = nil, now = false
+    /// Whether it was given a moment ago, which the card then shows.
+    var fresh = false
     var press: String? = nil, skip = false
 
     private var shown: (mark: String, tint: NSColor, word: String) {
@@ -176,7 +187,8 @@ struct StepRow {
         mark.image = Look.mark(shown.mark, Look.scaled(Look.stepMark), .regular)
         mark.contentTintColor = shown.tint
         mark.setAccessibilityElement(false)
-        let name = Look.line(step.name, Look.strong, Look.text), word = Look.label(shown.word, now ? Look.gold : Look.quiet)
+        if fresh, #available(macOS 14, *), !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { mark.addSymbolEffect(.bounce, options: .nonRepeating) }
+        let name = Look.line(step.name, Look.strong, Look.text), word = Look.label(shown.word, now || fresh ? Look.gold : Look.quiet)
         word.setAccessibilityLabel(Says.stepIs(step.name, shown.word))
         let head = NSStackView(views: [name, word])
         head.spacing = 10
@@ -212,7 +224,7 @@ struct StepRow {
         inner.orientation = .vertical
         inner.alignment = .leading
         inner.spacing = 12
-        let card = Card(inner, edge: now ? .gold : .line)
+        let card = Card(inner, edge: now || fresh ? .gold : .line, warm: fresh)
         card.widthAnchor.constraint(equalToConstant: width).isActive = true
         card.setAccessibilityElement(true)
         card.setAccessibilityRole(.group)
@@ -257,5 +269,23 @@ func setupSelfCheck() -> (Int, [String]) {
     check(s.at == nil && s.asking == .automation, "a permission pressed on its own is the one marked as asked")
     s.seen[.automation] = .given
     check(s.asking == nil, "and no longer once it is given")
+
+    var again = Setup()
+    for step in again.steps { again.seen[step] = .missing }
+    again.asked = [.fullDisk, .accessibility]
+    again.seen[.fullDisk] = .given
+    check(again.resume() == nil && again.at == .accessibility && again.asking == .accessibility, "a walk taken up again waits at a step asked before, and does not ask it twice")
+    again.seen[.accessibility] = .given
+    check(again.moved() == .screen, "and goes on from there by itself")
+    again.stop()
+    check(again.resume() == .screen, "a walk taken up again asks the next step not asked yet")
+    again.stop()
+    again.skipped = [.screen, .automation, .command]
+    check(again.resume() == nil && again.at == nil, "and asks nothing where none is left")
+
+    check(Finish.line(state: "holds", joined: false, paused: false) == .connecting, "this Mac is not said to be connected before her computer joined")
+    check(Finish.line(state: "holds", joined: true, paused: false) == .connected, "and is once it did")
+    check(Finish.line(state: "holds", joined: true, paused: true) == .paused, "a paused Mac is said to be paused, not ready")
+    check(["none", "ended"].allSatisfy { Finish.line(state: $0, joined: true, paused: false) == .away }, "one whose run ended is not said to be connected")
     return (checks, failed)
 }

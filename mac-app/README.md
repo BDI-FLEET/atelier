@@ -2,7 +2,7 @@
 
 | file | what it is |
 |---|---|
-| `Sources/` | the app's own program (Swift): the menu, its pages, the run of the connect program it starts; `Setup.swift` the checklist of what macOS must allow, `Look.swift` how its pages are drawn: colours, letters, sizes, buttons |
+| `Sources/` | the app's own program (Swift): the menu, its pages, the run of the connect program it starts; `Setup.swift` the checklist of what macOS must allow, `Finish.swift` the page it ends with, `Look.swift` how its pages are drawn: colours, letters, sizes, buttons |
 | `KEYCHAIN.md` | what a signed app keeps in her Keychain for its program (`Sources/Store.swift`), and what that does not stop |
 | `build.sh` | builds `Atelier.app`: signed ad hoc, or by the identity `ATELIER_SIGN_IDENTITY` names |
 | `sign.sh` | signs a built app with a named identity, from the inside out, under the hardened runtime, and checks it |

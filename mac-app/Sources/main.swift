@@ -9,50 +9,55 @@ enum Says {
     static let notConnected = "Not connected"
     static let connecting = "Connecting…"
     static let connected = "Connected"
+    /// What the program says for an agent that gave no name.
+    static let unnamed = "?"
     static func connectedTo(_ agent: String) -> String { "Connected to \(agent)" }
+    /// Her agent by its name, or what it is called until the app knows it.
+    static func agent(_ name: String, starts: Bool = false) -> String { !name.isEmpty ? name : starts ? "Your agent" : "your agent" }
     static let pausedHead = "Paused"
-    static let pausedUnder = "Your agent cannot run anything on this Mac.\nYour own atelier ssh still works, and Disconnect closes both."
+    static func pausedUnder(_ name: String) -> String { "\(agent(name, starts: true)) cannot run anything on this Mac.\nYour own atelier ssh still works. Disconnect closes both." }
     static let noProgram = "The app's own program was not found: install the app again."
     static let changed = "This copy of Atelier is not as it was signed, so it opens none of this Mac's secrets and connected nothing: download Atelier again from your Profile page."
     static let programChanged = "The program Atelier was about to start changed on the disk, so nothing was connected. Press Connect to try again."
     static let noKeychain = "Your login keychain, where Atelier keeps this Mac's secrets, could not be opened, so nothing was connected."
     static let open = "Open Atelier…"
-    static let lately = "What your agent did…"
+    static func lately(_ name: String) -> String { "What \(agent(name)) did…" }
     static let pause = "Pause"
     static let resume = "Resume"
     static let disconnect = "Disconnect"
     static let connectAgain = "Connect"
     static let quit = "Quit Atelier"
     static let signinTitle = "Sign in to connect this Mac"
-    static let signinBody = "Your browser opened the sign-in page. Sign in there and approve this Mac. Before you approve, check that the page shows this code and these two keys."
+    static let signinBody = "Your browser opened the sign-in page. Sign in there. Check that it shows this code and these two keys, then approve this Mac."
     static let signinOpen = "Open the sign-in page again"
-    static func asksTitle(_ mac: String) -> String { "Connect \(mac) to your agent?" }
-    static let asksBody = "Your agent will be able to run any command on this Mac, as you, and reach everything you can reach here: your files, your apps, your keys and your logins. Nothing asks you first."
-    static let asksNote = "You see what it did in this app, and you can pause or disconnect at any time. A message, web page or file your agent reads can try to talk it into something: connect only a Mac you would let your agent sit at."
-    static let asksFiles = "Atelier found this Mac's key and sign-in in files. Connect moves them into your Keychain and goes on with them: what you approved stays approved.\n\nYou see this once, right after updating from a version that kept them in files. At any other time press Not now: another program wrote those files."
+    static let signinWaits = "Waiting for you in the browser. This window goes on by itself."
+    static func asksTitle(_ mac: String, _ name: String) -> String { "Connect \(mac) to \(agent(name))?" }
+    static func asksBody(_ name: String) -> String { "\(agent(name, starts: true)) will be able to run any command on this Mac, as you. It can reach everything you can: your files, your apps, your keys and your logins. It does not ask you first." }
+    static func asksNote(_ name: String) -> String { "This app shows you what \(agent(name)) did. You can pause or disconnect at any time.\n\nA message, web page or file it reads can try to trick it. Connect only a Mac you would let \(agent(name)) sit at." }
+    static let asksFiles = "Atelier found this Mac's key and sign-in in files. Connect moves them into your Keychain. What you approved stays approved.\n\nYou see this once, right after an update. At any other time press Not now: another program wrote those files."
     static let connect = "Connect this Mac"
     static let notNow = "Not now"
-    static let heldTitle = "This Mac is already connected by the older atelier program"
-    static let heldBody = "The app can take over that connection. The older program stops holding it."
+    static let heldTitle = "An older Atelier already connects this Mac"
+    static let heldBody = "This app can take over. The older one then stops."
     static let takeOver = "Use the app"
     static let leave = "Leave it"
     static let endedTitle = "Not connected"
     static let kept = "This Mac's secrets"
-    static let latelyTitle = "What your agent did on this Mac"
+    static func latelyTitle(_ name: String) -> String { "What \(agent(name)) did on this Mac" }
     static let code = "Code", thisKey = "This Mac's key", systemKey = "The system's key"
     static let welcomeTitle = "Welcome to", welcomeAccent = "Atelier"
-    static let welcomeBody = "Atelier connects this Mac to your agent.\nOnce it is connected, your agent can work here as you: look into your folders, copy files and run commands."
+    static let welcomeBody = "Atelier connects this Mac to your agent.\nYour agent can then work here as you: look into your folders, copy files and run commands."
     static let welcomeNext = "What happens next"
-    static let welcomeSteps = ["Sign in in your browser and approve this Mac.", "Come back here and press Connect.", "Allow what macOS asks for, or skip it."]
+    static let welcomeSteps = ["In your browser, sign in and approve this Mac.", "Come back here and press Connect.", "Allow what macOS asks for, or skip it."]
     static let welcomeGo = "Continue in your browser"
-    static let signinNext = "Your browser opens as soon as your Atelier answers."
+    static let signinNext = "Your browser opens in a moment."
     static let connectNext = "This takes a moment."
     static let setupMenu = "Set up Atelier…"
     static let setupTitle = "Set up", setupAccent = "this Mac"
-    static let setupBody = "macOS keeps some parts of your Mac closed until you allow them. Go through them one by one, and skip any you do not want."
-    static let setupWalks = "Allow each one or skip it, and the next one follows."
-    static let setupLeft = "Atelier works with what it has. Its menu brings you back here for the rest."
-    static let setupWhole = "Everything here is allowed and installed."
+    static let setupBody = "macOS keeps some parts of your Mac closed until you allow them. Go through them one by one. Skip any you do not want."
+    static let setupWalks = "Allow each one, or skip it. The next one follows by itself."
+    static let setupLeft = "You can still allow what you skipped."
+    static let setupWhole = "Everything is set up."
     static func setupDone(_ done: Int, _ all: Int) -> String { "\(done) of \(all) done" }
     static let setupStart = "Set up"
     static let setupSkip = "Skip"
@@ -62,57 +67,69 @@ enum Says {
     static let stepGiven = "Allowed", stepInstalled = "Installed", stepNeeded = "Not yet", stepAsking = "Asking now", stepSkipped = "Skipped", stepUnchecked = "Not checked"
     static func stepIs(_ step: String, _ state: String) -> String { "\(step): \(state)" }
     static let diskName = "Full Disk Access"
-    static let diskWhy = "Lets your agent read all your folders. Without it, macOS asks folder by folder."
-    static let diskHow = "Switch on Atelier in the list that opened, or add it with +. If macOS wants to reopen Atelier, let it: you come back here."
+    static func diskWhy(_ name: String) -> String { "Lets \(agent(name)) read all your folders. Without it, macOS asks folder by folder." }
+    static let diskHow = "Switch on Atelier in the list that opened. Not in the list? Add it with +. \(reopenHow)"
     static let accessName = "Accessibility"
-    static let accessWhy = "Lets your agent click and type in your other apps."
+    static func accessWhy(_ name: String) -> String { "Lets \(agent(name)) click and type in your other apps." }
     static let screenName: String = { if #available(macOS 15, *) { return "Screen & System Audio Recording" } else { return "Screen Recording" } }()
-    static let screenWhy = "Lets your agent see your screen. macOS may ask you to confirm this again from time to time."
+    static func screenWhy(_ name: String) -> String { "Lets \(agent(name)) see your screen. macOS may ask you to confirm this again from time to time." }
     static let automationName = "Automation"
-    static let automationWhy = "Lets your agent ask your other apps to do things. macOS asks once per app, starting with Finder."
-    static let promptHow = "Answer macOS in its own window. If you see none, press Open Settings and switch on Atelier in the list."
-    static let reopenHow = "If macOS wants to reopen Atelier, let it: you come back here."
-    static let commandWhy = "Lets you reach your agent and your computer from the Terminal."
+    static func automationWhy(_ name: String) -> String { "Lets \(agent(name)) ask your other apps to do things. macOS asks once per app, starting with Finder." }
+    static let promptHow = "Answer macOS in its own window. No window? Press Open Settings and switch on Atelier in the list."
+    static let reopenHow = "If macOS wants to reopen Atelier, let it. You go on from here."
+    static func commandWhy(_ name: String) -> String { "Lets you ask \(agent(name)) things by typing in the Terminal. Never use the Terminal? Skip this one." }
     static func commandIsAt(_ file: String) -> String { "It is at \(file). The menu removes it." }
-    static let commandRemove = "Remove the atelier command"
-    static let commandTitle = "Install the atelier command"
-    static let commandBody = "With it, a terminal on this Mac knows atelier: atelier ssh opens a shell in your own computer, atelier ask asks your agent a question, and a program on this Mac can do the same.\n\nInstall places one small file in a folder of your own, with no administrator password. The file runs the program inside this app, so it keeps working when the app is updated."
+    static let finishConnected = "This Mac is connected to", finishConnecting = "Connecting to", finishStands = "This Mac is", finishPaused = "paused", finishAway = "not connected"
+    static func finishBody(_ name: String) -> String { "Ask \(agent(name)) for something on this Mac, and it does it right here." }
+    static let finishWaits = "This page changes by itself once it is done."
+    static func finishPausedBody(_ name: String) -> String { "\(agent(name, starts: true)) can do nothing here until you press Resume in the Atelier menu." }
+    static let finishAwayBody = "Press Connect in the Atelier menu to connect it again."
+    static let finishTry = "Try it"
+    static func finishTryHow(_ name: String) -> String { "Send one of these to \(agent(name)), in the chat where you talk to it." }
+    static let tries = ["What's on my Desktop?", "Find the PDF I downloaded yesterday.", "How much space is left on this Mac?"]
+    static let copy = "Copy", copied = "Copied"
+    static let finishHome = "Atelier now lives in the menu bar, at the top of your screen. Look for this icon.", finishMenu = "Pause and Disconnect are in its menu."
+    static func finishLeft(_ left: Int) -> String { "\(left == 1 ? "1 step is" : "\(left) steps are") left. Choose Set up Atelier… in that menu to do \(left == 1 ? "it" : "them") any time." }
+    static let commandRemove = "Remove Atelier from the Terminal"
+    static let commandTitle = "Use Atelier from the Terminal"
+    static func commandBody(_ name: String) -> String { "Type “atelier ask” in the Terminal to ask \(agent(name)) a question. Type “atelier ssh” to open your own computer at Atelier. Other programs on this Mac can use it too.\n\nInstall adds what you see below. It needs no password, and it is updated with this app." }
     static let commandFile = "The file"
     static func commandAddedTo(_ profile: String) -> String { "Added to \(profile)" }
-    static func commandLineNote(_ folder: String) -> String { "The line puts \(folder) first among the folders a new terminal looks in, and its comment names Atelier. Nothing else on your Mac is changed." }
-    static func commandOnPath(_ folder: String) -> String { "A new terminal already looks in \(folder) first, so nothing else on your Mac is changed." }
+    static func commandLineNote(_ folder: String) -> String { "The added line tells the Terminal to look in \(folder) first. Nothing else on your Mac changes." }
+    static func commandOnPath(_ folder: String) -> String { "The Terminal already looks in \(folder) first. Nothing else on your Mac changes." }
     static func commandRemoves(line: Bool, kept: Bool) -> String {
-        "Remove the atelier command, in the menu, takes " + (line ? "the file and the line" : "the file") + " out again" + (kept ? " and puts the kept file back." : ".")
+        "To undo it, choose \(commandRemove) in the menu. That removes " + (line ? "the file and the line" : "the file") + (kept ? " and puts the old file back." : ".")
     }
-    static func commandOtherVerbs(_ other: String) -> String { "Verbs this app does not have, such as atelier push, still go to \(other)." }
+    static func commandOtherVerbs(_ other: String) -> String { "What this app does not know, such as “atelier push”, still goes to \(other)." }
     static let commandNoVerbs = "the app's own program did not say which verbs it knows, so nothing was placed."
     static func commandOther(_ found: String, _ folder: String, first: Bool) -> String {
-        "A terminal finds another atelier today, at \(found). It is left as it is. " + (first ? "The one this app places is found first, since \(folder) comes before it." : "The one this app places is found first only if \(folder) comes before it: the line puts it there.")
+        "The Terminal has another atelier, at \(found). It stays as it is. " + (first ? "The Terminal finds this app's one first, in \(folder)." : "The added line makes the Terminal find this app's one first, in \(folder).")
     }
-    static let commandMove = "Move Atelier into your Applications folder, then install the atelier command."
-    static let commandMoveWhy = "macOS runs an app from a temporary place until it is moved into Applications, and the atelier command placed now could not find the app later."
-    static func commandTaken(_ file: String) -> String { "There is already a file at \(file), and it is not this app's." }
-    static func commandReplaceWhat(_ kept: String) -> String { "Replace it moves that file, as it is, to \(kept), and places this app's in its place." }
+    static let commandMove = "First move Atelier into your Applications folder. Then open it from there and do this step again."
+    static let commandMoveWhy = "Until you move it, macOS runs Atelier from a temporary place. The Terminal would lose it."
+    static func commandTaken(_ file: String) -> String { "There is already a file at \(file). This app did not put it there." }
+    static func commandReplaceWhat(_ kept: String) -> String { "Replace it keeps that file as \(kept), and puts this app's in its place." }
     static let commandKeptAs = "Kept as"
-    static func commandKeptAt(_ kept: String) -> String { "The file that was there is kept at \(kept), as it was." }
+    static func commandKeptAt(_ kept: String) -> String { "The old file is kept at \(kept)." }
     static func commandNotMoved(_ file: String) -> String { "\(file) could not be moved aside, so nothing was placed." }
     static func commandNotRestored(_ kept: String, _ file: String) -> String { "the file kept at \(kept) could not be moved back to \(file), and it is still there as it was." }
     static let commandInstall = "Install"
     static let commandReplace = "Replace it"
-    static let commandDoneTitle = "The atelier command is installed"
-    static func commandFinds(_ version: String) -> String { "A new terminal window now finds atelier \(version)." }
-    static let commandNoAnswer = "A new terminal window now finds the atelier command, but it gave no version: the Atelier app it runs was not found."
-    static func commandFindsOther(_ path: String) -> String { "A new terminal window finds \(path) instead of the one this app placed." }
-    static let commandFindsNone = "A new terminal window does not find atelier."
-    static let commandUnchecked = "Whether a new terminal window finds it could not be checked."
+    static let commandDoneTitle = "Atelier is installed for the Terminal"
+    static func commandFinds(_ version: String) -> String { "Open a new Terminal window to use it. It is version \(version)." }
+    static let commandNoAnswer = "A new Terminal window finds it, but it did not answer: the Atelier app it runs was not found."
+    static func commandFindsOther(_ path: String) -> String { "But a new Terminal window finds another atelier first, at \(path)." }
+    static let commandFindsNone = "But a new Terminal window does not find it."
+    static let commandUnchecked = "Atelier could not check whether a new Terminal window finds it."
     static func commandProgramsFind(_ path: String?) -> String { path.map { "A program on this Mac still finds \($0) first." } ?? "A program on this Mac does not find it." }
     static func commandShadowed(_ other: String?) -> String {
-        (other.map { "This app's atelier command is in place, but a new terminal window finds \($0) first." } ?? "This app's atelier command is in place, but a new terminal window does not find it.")
-            + "\n\nInstall adds the one line below and places nothing else."
+        (other.map { "Atelier's file is in place, but a new Terminal window finds another one first, at \($0)." } ?? "Atelier's file is in place, but a new Terminal window does not find it.")
+            + "\n\nInstall adds the one line below, and nothing else."
     }
     static let commandLineAdded = "Line added to"
-    static let commandFailedTitle = "The atelier command was not changed"
-    static func commandFailed(_ why: String) -> String { "It could not be done: \(why)" }
+    static let commandFailedTitle = "That did not work"
+    static let commandLooks = "Checking your Terminal…", commandPlaces = "Installing…"
+    static func commandFailed(_ why: String) -> String { "Atelier for the Terminal was not changed: \(why)" }
 }
 
 /// The `atelier` command this app places for a terminal: a small script in a folder of her own that runs the app's own
@@ -797,10 +814,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private var latelyWindow: NSWindow?
     private var latelyRows: Lately?
     private var state = "none", paused = false, person = "", agent = "", why = ""
+    /// Whether her computer joined in this run, and whether the window shows that something is waited for.
+    private var joined = false, waiting = false
     /// The checklist's window, which the atelier command's page is shown in too; whether the list is what it shows, and as
     /// it was last drawn.
-    private var setupWindow: NSWindow?, setupDrawn: Setup?
+    private var setupWindow: NSWindow?, setupDrawn: Checklist?
+    /// The finish as it was last drawn, where the window shows it; whether the checklist was just done with; and whether it
+    /// opened on its own, so that Not now ends with the finish too.
+    private var finishDrawn: Finish?, finishDue = false, setupFirst = false
     private var setup = Setup()
+    /// The steps seen given a moment ago, their rows saying so before the walk goes on.
+    private var fresh: Set<Step> = []
+    private static let freshFor: TimeInterval = 1.5
     private var setupTimer: Timer?, setupLooking = false
     /// How often macOS is asked again what is given while the checklist is open, in seconds.
     static let setupEvery: TimeInterval = 2
@@ -823,7 +848,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         setup.asked = AppDelegate.kept(Setup.askedKey)
         menu()
         connect()
-        look()
+        look { [weak self] in self?.setupOnce() }
         askShell()
         NotificationCenter.default.addObserver(self, selector: #selector(cameBack), name: NSApplication.didBecomeActiveNotification, object: nil)
     }
@@ -855,6 +880,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         if trial != nil { armTrial() }
         if watch != nil { armWatch() }
         state = "connecting"
+        joined = false
         menu()
     }
 
@@ -874,6 +900,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         if state != "ended" || why.isEmpty { window?.close(); window = nil }
         if state != "ended" { state = "none" }
         menu()
+        drawAgain()
     }
 
     private func heard(_ o: [String: Any]) {
@@ -882,15 +909,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         switch s {
         case "welcome": state = s; page(AppDelegate.welcomePage())
         case "signin": state = s; show(signin: o)
-        case "approved": person = o["person"] as? String ?? ""
+        case "approved":
+            let by = o["person"] as? String ?? ""
+            if by != person { agent = "" }
+            person = by
         case "asks": state = s; show(asks: o["name"] as? String ?? Host.current().localizedName ?? "this Mac", files: o["files"] as? Bool == true)
         case "held": state = s; show()
         case "holds":
             state = "holds"; paused = o["paused"] as? Bool ?? false
-            if let a = o["agent"] as? String, !a.isEmpty { agent = a }
+            if let a = o["agent"] as? String, !a.isEmpty { joined = true; agent = a == Says.unnamed ? "" : a }
             let opened = window
             window = nil
-            if setupEnded { opened?.close() } else { look { [weak self] in self?.setupOnce(in: opened) } }
+            waiting = false
+            if opened != nil || !setupEnded { look { [weak self] in self?.setupOnce(in: opened) } }
+        case "line": if waiting, let said = o["text"] as? String { put(AppDelegate.waitPage(said), in: &window) }
         case "did": show(lately: o["lines"] as? [[String: Any]] ?? [])
         case "ended": state = s; why = o["why"] as? String ?? ""; if !why.isEmpty { show() }
         case "update": heardUpdate(o)
@@ -899,6 +931,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         default: break
         }
         menu()
+        drawAgain()
     }
 
     // MARK: the menu
@@ -907,7 +940,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         let m = NSMenu()
         let head: String, under: String, mark: String
         switch state {
-        case "holds" where paused: head = Says.pausedHead; under = Says.pausedUnder; mark = Look.paused
+        case "holds" where paused: head = Says.pausedHead; under = Says.pausedUnder(agent); mark = Look.paused
         case "holds": head = agent.isEmpty ? Says.connected : Says.connectedTo(agent); under = person; mark = Look.connected
         case "none", "ended", "welcome": head = Says.notConnected; under = ""; mark = Look.away
         default: head = Says.connecting; under = ""; mark = Look.working
@@ -919,7 +952,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         }
         m.addItem(.separator())
         if state == "holds" {
-            add(m, Says.lately, #selector(lately), "list.bullet")
+            add(m, Says.lately(agent), #selector(lately), "list.bullet")
             add(m, paused ? Says.resume : Says.pause, #selector(pauseOrResume), paused ? "play" : "pause")
             add(m, Says.disconnect, #selector(disconnect), "xmark.circle")
         } else if run == nil {
@@ -964,7 +997,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     @objc private func pauseOrResume() { run?.say(paused ? "resume" : "pause") }
     @objc private func disconnect() { endedByHer = true; run?.end() }
     @objc private func front() { raise(window) }
-    private func raise(_ w: NSWindow?) { NSApp.activate(ignoringOtherApps: true); w?.makeKeyAndOrderFront(nil) }
+    private func raise(_ w: NSWindow?) { NSApp.activate(ignoringOtherApps: true); w?.makeKeyAndOrderFront(nil); w?.orderFrontRegardless() }
 
     // MARK: the program
 
@@ -1078,15 +1111,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         Page(mark: "", own: true, title: Says.welcomeTitle, accent: Says.welcomeAccent, body: Says.welcomeBody, next: Says.welcomeSteps, markSize: Look.welcomeMark, buttons: [(Says.welcomeGo, #selector(welcomed))])
     }
     /// The page between her press and what the run says next.
-    static func waitPage(_ next: String) -> Page { Page(mark: "", own: true, title: Says.connecting, body: next, buttons: []) }
+    static func waitPage(_ next: String) -> Page { Page(mark: "", own: true, title: Says.connecting, body: next, busy: true, buttons: []) }
     static func signinPage(_ o: [String: Any]) -> Page {
         Page(mark: "person.badge.key", own: true, title: Says.signinTitle, body: Says.signinBody,
              facts: [(Says.code, o["code"] as? String ?? ""), (Says.thisKey, o["thisKey"] as? String ?? ""), (Says.systemKey, o["systemKey"] as? String ?? "")],
-             buttons: [(Says.signinOpen, #selector(openSignin))])
+             aside: Says.signinWaits, buttons: [(Says.signinOpen, #selector(openSignin))])
     }
     /// `files`: her press also moves the files of a run before into the Keychain, which the page then says first.
-    static func asksPage(_ mac: String, files: Bool = false) -> Page {
-        Page(mark: "laptopcomputer.and.arrow.down", own: true, title: Says.asksTitle(mac), body: files ? "\(Says.asksFiles)\n\n\(Says.asksBody)" : Says.asksBody, note: Says.asksNote,
+    static func asksPage(_ mac: String, agent: String = "", files: Bool = false) -> Page {
+        Page(mark: "laptopcomputer.and.arrow.down", own: true, title: Says.asksTitle(mac, agent), body: (files ? "\(Says.asksFiles)\n\n" : "") + Says.asksBody(agent), note: Says.asksNote(agent),
              buttons: [(Says.notNow, #selector(declined)), (Says.connect, #selector(agreed))])
     }
     static func heldPage() -> Page {
@@ -1095,25 +1128,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     static func endedPage(_ why: String) -> Page {
         Page(mark: "exclamationmark.circle", tint: .systemOrange, title: Says.endedTitle, body: why, buttons: [(Says.connectAgain, #selector(connectFromWindow))])
     }
-    /// The checklist as `setup` stands, `home` the one the command's file is named under.
-    static func setupPage(_ setup: Setup, home: String) -> Page {
+    /// The checklist as it is drawn: how `setup` stands, her agent's name, and the steps given a moment ago.
+    struct Checklist: Equatable { var setup: Setup, agent = "", fresh: Set<Step> = [] }
+
+    /// `home`: the one the command's file is named under.
+    static func setupPage(_ list: Checklist, home: String) -> Page {
+        let setup = list.setup
         let rows = setup.steps.map { step -> StepRow in
             let state = setup.state(step), given = state == .given, asking = setup.asking == step
             let press = step == .command ? Says.commandInstall : step.prompts && !setup.asked.contains(step) ? Says.setupAllow : Says.setupSettings
-            let why = given && step == .command ? Says.commandIsAt(Command.shown(Command.file(home), home)) : step.why
-            return StepRow(step: step, state: state, why: why, how: asking ? step.how : nil, now: asking, press: given ? nil : press, skip: !given && state != .skipped)
+            let why = given && step == .command ? Says.commandIsAt(Command.shown(Command.file(home), home)) : step.why(list.agent)
+            return StepRow(step: step, state: state, why: why, how: asking ? step.how : nil, now: asking, fresh: list.fresh.contains(step), press: given ? nil : press, skip: !given && state != .skipped)
         }
         let left = setup.next != nil
         return Page(mark: "", own: true, title: Says.setupTitle, accent: Says.setupAccent, body: setup.at != nil ? Says.setupWalks : left ? Says.setupBody : setup.missing ? Says.setupLeft : Says.setupWhole,
                     rows: rows, done: setup.given, width: Look.setupWidth, waits: setup.at != nil,
-                    buttons: setup.at == nil && left ? [(Says.notNow, #selector(endSetup)), (Says.setupStart, #selector(beginSetup))] : [(left ? Says.notNow : Says.done, #selector(endSetup))])
+                    buttons: setup.at == nil && left ? [(Says.notNow, #selector(leaveSetup)), (Says.setupStart, #selector(beginSetup))] : [left ? (Says.notNow, #selector(leaveSetup)) : (Says.done, #selector(endSetup))])
     }
 
     private func show(signin o: [String: Any]) {
         signinLink = (o["link"] as? String).flatMap(URL.init(string:))
         page(AppDelegate.signinPage(o))
     }
-    private func show(asks mac: String, files: Bool) { page(AppDelegate.asksPage(mac, files: files)) }
+    private func show(asks mac: String, files: Bool) { page(AppDelegate.asksPage(mac, agent: agent, files: files)) }
     private func show() { page(state == "held" ? AppDelegate.heldPage() : AppDelegate.endedPage(why)) }
 
     @objc func openSignin() { if let l = signinLink { NSWorkspace.shared.open(l) } }
@@ -1123,9 +1160,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     @objc func declined() { run?.say("connect", false); window?.close(); window = nil }
     @objc func taken() { run?.say("takeOver", true); wait(Says.connectNext) }
     @objc func left() { run?.say("takeOver", false); window?.close(); window = nil }
-    @objc func connectFromWindow() { window?.close(); window = nil; connect() }
+    @objc func connectFromWindow() { wait(Says.connectNext); connect() }
 
-    private func wait(_ next: String) { state = "connecting"; page(AppDelegate.waitPage(next)); menu() }
+    private func wait(_ next: String) { state = "connecting"; page(AppDelegate.waitPage(next)); waiting = true; menu() }
 
     // MARK: the checklist
 
@@ -1145,44 +1182,99 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         }
     }
 
-    /// What the checklist holds changed: the walk gone on where the step it waited at is given or skipped, and the list
-    /// drawn again where it says anything else than it shows, each step newly given said aloud.
+    /// What the checklist holds changed: a step newly given is confirmed first, then the walk goes on where the step it
+    /// waited at is given or skipped, and the finish follows the last one.
     private func setupChanged() {
         setup.seen[.command] = commandAsking && commandFound == nil ? .unknown : Command.installed(commandFound, home: Command.home()) ? .given : .missing
-        if setupDrawn != nil, let next = setup.moved() { askStep(next) }
+        if let drawn = setupDrawn?.setup {
+            let given = setup.steps.filter { setup.state($0) == .given && drawn.state($0) != .given }
+            if !given.isEmpty { confirm(given) }
+            if drawn.next != nil, setup.next == nil { finishDue = true }
+            if setup.next != nil { finishDue = false }
+            if fresh.isEmpty, finishDue { drawFinish() }
+            else if fresh.isEmpty, !commandUnsure, let next = setup.moved() { askStep(next) }
+        }
         AppDelegate.keep(setup.skipped, Setup.skippedKey)
         AppDelegate.keep(setup.asked, Setup.askedKey)
-        guard let w = setupWindow, let drawn = setupDrawn, setup != drawn else { return }
-        drawSetup()
-        for step in setup.steps where setup.state(step) == .given && drawn.state(step) != .given {
-            NSAccessibility.post(element: w, notification: .announcementRequested,
+        drawAgain()
+    }
+    /// Whether the command is what comes next while her login shell has not said yet if she has it.
+    private var commandUnsure: Bool { commandAsking && setup.next == .command }
+
+    /// Steps newly given: their rows say so for a moment and aloud, in a window brought in front of System Settings.
+    private func confirm(_ given: [Step]) {
+        fresh.formUnion(given)
+        raise(setupWindow)
+        for step in given {
+            NSAccessibility.post(element: setupWindow ?? NSApp as Any, notification: .announcementRequested,
                                  userInfo: [.announcement: Says.stepIs(step.name, step.givenWord), .priority: NSAccessibilityPriorityLevel.high.rawValue])
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + AppDelegate.freshFor) { [weak self] in
+            guard let self else { return }
+            self.fresh.subtract(given)
+            self.setupChanged()
         }
     }
 
+    /// The checklist or the finish drawn again where it would say anything else than it shows.
+    private func drawAgain() {
+        if setupDrawn != nil, checklist != setupDrawn { drawSetup() }
+        if finishDrawn != nil, finish != finishDrawn { drawFinish() }
+    }
+
     /// The checklist in `opened`, the window her press on Connect left open, or in one of its own: on its own until she
-    /// closed it once, where something is needed; else `opened` is closed.
+    /// closed it once, where something is needed, or where macOS reopened the app during the walk, which then goes on.
+    /// Where nothing is left to ask, her press ends with the finish.
     private func setupOnce(in opened: NSWindow? = nil) {
-        guard state == "holds", window == nil, setupWindow == nil, !setupEnded,
-              setup.steps.contains(where: { setup.state($0) == .needed }) else { opened?.close(); return }
+        guard state == "holds" || setupWalking, window == nil, setupWindow == nil else { opened?.close(); return }
+        let needed = setup.steps.contains { setup.state($0) == .needed }
+        let lists = setupWalking ? setup.next != nil : !setupEnded && (needed || opened != nil && setup.next != nil)
+        guard lists || setupWalking || opened != nil else { return }
         setupWindow = opened
-        drawSetup()
-        watchSetup()
+        setupFirst = true
+        if lists { drawSetup(); watchSetup() } else { drawFinish() }
         raise(setupWindow)
+        takeUpWalk()
+    }
+    private func takeUpWalk() {
+        guard setupWalking, setupDrawn != nil, setup.at == nil, !commandUnsure else { return }
+        if let step = setup.resume() { askStep(step) }
+        setupChanged()
     }
 
     /// The checklist from the menu, or back from the command's page: until she closes it, it comes back where macOS reopens the app.
     @objc func showSetup() {
         setupEnded = false
+        finishDue = false
         drawSetup()
         watchSetup()
         raise(setupWindow)
         look()
     }
 
+    private var checklist: Checklist { Checklist(setup: setup, agent: agent, fresh: fresh) }
     private func drawSetup() {
-        setupDrawn = setup
-        put(AppDelegate.setupPage(setup, home: Command.home()), in: &setupWindow)
+        finishDrawn = nil
+        setupDrawn = checklist
+        put(AppDelegate.setupPage(checklist, home: Command.home()), in: &setupWindow)
+    }
+
+    private var finish: Finish { Finish(agent: agent, line: Finish.line(state: state, joined: joined, paused: paused), left: setup.steps.count - setup.given) }
+    private func drawFinish() {
+        setupTimer?.invalidate(); setupTimer = nil
+        setup.stop()
+        setupWalking = false
+        finishDue = false
+        setupDrawn = nil
+        finishDrawn = finish
+        put(finish.page, in: &setupWindow)
+    }
+    /// An example copied for her to send, its button saying so for a moment.
+    @objc func copyTry(_ sender: Pill) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(Says.tries[sender.tag], forType: .string)
+        sender.say(Says.copied)
+        DispatchQueue.main.asyncAfter(deadline: .now() + AppDelegate.freshFor) { [weak sender] in sender?.say(Says.copy) }
     }
 
     private func watchSetup() {
@@ -1200,7 +1292,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     /// command's page for the atelier command.
     private func askStep(_ step: Step) {
         let asks = setup.press(step)
-        if step == .command { setup.stop(); showCommand(); return }
+        if step == .command { setup.stop(); setupWalking = false; showCommand(); return }
         guard asks else { step.settings.map { _ = NSWorkspace.shared.open($0) }; return }
         DispatchQueue.global().async { [weak self] in
             step.prompt()
@@ -1211,10 +1303,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private func pressed(_ sender: NSButton) -> Step { Step.allCases[sender.tag] }
     @objc func pressStep(_ sender: NSButton) { askStep(pressed(sender)); setupChanged() }
     @objc func skipStep(_ sender: NSButton) { setup.skipped.insert(pressed(sender)); setupChanged() }
-    @objc func beginSetup() { if let first = setup.begin() { askStep(first) }; setupChanged() }
+    @objc func beginSetup() { setupWalking = true; if let first = setup.begin() { askStep(first) }; setupChanged() }
 
     /// She closed the checklist: it is shown again only from the menu.
-    @objc func endSetup() { setupEnded = true; stopSetup() }
+    @objc func endSetup() { setupEnded = true; setupWalking = false; stopSetup() }
+    /// Not now: the checklist that opened on its own ends with the finish, one from the menu is closed.
+    @objc func leaveSetup() {
+        guard setupFirst else { endSetup(); return }
+        setupEnded = true
+        drawFinish()
+    }
+    /// That the walk was running, kept for when macOS reopens the app during it.
+    private var setupWalking: Bool {
+        get { UserDefaults.standard.bool(forKey: Setup.walkingKey) }
+        set { UserDefaults.standard.set(newValue, forKey: Setup.walkingKey) }
+    }
     private var setupEnded: Bool {
         get { UserDefaults.standard.bool(forKey: Setup.endedKey) }
         set { UserDefaults.standard.set(newValue, forKey: Setup.endedKey) }
@@ -1222,7 +1325,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private func stopSetup() {
         setupTimer?.invalidate(); setupTimer = nil
         setupWindow?.close(); setupWindow = nil
-        setupDrawn = nil
+        commandWaits = false
+        setupDrawn = nil; finishDrawn = nil
+        finishDue = false; setupFirst = false; fresh = []
         setup.stop()
         menu()
     }
@@ -1244,11 +1349,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     // MARK: the atelier command
 
     /// What the command's page shows: the move asked first, the offer as the plan says, the result after Install, or why it was not done.
-    enum CommandShows { case move, offer(Command.Plan), done(Command.Seen?, Command.Placed), failed(String) }
+    enum CommandShows { case wait(String), move, offer(Command.Plan), done(Command.Seen?, Command.Placed), failed(String) }
 
-    static func commandPage(_ shows: CommandShows, home: String) -> Page {
+    static func commandPage(_ shows: CommandShows, home: String, agent: String = "") -> Page {
         let folder = Command.shown(Command.bin(home), home)
         switch shows {
+        case .wait(let what): return Page(mark: "terminal", title: Says.commandTitle, body: what, busy: true, buttons: [])
         case .move:
             return Page(mark: "terminal", title: Says.commandTitle, body: "\(Says.commandMove)\n\n\(Says.commandMoveWhy)", buttons: [(Says.notNow, #selector(commandLater))])
         case .offer(let plan):
@@ -1260,7 +1366,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             let shadowed = plan.ours && !plan.profiles.isEmpty
             let note = ([lines] + [shadowed ? nil : other, plan.other.map { Says.commandOtherVerbs(Command.shown($0, home)) }].compactMap { $0 }).joined(separator: "\n\n")
             let body = kept.map { "\(Says.commandTaken(Command.shown(plan.file, home)))\n\n\(Says.commandReplaceWhat($0))" }
-                ?? (shadowed ? Says.commandShadowed(plan.other.map { Command.shown($0, home) }) : Says.commandBody)
+                ?? (shadowed ? Says.commandShadowed(plan.other.map { Command.shown($0, home) }) : Says.commandBody(agent))
             return Page(mark: "terminal", title: Says.commandTitle, body: body, note: note, facts: shadowed ? Array(facts.dropFirst()) : facts,
                         buttons: [(Says.notNow, #selector(commandLater)), plan.taken ? (Says.commandReplace, #selector(replaceCommand)) : (Says.commandInstall, #selector(installCommand))])
         case .done(let seen, let placed):
@@ -1292,7 +1398,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
                 self.commandFound = found
                 self.setupChanged()
                 self.menu()
-                if let then { then(found) } else { self.setupOnce() }
+                if let then { then(found) } else { self.setupOnce(); self.takeUpWalk() }
             }
         }
     }
@@ -1303,15 +1409,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     @objc private func showCommand() {
         if Command.translocated(Bundle.main.bundlePath) { drawCommand(.move); return }
+        drawCommand(.wait(Says.commandLooks))
         askShell { [weak self] found in
-            guard let self else { return }
+            guard let self, self.commandWaits else { return }
             self.drawCommand(found.map(self.offer) ?? self.offer(Command.Seen(login: Command.Found(path: []))))
         }
     }
 
+    /// Whether the command's page still waits for her login shell: not once she closed it, or another page took its place.
+    private var commandWaits = false
     private func drawCommand(_ shows: CommandShows) {
-        setupDrawn = nil
-        put(AppDelegate.commandPage(shows, home: Command.home()), in: &setupWindow)
+        setupDrawn = nil; finishDrawn = nil
+        if case .wait = shows { commandWaits = true } else { commandWaits = false }
+        put(AppDelegate.commandPage(shows, home: Command.home(), agent: agent), in: &setupWindow)
         raise(setupWindow)
     }
 
@@ -1324,7 +1434,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         let placed: Command.Placed
         do { placed = try Command.install(app: app, home: home, plan: Command.plan(commandFound ?? Command.Seen(login: Command.Found(path: [])), home: home, shell: Command.shell()), replace: replace, programs: programsFolder()) }
         catch { drawCommand(.failed(error.localizedDescription)); menu(); return }
-        askShell(version: true) { [weak self] found in self?.drawCommand(.done(found, placed)) }
+        drawCommand(.wait(Says.commandPlaces))
+        askShell(version: true) { [weak self] found in if self?.commandWaits == true { self?.drawCommand(.done(found, placed)) } }
     }
 
     @objc private func removeCommand() {
@@ -1341,9 +1452,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     }
     private static let commandWrites = DispatchQueue(label: "atelier.command.writes")
 
-    /// Back to the checklist from the command's page, the command skipped for now where she did not take the offer.
-    @objc func commandLater() { setup.skipped.insert(.command); showSetup() }
-    @objc func commandDone() { showSetup() }
+    /// On from the command's page, the command skipped for now where she did not take the offer: to the finish, or back to
+    /// the checklist where it has more to ask.
+    @objc func commandLater() { setup.skipped.insert(.command); afterCommand() }
+    @objc func commandDone() { afterCommand() }
+    private func afterCommand() {
+        setupChanged()
+        if setup.next == nil { drawFinish() } else { showSetup() }
+    }
 
     static func window(_ content: NSView, title: String, resizable: Bool = false) -> NSWindow {
         let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: Look.width, height: 10), styleMask: resizable ? [.titled, .closable, .resizable, .fullSizeContentView] : [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
@@ -1368,13 +1484,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     }
 
     private func page(_ p: Page) {
+        waiting = false
         if setupWindow != nil { stopSetup() }
         put(p, in: &window)
         front()
     }
 
-    static func latelyWindow(_ rows: Lately) -> NSWindow {
-        let w = window(rows.view(), title: Says.latelyTitle, resizable: true)
+    static func latelyWindow(_ rows: Lately, agent: String = "") -> NSWindow {
+        let w = window(rows.view(), title: Says.latelyTitle(agent), resizable: true)
         w.setContentSize(NSSize(width: 820, height: 440))
         w.contentMinSize = NSSize(width: 820, height: 200)
         return w
@@ -1385,7 +1502,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         let notes = programPlace().map { Programs.notes(home: $0.home, host: $0.host) } ?? []
         let rows = Lately((lines + notes).sorted { ($0["at"] as? String ?? "") > ($1["at"] as? String ?? "") })
         latelyRows = rows
-        let w = AppDelegate.latelyWindow(rows)
+        let w = AppDelegate.latelyWindow(rows, agent: agent)
         w.center()
         latelyWindow = w
         NSApp.activate(ignoringOtherApps: true)
@@ -1411,13 +1528,14 @@ func snapshots(into folder: String) {
     let first = { () -> [(String, NSWindow)] in [
         ("welcome", AppDelegate.window(AppDelegate.welcomePage().view(target: d), title: Says.name)),
         ("welcome-wait", AppDelegate.window(AppDelegate.waitPage(Says.signinNext).view(target: d), title: Says.name)),
+        ("welcome-away", AppDelegate.window(AppDelegate.waitPage("atelier.example.com does not answer now. This computer keeps trying by itself.").view(target: d), title: Says.name)),
         ("signin", AppDelegate.window(AppDelegate.signinPage(["code": "KQ7M-2XPD", "thisKey": "SHA256:Yb3kQ0m1vT8dWZ2hN5cE7uR9aLxPq4sJf6GtHo1iUk", "systemKey": "SHA256:9fC2xVn7Bq0LrT5mKp3Zs8WdYh1Ja6EoUg4IiNcRt"]).view(target: d), title: Says.name)),
         ("connect", AppDelegate.window(AppDelegate.asksPage("Anas-MacBook").view(target: d), title: Says.name)),
         ("connect-files", AppDelegate.window(AppDelegate.asksPage("Anas-MacBook", files: true).view(target: d), title: Says.name)),
     ] + setupPictures(d) }
     let pages = first() + [
         ("held", AppDelegate.window(AppDelegate.heldPage().view(target: d), title: Says.name)),
-        ("ended", AppDelegate.window(AppDelegate.endedPage("The host does not answer now: this computer asks it again by itself.").view(target: d), title: Says.name)),
+        ("ended", AppDelegate.window(AppDelegate.endedPage("not connected: you did not press Connect").view(target: d), title: Says.name)),
         ("lately", AppDelegate.latelyWindow(rows)),
     ] + commandPictures(d) + [("marks", marksPicture())]
     draw(pages, "", into: folder)
@@ -1677,19 +1795,29 @@ func marksPicture() -> NSWindow {
 
 /// The checklist as it stands at each part of a first run, for a home of no one, nothing asked of macOS.
 func setupPictures(_ d: AppDelegate, most: CGFloat = .greatestFiniteMagnitude) -> [(String, NSWindow)] {
-    func at(_ given: Set<Step>, skipped: Set<Step> = [], walked: Bool = false) -> Setup {
+    func at(_ given: Set<Step>, skipped: Set<Step> = [], walked: Bool = false, first: Step? = nil) -> Setup {
         var s = Setup()
         for step in s.steps { s.seen[step] = given.contains(step) ? .given : .missing }
         s.skipped = skipped
+        if let first { s.seen[first] = .missing }
         if walked, let next = s.begin() { _ = s.press(next) }
+        if let first { s.seen[first] = .given }
         return s
     }
-    let shows: [(String, Setup)] = [
+    let named = "Bayard"
+    let ends: [(String, Finish)] = [
+        ("finish", Finish(agent: named, line: .connected)), ("finish-no-name", Finish(line: .connected)), ("finish-left", Finish(agent: named, line: .connected, left: 3)),
+        ("finish-connecting", Finish()), ("finish-paused", Finish(agent: named, line: .paused)), ("finish-away", Finish(agent: named, line: .away, left: 1)),
+    ]
+    let lists: [(String, Setup)] = [
         ("setup-none", at([])), ("setup-no-prompt", at([], walked: true)), ("setup-prompt", at([.fullDisk], walked: true)),
         ("setup-some", at([.fullDisk, .accessibility], skipped: [.screen])), ("setup-command", at(Set(Step.permissions))),
         ("setup-skipped", at([.fullDisk], skipped: [.accessibility, .screen, .automation, .command])), ("setup-whole", at(Set(Step.allCases))),
     ]
+    let shows = lists.map { ($0.0, AppDelegate.Checklist(setup: $0.1, agent: named)) }
+        + [("setup-no-name", AppDelegate.Checklist(setup: at([]))), ("setup-fresh", AppDelegate.Checklist(setup: at([.fullDisk], walked: true, first: .fullDisk), agent: named, fresh: [.fullDisk]))]
     return shows.map { name, s in (name, AppDelegate.window(AppDelegate.setupPage(s, home: "/Users/someone").view(target: d, most: most), title: Says.name)) }
+        + (most < .greatestFiniteMagnitude ? [] : ends.map { name, f in (name, AppDelegate.window(f.page.view(target: d), title: Says.name)) })
 }
 
 /// The command's page in each of its states, for a home of no one, nothing asked of a shell.
@@ -1704,11 +1832,11 @@ func commandPictures(_ d: AppDelegate) -> [(String, NSWindow)] {
     let finds = Command.Found(path: ["\(home)/.local/bin", "/usr/bin"], atelier: file, version: version)
     let found = Command.Seen(login: finds, window: finds)
     let shows: [(String, AppDelegate.CommandShows)] = [
-        ("command-offer", .offer(plain)), ("command-offer-other", .offer(other)), ("command-offer-window", .offer(shadowed)), ("command-move", .move), ("command-taken", .offer(taken)),
+        ("command-wait", .wait(Says.commandLooks)), ("command-offer", .offer(plain)), ("command-offer-other", .offer(other)), ("command-offer-window", .offer(shadowed)), ("command-move", .move), ("command-taken", .offer(taken)),
         ("command-installed", .done(found, .init(changed: [file, "\(home)/.zprofile"]))),
         ("command-replaced", .done(found, .init(changed: [file], kept: kept))),
     ]
-    return shows.map { name, s in (name, AppDelegate.window(AppDelegate.commandPage(s, home: home).view(target: d), title: Says.name)) }
+    return shows.map { name, s in (name, AppDelegate.window(AppDelegate.commandPage(s, home: home, agent: "Bayard").view(target: d), title: Says.name)) }
 }
 
 if ProcessInfo.processInfo.environment["ATELIER_APP_CHECK"] != nil { exit(selfCheck() ? 0 : 1) }
