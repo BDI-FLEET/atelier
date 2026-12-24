@@ -63,6 +63,11 @@ for size in 16 32 128 256 512; do
 done
 iconutil -c icns -o "$RES/Atelier.icns" "$ICONS"
 rm -rf "$(dirname "$ICONS")"
+# What macOS says beside its own question, as the reason Atelier gives, where a command her agent runs reaches for something
+# macOS asks about: another app, the devices around this Mac, and each kind of folder where Full Disk Access is not given.
+asks() { printf '  <key>NS%sUsageDescription</key><string>Your agent works on this Mac through Atelier, and a command it runs needs %s.</string>\n' "$1" "$2"; }
+REASONS="$(asks AppleEvents "to ask this app to do something"; asks LocalNetwork "a device on your local network"
+for folder in DesktopFolder DocumentsFolder DownloadsFolder RemovableVolumes NetworkVolumes; do asks "$folder" "the files there"; done)"
 VERSION="$(node -e 'process.stdout.write(require(process.argv[1]).version)' "$ROOT/package.json")"
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -79,6 +84,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>LSUIElement</key><true/>
   <key>AtelierHost</key><string>$HOST</string>
+$REASONS
 $NODE_KEY
 </dict></plist>
 PLIST
