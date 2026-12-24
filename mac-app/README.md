@@ -104,6 +104,15 @@ notary's ticket, which `stapler` adds where the seal expects it. Zip it with `di
 ticket, then signs and notarizes the image too, so it opens with no network as well. The zips stay on each release beside
 the disk images: hosts link to them by name.
 
+## The page the app is downloaded from
+
+`docs/download/index.html` is one file any static host serves as it is: it asks nothing of any server, offers the disk
+image for the visitor's Mac, both where her browser does not say which chip it has, and says so where there is no app for
+her system. It links to `releases/latest/download/` of the repository its `atelier-repository` line names; with that line
+empty, of the one GitHub Pages serves it from (`https://<owner>.github.io/<repository>/…`). On any other host, a domain of
+your own in front of GitHub Pages among them, fill that line in. The latest release has to hold the disk images: one made
+before `dmg.sh` has none.
+
 ## Her steps, once, when the Apple membership is active
 
 1. In Keychain Access: Keychain Access menu, Certificate Assistant, Request a Certificate From a Certificate Authority;
