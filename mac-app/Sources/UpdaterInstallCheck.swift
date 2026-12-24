@@ -9,7 +9,7 @@ final class UpdaterYard {
     let apps: String, app: String, server: UpdaterServer
     private let root: String, lock = NSLock(), secret = P256.Signing.PrivateKey(), key: UpdateKey, work = DispatchQueue(label: "atelier.updates.yard")
     private var item: Data?, list = Data(), said: [String] = []
-    var installs = true, writes = true, assesses = true, reopened = 0, most = 0, ends: TimeInterval = 5
+    var installs = true, writes = true, assesses = true, reopened = 0, most = 0, ends: TimeInterval = 5, bound: TimeInterval = 20
     /// What the app at a path says in place of its own proof, where a check wants it to.
     var says: ((String) throws -> AppProof?)?
     /// Where the app is said to lie, in place of where it does.
@@ -30,8 +30,8 @@ final class UpdaterYard {
 
     @discardableResult static func ran(_ exe: String, _ args: [String]) -> Bool { Command.ran(exe, args, env: ["PATH": "/usr/bin:/bin"], wait: 60)?.status == 0 }
 
-    /// A throwaway app of `version` at `path`, its program and node a program of the system's, signed ad hoc once `change` did its part.
-    @discardableResult func make(_ version: String, at path: String, host: String = "https://atelier.example.com", identifier: String = Signature.app, node: String = "\(Signature.app).node", program: String = "/usr/bin/true", change: (String) -> Void = { _ in }) -> Bool {
+    /// A throwaway app of `version` at `path`, its program one of the system's that says back what it is asked, its node one that does nothing, signed ad hoc once `change` did its part.
+    @discardableResult func make(_ version: String, at path: String, host: String = "https://atelier.example.com", identifier: String = Signature.app, node: String = "\(Signature.app).node", program: String = "/bin/echo", change: (String) -> Void = { _ in }) -> Bool {
         let fm = FileManager.default, plist: [String: Any] = ["CFBundleIdentifier": identifier, "CFBundleExecutable": "Atelier", "CFBundlePackageType": "APPL", "CFBundleShortVersionString": version, "AtelierHost": host]
         for folder in ["MacOS", "Resources"] { try? fm.createDirectory(atPath: "\(path)/Contents/\(folder)", withIntermediateDirectories: true) }
         guard let info = try? PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0), fm.createFile(atPath: "\(path)/Contents/Info.plist", contents: info),
@@ -40,7 +40,7 @@ final class UpdaterYard {
         return UpdaterYard.ran("/usr/bin/codesign", ["--force", "--sign", "-", "--identifier", node, "\(path)/Contents/Resources/node"]) && UpdaterYard.ran("/usr/bin/codesign", ["--force", "--sign", "-", "--identifier", identifier, path])
     }
     /// The file of an app of `version` as a release has it: the app zipped by its folder.
-    func packed(_ version: String, host: String = "https://atelier.example.com", identifier: String = Signature.app, node: String = "\(Signature.app).node", program: String = "/usr/bin/true", change: (String) -> Void = { _ in }, after: (String) -> Void = { _ in }) -> Data {
+    func packed(_ version: String, host: String = "https://atelier.example.com", identifier: String = Signature.app, node: String = "\(Signature.app).node", program: String = "/bin/echo", change: (String) -> Void = { _ in }, after: (String) -> Void = { _ in }) -> Data {
         let at = "\(root)/pack-\(UUID().uuidString)", zip = "\(at).zip"
         defer { try? FileManager.default.removeItem(atPath: at); unlink(zip) }
         guard make(version, at: "\(at)/Atelier.app", host: host, identifier: identifier, node: node, program: program, change: change) else { return Data() }
@@ -88,7 +88,7 @@ final class UpdaterYard {
         return Updater(Updater.World(keys: [key], repository: "someone/atelier", app: .init(identifier: Signature.app, version: i.version, kind: "apple", macOS: [14, 0, 0]),
             vouched: { true }, place: { [unowned self] in self.lies ?? UpdaterPlace.of(self.app, folders: [self.apps]) },
             load: { [unowned self] in self.locked { self.item } }, save: { [unowned self] d in try self.locked { guard self.writes else { throw Shut() }; self.item = d } },
-            list: { [unowned self] _ in self.locked { self.list } }, day: 3600, ends: ends, work: work, installs: installs, installer: i,
+            list: { [unowned self] _ in self.locked { self.list } }, day: 3600, ends: ends, joins: bound, work: work, installs: installs, installer: i,
             vouch: { true }, reopen: { [unowned self] in self.reopened += 1 }, note: { [unowned self] s in self.locked { self.said.append(s) } }))
     }
     var kept: UpdaterKept { UpdaterKept.read(locked { item }) }

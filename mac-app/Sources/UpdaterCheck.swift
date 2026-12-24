@@ -96,7 +96,7 @@ private final class Bench {
 func updaterSelfCheck(root: String) -> (Int, [String]) {
     var failed: [String] = [], checks = 0
     func check(_ holds: Bool, _ what: String) { checks += 1; if !holds { failed.append("updater: \(what)") } }
-    for part in [fetchCheck(), placeCheck(root: root), noticeCheck(), updaterInstallCheck(root: root)] { checks += part.0; failed += part.1.map { "updater: \($0)" } }
+    for part in [fetchCheck(), placeCheck(root: root), noticeCheck(), updaterInstallCheck(root: root), updaterBackCheck(root: root)] { checks += part.0; failed += part.1.map { "updater: \($0)" } }
 
     // an app built with none of what an updater goes by
     let key = UpdateKey(.enclave, P256.Signing.PrivateKey().publicKey.rawRepresentation)!.line, app = AppUpdate.App(identifier: Signature.app, version: "1.2.3", kind: "apple", macOS: [14, 0, 0])

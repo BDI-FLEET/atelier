@@ -1043,7 +1043,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var programNow: String?, trial: Trial?, trialTimer: Timer?, suspect: (version: String, until: Date)?, swapTo: String?, endedByHer = false, newerShell = false
     private var watch: Trial?, watchTimer: Timer?, watchMissed = false
     /// What updates the app itself, nil for one built with no update key (Updater.swift).
-    var updater: Updater? { didSet { updater?.changed = { [weak self] in self?.menu(); self?.drawAgain() } } }
+    var updater: Updater? {
+        didSet {
+            updater?.changed = { [weak self] in self?.menu(); self?.drawAgain() }
+            updater?.stops = { [weak self] in
+                guard let self, !self.endedByHer else { return (true, nil) }
+                self.endedByHer = true
+                self.run?.stop()
+                return (false, self.run?.process)
+            }
+        }
+    }
 
     func applicationDidFinishLaunching(_ note: Notification) {
         if updater?.begins(then: { [weak self] in self?.applicationDidFinishLaunching(note) }) == true { return }
@@ -1066,7 +1076,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         quits = signing != nil
         return quits ? .terminateLater : .terminateNow
     }
-    func applicationWillTerminate(_ note: Notification) { endedByHer = true; run?.end() }
+    func applicationWillTerminate(_ note: Notification) { endedByHer = true; run?.end(); updater?.ends() }
 
     // MARK: the run
 
@@ -1101,6 +1111,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         endedByHer = false
         if trial != nil { armTrial() }
         if watch != nil { armWatch() }
+        updater?.runs(programOnTrial: trial != nil)
         state = "connecting"
         joined = false
         menu()
@@ -2524,6 +2535,7 @@ if ProcessInfo.processInfo.environment["ATELIER_APP_CHECK"] != nil { exit(selfCh
 if let list = ProcessInfo.processInfo.environment["ATELIER_APP_CHECK_UPDATE"] { exit(AppUpdate.releaseHolds(list) ? 0 : 1) }
 let app = NSApplication.shared
 if let folder = ProcessInfo.processInfo.environment["ATELIER_APP_PICTURES"] { snapshots(into: folder); exit(0) }
+if ProcessInfo.processInfo.environment[Installer.startsVariable] != nil { StartsAlone.run(app) }
 let delegate = AppDelegate()
 delegate.updater = Updater.own()
 app.delegate = delegate

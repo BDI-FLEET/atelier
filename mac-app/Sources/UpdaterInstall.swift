@@ -25,6 +25,7 @@ struct AppProof: Equatable {
         case packed = "its file holds anything but one whole app"
         case changed = "it changed since it was fetched"
         case place = "the app in its place is not the one that runs"
+        case starts = "it did not start on this Mac"
     }
 
     /// The app at `path`, where it is whole, every file and all code of every kind of processor in it as it was signed, it
@@ -61,6 +62,8 @@ struct Installer {
     /// Where the app lies, its version, host and mark, all of the app that runs.
     let app: String, version: String, host: String, mark: String
     let proves: (String) throws -> AppProof
+    /// Whether the app at a path, of that version, starts on this Mac.
+    var starts: (String, String) -> Bool = { Installer.starts($0, $1) }
     /// `url` fetched, at most as many bytes, handed on as they come.
     var fetch: (URL, Int, @escaping (Data) throws -> Void) throws -> Void = { try Fetch.run($0, most: $1, idle: 60, within: 3600, take: $2) }
 
@@ -132,11 +135,36 @@ struct Installer {
     }
 
     /// The app in `folder`, proved once more and still the one of `mark`, put in the place of the one that runs, which then
-    /// lies in `folder`. Proved again where it lies then: where it does not hold there, the two are exchanged back.
+    /// lies in `folder`. Proved again where it lies then, and started there once for itself alone: where it does not hold or
+    /// does not start, the two are exchanged back.
     func install(_ folder: String, version: String, mark: String) throws {
         guard try proves(app).mark == self.mark else { throw AppProof.Refused.place }
         let proof = try proved(folder, version: version)
         guard proof.mark == mark else { throw AppProof.Refused.changed }
+        try exchange(folder)
+        do {
+            guard try proves(app) == proof else { throw AppProof.Refused.changed }
+            guard starts(app, version) else { throw AppProof.Refused.starts }
+        } catch { try exchange(folder); throw error }
+    }
+    /// The variable that has an app start for itself alone, connect to nothing and end, and the word it is asked by and says.
+    static let startsVariable = "ATELIER_APP_STARTS", startsWord = "starts"
+    /// Whether the app at `app` starts and says so of `version`, within `wait` seconds.
+    static func starts(_ app: String, _ version: String, wait: TimeInterval = 60) -> Bool {
+        let said = Command.ran("\(app)/Contents/MacOS/Atelier", [startsWord, version], env: [startsVariable: "1"], wait: wait)
+        return said?.status == 0 && said?.out == "\(startsWord) \(version)\n"
+    }
+
+    /// The app kept in `folder`, held to be the very one that ran `before`, which alone may be put back: an older one that
+    /// Atelier's developer once signed is not.
+    @discardableResult func before(_ folder: String, _ before: UpdaterKept.Held.Before) throws -> AppProof {
+        let proof = try proves(at(folder))
+        guard proof.version == before.version, proof.mark == before.mark, proof.identifier == Signature.app else { throw AppProof.Refused.changed }
+        return proof
+    }
+    /// The app kept in `folder` put in its place again, the newer one then in `folder`; exchanged back where it does not hold there.
+    func goBack(_ folder: String, to before: UpdaterKept.Held.Before) throws {
+        let proof = try self.before(folder, before)
         try exchange(folder)
         do { guard try proves(app) == proof else { throw AppProof.Refused.changed } } catch { try exchange(folder); throw error }
     }

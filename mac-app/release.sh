@@ -220,6 +220,10 @@ JSON
   for kind in apple intel; do
     mkdir "$WORK/$kind-published"; ditto -x -k "$OUT/$(whole $kind zip)" "$WORK/$kind-published"
     ATELIER_APP_CHECK_UPDATE="$OUT/$LIST" "$WORK/$kind-published/Atelier.app/Contents/MacOS/Atelier" || refuse "the app of $(whole $kind zip) does not take the list of versions written for it"
+    case $kind in apple) arch=arm64 ;; intel) arch=x86_64 ;; esac
+    if arch "-$arch" /usr/bin/true 2>/dev/null; then
+      [ "$(ATELIER_APP_STARTS=1 "$WORK/$kind-published/Atelier.app/Contents/MacOS/Atelier" starts "$VERSION")" = "starts $VERSION" ] || refuse "the app of $(whole $kind zip) does not start for itself alone, and one that updates to it would put itself back"
+    else echo "whether the app of $(whole $kind zip) starts is not checked: this Mac runs no $arch program"; fi
   done
 fi
 

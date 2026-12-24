@@ -1,8 +1,8 @@
 // How an installed Atelier comes to be the newest one, and what she decided about it. After the app has joined her computer,
 // and then once a day, it reads the signed list of versions (UpdaterFetch.swift), holds it to its rules (AppUpdate.swift),
 // and tells her of a newer version. Where it may, it has that one fetched and proved beside itself (UpdaterInstall.swift)
-// and put in its place as she quits or next opens it, never while a run is on. An app built with no update key has no
-// updater at all (`own`).
+// and put in its place as she quits or next opens it, never while a run is on. The one before is kept until the newer one has
+// joined; one that does not is put back for it. An app built with no update key has no updater at all (`own`).
 import AppKit
 
 extension Secrets {
@@ -15,16 +15,22 @@ extension Secrets {
 struct UpdaterKept: Codable, Equatable {
     /// She switched updating off.
     var off: Bool?
-    /// An app beside this one: it `waits` to take its place, or was `tried` there, the one before in its folder since. Which
-    /// of the two runs is told by its mark, never by this word, written before the two are exchanged.
+    /// An app beside this one: it `waits` to take its place, was `tried` there, the one before in its folder since, or is
+    /// put `back` for that one. Which of the two runs is told by its mark, never by this word, written before the two are
+    /// exchanged.
     struct Held: Codable, Equatable {
-        enum Stands: String, Codable { case waits, tried }
+        enum Stands: String, Codable { case waits, tried, back }
         struct Before: Codable, Equatable { let version: String, mark: String }
         var stands = Stands.waits
         let version: String, folder: String, mark: String
         var before: Before?
+        /// The newer one was started and has neither joined nor been ended in order since.
+        var open: Bool?
     }
     var held: Held?
+    /// A version that did not start or did not join, and the one put back for it: not put in place again by itself.
+    struct Back: Codable, Equatable { let version: String, before: String }
+    var back: Back?
     /// How often a version did not hold, or was put in place and is not known to have joined.
     struct Tries: Codable, Equatable { let version: String, count: Int }
     var tries: Tries?
@@ -74,6 +80,8 @@ final class Updater: NSObject {
         var day: TimeInterval = 24 * 60 * 60
         /// How long a run told to end is waited for as she quits, in seconds.
         var ends: TimeInterval = 15
+        /// How long a newer app has to join once its run is on, in seconds, as a newer program has (Trial).
+        var joins: TimeInterval = Programs.trialSeconds()
         /// Where it reads and writes what is kept, asks for the list and exchanges apps, one thing at a time and off the main thread.
         var work = DispatchQueue(label: "atelier.updates")
         /// Whether this app puts a newer one in its place itself, and what does, nil where its own signature could not be read.
@@ -119,6 +127,10 @@ final class Updater: NSObject {
     private var fetching = false, updated: String?
     private(set) var busy = false
     private var begun = false, read = false, joined = false, due = true, swept = false
+    /// This app on trial, as one newly put in place, and its bound.
+    private var trial: Trial?, clock: Timer?
+    /// The app's run told to end now: whether she had ended it herself, and its process, if any.
+    var stops: () -> (byHer: Bool, process: pid_t?) = { (false, nil) }
     /// Where a newer app is fetched and proved: it may take long, and holds up nothing else.
     private let fetches = DispatchQueue(label: "atelier.updates.fetch")
 
@@ -132,6 +144,11 @@ final class Updater: NSObject {
         guard world.vouched() else { return }
         if !read { read = true; change { _ in } }
         if joinedIn(state, agent: agent, by: version) { joined = true; settle(); ask() }
+        switch trial?.heard(state, agent: agent) ?? .none {
+        case .arm: arm()
+        case .disarm, .kept: disarm()
+        default: break
+        }
     }
 
     /// The list asked for once after the app has joined, and again a day after each ask, whatever came of it.
@@ -190,7 +207,7 @@ final class Updater: NSObject {
     @objc func switched(_ sender: NSSwitch) {
         let on = sender.state == .on
         wanted = on
-        change { $0.off = !on }
+        change { $0.off = on ? nil : true }
         if !on { letGo() }
     }
     /// An app that waits is not to be put in place any more.
@@ -209,7 +226,7 @@ final class Updater: NSObject {
     /// that could not be fetched is asked for again with the next list.
     private func fetch() {
         guard wanted, !fetching, !busy, let offer, let installer = world.installer, let kept, mayInstall, kept.held?.version != offer.list.version,
-              kept.tried(offer.list.version) < UpdaterKept.triesMost else { return }
+              kept.tried(offer.list.version) < UpdaterKept.triesMost, kept.back?.version != offer.list.version else { return }
         wanted = false
         fetching = true
         fetches.async { [weak self] in
@@ -243,17 +260,37 @@ final class Updater: NSObject {
     private var waiting: UpdaterKept.Held? { mayInstall ? kept?.held.flatMap { $0.stands == .waits ? $0 : nil } : nil }
 
     /// Whether anything is looked at before this start's run: where a folder lies beside the app. Then one that waits is put in
-    /// its place, off the main thread, and the app opened again as that one; else, or where that failed, `then`.
+    /// its place, or one that did not join put back, off the main thread, and the app opened again as the other; else, or
+    /// where that failed, `then`.
     func begins(then: @escaping () -> Void) -> Bool {
         guard !begun, let installer = world.installer, access(installer.beside, F_OK) == 0, world.vouch() else { return false }
         begun = true
         busy = true
         let world = self.world
         world.work.async { [weak self] in
-            let done = Updater.install(world, installer)
-            DispatchQueue.main.async { self?.busy = false; if done { world.reopen() } else { then() } }
+            let done = Updater.first(world, installer), kept = try? UpdaterKept.read(world.load())
+            DispatchQueue.main.async {
+                if done { return world.reopen() }
+                self?.busy = false
+                self?.kept = kept
+                self?.tries()
+                then()
+            }
         }
         return true
+    }
+    /// → whether the app in place is another now. A newer one that was started before, did not join and was not ended in
+    /// order goes back, as does one whose way back was cut short; one that starts first is marked as started.
+    private static func first(_ world: World, _ installer: Installer) -> Bool {
+        guard let held = (try? UpdaterKept.read(world.load()))?.held, held.stands != .waits else { return install(world, installer) }
+        guard held.mark == installer.mark else {
+            guard held.stands == .back else { return install(world, installer) }
+            if (try? changed(world) { $0.held = nil }) != nil { installer.drop(held.folder) }
+            return false
+        }
+        if held.stands == .back || held.open == true { return back(world, installer) }
+        _ = try? changed(world) { $0.held?.open = true }
+        return false
     }
     /// Whether her Quit puts one in place first.
     var installsAtQuit: Bool { waiting != nil && !busy }
@@ -265,27 +302,97 @@ final class Updater: NSObject {
         changed()
         let world = self.world
         world.work.async {
-            let until = Date().addingTimeInterval(world.ends)
-            while let running, kill(running, 0) == 0, Date() < until { usleep(50_000) }
-            if running.map({ kill($0, 0) != 0 }) ?? true { _ = Updater.install(world, installer) }
+            if Updater.gone(running, within: world.ends) { _ = Updater.install(world, installer) }
             DispatchQueue.main.async(execute: then)
         }
+    }
+    /// Whether the process `running`, if any, is gone, waited for at most so many seconds.
+    private static func gone(_ running: pid_t?, within: TimeInterval) -> Bool {
+        guard let running else { return true }
+        let until = Date().addingTimeInterval(within)
+        while kill(running, 0) == 0 { if Date() > until { return false }; usleep(50_000) }
+        return true
     }
     /// → whether the app that waits took this one's place: what is about to be done is kept first, counted as a try, and
     /// where that cannot be kept nothing is done.
     private static func install(_ world: World, _ installer: Installer) -> Bool {
-        guard world.installs, world.place() == .good, let kept = try? UpdaterKept.read(world.load()), kept.automatic, var held = kept.held, held.stands == .waits || held.before?.mark == installer.mark else { return false }
+        guard world.installs, world.place() == .good, let kept = try? UpdaterKept.read(world.load()), kept.automatic, var held = kept.held, held.stands == .waits || held.stands == .tried && held.before?.mark == installer.mark && kept.tried(held.version) < UpdaterKept.triesMost else { return false }
         do {
             held.stands = .tried
             held.before = .init(version: installer.version, mark: installer.mark)
             try changed(world) { $0.held = held; $0.counts(held.version) }
         } catch { return false }
         do { try installer.install(held.folder, version: held.version, mark: held.mark); return true } catch {
-            _ = try? changed(world) { $0.held = nil }
+            let why = error as? AppProof.Refused
+            _ = try? changed(world) { $0.held = nil; if why == .starts { $0.back = .init(version: held.version, before: installer.version) } }
             installer.drop(held.folder)
-            if let why = error as? AppProof.Refused { world.note(Says.updateRefused(why.rawValue)) }
+            if let why { world.note(Says.updateRefused(why.rawValue)) }
             return false
         }
+    }
+
+    // MARK: the way back
+
+    /// The run of an app on trial is on: its bound begins, but while a newer program is on a trial of its own
+    /// (`programOnTrial`), whose end starts another run.
+    func runs(programOnTrial: Bool) {
+        guard trial != nil else { return }
+        trial?.waitsForHer = false
+        if programOnTrial { disarm() } else { arm() }
+    }
+    /// Where this app is one newly put in place that has not joined, it is on trial from here on.
+    private func tries() {
+        guard let held = kept?.held, held.stands == .tried, held.mark == world.installer?.mark else { return }
+        trial = Trial(version: held.version, before: held.before?.version)
+        arm()
+    }
+    private func arm() {
+        guard let trial, !trial.joined else { return }
+        disarm()
+        clock = Timer(timeInterval: world.joins, repeats: false) { [weak self] _ in self?.clock = nil; self?.missed() }
+        clock.map { RunLoop.main.add($0, forMode: .common) }
+    }
+    private func disarm() { clock?.invalidate(); clock = nil }
+
+    /// The newer app did not join within its bound: its run is ended and the one before it put back and opened. Where that one
+    /// does not hold any more, or she ended the run herself, everything stays as it is.
+    private func missed() {
+        guard !joined, !busy, let installer = world.installer, let held = kept?.held, trial != nil else { return }
+        let world = self.world
+        world.work.async { [weak self] in
+            let holds = held.before.map { (try? installer.before(held.folder, $0)) != nil } ?? false
+            DispatchQueue.main.async {
+                guard let self, holds, !self.joined, !self.busy else { return }
+                let run = self.stops()
+                guard !run.byHer else { return }
+                self.busy = true
+                self.changed()
+                world.work.async {
+                    if Updater.gone(run.process, within: world.ends) { _ = Updater.back(world, installer) }
+                    DispatchQueue.main.async(execute: world.reopen)
+                }
+            }
+        }
+    }
+    /// → whether the app before this one is in its place again. That it goes back is kept first; where it cannot be, it goes
+    /// all the same, since what cannot be kept may be why this one did not join. One that does not hold is let go: this stays.
+    private static func back(_ world: World, _ installer: Installer) -> Bool {
+        guard let held = (try? UpdaterKept.read(world.load()))?.held, let before = held.before else { return false }
+        _ = try? changed(world) { $0.held?.stands = .back; $0.back = .init(version: held.version, before: before.version) }
+        do {
+            try installer.goBack(held.folder, to: before)
+            world.note(Says.updatePutBack(held.version, before.version))
+            return true
+        } catch {
+            _ = try? changed(world) { $0.held = nil; $0.back = nil }
+            installer.drop(held.folder)
+            return false
+        }
+    }
+    /// The app ends in order: a newer one that has not joined yet is tried on at its next start.
+    func ends() {
+        guard !joined, !busy, let installer = world.installer, let held = kept?.held, held.stands == .tried, held.mark == installer.mark else { return }
+        world.work.sync { _ = try? Updater.changed(world) { $0.held?.open = nil } }
     }
 
     /// The app has joined: what a fetch cut short left goes; and where the app is one that was put in place, it stays, she is
@@ -293,11 +400,11 @@ final class Updater: NSObject {
     private func settle() {
         guard let installer = world.installer, let now = kept else { return }
         if !swept { swept = true; fetches.async { installer.sweep(keep: now.held?.folder) } }
-        guard let held = now.held, held.stands == .tried else { return }
+        guard let held = now.held, held.stands != .waits else { return }
         kept?.held = nil
         let ours = held.mark == installer.mark, note = world.note
         if ours { updated = held.version }
-        change({ k in guard k.held == held else { return }; k.held = nil; if ours { k.tries = nil } }) { written in
+        change({ k in guard k.held?.folder == held.folder else { return }; k.held = nil; if ours { k.tries = nil; k.back = nil } }) { written in
             if written { installer.drop(held.folder) }
             if ours { note(Says.updatedTo(held.version)) }
         }
@@ -308,7 +415,12 @@ final class Updater: NSObject {
     /// A newer Atelier for her to get: none while that very one waits to be put in place.
     var newer: Newer? { offer.flatMap { o in waiting?.version == o.list.version ? nil : Newer(version: o.list.version) } }
     /// What the menu says of updating beside that, nil where there is nothing to say.
-    var line: String? { busy ? Says.updating : updated.map(Says.updatedTo) ?? waiting.map { Says.updateWaits($0.version) } }
+    var line: String? {
+        if busy { return Says.updating }
+        if let waiting { return Says.updateWaits(waiting.version) }
+        if let updated { return Says.updatedTo(updated) }
+        return kept?.back.flatMap { Programs.olderThan(world.app.version, $0.version) ? Says.updatePutBack($0.version, $0.before) : nil }
+    }
     /// What the window shows of updating, nil until what is kept was read.
     var says: UpdaterSays? {
         guard let kept else { return nil }

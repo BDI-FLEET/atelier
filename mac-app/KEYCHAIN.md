@@ -230,14 +230,14 @@ handle: the key is then gone, and the spare is what remains.
 
 The app alone keeps one value more in its item, `app-update`, which the program can neither read nor write: whether she
 switched updating off; which newer app waits beside this one or was put in place of the one before it, by its version, its
-folder and the digest its signature gives it; and how often a version was tried. A value that says nothing it knows is taken
+folder and the digest its signature gives it; how often a version was tried; and which one was put back. A value that says nothing it knows is taken
 for off. A program running as her can remove the item, as before: updating is then on, as it begins, and what waited is let go.
 
 It writes in one place more, `.Atelier-update` beside the app, a folder that is hers alone: the zip of a newer app, that app
 unpacked, and, once the two are exchanged, the one before. The folder goes once the newer one has joined; an app dragged to
 the Trash before that leaves it behind. The app itself it replaces whole, never a file in it, and never with more than her own
 rights. What a program running as her can still do: change the newer app where it waits, which is then not put in place, since
-its signature is looked at again before and after; quit and open Atelier, which puts in place sooner what would be anyway; or,
+its signature is looked at again before and after; change the one before where it is kept, which is then not put back; quit and open Atelier, which puts in place sooner what would be anyway; or,
 where macOS lets it, replace the app by another itself, as it could before. It cannot have an app put in place that the key
 did not name and Atelier's developer did not sign, nor an older one.
 

@@ -2,7 +2,7 @@
 
 | file | what it is |
 |---|---|
-| `Sources/` | the app's own program (Swift): the menu, its pages, the run of the connect program it starts; `Setup.swift` the checklist of what macOS must allow, `Finish.swift` the page it ends with, `Home.swift` the window she opens from the menu, `Needed.swift` what macOS asks about when a command needs it, `Look.swift` how its pages are drawn: colours, letters, sizes, buttons; `FlowCheck.swift` the checks that run its pages and checklist with a stand-in for macOS; `UpdateKeys.swift` and `AppUpdate.swift` whom a list of versions is believed from and the rules it is held to; `Updater.swift` when it is asked for and what follows, `UpdaterFetch.swift` where it may be fetched from, `UpdaterInstall.swift` how a newer app is fetched, proved and put in place, `UpdaterCard.swift` what she sees of it, `UpdaterCheck.swift` and `UpdaterInstallCheck.swift` the checks of these |
+| `Sources/` | the app's own program (Swift): the menu, its pages, the run of the connect program it starts; `Setup.swift` the checklist of what macOS must allow, `Finish.swift` the page it ends with, `Home.swift` the window she opens from the menu, `Needed.swift` what macOS asks about when a command needs it, `Look.swift` how its pages are drawn: colours, letters, sizes, buttons; `FlowCheck.swift` the checks that run its pages and checklist with a stand-in for macOS; `UpdateKeys.swift` and `AppUpdate.swift` whom a list of versions is believed from and the rules it is held to; `Updater.swift` when it is asked for and what follows, `UpdaterFetch.swift` where it may be fetched from, `UpdaterInstall.swift` how a newer app is fetched, proved, put in place and put back, `UpdaterStarts.swift` the app started for itself alone to see that it does, `UpdaterCard.swift` what she sees of it, `UpdaterCheck.swift`, `UpdaterInstallCheck.swift` and `UpdaterBackCheck.swift` the checks of these |
 | `KEYCHAIN.md` | what a signed app keeps in her Keychain for its program (`Sources/Store.swift`), and what that does not stop |
 | `build.sh` | builds `Atelier.app`: signed ad hoc, or by the identity `ATELIER_SIGN_IDENTITY` names |
 | `sign.sh` | signs a built app with a named identity, from the inside out, under the hardened runtime, and checks it |
@@ -96,9 +96,24 @@ else the notice is all there is, and no administrator is ever asked for), it goe
    two are then exchanged in one step (`renameatx_np`, both folders opened through no link); and it is held once more where it
    lies: where it does not hold there, they are exchanged back at once.
 
-The one before stays beside it until the newer one has joined, and she reads "Atelier was updated to <version>". One that does
-not hold is let go, counted, and noted in What your agent did, and after three times is not fetched again. Switched off, or
-taken back by a newer list, what waited goes.
+The one before stays beside it until the newer one has joined, and she reads "Atelier was updated to <version>". The newer
+one is put back for it, once, and that version is not put in place again by itself, where
+
+- it does not start: right after the exchange the app before it runs it once for itself alone (`ATELIER_APP_STARTS`), where it
+  comes up, looks at its own signature, runs its node, says its version and ends, within a minute;
+- it does not join her computer within two minutes of its run, not counting the time she is asked something or a newer program
+  is on its own trial;
+- it ended without a word before it had joined: at its next start.
+
+What goes back is the very app that ran before, by the digest its signature gave it, signed as every other; where it does not
+hold any more the newer one stays. She then reads "Atelier <version> did not work here: <the one before> is back". A Mac that is
+offline for those two minutes goes back too; the version is then hers to get, and the next one is put in place as before.
+
+Every version must answer `ATELIER_APP_STARTS`, or no app puts it in place; a release holds each app it publishes to that,
+where its Mac can run it.
+
+One that does not hold is let go, counted, and noted in What your agent did, and after three times is not fetched again.
+Switched off, or taken back by a newer list, what waited goes.
 
 To see it on a Mac, make two trials that know each other, `ATELIER_TRIAL_KEY=<a file not there yet>` and
 `ATELIER_TRIAL_REPOSITORY=<owner>/<name>` the same for both, the second of a later version, and put the second's files on a

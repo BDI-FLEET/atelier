@@ -5,7 +5,8 @@ extension Says {
     static let updatesSwitch = "Update Atelier automatically"
     static func updateWaits(_ version: String) -> String { "Atelier \(version) will be installed when you quit" }
     static func updatedTo(_ version: String) -> String { "Atelier was updated to \(version)" }
-    static let updating = "Installing the newer Atelier…"
+    static func updatePutBack(_ version: String, _ before: String) -> String { "Atelier \(version) did not work here: \(before) is back" }
+    static let updating = "Replacing Atelier…"
     static func updatesHow(_ on: Bool, _ place: UpdaterPlace, installs: Bool) -> String {
         guard on else { return "Off. Atelier still tells you here when a newer one is ready." }
         switch place {
@@ -69,7 +70,7 @@ func updaterPictures(_ d: AppDelegate) -> [(String, NSWindow)] {
     for step in list.steps { list.seen[step] = .given }
     func says(_ on: Bool = true, _ place: UpdaterPlace = .good, installs: Bool = true, told: String? = nil) -> UpdaterSays { UpdaterSays(on: on, told: told, how: Says.updatesHow(on, place, installs: installs)) }
     let shows = [("updates-on", says()), ("updates-off", says(false)), ("updates-told-only", says(installs: false)), ("updates-elsewhere", says(true, .elsewhere)), ("updates-closed", says(true, .closed)),
-                 ("updates-waits", says(told: Says.updateWaits("0.34.0"))), ("updates-updated", says(told: Says.updatedTo("0.34.0")))]
+                 ("updates-waits", says(told: Says.updateWaits("0.34.0"))), ("updates-updated", says(told: Says.updatedTo("0.34.0"))), ("updates-back", says(told: Says.updatePutBack("0.34.0", "0.33.0")))]
     return shows.map { name, says in
         let w = HomeWindow.make(most: NSSize(width: 1280, height: 860))
         w.view.show(Home(line: .connected, can: .pause, agent: "Bayard", person: "ana", mac: "Anas-MacBook", list: AppDelegate.Checklist(setup: list, agent: "Bayard"), terminal: .installed, updates: says, versions: Says.versions("0.33.0", "0.33.0")), target: d)
