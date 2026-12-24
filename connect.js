@@ -69,7 +69,7 @@ import { programUpdates, olderThan } from './connect-program.js';
 import { storeOn, STORE_SAYS } from './connect-store.js';
 import { keptIn, KEPT_SAYS } from './connect-kept.js';
 import { askRun, WORKSPACE_SAYS } from './connect-workspace.js';
-import { PROMPTS_SWITCH_SAYS } from './connect-prompts.js';
+import { PROMPTS_HERE, PROMPTS_SWITCH_SAYS } from './connect-prompts.js';
 import { fingerprintOf } from './machine-key.js';
 import { programVersion } from './login-screen.js';
 import { folderPath, notAFolder } from './machine.js';
@@ -233,6 +233,7 @@ if (sub === 'status') {
   for (const a of allowed) lines.push(`  ${pathOf(a.folder)} · ${a.kind === 'always' ? `always allowed, since ${localTime(a.at)}` : `allowed once, until ${localTime(a.until)}`}`);
   const run = appKeeps ? await askRun(host, { ask: 'given' }) ?? {} : runAt(host, e.person);
   if (RUN_SYSTEMS.includes(process.platform)) lines.push(run.on ? 'Commands: on. atelier connect run off switches them off.' : 'Commands: off. You give them by Connect in the Atelier app, or at a terminal with atelier connect.');
+  if (appKeeps) lines.push(PROMPTS_HERE.status(run.prompts === true));
   const stays = await stayState(stayOf());
   lines.push(stays.said ?? stays.why);
   const done = lately(host, MACHINE_STATUS_LINES);

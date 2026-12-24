@@ -132,9 +132,12 @@ test("a program's words go up as they were given and her agent's text comes back
 
 test("prompts are off until the app's own word, and no verb, variable or ask at the run's door turns them on; Pause, a terminal's off and Disconnect end them, and the next start finds them off", { skip: SKIP }, own(async (w) => {
   const r = await road(w, { on: false }), given = async () => (await askRun(r.door.url, { ask: 'given' })).prompts
+  /* What atelier connect status says of prompts. */
+  const status = async () => (await atelierRun(['connect', 'status', '--host', r.door.url], { PATH: process.env.PATH, ...homeEnv(w) })).out.split('\n').map((l) => l.trim()).filter((l) => l.startsWith('Prompts'))
   const off = { code: 1, out: '', err: `atelier prompt: ${PROMPTS_HERE.off}\n` }
   try {
     assert.ok(!r.end.hello.can.includes(PROMPTS_CAN) && r.app.said.findLast((o) => o.state === 'holds').prompts === false)
+    assert.deepEqual(await status(), [PROMPTS_HERE.status(false)])
     assert.deepEqual(await r.prompt('hello', '', { ATELIER_PROMPTS: '1', ATELIER_PROMPT: 'on' }), off)
     for (const words of [['--prompts', 'on'], ['--on']]) assert.equal((await r.prompt(words)).code, 2, words.join(' '))
     for (const ask of [{ ask: 'prompts' }, { ask: 'prompts', on: true }, { ask: 'prompts on' }]) assert.deepEqual(await askRun(r.door.url, ask), { refused: WORKSPACE_SAYS.notAnAsk })
@@ -147,6 +150,7 @@ test("prompts are off until the app's own word, and no verb, variable or ask at 
 
     await r.switched(true)
     assert.ok((await r.again()).includes(PROMPTS_CAN))
+    assert.deepEqual(await status(), [PROMPTS_HERE.status(true)])
     r.app.say({ pause: true })
     await r.app.heard('paused', () => r.app.said.at(-1).paused === true)
     assert.equal(await given(), false)

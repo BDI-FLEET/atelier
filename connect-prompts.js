@@ -1,7 +1,7 @@
 /* atelier connect · a prompt from a program on this computer to her agent, as her: `atelier prompt "<words>"`, up the
- * sealed line, its final text printed. Her computer hands it to her agent as a message of hers in their own chat is
- * handed: the agent is woken for it and may act on it. That is what sets it apart from atelier ask (connect-says.js),
- * whose words are information.
+ * sealed line, its final text printed. Her agent is woken for it and may act on it as on a message of hers for this
+ * computer; what still waits for her own word in the chat is in docs/CLI.md. That is what sets it apart from atelier ask
+ * (connect-says.js), whose words are information.
  *
  * Any program run as her may call it, so it works only while she switched it on in the Atelier app: `prompts` in the sealed
  * record of her commands (connect-state.js), which the app's word on its pipe alone turns on (connect-app.js), only where
@@ -43,6 +43,7 @@ export const PROMPTS_HERE = Object.freeze({
   noAnswer: 'the atelier connect that holds this computer\'s line handed no answer back: the prompt may have been acted on',
   cut: (most) => `the answer was longer than ${most} characters: what is printed is its beginning`,
   folder: (at) => `${at} is not a folder of this user's alone: nothing was asked`,
+  status: (on) => (on ? 'Prompts: on. Any program run as you here can prompt your agent as you, with atelier prompt. You turn them off in the Atelier app.' : 'Prompts: off. You turn them on in the Atelier app.'),
   usage: 'usage: atelier prompt "<words>" [--host <url>]   (or the words on its input)',
 });
 /* Why the app's word that turns prompts on was not taken, for the app to show. */
