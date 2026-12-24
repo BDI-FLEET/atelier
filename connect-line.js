@@ -336,7 +336,7 @@ export async function holdLine(o) {
     keep: (computer, g) => { if (keepGuest(host, computer, g)) did('guest-key', null, g.name); },
     moved: (name, computer) => { const other = guestEntered(host, name, computer); if (other) did('guest-other', null, name); return other; } }) : null;
   /* Streams a program here opens up to her workspace, or a room's (connect-workspace.js), through a door of this run's own, on a sealed line alone. */
-  const work = sealedAt ? workspaceAt({ token: runDoor.token, folder: runDoor.folder, guests, log: (why) => did('refused', null, why), closed: () => void report(), wake: wakeAsked, wakeJoinMs: S.wakeJoinMs,
+  const work = sealedAt ? workspaceAt({ token: runDoor.token, folder: runDoor.folder, guests, log: (why) => did('refused', null, why), closed: () => void report(), wake: wakeAsked, wakeJoinMs: S.wakeJoinMs, placed: runs?.onSession,
     ...(agentHere ? { signsIn: () => agentHere.hold(), asked: o.asked } : {}) }) : null;
   const workDoor = work && (await work.start()) ? work.path : null;
   const claimed = await claim(host, 'running', { token: runDoor.token, door: runDoor.door, pid: process.pid, since: iso(now()), connected: false, agent: null,
@@ -444,9 +444,9 @@ export async function holdLine(o) {
    * `run-whole` (connect-run.js canWhole); never on the older road. */
   const wholeBy = (via) => !!via && via === joining && runs?.canWhole() === true;
   /* What the hello says this machine gives on the joining `via`, from what gives it alone: the commands offered, whether
-   * they are on, and whether a program here may prompt her agent as her. */
+   * they are on, whether a program here may prompt her agent as her, and whether commands run at once here. */
   const givesOn = (via) => ({ can: [...runs.can(), ...(via && runs.canUnwalled() ? ['run-unwalled'] : []), ...(via && runs.canWhole() ? ['run-whole'] : [])],
-    on: runs.on() ? ['run'] : [], prompts: !!via && prompts?.offered() === true });
+    on: runs.on() ? ['run'] : [], prompts: !!via && prompts?.offered() === true, many: !!via && runs.canMany() });
 
   /* An ask taken off the terminal: out of the queue, and its question withdrawn where it is asked now. → whether it was. */
   function unasked(id) {
@@ -690,7 +690,7 @@ export async function holdLine(o) {
         if (!saidConnected) { saidConnected = true; o.say(LINE_SAYS.connected(agent, allowed().map((a) => ({ ...a, folder: named(a.folder) })))); }
         const ssh = via ? await road?.joined(via, f.joined.ssh) : null;
         prompts?.joined(f.joined, !!via);
-        const gave = runs ? givesOn(via) : { can: [], on: [], prompts: false };
+        const gave = runs ? givesOn(via) : { can: [], on: [], prompts: false, many: false };
         if (via && runs) told = { via, gave: JSON.stringify(gave) };
         const can = [...gave.can, ...(ssh ? ['run-ssh'] : [])];
         if (says?.joined(f.joined, !!via)) can.splice(can.includes('run-ssh') ? can.length - 1 : can.length, 0, SAYS_CAN);
@@ -700,6 +700,7 @@ export async function holdLine(o) {
           if (door) try { running({ workDoor: keepDoor(host, door) }); } catch { did('refused', null, WORKSPACE_SAYS.noSession); }
         }
         if (gave.prompts) can.push(PROMPTS_CAN);
+        if (gave.many) can.push('run-many');
         const on = gave.on;
         answer = { hello: { name: o.name, system, ...(can.length ? { can, on } : {}), ...(ssh ? { ssh } : {}) } };
       } else if ('given' in f) {

@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { runCommand } from '../connect-runner.js'
+import { runCommand, RUNNER_SAYS } from '../connect-runner.js'
 import { AS_HER } from '../login-shell.js'
 import { SECRET_HIDDEN } from '../machine.js'
 import { NAMED_ANTHROPIC_SAMPLE, ANTHROPIC_SAMPLE } from './secret-samples.js'
@@ -81,6 +81,27 @@ test('a stop ends the command by its group and says it was stopped; one that exi
   const e = await runCommand({ ...base(f), spawn: exits.spawn, killGroup: exits.killGroup }).done
   assert.deepEqual([e.exit, e.ended], [3, 'exit'])
   assert.deepEqual(exits.groups, [[exits.calls[0].child.pid, 'SIGKILL']])
+})
+
+test('a command that does not end once it was killed is let go only where the settings name a wait for it, its answer saying first that it may still run, within its size; one that ends in that wait says nothing of it', async () => {
+  const f = fixture(), hang = (settings) => {
+    const fake = fakeSpawn((child) => { child.stdout.write('one two three') })
+    const run = runCommand({ ...base(f, { cwd: null }), spawn: fake.spawn, killGroup: fake.killGroup, settings: { runMs: 20, stopGraceMs: 20, ...settings } })
+    return { fake, done: run.done }
+  }
+  const held = hang({ killWaitMs: 20 }), r = await held.done
+  assert.deepEqual([r.exit, r.ended, r.output, r.cut], [null, 'timeout', `${RUNNER_SAYS.mayStillRun}\none two three`, false])
+  assert.deepEqual([held.fake.calls[0].child.stdout.destroyed, held.fake.calls[0].child.stderr.destroyed], [true, true])
+  const most = RUNNER_SAYS.mayStillRun.length + 4, short = await hang({ killWaitMs: 20, outputChars: most }).done
+  assert.deepEqual([short.output, short.cut], [`${RUNNER_SAYS.mayStillRun}\none`, true])
+  const kept = hang({}), waited = await Promise.race([kept.done, new Promise((k) => setTimeout(() => k('still waits'), 120))])
+  assert.equal(waited, 'still waits')
+  kept.fake.calls[0].child.end(null, 'SIGKILL')
+  assert.equal((await kept.done).output, 'one two three')
+  const late = hang({ killWaitMs: 5000 })
+  while (late.fake.groups.length < 2) await new Promise((k) => setTimeout(k, 5))
+  late.fake.calls[0].child.end(null, 'SIGKILL')
+  assert.equal((await late.done).output, 'one two three')
 })
 
 test('a command whose streams stay held after its end, by something it started that left its group, is ended after its grace: its streams destroyed, its result said, its throwaway folder removed', { timeout: 10_000 }, async () => {

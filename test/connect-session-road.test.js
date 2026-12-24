@@ -10,9 +10,10 @@ import fs from 'node:fs'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
-import { execFileSync, spawn, spawnSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
 import { ROOT } from './ours.js'
+import { sessionSsh, answerOf } from './session-ssh.js'
 import { packConnect } from '../connect-package.js'
 
 const SSHD = '/usr/sbin/sshd'
@@ -26,29 +27,6 @@ const portOpen = (port) => new Promise((done) => {
   s.once('error', () => done(false))
 })
 const alive = (pid) => { try { process.kill(pid, 0); return true } catch { return false } }
-const lastLine = (text) => text.split('\n').filter((l) => l.trim() !== '').at(-1) ?? ''
-
-/* The computer's ssh to the loopback port: its own options, the port in place of its relay, its input a pipe held open
- * until ssh ended, the test's process left free meanwhile so the run's door answers. → { code, stdout, stderr }. */
-function ssh({ port, key, known, word }) {
-  const options = [
-    'IdentitiesOnly=yes', 'IdentityAgent=none', 'AddKeysToAgent=no', 'BatchMode=yes', 'PubkeyAuthentication=yes', 'PreferredAuthentications=publickey',
-    'PasswordAuthentication=no', 'KbdInteractiveAuthentication=no', 'HostbasedAuthentication=no', 'GSSAPIAuthentication=no',
-    `UserKnownHostsFile=${known}`, 'GlobalKnownHostsFile=/dev/null', 'StrictHostKeyChecking=yes', 'HostKeyAlias=atelier-session', 'HostKeyAlgorithms=ssh-ed25519',
-    'CheckHostIP=no', 'UpdateHostKeys=no', 'VerifyHostKeyDNS=no', 'ForwardAgent=no', 'ForwardX11=no', 'ClearAllForwardings=yes', 'Tunnel=no', 'RequestTTY=no',
-    'EscapeChar=none', 'PermitLocalCommand=no', 'ControlMaster=no', 'ControlPath=none', 'ConnectTimeout=10', 'LogLevel=ERROR',
-  ]
-  const args = ['-F', '/dev/null', '-T', '-i', key, ...options.flatMap((o) => ['-o', o]), '-l', os.userInfo().username, '-p', String(port), '127.0.0.1', word]
-  return new Promise((done) => {
-    const c = spawn('/usr/bin/ssh', args, { env: { PATH: '/usr/bin:/bin' }, stdio: ['pipe', 'pipe', 'pipe'] })
-    let stdout = '', stderr = ''
-    c.stdout.on('data', (d) => { stdout += d })
-    c.stderr.on('data', (d) => { stderr += d })
-    c.stdin.on('error', () => {})
-    const t = setTimeout(() => c.kill(), 60_000)
-    c.once('close', (code) => { clearTimeout(t); done({ code, stdout, stderr }) })
-  })
-}
 
 test("a real command over this Mac's own sshd, forced to the connect-only package's wrapper with node and the program at paths holding a space, answers its output in one JSON line, and a wrapper that cannot load answers a refusal", { skip: SKIP }, async () => {
   const top = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-session-road-')))
@@ -84,8 +62,7 @@ test("a real command over this Mac's own sshd, forced to the connect-only packag
     const known = path.join(top, 'known')
     fs.writeFileSync(known, `atelier-session ${fs.readFileSync(`${sessionPlace().hostKey}.pub`, 'utf8').trim().split(' ').slice(0, 2).join(' ')}\n`)
     const asked = async (command) => {
-      const r = await ssh({ port: sshd.port, key, known, word: sessionWord({ id: ASK, command, folder, why: 'to see' }) })
-      try { return JSON.parse(lastLine(r.stdout)) } catch { return { noAnswer: r } }
+      return answerOf(await sessionSsh({ port: sshd.port, key, known, word: sessionWord({ id: ASK, command, folder, why: 'to see' }) }))
     }
     const ran = await asked('ls')
     assert.deepEqual([ran.ran?.exit, ran.ran?.ended, ran.ran?.by], [0, 'exit', 'level'], JSON.stringify(ran))

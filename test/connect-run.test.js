@@ -1,7 +1,7 @@
 // A command the agent asks to run on her machine, on the sealed line (connect-line.js, connect-run.js): switched on only
 // by her typing this computer's name at a terminal, never by a flag, a variable or an edit of its file; said in the
 // hello and the report only on a sealed joining; classed, asked, pressed and run as the contract says; one act at a
-// time; Turn off, a lower level and Don't run obeyed as they come; a command run only as her, at Run as me, with no
+// time, or as many at once as her computer said where nothing is asked of her; Turn off, a lower level and Don't run obeyed as they come; a command run only as her, at Run as me, with no
 // wall; one line of the log per command, never what it printed. The door, ssh, the kernel's key and the program that
 // starts a command are stand-ins (machine-door.js, fake-spawn.js): no command is run, and every folder is a fixture.
 import { test } from 'node:test'
@@ -18,6 +18,9 @@ import { runDigest, RUN_SAYS, RUN_REFUSED_SAYS, RUN_AS_HER, WORD_SAYS, RUN_LEVEL
 import { AS_HER } from '../login-shell.js'
 import { runAt, runChanged, runSwitchedOn, runSwitchedOff, changeAs, changeEntry, readState, logPath, sealKeyPath } from '../connect-state.js'
 import { runGiving, COMMAND_SAYS, RUN_OFF_SAYS } from '../connect-run.js'
+import { RUNNER_SAYS } from '../connect-runner.js'
+import { sessionRun } from '../connect-session.js'
+import { sessionWord } from '../machine-session.js'
 import { setupAt, terminalAsker, TERMINAL_SAYS } from '../connect-terminal.js'
 import { SECRET_HIDDEN } from '../machine.js'
 import { atelierSync, homeEnv, world, PERSON, MACHINE, AT, OURS } from './connect-world.js'
@@ -26,9 +29,12 @@ import { fakeKeygen, publicLine } from './fake-ssh-keygen.js'
 import { machinesDoor, fakeSsh, vouchOf, LINE_SESSION } from './machine-door.js'
 import { OURS_PEM } from './connect-world.js'
 import { fakeSpawn } from './fake-spawn.js'
+import { sessionSsh, answerOf } from './session-ssh.js'
 import { NAMED_ANTHROPIC_SAMPLE } from './secret-samples.js'
 import net from 'node:net'
+import { PassThrough } from 'node:stream'
 import os from 'node:os'
+import { spawnSync } from 'node:child_process'
 import { sessionPlace, SSHD } from '../connect-sshd.js'
 import { MACHINE_STREAM_CHUNK_BYTES, MACHINE_STREAM_WINDOW_BYTES, MACHINE_STREAMS } from '../limits.js'
 
@@ -689,4 +695,248 @@ test("Turn off ends this Mac's sshd of the session road at once, its port closed
     await cleanup(s, w)
     if (port) assert.equal(await portOpen(port), false, 'its port closed once the line ended')
   }
+})
+
+/* Her computer on the joining now says how many commands it runs at once, her whole computer given. */
+const manyAt = (atOnce) => ({ run: { unwalled: true, whole: true, atOnce } })
+/* A line held with her whole computer given, whose commands run until the test ends them: `run(n, more)` asks one by the
+ * frame `n` and its own id, `answer(n)` that frame's answer whenever it came, `child(n)` the n-th command started;
+ * `spawns` every stand-in spawn of the test, whose commands still running are ended with it. */
+async function manyLine(w, more = {}) {
+  const s = await asHerLine(w, { before: wholeGiven, script: () => {}, ...more }), came = new Map(), waits = new Map(), spawns = [s.fake]
+  void (async () => { for (;;) { const f = await s.end.next().catch(() => null); if (!f) { if (s.over) return; continue } waits.get(f.n)?.(f); came.set(f.n, f) } })()
+  /* One nobody waits for is no failure: its command is left running as the test ends. */
+  const answer = (n) => { const a = within(new Promise((r) => { if (came.has(n)) r(came.get(n)); else waits.set(n, r) }), `the answer ${n}`); a.catch(() => {}); return a }
+  const send = (n, frame) => { s.end.send({ n, ...frame }); return answer(n) }
+  const run = (n, m = {}) => send(n, { run: { id: idOf(n), command: `sleep ${n}`, folder: null, why: 'to see how long it takes', ...m } })
+  const started = (n) => waitFor(`${n} started`, () => s.fake.calls.length >= n)
+  const hello = async (first) => (await send(1, { joined: { agent: 'Bayard', pageEntries: 50, folderEntries: 1000, here: true, ...first } })).hello
+  return { ...s, spawns, came, answer, send, run, started, hello, child: (n) => s.fake.calls[n - 1].child, groups: () => s.fake.groups.map(([pid, signal]) => [pid - 40_000 + 1, signal]),
+    /* Each command still running is ended and its folder gone before the line is, so its line of the log is never the next test's. */
+    stop: async () => {
+      s.over = true
+      const calls = spawns.flatMap((f) => f.calls)
+      for (const { child } of calls) child.end(null, 'SIGKILL')
+      await waitFor('its commands ended', () => calls.every(({ temp }) => !temp || !fs.existsSync(temp)))
+      await new Promise((r) => setImmediate(r))
+      await s.stop()
+    } }
+}
+
+test('the hello says run-many last, only beside her whole computer given and only to a computer whose first frame said how many commands run at once', async () => {
+  const works = { says: { wordsChars: 100, answerChars: 100, answerWaitMs: 1000 }, workspace: { chunkBytes: 1024, windowBytes: 4096, streams: 2 } }
+  for (const [before, more, can] of [
+    [wholeGiven, manyAt(3), ['run', 'run-unwalled', 'run-whole', 'run-many']],
+    [wholeGiven, { ...manyAt(3), ...works }, ['run', 'run-unwalled', 'run-whole', 'says', 'workspace', 'run-many']],
+    [asMe, manyAt(3), ['run', 'run-unwalled']],
+    [wholeGiven, { run: { unwalled: true, atOnce: 3 } }, ['run', 'run-unwalled']],
+    [wholeGiven, KNOWS_WHOLE, ['run', 'run-unwalled', 'run-whole']],
+    ...[0, -1, 1.5, '3', null, true].map((atOnce) => [wholeGiven, manyAt(atOnce), ['run', 'run-unwalled', 'run-whole']]),
+  ]) {
+    const w = world(), s = await sealed(w, { before, held: asHerHeld() })
+    try { assert.deepEqual((await joined(s, more)).hello.can, can, JSON.stringify(more)) } finally { await cleanup(s, w) }
+  }
+})
+
+test('where her computer said three, three commands run at once and a fourth is refused as busy, until one ends; its bound counts where lower and never above this program\'s own; each command is one line of the log', async () => {
+  for (const [atOnce, most] of [[3, 3], [2, 2], [9, 3]]) {
+    const w = world(), s = await manyLine(w)
+    try {
+      await s.hello(manyAt(atOnce))
+      const n = [2, 3, 4].slice(0, most)
+      for (const each of n) void s.run(each)
+      await s.started(most)
+      assert.deepEqual(await s.run(9), { n: 9, refused: RUN_SAYS.busy }, `one past ${most}`)
+      assert.equal(s.fake.calls.length, most, 'nothing more started')
+      assert.equal(s.came.size, 2, 'the others go on')
+      s.child(1).end(0)
+      assert.equal((await s.answer(2)).ran.exit, 0)
+      void s.run(10)
+      await s.started(most + 1)
+      for (const call of s.fake.calls) call.child.end(0)
+      for (const each of [...n, 10]) assert.equal((await s.answer(each)).ran.ended, 'exit')
+      assert.deepEqual(logLines().filter((l) => l.command).map((l) => [l.did, l.command]).sort(), [...n, 10].map((x) => ['ran', `sleep ${x}`]).sort(), 'one line for each that ran')
+    } finally { await cleanup(s, w) }
+  }
+})
+
+test('the same ask handed down twice runs once', async () => {
+  const w = world(), s = await manyLine(w)
+  try {
+    await s.hello(manyAt(3))
+    void s.run(2)
+    await s.started(1)
+    assert.deepEqual(await s.run(3, { id: idOf(2) }), { n: 3, refused: RUN_SAYS.busy })
+    assert.equal(s.fake.calls.length, 1)
+  } finally { await cleanup(s, w) }
+})
+
+test('to a computer that says nothing of several at once this program is as before: no run-many, one command at a time, one of the session road beside it asking no place, and one that cannot be killed keeps its place', async () => {
+  const w = world(), s = await manyLine(w, { held: { run: { settings: { stopGraceMs: 10, killWaitMs: 10 } } } })
+  try {
+    assert.deepEqual(await s.hello(KNOWS_WHOLE), { name: NAME, system: 'darwin', can: ['run', 'run-unwalled', 'run-whole'], on: ['run'] })
+    void s.run(2)
+    await s.started(1)
+    assert.deepEqual(await s.run(3), { n: 3, refused: RUN_SAYS.busy })
+    const side = sessionAt(w, s, 4)
+    await side.started()
+    side.child().end(0)
+    assert.equal((await side.answer).ran.ended, 'exit', 'its command ran beside the one of the frames')
+    await s.send(5, { runStop: idOf(2) })
+    await waitFor('killed', () => s.groups().some(([, signal]) => signal === 'SIGKILL'))
+    await new Promise((r) => setTimeout(r, 80))
+    assert.equal(s.came.has(2), false, 'no answer until it ends')
+    assert.deepEqual(await s.run(6), { n: 6, refused: RUN_SAYS.busy })
+    s.child(1).end(null, 'SIGKILL')
+    assert.deepEqual([(await s.answer(2)).ran.ended, (await s.answer(2)).ran.output], ['stopped', ''])
+  } finally { await cleanup(s, w) }
+})
+
+test('a command asked of her is alone both ways: not asked while others run, and nothing starts beside it while it waits or runs, whatever she gives meanwhile', async () => {
+  const w = world(), s = await manyLine(w), level = (l) => assert.ok(runGiving({ host: s.url, person: PERSON, name: NAME, token: () => null, did: () => {} }).setLevel(l))
+  try {
+    await s.hello(manyAt(3))
+    void s.run(2)
+    void s.run(3)
+    await s.started(2)
+    level('unwalled')
+    assert.deepEqual(await s.run(4, { command: ASKED }), { n: 4, refused: RUN_SAYS.busy }, 'nothing asked of her while others run')
+    assert.deepEqual(await s.run(5), { n: 5, refused: RUN_SAYS.busy }, 'nor one more started unasked, where her whole computer is given no longer')
+    s.child(1).end(0)
+    s.child(2).end(0)
+    await Promise.all([s.answer(2), s.answer(3)])
+    assert.equal((await s.run(6, { command: ASKED })).asked.id, idOf(6))
+    level('whole')
+    assert.deepEqual(await s.run(7), { n: 7, refused: RUN_SAYS.busy }, 'nothing starts while it waits')
+    const pressed = s.send(8, { runWord: orderOf({ args: { verb: 'machine-run', machine: MACHINE, ask: idOf(6), answer: 'once', commandDigest: runDigest(idOf(6), null, ASKED) }, person: PERSON, privateKey: OURS, at: new Date(s.clock.at).toISOString() }) })
+    await s.started(3)
+    assert.deepEqual(await s.run(9), { n: 9, refused: RUN_SAYS.busy }, 'nor while it runs')
+    s.child(3).end(0)
+    assert.equal((await pressed).ran.by, 'press')
+    void s.run(10)
+    void s.run(11)
+    await s.started(5)
+  } finally { await cleanup(s, w) }
+})
+
+test('a stop ends the command of its id alone, by its process group, and an id of nothing here ends nothing', async () => {
+  const w = world(), s = await manyLine(w)
+  try {
+    await s.hello(manyAt(3))
+    for (const n of [2, 3, 4]) void s.run(n)
+    await s.started(3)
+    assert.deepEqual(await s.send(5, { runStop: idOf(3) }), { n: 5, ok: true })
+    assert.deepEqual(await s.send(6, { runStop: idOf(9) }), { n: 6, ok: true })
+    assert.deepEqual(s.groups(), [[2, 'SIGTERM']])
+    s.child(2).end(null, 'SIGTERM')
+    assert.equal((await s.answer(3)).ran.ended, 'stopped')
+    assert.deepEqual([s.came.has(2), s.came.has(4)], [false, false], 'the others go on')
+    assert.ok(!s.groups().some(([n]) => n !== 2))
+  } finally { await cleanup(s, w) }
+})
+
+test('Turn off, commands switched off at a terminal, and the joining\'s end each end every command running', async () => {
+  for (const [what, ends] of [
+    ['Turn off', (s) => s.send(8, { runWord: orderOf({ args: { verb: 'machine-run-off', machine: MACHINE }, person: PERSON, privateKey: OURS, at: new Date(s.clock.at).toISOString() }) })],
+    ['a terminal', (s) => runGiving({ host: s.url, person: PERSON, name: NAME, token: () => null, did: () => {} }).off()],
+    ['the joining ended', (s) => s.end.close()],
+  ]) {
+    const w = world(), s = await manyLine(w)
+    try {
+      await s.hello(manyAt(3))
+      for (const n of [2, 3, 4]) void s.run(n)
+      await s.started(3)
+      await ends(s)
+      await waitFor(`${what}: each group ended`, () => [1, 2, 3].every((n) => s.groups().some(([of, signal]) => of === n && signal === 'SIGTERM')))
+      if (what === 'Turn off') assert.deepEqual(await s.run(9), { n: 9, refused: RUN_SAYS.off })
+      assert.equal(s.fake.calls.length, 3)
+    } finally { await cleanup(s, w) }
+  }
+})
+
+test('a command that does not end once it was killed is answered within a bound, saying that it may still run, and its place is free', async () => {
+  const w = world(), s = await manyLine(w, { held: { run: { settings: { stopGraceMs: 10, killWaitMs: 10 } } } })
+  try {
+    await s.hello(manyAt(1))
+    void s.run(2)
+    await s.started(1)
+    s.child(1).stdout.write('one\n')
+    void s.send(3, { runStop: idOf(2) })
+    const { ran } = await s.answer(2)
+    assert.deepEqual({ ...ran, ms: 0 }, { exit: null, ended: 'stopped', output: `${RUNNER_SAYS.mayStillRun}\none\n`, hidden: 0, cut: false, ms: 0, by: 'level' })
+    assert.deepEqual(s.groups(), [[1, 'SIGTERM'], [1, 'SIGKILL']])
+    void s.run(4)
+    await s.started(2)
+  } finally { await cleanup(s, w) }
+})
+
+/* A command of the session road as the wrapper runs it (connect-session.js) beside the line `s`: its record as this Mac's
+ * sshd's start writes it, `more` the bounds of a joining where commands run at once. */
+function sessionAt(w, s, n, more = {}) {
+  const runFile = path.join(w.top, `run-${n}.json`), fake = fakeSpawn(() => {}), input = new PassThrough()
+  fs.writeFileSync(runFile, JSON.stringify({ config: w.config, host: s.url, person: PERSON, token: readState()[s.url].running.token, home: w.home, system: 'darwin', bounds: { runMs: 60_000, outputChars: 1000, commandChars: 1000, whyChars: 200, ...more } }), { mode: 0o600 })
+  s.spawns.push(fake)
+  const answer = sessionRun({ runFile, word: sessionWord({ id: idOf(n), command: `sleep ${n}`, folder: null, why: 'to see how long it takes' }), env: HER_ENV, input, shell: () => HER_SHELL, spawn: fake.spawn, killGroup: fake.killGroup })
+  return { answer, input, fake, child: () => fake.calls[0].child, started: () => waitFor(`the session's command ${n} started`, () => fake.calls.length === 1) }
+}
+const PLACED = { atOnce: 3 }
+
+test('a command of the session road counts among those run at once, both ways, is refused as busy past them, gives its place back once it ended, and is stopped by its own id, by its input\'s end and by Turn off', async () => {
+  const w = world(), s = await manyLine(w)
+  try {
+    await s.hello(manyAt(3))
+    void s.run(2)
+    await s.started(1)
+    const a = sessionAt(w, s, 3, PLACED), b = sessionAt(w, s, 4, PLACED)
+    await Promise.all([a.started(), b.started()])
+    assert.deepEqual(await s.run(5), { n: 5, refused: RUN_SAYS.busy }, 'a frame past them')
+    const past = sessionAt(w, s, 6, PLACED)
+    assert.deepEqual(await within(past.answer, 'the session past them'), { refused: RUN_SAYS.busy })
+    assert.equal(past.fake.calls.length, 0, 'nothing started')
+    await s.send(7, { runStop: idOf(3) })
+    await waitFor('its group ended', () => a.fake.groups.length > 0)
+    assert.deepEqual([a.fake.groups[0][1], b.fake.groups.length, s.fake.groups.length], ['SIGTERM', 0, 0], 'that one alone')
+    assert.deepEqual(await s.run(8), { n: 8, refused: RUN_SAYS.busy }, 'its place kept until it ended')
+    a.child().end(null, 'SIGTERM')
+    assert.equal((await within(a.answer, 'its answer')).ran.ended, 'stopped')
+    const c = sessionAt(w, s, 9, PLACED)
+    await c.started()
+    c.input.end()
+    await waitFor('ended by its input', () => c.fake.groups.length > 0)
+    c.child().end(null, 'SIGTERM')
+    assert.equal((await within(c.answer, 'its answer')).ran.ended, 'stopped')
+    void s.run(10)
+    await s.started(2)
+    await s.send(11, { runWord: orderOf({ args: { verb: 'machine-run-off', machine: MACHINE }, person: PERSON, privateKey: OURS, at: new Date(s.clock.at).toISOString() }) })
+    await waitFor('Turn off ended it', () => b.fake.groups.length > 0)
+    assert.deepEqual([...new Set(s.groups().map(([n]) => n))].sort(), [1, 2], 'and both of the frames')
+    b.child().end(null, 'SIGTERM')
+    await within(b.answer, 'its answer')
+  } finally { await cleanup(s, w) }
+})
+
+test("over this Mac's own sshd, commands of real ssh sessions run at once beside one of the frames, one more is busy, a stop ends its own, and commands switched off end the others", { skip: SKIP_SSHD || (fs.existsSync('/usr/bin/ssh') ? false : "macOS's own ssh alone") }, async () => {
+  const w = world(), s = await manyLine(w), key = path.join(w.top, 'computer'), known = path.join(w.top, 'known')
+  try {
+    fs.symlinkSync('/usr/bin/ssh-keygen', path.join(w.top, 'ssh-bin', 'ssh-keygen'))
+    assert.equal(spawnSync('/usr/bin/ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-C', '', '-f', key]).status, 0)
+    const hello = await s.hello({ ...manyAt(3), ssh: { ...computerEnd(), key: lineKeyOf(fs.readFileSync(`${key}.pub`, 'utf8')) } })
+    assert.deepEqual([hello.can.slice(-2), hello.ssh.streams], [['run-ssh', 'run-many'], MACHINE_STREAMS])
+    fs.writeFileSync(known, `atelier-session ${hello.ssh.key}\n`)
+    const port = Number(/^ListenAddress 127\.0\.0\.1:(\d+)$/m.exec(fs.readFileSync(sessionPlace(s.url).conf, 'utf8'))[1])
+    /* One command over a session: a file made as it starts, then a wait far past the test's. */
+    const session = (n) => { const at = path.join(w.top, `started-${n}`), answer = sessionSsh({ port, key, known, word: sessionWord({ id: idOf(n), command: `touch ${at}; sleep 120`, folder: null, why: 'to see' }) }).then(answerOf); return { answer, started: () => waitFor(`the session ${n} started`, () => fs.existsSync(at)), ran: () => fs.existsSync(at) } }
+    void s.run(2)
+    const a = session(3), b = session(4)
+    await Promise.all([s.started(1), a.started(), b.started()])
+    const past = session(5)
+    assert.deepEqual([await within(past.answer, 'the one past them'), past.ran()], [{ refused: RUN_SAYS.busy }, false])
+    await s.send(6, { runStop: idOf(3) })
+    assert.equal((await within(a.answer, 'the stopped one')).ran?.ended, 'stopped')
+    const next = session(7)
+    await next.started()
+    runGiving({ host: s.url, person: PERSON, name: NAME, token: () => null, did: () => {} }).off()
+    for (const x of [b, next]) await within(x.answer, 'the others ended')
+    assert.equal(logLines().filter((l) => l.host === s.url && l.did === 'run-stopped' && l.command.startsWith('touch ')).length, 3, 'each one line of the log')
+  } finally { await cleanup(s, w) }
 })

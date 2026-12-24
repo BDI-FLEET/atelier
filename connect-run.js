@@ -10,10 +10,13 @@
  * An ask (MachineRun) is classed first (runClass, with the folders she gave now): refused, with the contract's sentence;
  * else run at once where the contract's runGiven lets it at her level, unasked but one of UNWALLED_ASKS, every command
  * where her whole computer is given, in the working folder she gave resolved through the one gate of every read, or any
- * folder of this computer where her whole computer is given; each is logged and reported as one her level let run. Else
- * held, one at a time, and asked at the terminal where one is attached and on her Profile page (the report's runAsk),
- * over after its wait. Her press (MachineRunWord) is obeyed only once checkRun passed; Don't run, a lower level, a kind
- * taken back and Turn off are obeyed as they come, since they only close. Her answer at the terminal goes up as this
+ * folder of this computer where her whole computer is given; each is logged and reported as one her level let run. One
+ * act at a time, but where her whole computer is given and her computer said how many run at once (RunBounds `atOnce`):
+ * there, where nothing is asked of her, up to the lower of that and RUN_AT_ONCE run beside each other, those of the
+ * session road (connect-session.js, onSession) counted with them, and one more is refused as busy. A command asked of her
+ * is held alone, nothing beside it while it waits or runs, and asked at the terminal where one is attached and on her
+ * Profile page (the report's runAsk), over after its wait. Her press (MachineRunWord) is obeyed only once checkRun passed;
+ * Don't run, a lower level, a kind taken back and Turn off are obeyed as they come, since they only close. Her answer at the terminal goes up as this
  * machine's own word (RunHere). A kind is kept sealed, and only one her report can say within its bounds (keptKinds):
  * the press or answer that would keep another is refused before anything runs. Each command is one line of the log
  * (runLine): when, its folder, its words, who let it run, its exit, how it ended and how long it ran; never what it
@@ -25,11 +28,11 @@ import {
   RUN_ASK_ID, RUN_SAYS, RUN_ASKS_SAID, PAGE_RUN_LEVELS, RUN_LEVELS, RUN_LEVEL_START, RUN_LEVEL_SAID, RUN_KINDS_MOST, RUN_KIND_CHARS, WORD_SAYS, runClass, runGiven,
   runDigest, runKindDigest, runRefusedSaid, checkRun, argsOf, folderPath, isRunKind, RUN_AS_HER,
 } from './machine.js';
-import { runCommand, RUNNER_SETTINGS } from './connect-runner.js';
+import { runCommand, RUNNER_SETTINGS, NEVER_STARTED } from './connect-runner.js';
 import { reach, onDisk, diskPath, FOLDER_SAYS } from './connect-folders.js';
 import { runAt, runOf, runChanged, runSwitchedOn, runSwitchedOff, promptsSwitched, runLine, logLine, changeAs, readState, OTHER_PERSON } from './connect-state.js';
 import { outsideLine } from './terminal-select.js';
-import { RUN_ASK_WAIT_MS, RUN_COMMAND_CHARS, RUN_EVERYTHING_MS, MACHINE_CLOCK_MARGIN_MS, SAID_WHY_CHARS, SAID_NAME_CHARS, SAID_PATH_CHARS } from './limits.js';
+import { RUN_ASK_WAIT_MS, RUN_AT_ONCE, RUN_KILL_WAIT_MS, RUN_COMMAND_CHARS, RUN_EVERYTHING_MS, MACHINE_CLOCK_MARGIN_MS, SAID_WHY_CHARS, SAID_NAME_CHARS, SAID_PATH_CHARS } from './limits.js';
 
 /* A command's working folder where her whole computer is given: any folder of this computer, read where it really is →
  * { cwd }, or { refused } where there is none. */
@@ -49,10 +52,10 @@ export const RUN_OFF_SAYS = Object.freeze({
 /* The settings the commands hold to, each named in limits.js; the bounds the lower of these and her computer's. */
 export const RUN_SETTINGS = Object.freeze({
   ...RUNNER_SETTINGS, askWaitMs: RUN_ASK_WAIT_MS, commandChars: RUN_COMMAND_CHARS, whyChars: SAID_WHY_CHARS, everythingMs: RUN_EVERYTHING_MS,
-  clockMarginMs: MACHINE_CLOCK_MARGIN_MS,
+  atOnce: RUN_AT_ONCE, killWaitMs: RUN_KILL_WAIT_MS, clockMarginMs: MACHINE_CLOCK_MARGIN_MS,
 });
 /* The bounds her computer hands in its first frame (the contract's RunBounds). */
-const BOUNDS = Object.freeze(['askWaitMs', 'runMs', 'outputChars', 'commandChars', 'whyChars', 'everythingMs']);
+const BOUNDS = Object.freeze(['askWaitMs', 'runMs', 'outputChars', 'commandChars', 'whyChars', 'everythingMs', 'atOnce']);
 /* The systems whose shell and lists this program knows. */
 export const RUN_SYSTEMS = Object.freeze(['darwin']);
 
@@ -102,25 +105,38 @@ export const kindTakenBack = (host, person, digest, at) => changeAs(host, person
  * sendHere(run) (her answer here up the line as the machine's own word, on the joining it was asked on alone), joining()
  * (the joining now, so a result made after it ended is said here and kept in the log alone), changed() (told the moment
  * her commands closed here, so what holds to them, the session road and the hello, looks again at once) }. → { can, on,
- * reportOf, busy, bounds, onRun, onWord, onStop, onOver, askOf, answeredHere, watch, end }.
+ * reportOf, busy, bounds, onRun, onSession, onWord, onStop, onOver, askOf, answeredHere, watch, end }.
  */
 export function commandsDoor(o) {
   let S = { ...RUN_SETTINGS, ...o.settings };
   const { host, person, machine, ctx } = o, now = o.now ?? Date.now;
   const home = folderPath(ctx.home) ?? undefined, own = o.own.map((p) => folderPath(p)).filter(Boolean);
-  /* The one act: an ask held for her answer, or a command running. */
-  let act = null;
+  /* The acts by their ask's id: { ask } one held for her answer, or { running, beside } a command running, `beside`
+   * whether others may run with it. */
+  const acts = new Map();
+  /* The ask held for her answer now, or null; a second is never taken beside it (placeFor). */
+  const askHeld = () => { for (const a of acts.values()) if (a.ask) return a.ask; return null; };
+  /* The act `act` of that id over, its place free. */
+  const left = (id, act) => { if (acts.get(id) === act) acts.delete(id); };
   const timers = new Set();
   const later = (ms, fn) => { const t = setTimeout(() => { timers.delete(t); fn(); }, ms); timers.add(t); return t; };
   const state = () => runAt(host, person);
   /* Whether her computer said on the joining now that it knows the level `unwalled` (RunBounds `unwalled`). */
-  let saidUnwalled = false, saidWhole = false;
+  let saidUnwalled = false, saidWhole = false, saidMany = false;
   /* Whether the level `unwalled` may be in force on the joining now: her computer takes this machine's own word there and knows the level. */
   const unwalledOffered = () => saidUnwalled && o.here() === true;
   /* Whether a command runs here now, as her, and this machine's own word counts for a run: at the level `unwalled` in force. */
   const runsNow = () => levelNow() === 'unwalled';
   /* Whether her whole computer is given now: she set it in the Atelier app, `unwalled` is in force and her computer knows it. */
   const wholeNow = () => saidWhole && levelNow() === 'unwalled' && state().whole === true;
+  /* Whether commands run here at once now: her whole computer given, so nothing is asked of her, and her computer said how many. */
+  const manyNow = () => saidMany && wholeNow();
+  /* Whether the act `id` may start now: nothing else is here, or commands run at once, each here let beside others, and fewer than the bound. */
+  const placeFor = (id) => acts.size === 0 || (manyNow() && !acts.has(id) && acts.size < S.atOnce && [...acts.values()].every((a) => a.beside === true));
+  /* The bounds a command runs within on the joining now, the lower of this machine's and her computer's; how many run at
+   * once, and the wait for one that was killed, only where her computer said the first. */
+  const boundsNow = () => ({ runMs: S.runMs, outputChars: S.outputChars, outputBytes: S.outputBytes, secretBytes: S.secretBytes, stopGraceMs: S.stopGraceMs, commandChars: S.commandChars, whyChars: S.whyChars,
+    ...(saidMany ? { atOnce: S.atOnce, killWaitMs: S.killWaitMs } : {}) });
   /* Whether a classed command runs here now (runGiven): `pressed` on her press for that very command. */
   const givenOf = (c, pressed) => runGiven(c, { pressed, level: levelNow(), whole: wholeNow() });
   /* Her level in force: `unwalled` where it is kept and offered on the joining now; else the start, at which nothing runs. */
@@ -151,24 +167,24 @@ export function commandsDoor(o) {
     return r.refused ? { refused: r.refused } : { cwd: r.real };
   }
 
-  /* A command run now as her, where runGiven let it (`given`): → RunRan (stopped, nothing started, where a stop or Turn
-   * off came first), or a refusal where it was not given or could not start; its line of the log either way. */
-  async function go({ id, command, folder }, by, given) {
-    const askedOn = o.joining?.() ?? null, mine = act;
-    if (!state().on) { act = null; record({ did: 'run-refused', folder, command, why: RUN_SAYS.off }); return { refused: RUN_SAYS.off }; }
-    if (given !== true) { act = null; record({ did: 'run-refused', folder, command, why: RUN_SAYS.notGiven }); return NOT_GIVEN; }
+  /* A command run now as her, its act `mine`, where runGiven let it (`given`): → RunRan (stopped, nothing started, where a
+   * stop or Turn off came first), or a refusal where it was not given or could not start; its line of the log either way. */
+  async function go({ id, command, folder }, mine, by, given) {
+    const askedOn = o.joining?.() ?? null;
+    if (!state().on) { left(id, mine); record({ did: 'run-refused', folder, command, why: RUN_SAYS.off }); return { refused: RUN_SAYS.off }; }
+    if (given !== true) { left(id, mine); record({ did: 'run-refused', folder, command, why: RUN_SAYS.notGiven }); return NOT_GIVEN; }
     const p = reached(folder);
-    if (act !== mine || mine.running.stopped || !state().on) {
-      if (act === mine) act = null;
+    if (acts.get(id) !== mine || mine.running.stopped || !state().on) {
+      left(id, mine);
       record({ did: 'run-stopped', folder, command, by, exit: null, ended: 'stopped', ms: 0 });
       void o.report();
-      return { ran: { exit: null, ended: 'stopped', output: '', hidden: 0, cut: false, ms: 0, by } };
+      return { ran: { ...NEVER_STARTED, by } };
     }
-    if (p.refused) { act = null; record({ did: 'run-refused', folder, command, why: p.refused }); return { refused: p.refused }; }
-    const run = runCommand({ command, cwd: p.cwd, env: o.env, shell: o.shell, spawn: o.spawn, killGroup: o.killGroup, settings: S, now });
-    act = { running: { id, stop: run.stop } };
+    if (p.refused) { left(id, mine); record({ did: 'run-refused', folder, command, why: p.refused }); return { refused: p.refused }; }
+    const run = runCommand({ command, cwd: p.cwd, env: o.env, shell: o.shell, spawn: o.spawn, killGroup: o.killGroup, settings: boundsNow(), now });
+    mine.running.stop = run.stop;
     const r = await run.done.catch((e) => ({ failed: e.message }));
-    if (act?.running?.id === id) act = null;
+    left(id, mine);
     if (r.failed) { record({ did: 'run-refused', folder, command, why: COMMAND_SAYS.failed }); void o.report(); return { refused: COMMAND_SAYS.failed }; }
     record({ did: r.ended === 'stopped' ? 'run-stopped' : 'ran', folder, command, by, exit: r.exit, ended: r.ended, ms: r.ms });
     o.notice(COMMAND_SAYS.ran(agent(), command, by));
@@ -177,14 +193,15 @@ export function commandsDoor(o) {
     return { ran: { ...r, by } };
   }
 
-  /* The act of a command about to start, its folders' look awaited: a stop then keeps it from starting. */
-  const waiting = (id) => { const running = { id, stopped: false, stop: () => { running.stopped = true; } }; return { running }; };
+  /* The act of a command about to start, `beside` whether others may run with it, its folders' look awaited: a stop then
+   * keeps it from starting. */
+  const waiting = (id, beside = false) => { const running = { stopped: false, stop: () => { running.stopped = true; } }, act = { running, beside }; acts.set(id, act); return act; };
 
   /* The ask held dropped: `did` its line of the log where it has one. */
   function drop(did) {
-    const ask = act?.ask;
+    const ask = askHeld();
     if (!ask) return null;
-    act = null;
+    acts.delete(ask.id);
     clearTimeout(ask.timer);
     timers.delete(ask.timer);
     o.unqueue(ask.id);
@@ -203,39 +220,54 @@ export function commandsDoor(o) {
       return { refused: COMMAND_SAYS.notAnAsk };
     const folder = r.folder === null ? null : folderPath(r.folder) ?? r.folder;
     if (!state().on) { record({ did: 'run-refused', folder: null, command: r.command, why: RUN_SAYS.off }); return { refused: RUN_SAYS.off }; }
-    if (act) return { refused: RUN_SAYS.busy };
+    if (!placeFor(r.id)) return { refused: RUN_SAYS.busy };
     const why = outsideLine(r.why, S.whyChars);
     if (!why) return { refused: COMMAND_SAYS.noWhy };
     const c = classOf(r.command, r.folder);
     if (c.refused) { record({ did: 'run-refused', folder: null, command: r.command, why: runRefusedSaid(c) }); return { refused: runRefusedSaid(c), why: c.refused }; }
-    const mine = act = waiting(r.id);
+    const mine = waiting(r.id, manyNow());
     const p = reached(folder);
-    if (act !== mine || mine.running.stopped || !state().on) {
-      if (act === mine) act = null;
+    if (acts.get(r.id) !== mine || mine.running.stopped || !state().on) {
+      left(r.id, mine);
       const said = state().on ? RUN_SAYS.stopped : RUN_SAYS.off;
       record({ did: 'run-refused', folder, command: r.command, why: said });
       return { refused: said };
     }
-    if (p.refused) { act = null; record({ did: 'run-refused', folder, command: r.command, why: p.refused }); return { refused: p.refused }; }
-    if (givenOf(c, false)) return go({ id: r.id, command: r.command, folder }, 'level', true);
-    act = null;
+    if (p.refused) { left(r.id, mine); record({ did: 'run-refused', folder, command: r.command, why: p.refused }); return { refused: p.refused }; }
+    if (givenOf(c, false)) return go({ id: r.id, command: r.command, folder }, mine, 'level', true);
+    left(r.id, mine);
     const ask = { id: r.id, command: r.command, folder, why, agent: agent(), at: iso(now()), kind: c.kind ?? null, asks: c.asks ?? null };
-    ask.timer = later(S.askWaitMs, () => { if (act?.ask?.id === ask.id) { drop('run-unanswered'); o.notice(COMMAND_SAYS.unanswered(ask.command)); } });
-    act = { ask };
+    ask.timer = later(S.askWaitMs, () => { if (askHeld()?.id === ask.id) { drop('run-unanswered'); o.notice(COMMAND_SAYS.unanswered(ask.command)); } });
+    acts.set(r.id, { ask });
     record({ did: 'run-asked', folder, command: r.command });
     o.queue(r.id);
     void o.report();
     return { asked: { id: r.id, kind: ask.kind, asks: ask.asks } };
   }
 
-  /* Her commands off, as it comes: the command running ended by its group, an ask waiting dropped. */
-  function closeAct() {
-    if (act?.running) act.running.stop();
-    else if (act?.ask) drop(null);
+  /**
+   * A command of the session road (connect-session.js), run by the program its sshd started, takes its place among those
+   * that run here on a joining where commands run at once, `stop()` ending it: → { over() } its place given back, or
+   * { refused } as the run frame's ask is.
+   */
+  function onSession(id, stop) {
+    if (!state().on) return { refused: RUN_SAYS.off };
+    if (!manyNow()) return NOT_GIVEN;
+    if (typeof id !== 'string' || !RUN_ASK_ID.test(id)) return { refused: COMMAND_SAYS.notAnAsk };
+    if (!placeFor(id)) return { refused: RUN_SAYS.busy };
+    const mine = { running: { stop }, beside: true };
+    acts.set(id, mine);
+    return { over: () => left(id, mine) };
+  }
+
+  /* Every act closed, as it comes: each command running ended by its group, an ask waiting dropped. */
+  function closeActs() {
+    for (const act of acts.values()) act.running?.stop();
+    drop(null);
   }
   function off() {
     const was = changeAs(host, person, { gives: false }, (e) => runSwitchedOff(e, person, iso(now())));
-    closeAct();
+    closeActs();
     o.changed?.();
     if (was) { logLine(host, 'run-off', null, iso(now())); o.notice(COMMAND_SAYS.off); }
     void o.report();
@@ -267,17 +299,17 @@ export function commandsDoor(o) {
     }
     if (args?.verb === 'machine-run' && args.answer === 'declined') {
       if (args.machine !== machine) return { refused: WORD_SAYS.otherMachine };
-      if (act?.ask?.id === args.ask) { const ask = drop('run-declined'); o.notice(COMMAND_SAYS.declined(ask.command)); }
+      if (askHeld()?.id === args.ask) { const ask = drop('run-declined'); o.notice(COMMAND_SAYS.declined(ask.command)); }
       return { ok: true };
     }
     if (!runsNow() && state().on) return NOT_GIVEN;
-    if (!state().on) { closeAct(); return { refused: RUN_SAYS.off }; }
-    const asks = new Map(act?.ask ? [[act.ask.id, act.ask]] : []);
+    if (!state().on) { closeActs(); return { refused: RUN_SAYS.off }; }
+    const waits = askHeld(), asks = new Map(waits ? [[waits.id, waits]] : []);
     const checked = checkRun(order, { key: o.key(), person, machine, asks, now: now(), marginMs: S.clockMarginMs, here: runsNow(), classOf,
       seen: (id) => (readState()[host]?.seen?.[id] ?? 0) > now() });
-    if (checked.why) { record({ did: 'run-refused', folder: act?.ask?.folder ?? null, command: act?.ask?.command, why: checked.why }); return { refused: checked.why }; }
+    if (checked.why) { record({ did: 'run-refused', folder: waits?.folder ?? null, command: waits?.command, why: checked.why }); return { refused: checked.why }; }
     if (checked.args.answer === 'kind' && !keepable(kindsNow(), checked.class.kind)) {
-      record({ did: 'run-refused', folder: act.ask.folder, command: act.ask.command, why: COMMAND_SAYS.kindNotKept });
+      record({ did: 'run-refused', folder: waits.folder, command: waits.command, why: COMMAND_SAYS.kindNotKept });
       return { refused: COMMAND_SAYS.kindNotKept };
     }
     const at = now();
@@ -290,13 +322,12 @@ export function commandsDoor(o) {
       kept = readState()[host]?.seen?.[order.id] === checked.until;
     } catch {}
     if (!kept) {
-      try { record({ did: 'run-refused', folder: act?.ask?.folder ?? null, command: act?.ask?.command, why: COMMAND_SAYS.notKept }); } catch {}
+      try { record({ did: 'run-refused', folder: waits?.folder ?? null, command: waits?.command, why: COMMAND_SAYS.notKept }); } catch {}
       return { refused: COMMAND_SAYS.notKept };
     }
     const ask = drop(null), given = givenOf(checked.class, true);
     if (checked.args.answer === 'kind') keepKind(checked.class.kind);
-    act = waiting(ask.id);
-    return go(ask, 'press', given);
+    return go(ask, waiting(ask.id), 'press', given);
   }
 
   /* A kind she allowed always, kept sealed beside her level. Where her level in force is the start (Ask, or an hour of
@@ -309,9 +340,9 @@ export function commandsDoor(o) {
 
   /* Her answer at the terminal here, only where this machine's own word counts: done here, then said up the line. */
   async function answeredHere(id, answer) {
-    const ask = act?.ask;
+    const ask = askHeld();
     if (!runsNow() && state().on) return { said: NOT_GIVEN.refused };
-    if (!state().on) { closeAct(); return { said: COMMAND_SAYS.off }; }
+    if (!state().on) { closeActs(); return { said: COMMAND_SAYS.off }; }
     if (!ask || ask.id !== id) return { said: RUN_SAYS.notWaiting };
     const commandDigest = runDigest(ask.id, ask.folder, ask.command), askedOn = o.joining?.() ?? null;
     if (answer === 'no') {
@@ -326,8 +357,7 @@ export function commandsDoor(o) {
     drop(null);
     const given = givenOf(c, true);
     if (answer === 'kind') keepKind(c.kind);
-    act = waiting(id);
-    const ran = await go(ask, 'here', given);
+    const ran = await go(ask, waiting(id), 'here', given);
     o.sendHere({ ask: id, answer, commandDigest, ...(ran.ran ? { result: ran.ran } : {}) }, askedOn);
     return ran.refused ? { said: ran.refused } : { ok: true };
   }
@@ -339,47 +369,52 @@ export function commandsDoor(o) {
     canUnwalled: () => levelNow() === 'unwalled',
     /* Whether the hello says `run-whole` beside it. */
     canWhole: () => wholeNow(),
+    /* Whether the hello says `run-many`, beside `run-whole`. */
+    canMany: () => manyNow(),
     /* Whether a program here may prompt her agent as her on the joining now: switched on, beside her whole computer in force. */
     canPrompt: () => wholeNow() && state().prompts,
-    /* The bounds a command runs within on the joining now: the lower of this machine's and her computer's. */
-    boundsNow: () => ({ runMs: S.runMs, outputChars: S.outputChars, outputBytes: S.outputBytes, secretBytes: S.secretBytes, stopGraceMs: S.stopGraceMs, commandChars: S.commandChars, whyChars: S.whyChars }),
+    boundsNow,
     on: () => state().on,
     /* Whether an ask is held or a command runs now. */
-    busy: () => act !== null,
+    busy: () => acts.size > 0,
     bounds(theirs) {
       S = { ...S, ...Object.fromEntries(BOUNDS.map((k) => [k, lower({ ...RUN_SETTINGS, ...o.settings }[k], isObject(theirs) ? theirs[k] : undefined)])) };
       saidUnwalled = isObject(theirs) && theirs.unwalled === true;
       saidWhole = saidUnwalled && theirs.whole === true;
+      saidMany = saidWhole && Number.isInteger(theirs.atOnce) && theirs.atOnce > 0;
     },
     reportOf() {
-      const r = state(), level = levelKept(), ask = act?.ask;
+      const r = state(), level = levelKept(), ask = askHeld();
       return {
         run: { on: r.on, level, until: null, at: r.at ?? null, ...(r.on && level === 'unwalled' ? { kinds: keptKinds(r) } : {}) },
         ...(ask ? { runAsk: { id: ask.id, command: ask.command, folder: ask.folder, why: ask.why, agent: ask.agent, at: ask.at, kind: ask.kind, asks: ask.asks } } : {}),
       };
     },
     onRun,
+    onSession,
     onWord,
+    /* The act of that id closed, and no other. */
     onStop(id) {
-      if (act?.running?.id === id) act.running.stop();
-      else if (act?.ask?.id === id) drop(null);
+      const act = acts.get(id);
+      if (act?.running) act.running.stop();
+      else if (act) drop(null);
       return { ok: true };
     },
-    onOver(id) { if (act?.ask?.id === id) { const ask = drop('run-unanswered'); o.notice(COMMAND_SAYS.unanswered(ask.command)); } },
+    onOver(id) { if (askHeld()?.id === id) { const ask = drop('run-unanswered'); o.notice(COMMAND_SAYS.unanswered(ask.command)); } },
     askOf(id) {
-      const ask = act?.ask;
+      const ask = askHeld();
       return ask?.id === id ? { agent: ask.agent, command: ask.command, folder: ask.folder, why: ask.why, kind: ask.kind, asks: ask.asks,
         asksSaid: ask.asks ? RUN_ASKS_SAID[ask.asks] : null, here: runsNow(), notes: [RUN_AS_HER] } : null;
     },
     answeredHere,
-    /* The joining the act was asked on ended: the command running ended by its group, an ask held dropped. */
-    apart: () => closeAct(),
-    /* Her commands read again from the file another terminal may have written: off there closes the act here. */
-    watch() { if (act && !state().on) closeAct(); },
+    /* The joining the acts were asked on ended: each command running ended by its group, an ask held dropped. */
+    apart: () => closeActs(),
+    /* Her commands read again from the file another terminal may have written: off there closes the acts here. */
+    watch() { if (acts.size && !state().on) closeActs(); },
     end() {
       for (const t of timers) clearTimeout(t);
       timers.clear();
-      closeAct();
+      closeActs();
     },
   };
 }

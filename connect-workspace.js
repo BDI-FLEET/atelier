@@ -18,7 +18,9 @@
  * the boundary is this user, as for a command run as her.
  *
  * The run the app started answers at that door too what another process of this program may not read or write for itself,
- * { token, ask } (askRun): what it gives now, and her acts at a terminal here.
+ * { token, ask } (askRun): what it gives now, and her acts at a terminal here. A command of the session road asks its place
+ * among those run at once there, { token, place }, by its ask's id, and holds it as long as its connection stands
+ * (runPlace): the run ends its side to stop that command, the program closes it once the command ended.
  *
  * Where her computer tells the workspace's door beside its bounds (machine-session.js workspaceDoorOf: an SSH server of the
  * workspace's own, its host key and its account), the run keeps it for the verbs below: the key in a known-hosts file of
@@ -136,11 +138,12 @@ const sameToken = (said, token) => {
  * `closed()` told after each stream ended, `wake()` the machines' door asked to wake her computer, { withinMs } or { why }
  * (none: no wake), `wakeJoinMs` what the wait has past the door's own, `signsIn()` the run's agent held open for an ssh to
  * sign in, → its release, where the app keeps the key, `guests` the run's guest lines (connect-guest.js guestLines; none: no
- * room's computer), `asked(ask)` the answer to an ask of another process (askRun).
+ * room's computer), `asked(ask)` the answer to an ask of another process (askRun), `placed(id, stop)` a command's place
+ * (connect-run.js onSession; none: no place).
  * → { path, start(), joined(first frame's `joined`, joining) whether the hello says
  * WORKSPACE_CAN, awake() her computer asked awake where no joining stands, → null once one does or why none does, said(joining) once that hello went up, has(id), heard(frame, joining), busy(), apart(joining?), end() }.
  */
-export function workspaceAt({ token, folder, log = () => {}, closed = () => {}, wake = null, wakeJoinMs = MACHINE_WAKE_JOIN_MS, signsIn = async () => () => {}, guests = null, asked = null }) {
+export function workspaceAt({ token, folder, log = () => {}, closed = () => {}, wake = null, wakeJoinMs = MACHINE_WAKE_JOIN_MS, signsIn = async () => () => {}, guests = null, asked = null, placed = null }) {
   const at = folder ? path.join(folder, WORK_SOCKET) : null;
   let joining = null, bounds = null, open = false, streams = null, server = null, door = null;
   /* The wake asked now, for every program that waits for it: whether the door took it, when it is over (its why, or null
@@ -199,12 +202,23 @@ export function workspaceAt({ token, folder, log = () => {}, closed = () => {}, 
         c.end(`${JSON.stringify(said)}\n`);
         return;
       }
+      if (placed && isObject(ask) && sameToken(ask.token, token) && typeof ask.place === 'string') { held(ask.place); return; }
       const rest = head.subarray(nl + 1);
       if (rest.length) c.unshift(rest);
       const why = refusalOf(ask);
       if (why === WORKSPACE_SAYS.notJoined && ask.wakes === true && wake) void awaited(ask);
       else if (why) refuse(why);
       else await opened(ask);
+    }
+    /* A command's place, held until its program's connection is gone. */
+    function held(id) {
+      const p = placed(id, () => c.end());
+      if (p.refused) { c.end(`${JSON.stringify({ refused: p.refused })}\n`); return; }
+      c.once('close', p.over);
+      c.once('end', () => c.end());
+      c.unref();
+      c.write(`${JSON.stringify({ ok: true })}\n`);
+      c.resume();
     }
     /* No joining stands: her computer asked awake, then this program let in as the joining allows it. */
     async function awaited(ask) {
@@ -313,6 +327,33 @@ export async function askRun(host, ask) {
     c.on('data', (d) => { got += d; });
     c.on('error', () => done(null));
     c.on('close', () => { let said = null; try { said = JSON.parse(got); } catch {} done(isObject(said) ? said : null); });
+  });
+}
+
+/**
+ * The place of the command `id` of the session road among those run at once here, asked of the run that holds the line at
+ * `host`, at its door: → { over() }, which gives it back once the command ended, `stop()` told where that run ends the
+ * command or is gone; { refused }; or null where no run answers.
+ */
+export async function runPlace(host, id, stop) {
+  const running = readState()[host]?.running, work = workOf(running);
+  if (!work) return null;
+  return new Promise((done) => {
+    const c = net.connect({ path: work, allowHalfOpen: true });
+    let got = '', holds = false;
+    const ended = () => { if (holds) { holds = false; stop(); } };
+    c.setEncoding('utf8');
+    c.on('connect', () => c.write(`${JSON.stringify({ token: running.token, place: id })}\n`));
+    c.on('data', (d) => {
+      if (holds) return;
+      got += d;
+      let said = null;
+      try { said = JSON.parse(got); } catch { return; }
+      if (said?.ok === true) { holds = true; done({ over: () => { holds = false; c.destroy(); } }); } else { c.destroy(); done(isObject(said) ? said : null); }
+    });
+    c.on('error', () => {});
+    c.on('end', ended);
+    c.on('close', () => { ended(); done(null); });
   });
 }
 

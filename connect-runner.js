@@ -5,9 +5,11 @@
  * word of the shell of RUN_SHELL, in the working folder given or, with none, the empty folder of a throwaway folder made
  * for it alone by its exact name and removed by that name once it ended; its standard input closed, in a process group of
  * its own, ended by that group at its time and at a stop; once its shell ended, whatever it started that still holds its
- * streams has its grace, then the streams are closed and its result said, so no run stays busy. Without her environment
- * nothing starts. What it printed, its two streams in the order they came, is read up to a bound and past it as far as a
- * secret reaches, its secrets hidden whole, then cut, so no cut leaves a piece of a secret (machine.js hideSecretsBefore).
+ * streams has its grace, then the streams are closed and its result said, so no run stays busy; one that did not end when
+ * it was killed is let go after a wait where the settings name one (`killWaitMs`), its answer saying that it may still
+ * run. Without her environment nothing starts. What it printed, its two streams in the order they came, is read up to a
+ * bound and past it as far as a secret reaches, its secrets hidden whole, then cut, so no cut leaves a piece of a secret
+ * (machine.js hideSecretsBefore).
  *
  * The program that starts it (`spawn`) and the end of its group (`killGroup`) are handed in, so a test proves what would
  * run without running it.
@@ -24,6 +26,12 @@ import { RUN_COMMAND_MS, RUN_OUTPUT_CHARS, RUN_OUTPUT_BYTES, RUN_OUTPUT_SECRET_B
 export const RUNNER_SETTINGS = Object.freeze({
   runMs: RUN_COMMAND_MS, outputChars: RUN_OUTPUT_CHARS, outputBytes: RUN_OUTPUT_BYTES, secretBytes: RUN_OUTPUT_SECRET_BYTES, stopGraceMs: RUN_STOP_GRACE_MS,
 });
+
+/* What the answer of a command that did not end when it was killed says first, before what it printed. */
+export const RUNNER_SAYS = Object.freeze({ mayStillRun: 'it did not end when it was told to: it may still run on that computer' });
+
+/* The result of a command stopped before it started. */
+export const NEVER_STARTED = Object.freeze({ exit: null, ended: 'stopped', output: '', hidden: 0, cut: false, ms: 0 });
 
 /* The start of a throwaway folder's name, the rest made at random. */
 const THROWAWAY = 'atelier-command-';
@@ -64,12 +72,13 @@ export function runCommand(o) {
       const cwd = o.cwd ?? t.here;
       let start;
       try { start = commandStart(o); } catch (e) { return { failed: e.message }; }
-      if (stopped) return { exit: null, ended: 'stopped', output: '', hidden: 0, cut: false, ms: 0 };
+      if (stopped) return { ...NEVER_STARTED };
       return await new Promise((resolve) => {
         const started = now(), chunks = [];
-        let bytes = 0, over = false, timedOut = false, code = null, grace = null, drained = null, settled = false, child;
+        let bytes = 0, over = false, timedOut = false, code = null, grace = null, killed = null, drained = null, exited = false, settled = false, child;
         try { child = spawn(start.file, start.args, { cwd, env: start.env, stdio: ['ignore', 'pipe', 'pipe'], detached: true, shell: false }); } catch (e) { resolve({ failed: e.message }); return; }
-        const end = () => { endGroup(child.pid, 'SIGTERM'); grace ??= setTimeout(() => endGroup(child.pid, 'SIGKILL'), S.stopGraceMs); };
+        const kill = () => { endGroup(child.pid, 'SIGKILL'); if (S.killWaitMs !== undefined && !exited) killed = setTimeout(letGo, S.killWaitMs); };
+        const end = () => { endGroup(child.pid, 'SIGTERM'); grace ??= setTimeout(kill, S.stopGraceMs); };
         const timer = setTimeout(() => { timedOut = true; end(); }, S.runMs);
         stopNow = () => { stopped = true; end(); };
         const most = S.outputBytes + S.secretBytes;
@@ -80,23 +89,27 @@ export function runCommand(o) {
           bytes += kept.length;
           over ||= bytes > S.outputBytes;
         };
-        const clear = () => { for (const each of [timer, grace, drained]) clearTimeout(each); };
-        const settle = (signal) => {
+        const clear = () => { for (const each of [timer, grace, killed, drained]) clearTimeout(each); };
+        const settle = (signal, first = '') => {
           if (settled) return;
           settled = true;
           clear();
           const ended = stopped ? 'stopped' : timedOut ? 'timeout' : 'exit', all = Buffer.concat(chunks);
           const bound = over ? all.subarray(0, S.outputBytes).toString('utf8').length : Infinity;
-          const { text, hidden } = hideSecretsBefore(all.toString('utf8'), bound);
+          const { text: printed, hidden } = hideSecretsBefore(all.toString('utf8'), bound), text = first + printed;
           resolve({ exit: ended === 'exit' && signal === null && Number.isInteger(code) ? code : null, ended,
             output: text.length > S.outputChars ? text.slice(0, S.outputChars) : text, hidden, cut: over || text.length > S.outputChars, ms: now() - started });
         };
+        const closeStreams = () => { child.stdout?.destroy(); child.stderr?.destroy(); };
+        const letGo = () => { closeStreams(); child.unref?.(); settle(null, `${RUNNER_SAYS.mayStillRun}\n`); };
         child.stdout?.on('data', take);
         child.stderr?.on('data', take);
         child.on('exit', (c, signal) => {
           code = c;
+          exited = true;
+          clearTimeout(killed);
           endGroup(child.pid, 'SIGKILL');
-          drained = setTimeout(() => { child.stdout?.destroy(); child.stderr?.destroy(); settle(signal); }, S.stopGraceMs);
+          if (!settled) drained = setTimeout(() => { closeStreams(); settle(signal); }, S.stopGraceMs);
         });
         child.on('error', (e) => { if (settled) return; settled = true; clear(); resolve({ failed: e.message }); });
         child.on('close', (c, signal) => { code ??= c; settle(signal); });

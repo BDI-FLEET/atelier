@@ -8,18 +8,20 @@
  * its token (RUN_SAYS.notGiven); where the Atelier app keeps what this computer gives (connect-kept.js), that run is asked,
  * since it alone can check it. Then the command as the run frame runs one at that level (connect-run.js): its word read
  * (runOfSessionWord), classed again (runClass, `whole`), a refused one refused; its working folder any folder of this
- * computer; run as her through her login shell (connect-runner.js) within the run's bounds of that joining; its line in
- * the machine's log as every command's; the session's input closing (her computer ended its ssh) ends its process group
- * as a stop. Its answer, the run frame's own (RunRan `by` `level`, or a refusal), is written as one JSON line by the
+ * computer; where commands run at once on that joining (its bounds' `atOnce`), its place among them asked of that run and
+ * held until it ended (connect-workspace.js runPlace), one past the bound refused as busy; run as her through her login
+ * shell (connect-runner.js) within the run's bounds of that joining; its line in the machine's log as every command's;
+ * the session's input closing (her computer ended its ssh), or that run ending its place, ends its process group as a
+ * stop. Its answer, the run frame's own (RunRan `by` `level`, or a refusal), is written as one JSON line by the
  * program sshd starts (connect-session-start.js).
  */
 import fs from 'node:fs';
 import { runOfSessionWord } from './machine-session.js';
 import { RUN_SAYS, runClass, runRefusedSaid, folderPath } from './machine.js';
 import { runAt, runLine, logLine, readState, answers } from './connect-state.js';
-import { askRun } from './connect-workspace.js';
+import { askRun, runPlace } from './connect-workspace.js';
 import { wholeFolder, ownPlaces, COMMAND_SAYS } from './connect-run.js';
-import { runCommand } from './connect-runner.js';
+import { runCommand, NEVER_STARTED } from './connect-runner.js';
 import { recordedShell } from './login-shell.js';
 import { credentialsDir } from './session.js';
 import { outsideLine } from './terminal-select.js';
@@ -68,15 +70,20 @@ export async function sessionRun({ runFile, word, env, input, shell = recordedSh
   if (c.refused) { record({ did: 'run-refused', folder: null, command: asked.command, why: runRefusedSaid(c) }); return { refused: runRefusedSaid(c), why: c.refused }; }
   const p = folder === null ? { cwd: null } : wholeFolder(folder, ctx);
   if (p.refused) { record({ did: 'run-refused', folder, command: asked.command, why: p.refused }); return { refused: p.refused }; }
+  let run = null, stopped = false;
+  const stop = () => { stopped = true; run?.stop(); };
+  const place = S.atOnce === undefined ? { over: () => {} } : await runPlace(rec.host, asked.id, stop) ?? NOT_GIVEN;
+  if (place.refused) return { refused: place.refused };
+  if (stopped) { place.over(); record({ did: 'run-stopped', folder, command: asked.command, by: 'level', exit: null, ended: 'stopped', ms: 0 }); return { ran: { ...NEVER_STARTED, by: 'level' } }; }
   const hers = Object.fromEntries(Object.entries(env).filter(([k]) => !k.startsWith(SSH_WORDS)));
-  const run = runCommand({ command: asked.command, cwd: p.cwd, env: hers, shell, spawn, killGroup, settings: S, now });
-  const stop = () => run.stop();
+  run = runCommand({ command: asked.command, cwd: p.cwd, env: hers, shell, spawn, killGroup, settings: S, now });
   input.once('end', stop);
   input.once('close', stop);
   input.resume();
   const r = await run.done.catch((e) => ({ failed: e.message }));
   input.off('end', stop);
   input.off('close', stop);
+  place.over();
   if (r.failed) { record({ did: 'run-refused', folder, command: asked.command, why: COMMAND_SAYS.failed }); return { refused: COMMAND_SAYS.failed }; }
   record({ did: r.ended === 'stopped' ? 'run-stopped' : 'ran', folder, command: asked.command, by: 'level', exit: r.exit, ended: r.ended, ms: r.ms });
   return { ran: { ...r, by: 'level' } };

@@ -74,12 +74,12 @@ test('a file of the app\'s edited to say prompts are on turns off what it seals 
   assert.equal(readState()[HOST].run.prompts, undefined, 'commands on at a lower level')
 }))
 
-/* The run the app starts, joined, prompts on where `on` says so and her computer told of it: its app, `prompt(words, input)`
+/* The run the app starts, joined by a computer that says `run` of commands, prompts on where `on` says so and her computer told of it: its app, `prompt(words, input)`
  * the verb as a program runs it, `next(key)` the next frame up that has `key`, `again(more)` the joining after a change. */
-async function road(w, { bounds = BOUNDS, on = true, wake, joins = true } = {}) {
+async function road(w, { bounds = BOUNDS, on = true, wake, joins = true, run = WHOLE.run } = {}) {
   const door = await machinesDoor({ key: OURS_PEM, ...(wake ? { wake: () => wake(r) } : {}) })
   filesOf(door.url)
-  const s = await started(w, door), more = { ...WHOLE, ...(bounds ? { prompts: bounds } : {}) }, env = { PATH: process.env.PATH, ...homeEnv(w) }
+  const s = await started(w, door), more = { run, ...(bounds ? { prompts: bounds } : {}) }, env = { PATH: process.env.PATH, ...homeEnv(w) }
   let bells = 0
   const rung = async () => { for (const until = Date.now() + 20_000; door.bells.length <= bells; await new Promise((k) => setTimeout(k, 10))) assert.ok(Date.now() < until, 'the bell rung again'); bells = door.bells.length }
   const r = { s, door, app: s.app, end: null,
@@ -98,9 +98,9 @@ async function road(w, { bounds = BOUNDS, on = true, wake, joins = true } = {}) 
 const logged = () => fs.readFileSync(logPath(), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((l) => l.did === 'agent-prompted')
 
 test("a program's words go up as they were given and her agent's text comes back whole and alone on stdout, from an argument or its input, one at a time, each logged and reported by its first line with secrets hidden", { skip: SKIP }, own(async (w) => {
-  const r = await road(w)
+  const r = await road(w, { run: { ...WHOLE.run, atOnce: 3 } })
   try {
-    assert.deepEqual(r.end.hello.can.slice(-1), [PROMPTS_CAN])
+    assert.deepEqual(r.end.hello.can.slice(-2), [PROMPTS_CAN, 'run-many'], 'after every earlier word, the one for several commands at once last')
     const long = `the total is 12\n\n${'0123456789 é\n'.repeat(1500)}the end`
     const first = r.prompt(`add\u202e the invoices with ${ANTHROPIC_SAMPLE}\nthen write the total`)
     const up = await r.next('prompt')

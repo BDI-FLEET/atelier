@@ -276,8 +276,8 @@ export const MACHINE_STREAM_CHUNK_BYTES = 16 * 1024;
 /* The most bytes of one stream of the session road sent to this machine and not yet acknowledged: a sender past it has that stream ended, the line kept. */
 export const MACHINE_STREAM_WINDOW_BYTES = 256 * 1024;
 
-/* The most streams of the session road open to this machine at once on one joining: one more is ended as it opens. */
-export const MACHINE_STREAMS = 2;
+/* The most streams of the session road open to this machine at once on one joining: one more is ended as it opens. More than RUN_AT_ONCE, so one still closing never keeps the next from opening. */
+export const MACHINE_STREAMS = 4;
 
 /* The most streams up to her workspace this machine takes open at once on one joining (connect-workspace.js): a computer
  * that says more, or a chunk or a window above the stream bounds above, is told no `workspace` in the hello. */
@@ -433,6 +433,12 @@ export const RUN_COMMAND_MS = 10 * 60_000;
 
 /* How long a command's process group, sent SIGTERM at its end, has before it is sent SIGKILL. */
 export const RUN_STOP_GRACE_MS = 5000;
+
+/* How long a command sent SIGKILL has to end before it is answered as one that may still run and its place is given back, on a joining whose computer said how many run at once: with RUN_STOP_GRACE_MS well under what that computer waits for the answer to a stop. */
+export const RUN_KILL_WAIT_MS = 5000;
+
+/* The most commands run at once on a connected machine where nothing is asked of her, whatever her computer asks for. */
+export const RUN_AT_ONCE = 3;
 
 /* The most characters of what a command printed that leave the machine, secrets hidden first, then cut, whatever her computer asks for: her computer asks for fewer. */
 export const RUN_OUTPUT_CHARS = 20_000;
