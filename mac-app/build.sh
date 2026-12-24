@@ -93,6 +93,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSUIElement</key><true/>
   <key>AtelierHost</key><string>$HOST</string>
 $REASONS
+  <key>NSBonjourServices</key><array><string>_atelier-check._tcp</string></array>
 $NODE_KEY
 </dict></plist>
 PLIST

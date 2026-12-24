@@ -87,7 +87,7 @@ enum Says {
     static let setupSettings = "Open Settings"
     static let setupReopen = "Reopen Atelier"
     static let done = "Done"
-    static let stepGiven = "Allowed", stepInstalled = "Installed", stepNeeded = "Not yet", stepAsking = "Asking now", stepNext = "Next", stepReopen = "Not seen yet", stepSkipped = "Skipped", stepUnchecked = "Not checked"
+    static let stepGiven = "Allowed", stepInstalled = "Installed", stepNeeded = "Not yet", stepRefused = "Not allowed", stepAsking = "Asking now", stepNext = "Next", stepReopen = "Not seen yet", stepSkipped = "Skipped", stepUnchecked = "Not checked"
     static func stepIs(_ step: String, _ state: String) -> String { "\(step): \(state)" }
     static let diskName = "Full Disk Access"
     static func diskWhy(_ name: String) -> String { "Lets \(agent(name)) read all your folders. Without it, macOS asks folder by folder." }
@@ -109,9 +109,8 @@ enum Says {
     static let automationAway = "macOS can ask this only while the Finder is running, and it is not. Press Allow to try again, or skip it."
     static let automationOff = "This is switched off. Press Open Settings and switch on Finder under Atelier."
     static let networkHow = "Answer macOS in its own window. No window? Press Open Settings, choose Local Network and switch on Atelier."
-    static let networkAgain = "macOS has no answer yet. No window? Press Allow and it asks again."
+    static let networkAgain = "macOS has not said. No window? Press Allow to ask again, or Open Settings and switch on Atelier under Local Network."
     static let networkAway = "macOS can ask this only while this Mac is on a network, and it is not. Press Allow to try again, or skip it."
-    static let networkBlind = "Atelier cannot check this here, because the network this Mac is on has no IPv6. Press Allow to try again, or skip it."
     static func commandWhy(_ name: String) -> String { "Lets you ask \(agent(name)) things by typing in the Terminal. Never use the Terminal? Skip this one." }
     static func commandIsAt(_ file: String) -> String { "It is at \(file). You can remove it in the Atelier window." }
     static let finishConnected = "This Mac is connected to", finishConnecting = "Connecting to", finishStands = "This Mac is", finishPaused = "paused", finishAway = "not connected"
@@ -1322,8 +1321,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     static func row(_ step: Step, of list: Checklist) -> StepRow {
         let setup = list.setup, state = setup.state(step), last = setup.remembers(step)
-        return StepRow(step: step, state: state, why: step.why(list.agent) + (last ? " \(Says.networkLast)" : ""), how: setup.help(step), list: state == .reopen, now: setup.marked == step ? setup.word(step) : nil, fresh: list.fresh.contains(step),
-                       press: last ? Says.networkCheck : setup.action(step).map(title), skip: state != .given && state != .skipped)
+        return StepRow(step: step, state: state, why: step.why(list.agent) + (last ? " \(Says.networkLast)" : ""), how: setup.help(step), list: state == .reopen || setup.help(step) == Says.networkAgain, now: setup.marked == step ? setup.word(step) : nil, fresh: list.fresh.contains(step),
+                       refused: setup.refused(step), press: last ? Says.networkCheck : setup.action(step).map(title), skip: state != .given && state != .skipped)
     }
 
     /// `home`: the one the command's file is named under.
@@ -2266,7 +2265,7 @@ func setupPictures(_ d: AppDelegate, most: CGFloat = .greatestFiniteMagnitude) -
            ("setup-resumed", AppDelegate.Checklist(setup: automation(nil), agent: named)), ("setup-automation-off", AppDelegate.Checklist(setup: automation(.missing), agent: named)),
            ("setup-automation-away", AppDelegate.Checklist(setup: automation(.away), agent: named)), ("setup-automation-again", AppDelegate.Checklist(setup: automation(.undetermined), agent: named)),
            ("setup-network", AppDelegate.Checklist(setup: network(.missing), agent: named)), ("setup-network-away", AppDelegate.Checklist(setup: network(.away), agent: named)),
-           ("setup-network-blind", AppDelegate.Checklist(setup: network(.blind), agent: named)), ("setup-network-again", AppDelegate.Checklist(setup: network(.unknown), agent: named)),
+           ("setup-network-again", AppDelegate.Checklist(setup: network(.unknown), agent: named)),
            ("setup-fresh", AppDelegate.Checklist(setup: at([.fullDisk], walked: true, first: .fullDisk), agent: named, fresh: [.fullDisk]))]
     return shows.map { name, s in (name, AppDelegate.window(AppDelegate.setupPage(s, home: "/Users/someone").view(target: d, most: most), title: Says.name)) }
         + (most < .greatestFiniteMagnitude ? [] : ends.map { name, f in (name, AppDelegate.window(f.page.view(target: d), title: Says.name)) })
