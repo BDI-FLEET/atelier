@@ -162,11 +162,22 @@ func flowSelfCheck() -> (Int, [String]) {
         b.signature = signature
         b.d.takeNetwork(); b.look()
         check((b.d.setup.state(.network) == .given) == given && b.looked(.network) == 0 && (b.defaults[Setup.networkKey] != nil) == given, "at the next start \(given ? "it is known as allowed" : "an app signed otherwise does not take it for its own"), nothing asked")
-        b.give(.network, .missing)
+        b.give(.network, .missing); b.give(.accessibility, .missing)
+        b.holds(); b.look()
+        let row = b.d.setupDrawn.map { AppDelegate.row(.network, of: $0) }
+        check(b.pill(.network)?.title == (given ? Says.networkCheck : Says.setupAllow) && row?.why.contains(Says.networkLast) == given && row?.state == (given ? .given : .needed), "the checklist's row \(given ? "says it is what macOS last said, with a button to check again" : "offers to ask")")
+        b.press(.accessibility); b.look()
+        check(b.asks == [.accessibility] && b.looked(.network) == 0, "a press on another row of it does not look at the local network")
+        if let w = b.d.setupWindow { _ = b.d.windowShouldClose(w) }
         b.opens(); b.look()
-        check(b.asks.isEmpty && b.looked(.network) == 0 && b.homePill(.network)?.title == (given ? Says.networkCheck : Says.setupAllow) && b.row(.network)?.why.contains(Says.networkLast) == given, "nor by Atelier's own window, whose row \(given ? "says it is what macOS last said, with a button to check again" : "offers to ask")")
+        check(b.asks == [.accessibility] && b.looked(.network) == 0 && b.homePill(.network)?.title == (given ? Says.networkCheck : Says.setupAllow) && b.row(.network)?.why.contains(Says.networkLast) == given, "nor by Atelier's own window, whose row \(given ? "says it is what macOS last said, with a button to check again" : "offers to ask")")
         b.homePress(.network)
-        check(b.asks == [.network] && b.d.setup.state(.network) == .needed && b.defaults[Setup.networkKey] == nil && b.row(.network)?.why.contains(Says.networkLast) == false, "her press there asks once, and one switched off since is kept as allowed no more")
+        check(b.asks == [.accessibility, .network] && b.d.setup.state(.network) == .needed && b.defaults[Setup.networkKey] == nil && b.row(.network)?.why.contains(Says.networkLast) == false, "her press there asks once, and one switched off since is kept as allowed no more")
+        b.look()
+        let pressed = b.looked(.network)
+        if let w = b.d.homeWindow { _ = b.d.windowShouldClose(w) }
+        b.look(); b.opens(); b.look()
+        check(pressed > 0 && b.looked(.network) == pressed, "after it the row is looked at while that window is open, and no more once it closed, nor when it opens again")
         b.over()
     }
     b = Bench(rest.merging([.network: .missing]) { $1 }, network: true)

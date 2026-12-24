@@ -44,12 +44,11 @@ struct Home: Equatable {
         case .away: return why.isEmpty ? Says.homeAway(agent) : why
         }
     }
-    /// Its permissions: the checklist's own rows, with no Skip, and what is only remembered said to be.
+    /// Its permissions: the checklist's own rows, with no Skip.
     var rows: [StepRow] {
         list.setup.steps.filter { $0 != .command }.map { step in
             var row = AppDelegate.row(step, of: list)
             row.skip = false
-            if list.setup.remembers(step) { row.why += " \(Says.networkLast)"; row.press = Says.networkCheck }
             return row
         }
     }
