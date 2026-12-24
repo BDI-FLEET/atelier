@@ -47,8 +47,10 @@ export const MACHINE_DIDS = Object.freeze(['asked', 'allowed', 'declined', 'remo
  * her own 1:1, on a sealed joining whose computer said its bounds for them, which this machine takes as its own; it asks
  * neither commands nor her whole computer given. Beside `run-whole` alone, `prompts` (machine-prompts.js): a program here
  * may prompt her agent as her, while she switched that on in the Atelier app, said only to a computer that said its bounds
- * for it. */
-export const MACHINE_CANS = Object.freeze(['run', 'run-unwalled', 'run-whole', 'says', 'run-ssh', 'workspace', PROMPTS_CAN]);
+ * for it. Beside `run-whole` alone, `run-many` (connect-run.js): commands run here at once, up to the lower of her
+ * computer's bound and this program's own, each ended by its own id alone, said only to a computer whose first frame said
+ * that bound (RunBounds `atOnce`); a machine that does not say it is asked one act at a time. */
+export const MACHINE_CANS = Object.freeze(['run', 'run-unwalled', 'run-whole', 'says', 'run-ssh', 'workspace', PROMPTS_CAN, 'run-many']);
 /* A run ask by the id its computer's supervisor gives it: idShape('ra'). */
 export const RUN_ASK_ID = /^ra-[0-9a-f]{8}(?:[0-9a-f]{24})?$/;
 /* How much runs on her machine without her answer each time, lowest first, said in RUN_LEVEL_SAID: a command runs only at
