@@ -11,6 +11,8 @@
  *   comparing … 412 files, 1.8 GB to send
  *   done · 412 files · 6 min 12 s
  *
+ * With no computer before the colon, or `own`, the drive is your own computer's.
+ *
  * Through the host with your session (ops.js): push needs files write on that
  * computer, pull files read.
  * push: every file hashed here (sha256), the list sent, the computer answers
@@ -33,13 +35,14 @@ import path from 'node:path';
 import { failer, hostOf, runOp, exitOf, inSandbox, sizeWords, shaOf, putPieces } from './ops.js';
 import { FILES_PER_ASK, FILES_IN_FLIGHT, FILE_TRIES, MISSING_NAMED } from './limits.js';
 import { readArgs, helpOf, HOST } from './args.js';
+import { computerNamed, driveOf, DRIVE, DRIVE_WORD } from './own-computer.js';
 
 const SUBS = ['push', 'pull', 'sync'];
 const WAYS = ['up', 'down', 'both'];
 const SPEC = {
   usage: 'atelier files push <folder> <computer>:/<path>\n       atelier files pull <computer>:/<path> <folder>\n'
     + '       atelier files sync <folder> <computer>:/<path> --up | --down | --both',
-  words: [['<computer>', 'one of atelier computers; <path> inside its files/']],
+  words: [DRIVE_WORD],
   options: [
     { flag: '--up', subs: ['sync'], help: 'a push' }, { flag: '--down', subs: ['sync'], help: 'a pull' },
     { flag: '--both', subs: ['sync'], help: 'each side gets what it lacks; a file changed on both: the newer wins, the other kept beside it' },
@@ -61,10 +64,8 @@ if (ways.length > 1) fail(`one direction\n\n${USAGE}`);
 const way = ways[0] ?? null;
 if (words.length !== 2) fail(`${sub} takes ${sub === 'pull' ? '<computer>:/<path> <folder>' : '<folder> <computer>:/<path>'}\n\n${USAGE}`);
 if (sub === 'sync' && !way) fail(`say the direction: --up, --down or --both\n\n${USAGE}`);
-const drive = /^([A-Za-z0-9_.-]+):(\/.*)?$/.exec(words[dir]);
-if (!drive) fail(`"${words[dir]}" is not computer:/path\n\n${USAGE}`);
-const computer = drive[1], remotePath = (drive[2] || '/').replace(/^\/+/, '');
-if (remotePath.split('/').includes('..')) fail('the path stays inside the drive');
+const drive = driveOf(words[dir], fail, USAGE), remotePath = drive.path;
+const computer = await computerNamed(drive.computer, host, fail, DRIVE);
 const folder = path.resolve(words[1 - dir]);
 const t0 = Date.now();
 

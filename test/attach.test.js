@@ -3,7 +3,7 @@
 // through the real CLI against an in-process fake of the host API's four attach routes: the
 // exit codes, the footer and the detach sentence, agent attach
 // writing by default, --watch without input, the target's defaults (the remote computer's main, a bare name, /name on
-// the remote, several computers refused), a revoked session, the shell with another person's line marked; in a
+// the remote, your own computer with no remote), a revoked session, the shell with another person's line marked; in a
 // real terminal (a tmux pane): the size said and followed, the scrollback's
 // gestures, and the terminal given back as it was; the wheel, notch by notch,
 // on both verbs (a scrolled view kept while the pane writes on, the bottom
@@ -230,16 +230,16 @@ test('agent attach --watch shows the screen without input: keys are never sent',
 })
 
 
-test('the names default to the remote computer\'s main alone, a computer for a bare name and a workspace on the remote for /name, and with several computers and no remote the refusal names them and atelier remote', async () => {
+test('with none named the computer is the module folder\'s remote\'s, else your own, however many you have; a bare name is a computer, /name a workspace on the one not named, and own is your own in a module folder too', async () => {
   const host = await fakeHost({ computers: TWO })
-  /* What the CLI asked to attach to, for these words, run in this folder; or how it was refused. */
+  /* What the CLI asked to attach to, for these words, run in this folder; or how it ended before that. */
   const asks = async (args, cwd, verb = undefined) => {
     const before = host.calls.length
     const a = attach(signedInHome(host.url), [...args, '--host', host.url], verb, {}, cwd)
     let ended = null
     a.closed().then((r) => { ended = r })
     await a.until('the first frame, or the end', () => ended !== null || a.out.includes('fake agent · pid 42'))
-    if (ended) return { refused: ended }
+    if (ended) return ended
     a.type('\x1d')
     await a.closed()
     return host.calls.slice(before).find((c) => c.url === '/api/attach').body.target
@@ -261,15 +261,13 @@ test('the names default to the remote computer\'s main alone, a computer for a b
     assert.equal(await asks(['k1'], here), 'k1/main', 'the host\'s own name works as well')
     assert.equal(await asks(['team/pair']), 't9/pair', 'the full path always works')
     assert.equal(await asks(['elsewhere/main']), 'elsewhere/main', 'a name it does not know goes as typed: the host answers')
-    // several computers, no remote (outside a module folder, or a remote at another host): the CLI does not pick
+    assert.equal(await asks(['own'], here), 'k1/main', 'own: your own computer, the remote not counted')
+    assert.equal(await asks(['own/pair'], here), 'k1/pair')
+    // no remote (outside a module folder, or a remote at another host): your own, never a question
     for (const cwd of [undefined, moduleFolder('http://127.0.0.1:1')]) {
-      const { refused } = await asks([], cwd)
-      assert.equal(refused.code, 2, refused.out)
-      assert.match(refused.out, /which computer\? you are in 2: alex, team · name one, alex, or point a module folder at one: atelier remote <computer>/)
+      assert.equal(await asks([], cwd), 'k1/main')
+      assert.equal(await asks(['/pair'], cwd), 'k1/pair')
     }
-    const { refused } = await asks(['/pair'])
-    assert.match(refused.out, /name one, alex\/pair, or point a module folder at one/)
-    assert.equal(host.calls.filter((c) => c.url === '/api/attach').length, 7, 'a refused default never reaches the attach')
   } finally { await host.close() }
 })
 

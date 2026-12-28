@@ -27,6 +27,7 @@
     "create.js",
     "remote.js",
     "computers.js",
+    "own-computer.js",
     "catalog.js",
     "catalog-host.js",
     "install.js",

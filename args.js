@@ -14,6 +14,9 @@ export const HOST = {
   check: (h) => /^https?:\/\//.test(h) || `"${h}" isn't a host url (http:// or https://)`,
 };
 
+/* The word that names the person's own computer wherever a computer's name is taken (own-computer.js). */
+export const OWN = 'own';
+
 export const REMOTE = { flag: '-r', also: '--remote', value: 'remote', help: `the live app: a git remote of this module (default: ${DEFAULT_REMOTE}; atelier remote sets one)` };
 
 const nameOf = (o) => [o.also, o.flag].find((f) => f?.startsWith('--'))?.slice(2).replace(/-(\w)/g, (_, c) => c.toUpperCase())

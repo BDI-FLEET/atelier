@@ -12,9 +12,10 @@
  * Through the host with your session (ops.js), on files write on that computer, as files push. A machine's verb.
  */
 import { failer, hostOf, runOp, exitOf, inSandbox } from './ops.js';
+import { computerNamed, driveOf, DRIVE, DRIVE_WORD } from './own-computer.js';
 import { readArgs, helpOf, HOST } from './args.js';
 
-const SPEC = { usage: 'atelier apps adopt <computer>:/<path>', words: [['<computer>', 'one of atelier computers; <path> inside its files/']], options: [HOST], most: 1 };
+const SPEC = { usage: 'atelier apps adopt <computer>:/<path>', words: [DRIVE_WORD], options: [HOST], most: 1 };
 const USAGE = helpOf(SPEC);
 const fail = failer('apps');
 const argv = process.argv.slice(2);
@@ -26,8 +27,6 @@ const { opts, words } = readArgs(argv, { ...SPEC, sub }, fail);
 if (!sub) which();
 if (inSandbox()) fail('inside a sandbox the drive is its files/: apps adopt is a machine\'s', 1);
 if (words.length !== 1) fail(`adopt takes <computer>:/<path>\n\n${USAGE}`);
-const drive = /^([A-Za-z0-9_.-]+):(\/.*)?$/.exec(words[0]);
-if (!drive) fail(`"${words[0]}" is not computer:/path\n\n${USAGE}`);
-const path = (drive[2] || '/').replace(/^\/+/, '');
-if (path.split('/').includes('..')) fail('the path stays inside the drive');
-process.exit(exitOf(await runOp('apps', { host: hostOf(opts.host, fail), computer: drive[1] }, { verb: 'apps-adopt', path })));
+const drive = driveOf(words[0], fail, USAGE), host = hostOf(opts.host, fail);
+const computer = await computerNamed(drive.computer, host, fail, DRIVE);
+process.exit(exitOf(await runOp('apps', { host, computer }, { verb: 'apps-adopt', path: drive.path })));

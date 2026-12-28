@@ -12,10 +12,11 @@
  * owner's way, wrong for a maintainer. This one reads the app's repository,
  * what was pushed, and nothing else.
  *
- * 1 · the computer the app runs on: found among `atelier computers` by the
- *     app's label (--computer names one when two of yours run an app of that
- *     name); none of yours runs it: the grant is missing, the same answer for
- *     an app that is not there and one that is not yours;
+ * 1 · the computer the app runs on: your own, or the one --computer names, by
+ *     its name in `atelier computers`. An app that runs on another of yours
+ *     needs it named, however many run one; none of yours runs it: the grant
+ *     is missing, the same answer for an app that is not there and one that is
+ *     not yours;
  * 2 · the host mints a clone token for that app
  *     (POST /api/clone/token { computer, module }, your session), answering
  *     the address of the host's git; the host checks the maintain grant there
@@ -33,16 +34,18 @@
  * computer holding the token.
  *
  * Exit 0 cloned · 1 the host cannot be reached, or git failed · 2 written
- * wrongly, the folder exists, or two computers run that app · 3 not signed in
- * at that host · 4 the grant is missing (the host's sentence names it).
+ * wrongly, the folder exists, or the app runs on another of yours and none is
+ * named · 3 not signed in at that host · 4 the grant is missing (the host's
+ * sentence names it).
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { askHost, hostAnswer, grantMissing, COMPUTERS_PATH } from './session.js';
+import { grantMissing } from './session.js';
 import { inSandbox } from './sandbox.js';
 import { DEFAULT_REMOTE, GITIGNORE, git, gitToken, gitWithToken, remoteUrl, setRemote } from './repo.js';
-import { failer, hostOf, sessionAt } from './ops.js';
-import { readArgs, helpOf, HOST } from './args.js';
+import { failer, hostOf } from './ops.js';
+import { readArgs, helpOf, HOST, OWN } from './args.js';
+import { listingAt } from './own-computer.js';
 import { REMOTE_WORD_CHARS, SHORT_SHA_CHARS } from './limits.js';
 
 const LABEL = new RegExp(`^[A-Za-z0-9_.-]{1,${REMOTE_WORD_CHARS}}$`);
@@ -50,7 +53,7 @@ const SPEC = {
   usage: 'atelier clone <app> [folder] [--computer <computer>] [--host <url>]',
   words: [['<app>', 'an app you may push (atelier computers lists them)'], ['folder', "where its code goes (default: the app's name)"]],
   options: [
-    { flag: '--computer', value: 'computer', help: 'the computer it runs on, by the name atelier computers gives it, when two of yours run an app of that name', check: (c) => LABEL.test(c) || `"${c}" isn't a computer's name` },
+    { flag: '--computer', value: 'computer', help: 'the computer it runs on, by the name atelier computers gives it (default: your own)', check: (c) => LABEL.test(c) || `"${c}" isn't a computer's name` },
     HOST,
   ],
   most: 2,
@@ -67,22 +70,19 @@ const dir = path.resolve(folder);
 if (fs.existsSync(dir) && !(fs.statSync(dir).isDirectory() && fs.readdirSync(dir).length === 0)) fail(`${folder}/ exists already`);
 
 const host = hostOf(opts.host, fail);
-const { session } = sessionAt(host, fail);
 
-// 1 · the computer the app runs on, among yours
+// 1 · the computer the app runs on: the one named, else the person's own
 const missing = grantMissing(app);
-const listed = hostAnswer(await askHost(host, 'GET', COMPUTERS_PATH, { session }), host, fail, { missing });
+const { session, computers, own } = await listingAt(host, fail, { missing });
 const runs = (c) => Array.isArray(c?.modules) && c.modules.some((m) => m && m.label === app);
-let found = (Array.isArray(listed.computers) ? listed.computers : []).filter((c) => c && typeof c.label === 'string' && (!opts.computer || c.label === opts.computer) && runs(c));
-// two of yours run an app of that name: the one you maintain, else name it (the host decides the right, not this list)
-if (found.length > 1) {
-  const yours = found.filter((c) => c.modules.some((m) => m && m.label === app && m.maintain === true));
-  if (yours.length === 1) found = yours;
-  else fail(`${app} runs on more than one of your computers (${found.map((c) => c.label).join(', ')}): atelier clone ${app} --computer <computer>`);
+const { computer: named = OWN } = opts;
+const found = named === OWN ? own : computers.find((c) => c.label === named);
+if (!runs(found)) {
+  if (named === OWN && computers.some(runs)) fail(`${app} is not on your own computer: name the one it runs on, atelier clone ${app} --computer <computer> · atelier computers lists them`);
+  // the same answer for an app that is not there and one that is not yours
+  fail(missing, 4);
 }
-// the same answer for an app that is not there and one that is not yours
-if (!found.length) fail(missing, 4);
-const computer = found[0].label;
+const computer = found.label;
 
 // 2 · a token for this clone; 3 · git clones with it
 const { url, token } = await gitToken('clone', host, session, { computer, module: app }, fail, missing);

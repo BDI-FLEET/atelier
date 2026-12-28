@@ -201,6 +201,8 @@ test("with no host chosen the ssh verbs take the one host whose atelier connect 
     const r = await atelierRun(['ssh-config'], { PATH: process.env.PATH, ...homeEnv(w) })
     assert.equal(r.code, 0, r.err)
     assert.match(r.out, new RegExp(`^ {2}ProxyCommand .* '--host' '${s.url.replaceAll('.', '\\.')}'$`, 'm'), 'the host it took is written into the block')
+    const own = await atelierRun(['ssh-config', 'own'], { PATH: process.env.PATH, ...homeEnv(w) })
+    assert.deepEqual([own.code, own.out], [0, r.out], 'own is her own computer, never a room of that name')
   } finally { await s.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
   const w2 = world(), a = 'http://127.0.0.1:9', b = 'http://127.0.0.1:10', doorA = await openDoor(), doorB = await openDoor()
   process.env.XDG_CONFIG_HOME = w2.config

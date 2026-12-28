@@ -9,7 +9,7 @@
  *   remote → alex-sam · workspaces: main
  *
  * Inside a module folder (a git repository with a module.json). The computer
- * is one from `atelier computers`; the remote's URL is the receiver's,
+ * is one from `atelier computers`, or `own` for your own; the remote's URL is the receiver's,
  * <host>/git/<computer>/<module>.git, and the app's name is module.json's
  * name as the host labels it, else the folder's. Nothing is pushed.
  *
@@ -17,15 +17,16 @@
  * or outside a module folder · 3 not signed in on that host · 4 the computer is
  * not one you hold a grant on.
  */
-import { askHost, hostAnswer, grantMissing, COMPUTERS_PATH } from './session.js';
+import { grantMissing } from './session.js';
 import { DEFAULT_REMOTE, NOT_A_MODULE_FOLDER, moduleHere, remoteUrl, setRemote } from './repo.js';
-import { failer, hostOf, sessionAt } from './ops.js';
-import { readArgs, helpOf, HOST } from './args.js';
+import { failer, hostOf } from './ops.js';
+import { readArgs, helpOf, HOST, OWN } from './args.js';
+import { listingAt, nameOne } from './own-computer.js';
 
 const NAME = /^[A-Za-z0-9_.-]+$/;
 const SPEC = {
   usage: 'atelier remote <computer> [--name <remote>] [--host <url>]',
-  words: [['<computer>', 'one of atelier computers']],
+  words: [['<computer>', 'one of atelier computers, or own for your own; always named, as it changes where a push goes']],
   options: [
     { flag: '--name', value: 'remote', help: `the remote's name (default: ${DEFAULT_REMOTE}); a second name is a second environment`, check: (n) => NAME.test(n) || `"${n}" isn't a remote's name` },
     HOST,
@@ -34,20 +35,21 @@ const SPEC = {
 };
 const fail = failer('remote');
 
-const { opts, words: [computer] } = readArgs(process.argv.slice(2), SPEC, fail);
+const { opts, words: [named] } = readArgs(process.argv.slice(2), SPEC, fail);
 const name = opts.name ?? DEFAULT_REMOTE;
-if (!computer) fail(`which computer? atelier computers lists them\n\n${helpOf(SPEC)}`);
-if (!NAME.test(computer)) fail(`"${computer}" isn't a computer's name\n\n${helpOf(SPEC)}`);
+if (!named) fail(`which computer? name one, or ${OWN} for your own · atelier computers lists them\n\n${helpOf(SPEC)}`);
+if (!NAME.test(named)) fail(`"${named}" isn't a computer's name\n\n${helpOf(SPEC)}`);
 
 const mod = moduleHere();
 if (!mod) fail(NOT_A_MODULE_FOLDER);
 
 const host = hostOf(opts.host, fail);
-const { session } = sessionAt(host, fail);
-const listed = hostAnswer(await askHost(host, 'GET', COMPUTERS_PATH, { session }), host, fail);
-const found = (Array.isArray(listed.computers) ? listed.computers : []).find((c) => c && c.label === computer);
+const { computers, own } = await listingAt(host, fail);
+if (named === OWN && !own) fail(nameOne(host, 'atelier remote <computer>'));
+const found = named === OWN ? own : computers.find((c) => c.label === named);
 // the same answer for a computer that is not yours and one that does not exist
-if (!found) fail(grantMissing(computer), 4);
+if (!found) fail(grantMissing(named), 4);
+const computer = found.label;
 
 setRemote(mod.dir, name, remoteUrl(host, computer, mod.name), fail);
 const ws = Array.isArray(found.workspaces) && found.workspaces.length ? found.workspaces.map((w) => w?.name ?? w).join(', ') : 'main';

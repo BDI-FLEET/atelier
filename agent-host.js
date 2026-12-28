@@ -16,8 +16,9 @@
  *
  * Who may share what with whom is the kernel's: the CLI names the chat, the host's sentence says a refusal.
  */
-import { askHost, hostAnswer, AGENTS_PATH, COMPUTERS_PATH } from './session.js';
+import { askHost, hostAnswer, AGENTS_PATH } from './session.js';
 import { sessionAt } from './ops.js';
+import { listingAt } from './own-computer.js';
 
 /* How the person's own 1:1 is said: the one chat their own computer serves. */
 export const YOUR_ONE_TO_ONE = 'your 1:1';
@@ -34,10 +35,7 @@ export async function listedAt(host, fail) {
 export const agentsAt = async (host, fail) => (await listedAt(host, fail)).agents;
 
 /* The person's computers at `host` as the host lists them, each { computer, label, kind, chat, … }. */
-export async function computersAt(host, fail) {
-  const listed = hostAnswer(await askHost(host, 'GET', COMPUTERS_PATH, { session: sessionAt(host, fail).session }), host, fail);
-  return (Array.isArray(listed.computers) ? listed.computers : []).filter((c) => c && typeof c.computer === 'string');
-}
+export const computersAt = async (host, fail) => (await listingAt(host, fail)).computers.filter((c) => typeof c.computer === 'string');
 
 /* The 1:1 a computer serves when it is the person's own; null for every other computer. */
 const ownChatIn = (computer) => (computer?.kind === 'own' && typeof computer.chat === 'string' ? computer.chat : null);

@@ -144,12 +144,17 @@ test('a maintainer clones an app from the host\'s git with a clone token through
   } finally { await host.close() }
 })
 
-test('clone exits 4 with the host\'s one sentence for an app the person may not maintain or that is not there, 2 for a folder that exists or an app on two computers, 3 when not signed in, and inside a sandbox points to the clone tool', async () => {
+test('clone exits 4 with the host\'s one sentence for an app the person may not maintain or that is not there, 2 for a folder that exists or an app on another computer than their own with none named, 3 when not signed in, and inside a sandbox points to the clone tool', async () => {
   const host = await fakeHost()
   try {
     const h = home(host.url)
-    // 4 · the app runs on one of their computers, the host says they may not maintain it: its sentence, no git request, no folder
-    const no = await cli(h, ['clone', 'budget'], host.url)
+    // 2 · an app on another of their computers alone: that one is to be named, nothing asked
+    const unnamed = await cli(h, ['clone', 'budget'], host.url)
+    assert.equal(unnamed.code, 2, unnamed.out)
+    assert.match(unnamed.stderr, /budget is not on your own computer: name the one it runs on, atelier clone budget --computer <computer>/)
+    assert.ok(!host.calls.some((c) => c.path === '/api/clone/token'))
+    // 4 · named, the host says they may not maintain it: its sentence, no git request, no folder
+    const no = await cli(h, ['clone', 'budget', '--computer', 'example-co'], host.url)
     assert.equal(no.code, 4, no.out)
     assert.match(no.stderr, new RegExp(NO_GRANT))
     assert.ok(!host.calls.some((c) => c.path.startsWith('/git/')), 'no git request was made')
@@ -161,10 +166,10 @@ test('clone exits 4 with the host\'s one sentence for an app the person may not 
     assert.match(nowhere.stderr, /the grant is missing: maintain on ledger/)
     assert.equal(host.calls.filter((c) => c.path === '/api/clone/token').length, before)
 
-    // 2 · notes runs on two of their computers and they maintain it on neither: name one; named, the host decides
-    const two = await cli(h, ['clone', 'notes'], host.url)
-    assert.equal(two.code, 2, two.out)
-    assert.match(two.stderr, /notes runs on more than one of your computers \(alex-sam, alex\): atelier clone notes --computer <computer>/)
+    // notes runs on two of their computers: their own is asked for, never the other; another is named, and the host decides
+    const own = await cli(h, ['clone', 'notes'], host.url)
+    assert.equal(own.code, 4, own.out)
+    assert.deepEqual(host.calls.filter((c) => c.path === '/api/clone/token').at(-1).body, { computer: 'alex', module: 'notes' })
     const named = await cli(h, ['clone', 'notes', '--computer', 'alex-sam'], host.url)
     assert.equal(named.code, 4, named.out)
     assert.deepEqual(host.calls.filter((c) => c.path === '/api/clone/token').at(-1).body, { computer: 'alex-sam', module: 'notes' })

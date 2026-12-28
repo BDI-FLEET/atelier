@@ -15,8 +15,8 @@
  *
  * The verb works inside a workspace you may sit in: the host checks you
  * are a member of the chat it serves (the attach right). The workspace as
- * attach names it: k1/main, /main (your own computer), k1 (its main), or
- * nothing (your own computer's main). Inside a sandbox: its own workspace.
+ * attach names it: k1/main, /main (your own computer), k1 (its main), own
+ * (your own computer), or nothing (your own computer's main). Inside a sandbox: its own workspace.
  * The prompt is held by the computer, never a file in the workspace. new and
  * primary are recorded. One session runs per workspace: an agent made beside
  * the primary keeps its prompt, and its session does not start.
@@ -40,6 +40,7 @@ import { failer, hostOf, complainer, runOp, exitOf, inSandbox } from './ops.js';
 import { readArgs, helpOf, HOST } from './args.js';
 import { AGENT_NAME_CHARS, AGENT_DESCRIPTION_CHARS, AGENT_MODEL_CHARS } from './limits.js';
 import { NAMING_FILE, SETTINGS_FILE, definitionOf, oneLine, notFree, layOut } from './agent-folder.js';
+import { computerNamed } from './own-computer.js';
 import { agentsAt, computersAt, ownChatOf, homeNameOf, agentAnswer, sharedLine, thrown, YOUR_ONE_TO_ONE } from './agent-host.js';
 
 const AGENT_NAME = new RegExp(`^[a-z][a-z0-9-]{0,${AGENT_NAME_CHARS - 1}}$`);
@@ -73,10 +74,12 @@ let prompt = null;
 if (opts.prompt) { try { prompt = fs.readFileSync(opts.prompt, 'utf8'); } catch { fail(`cannot read ${opts.prompt}`); } }
 if (target !== null && !/^[A-Za-z0-9_.-]*(\/[A-Za-z0-9_.-]*)?$/.test(target)) fail(`"${target}" isn't a workspace: [computer][/workspace]\n\n${USAGE}`);
 const [computer, workspace] = target ? target.split('/') : [];
-const where = { host: hostOf(opts.host, fail), ...(computer ? { computer } : {}), ...(workspace ? { workspace } : {}) };
+const host = hostOf(opts.host, fail);
 if (inSandbox() && (computer || workspace)) fail('inside a workspace, agent acts on this one: no target', 2);
 const taken = folder && notFree(folder, shown);
 if (taken) fail(`${taken}: agent new --here lays out a folder of its own`);
+const verb = ['atelier agent', ...(sub === 'list' ? [] : [sub, name])].join(' ');
+const where = { host, ...(inSandbox() ? {} : { computer: await computerNamed(computer, host, fail, `${verb} <computer>${workspace ? `/${workspace}` : ''}`) }), ...(workspace ? { workspace } : {}) };
 const op = sub === 'list' ? { verb: 'agents' } : sub === 'new' ? { verb: 'agent-new', name } : { verb: 'agent-primary', name };
 const code = await runOp('agent', where, op, {
   during: sub === 'new' ? (into) => into({ prompt: prompt ?? '' }) : undefined,

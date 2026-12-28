@@ -68,7 +68,7 @@ import { readState, changeEntry, answers, lineHost, appPlace } from './connect-s
 import { linePerson } from './connect-signin.js';
 import { failer, inSandbox } from './ops.js';
 import { NO_LOGIN_IN_SANDBOX } from './session.js';
-import { readArgs, HOST } from './args.js';
+import { readArgs, HOST, OWN } from './args.js';
 import { outsideLine } from './terminal-select.js';
 import { MACHINE_WAKE_MAX_MS, MACHINE_WAKE_JOIN_MS, MACHINE_WORKSPACE_CONNECT_S, MACHINE_WORKSPACE_STREAMS, MACHINE_WORKSPACE_ASK_BYTES, MACHINE_WORKSPACE_ASK_MS, MACHINE_WORKSPACE_SIGNIN_MS, SAID_HOST_CHARS, APP_COMMAND_VARIABLE, APP_COMMAND_MARKER } from './limits.js';
 
@@ -90,6 +90,8 @@ export const ROOM_CONFIG_NOTE = Object.freeze([
   '# The far end runs as that room\'s agent\'s user, and other members\' agents work there: what you type and see there can be',
   '# read and changed by them. Never forward an SSH agent, or anything else, into it.',
 ]);
+/* The room's computer a verb's word names: undefined, her own, where it is `own` or none is given. */
+const roomNamed = (word) => (word === OWN ? undefined : word);
 /* The name ssh-config prints for the computer labelled `computer`, her own where none is. */
 const hostOfBlock = (computer) => (computer === undefined ? WORKSPACE_HOST : `${computer}.atelier`);
 /* This program's own ssh-proxy, by its path. */
@@ -403,7 +405,8 @@ const isWaking = (line) => { try { return JSON.parse(line.toString('utf8'))?.wak
 /* The verb `atelier ssh-proxy`: what `ssh -o ProxyCommand="atelier ssh-proxy"` runs, its input and output the stream's. */
 export async function sshProxyVerb() {
   const fail = failer('ssh-proxy');
-  const { opts, words: [computer] } = readArgs(process.argv.slice(2), { usage: WORKSPACE_SAYS.usage.slice('usage: '.length), options: [HOST, BY_AGENT], most: 1 }, fail);
+  const { opts, words: [word] } = readArgs(process.argv.slice(2), { usage: WORKSPACE_SAYS.usage.slice('usage: '.length), options: [HOST, BY_AGENT], most: 1 }, fail);
+  const computer = roomNamed(word);
   if (inSandbox()) fail(NO_LOGIN_IN_SANDBOX, 1);
   const host = await lineHost(opts.host, fail, WORKSPACE_SAYS.notHeld);
   const r = await sshProxy({ host, person: linePerson(host), input: process.stdin, output: process.stdout, agent: opts.agent === true, computer });
@@ -592,7 +595,8 @@ export async function sshIntoWorkspace({ host, person, command, computer, env = 
 /* The verb `atelier ssh [<room>] [--host <url>] [-- command…]`. */
 export async function sshVerb() {
   const fail = failer('ssh');
-  const { opts, words: [computer], rest } = readArgs(process.argv.slice(2), { usage: WORKSPACE_SAYS.sshUsage.slice('usage: '.length), options: [HOST], most: 1, rest: true }, fail);
+  const { opts, words: [word], rest } = readArgs(process.argv.slice(2), { usage: WORKSPACE_SAYS.sshUsage.slice('usage: '.length), options: [HOST], most: 1, rest: true }, fail);
+  const computer = roomNamed(word);
   if (inSandbox()) fail(NO_LOGIN_IN_SANDBOX, 1);
   const host = await lineHost(opts.host, fail, WORKSPACE_SAYS.notHeld);
   const r = await sshIntoWorkspace({ host, person: linePerson(host), command: rest, computer });
@@ -603,7 +607,8 @@ export async function sshVerb() {
 /* The verb `atelier ssh-config [<room>] [--host <url>]`: the block for ~/.ssh/config, printed; nothing written. */
 export async function sshConfigVerb() {
   const fail = failer('ssh-config');
-  const { opts, words: [computer] } = readArgs(process.argv.slice(2), { usage: WORKSPACE_SAYS.configUsage.slice('usage: '.length), options: [HOST], most: 1 }, fail);
+  const { opts, words: [word] } = readArgs(process.argv.slice(2), { usage: WORKSPACE_SAYS.configUsage.slice('usage: '.length), options: [HOST], most: 1 }, fail);
+  const computer = roomNamed(word);
   if (inSandbox()) fail(NO_LOGIN_IN_SANDBOX, 1);
   if (computer !== undefined && hostOfBlock(computer) === WORKSPACE_HOST) fail(WORKSPACE_SAYS.myTaken, 1);
   const host = await lineHost(opts.host, fail, WORKSPACE_SAYS.notHeld);

@@ -38,6 +38,7 @@ import { readCredentials, askHost, sessionFor, unreachable, notSignedIn, COMPUTE
 import { DEFAULT_REMOTE, GITIGNORE, SANDBOX_REMOTE_HOST, appOf, git, remoteUrl, setRemote } from './repo.js';
 import { inSandbox, computerHere } from './sandbox.js';
 import { failer, hostOf } from './ops.js';
+import { ownAmong, noOwnAt } from './own-computer.js';
 import { MODULE_JSON, BACKEND_FILE, FRONTEND_FILE } from './module-json.js';
 import { readArgs, helpOf, HOST } from './args.js';
 
@@ -116,7 +117,7 @@ if (!entry) { console.log(later); process.exit(0); }
 const r = await askHost(host, 'GET', COMPUTERS_PATH, { session: entry.session });
 if (r.status === 401) { console.log(later); process.exit(0); }
 if (r.status === 0) { console.log(`${made} · ${unreachable(host)} · atelier remote <computer> later`); process.exit(0); }
-const own = r.status === 200 && Array.isArray(r.body.computers) ? r.body.computers.find((c) => c && c.kind === 'own' && c.label) : null;
-if (!own) { console.log(`${made} · no computer of your own at ${host}: atelier remote <computer>`); process.exit(0); }
+const own = r.status === 200 && Array.isArray(r.body.computers) ? ownAmong(r.body.computers.filter((c) => c && c.label), entry.person) : null;
+if (!own) { console.log(`${made} · ${noOwnAt(host)}: atelier remote <computer>`); process.exit(0); }
 setRemote(dir, DEFAULT_REMOTE, remoteUrl(host, own.label, label), fail);
 console.log(`${made} · remote ${DEFAULT_REMOTE} → ${own.label} at ${host} · ${next(own.label)}`);

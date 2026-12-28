@@ -31,7 +31,8 @@
 import { askHost, sentenceOf, hostAnswer, hostAnswered, unreachable, notSignedIn, normalHost, COMPUTERS_PATH } from './session.js';
 import { DEFAULT_REMOTE, moduleHere, parseRemote, remoteOf } from './repo.js';
 import { failer, hostOf, sessionAt } from './ops.js';
-import { readArgs, helpOf, HOST } from './args.js';
+import { readArgs, helpOf, HOST, OWN } from './args.js';
+import { ownAmong, nameOne } from './own-computer.js';
 import { attachTerminal, terminalSize, markedLines, SHELL_EXITED } from './attach-terminal.js';
 
 export { markedLines, SHELL_EXITED };
@@ -44,27 +45,26 @@ const VERBS = {
 
 const specOf = (onto) => ({
   usage: `atelier ${VERBS[onto].name} [computer][/workspace] [--watch] [--host <url>]`,
-  words: [['[computer][/workspace]', "nothing: the remote computer's main · k1: a computer's main · /pair: a workspace on the\n"
-    + "remote · k1/pair: always. The remote is this module folder's (atelier remote <computer>);\nwithout one, your one computer"]],
+  words: [['[computer][/workspace]', "nothing: your own computer's main · k1: a computer's main · /pair: a workspace on your\n"
+    + "own · k1/pair: always · own: your own computer. In a module folder with a remote\n(atelier remote <computer>), nothing and /pair are the remote's computer"]],
   options: [{ flag: '--watch', help: VERBS[onto].watch }, { flag: '--write', help: 'type into it (the default, said out loud)' }, HOST],
   most: 1,
 });
 
 /*
- * Where to attach: both parts default. `atelier attach` alone is the remote computer's main; a bare name is a computer,
- * `atelier attach k1` is k1/main; a leading slash names a workspace on the remote, `atelier attach /pair`; the full path
- * always works.
+ * Where to attach: both parts default. `atelier attach` alone is the main of your own computer; a bare name is a computer,
+ * `atelier attach k1` is k1/main; a leading slash names a workspace there, `atelier attach /pair`; the full path always
+ * works. How many computers you have changes nothing, and nothing is asked.
  *
- * The remote is the one `atelier remote` (or `atelier create`) set: this module folder's git remote `atelier`, when it
- * points at the host this call talks to. Outside a module folder there is none: one computer is that one; with
- * several the CLI does not pick (the host would take one you did not mean), it names them and says how to choose.
+ * In a module folder whose remote `atelier` (`atelier remote`, `atelier create`) points at the host this call talks to,
+ * the computer not named is the remote's; `own` is your own there too.
  *
  * The CLI speaks of a computer by the word `atelier computers` prints and a remote's URL holds (its label); the host's
  * attach knows a computer by its own name (the id in GET /api/computers). A name typed that is a label is sent as that
  * computer's id; any other name goes as typed, so the host gives its one answer for not-yours and not-there.
- * Returns the target to send ('' for none), or exits through `fail`.
+ * Returns the target to send, or exits through `fail`.
  */
-export async function targetFor(typed, host, session, fail) {
+export async function targetFor(typed, host, { session, person }, fail, verb) {
   const slash = typed === null ? -1 : typed.indexOf('/');
   const named = typed === null ? '' : slash < 0 ? typed : typed.slice(0, slash);
   const workspace = typed !== null && slash >= 0 ? typed.slice(slash + 1) || 'main' : 'main';
@@ -73,17 +73,14 @@ export async function targetFor(typed, host, session, fail) {
   if (r.status === 401) fail(notSignedIn(host), 3);
   const list = r.status === 200 && Array.isArray(r.body?.computers) ? r.body.computers.filter((c) => c && c.id && c.label) : null;
   const idOf = (name) => list?.find((c) => c.id === name)?.id ?? list?.find((c) => c.label === name)?.id ?? name;
-  if (named) return `${idOf(named)}/${workspace}`;
-  const mod = moduleHere();
+  if (named && named !== OWN) return `${idOf(named)}/${workspace}`;
+  const mod = named ? null : moduleHere();
   const remote = mod && parseRemote(remoteOf(mod.dir, DEFAULT_REMOTE) ?? '');
   if (remote && normalHost(remote.host) === host) return `${idOf(remote.computer)}/${workspace}`;
   if (list === null) fail(sentenceOf(r, hostAnswered(host, r.status)), 1);
-  if (list.length === 1) return `${list[0].id}/${workspace}`;
-  // several and no remote: written wrongly (exit 2), the names to pick from and the two ways to pick
-  if (list.length > 1) fail(`which computer? you are in ${list.length}: ${list.map((c) => c.label).join(', ')} · name one, `
-    + `${list[0].label}${workspace === 'main' ? '' : `/${workspace}`}, or point a module folder at one: atelier remote <computer>`);
-  // none listed: the host answers for the workspace alone (a watch line is not in the list)
-  return workspace === 'main' ? '' : `/${workspace}`;
+  const own = ownAmong(list, person);
+  if (!own) fail(nameOne(host, `atelier ${verb} <computer>${workspace === 'main' ? '' : `/${workspace}`}`));
+  return `${own.id}/${workspace}`;
 }
 
 /* The whole verb: parse argv, ask, draw, send, detach. Never returns. */
@@ -100,9 +97,9 @@ export async function runAttach(onto) {
   const entry = sessionAt(host, fail), { session } = entry;
 
   // 1 · asked: the session, the target, what to be put in front of, and this terminal's size, to the host
-  const to = await targetFor(target, host, session, fail);
+  const to = await targetFor(target, host, entry, fail, verb.name);
   const size = terminalSize();
-  const asked = hostAnswer(await askHost(host, 'POST', '/api/attach', { body: { ...(to ? { target: to } : {}), mode, onto, ...(size ? { size } : {}) }, session }),
+  const asked = hostAnswer(await askHost(host, 'POST', '/api/attach', { body: { target: to, mode, onto, ...(size ? { size } : {}) }, session }),
     host, fail, { ok: 201 });
   if (typeof asked.attach !== 'string') fail(`the host at ${host} opened no attach`, 1);
   const { attach: id, computer, workspace } = asked;

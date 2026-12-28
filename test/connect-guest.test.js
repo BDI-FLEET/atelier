@@ -460,12 +460,12 @@ test("a room's computer that never acknowledges what a program sent holds no lin
 
 test('whoever asks for a room she may not enter, a computer that takes no shells, one she does not have or a program not connected reads one plain sentence that says so', async () => {
   const s = await running({ guests: {
-    left: { closed: VOUCH_MEMBER_SAYS.notInRoom }, company: { closed: VOUCH_MEMBER_SAYS.notAtCompany }, moved: { closed: VOUCH_MEMBER_SAYS.company }, own: { closed: VOUCH_MEMBER_SAYS.own },
+    left: { closed: VOUCH_MEMBER_SAYS.notInRoom }, company: { closed: VOUCH_MEMBER_SAYS.notAtCompany }, moved: { closed: VOUCH_MEMBER_SAYS.company }, theirs: { closed: VOUCH_MEMBER_SAYS.own },
     old: { closed: MACHINES_DOOR_SAYS.notTaken }, nodoor: HOLIDAYS, many: { status: 429, refused: MACHINES_DOOR_SAYS.tooManyGuests }, shape: { status: 400, refused: MACHINES_DOOR_SAYS.guestShape },
     another: { closed: 'a sentence\nof two lines' } } })
   const said = async (verb, name) => { const r = await atelierRun([verb, name, '--host', s.url], s.env); assert.deepEqual([r.code, r.out], [1, ''], `${verb} ${name}`); return r.err.trim() }
   try {
-    for (const [name, why] of [['left', GUEST_SAYS.notMember], ['company', GUEST_SAYS.notAtCompany], ['moved', GUEST_SAYS.otherCompany], ['own', GUEST_SAYS.anothers], ['old', GUEST_SAYS.notYet], ['nowhere', GUEST_SAYS.noRoom],
+    for (const [name, why] of [['left', GUEST_SAYS.notMember], ['company', GUEST_SAYS.notAtCompany], ['moved', GUEST_SAYS.otherCompany], ['theirs', GUEST_SAYS.anothers], ['old', GUEST_SAYS.notYet], ['nowhere', GUEST_SAYS.noRoom],
       ['many', () => MACHINES_DOOR_SAYS.tooManyGuests], ['shape', (name) => GUEST_SAYS.closed(name, MACHINES_DOOR_SAYS.guestShape)], ['another', (name) => GUEST_SAYS.closed(name, 'a sentence of two lines')]]) {
       assert.equal(await said('ssh', name), `atelier ssh: ${why(name)}`)
       assert.equal(await said('ssh-proxy', name), `atelier ssh-proxy: ${why(name)}`)
