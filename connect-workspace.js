@@ -143,7 +143,7 @@ const sameToken = (said, token) => {
  * room's computer), `asked(ask)` the answer to an ask of another process (askRun), `placed(id, stop)` a command's place
  * (connect-run.js onSession; none: no place).
  * → { path, start(), joined(first frame's `joined`, joining) whether the hello says
- * WORKSPACE_CAN, awake() her computer asked awake where no joining stands, → null once one does or why none does, said(joining) once that hello went up, has(id), heard(frame, joining), busy(), apart(joining?), end() }.
+ * WORKSPACE_CAN, taken() the hello's `workspace` beside it, awake() her computer asked awake where no joining stands, → null once one does or why none does, said(joining) once that hello went up, has(id), heard(frame, joining), busy(), apart(joining?), end() }.
  */
 export function workspaceAt({ token, folder, log = () => {}, closed = () => {}, wake = null, wakeJoinMs = MACHINE_WAKE_JOIN_MS, signsIn = async () => () => {}, guests = null, asked = null, placed = null }) {
   const at = folder ? path.join(folder, WORK_SOCKET) : null;
@@ -286,6 +286,8 @@ export function workspaceAt({ token, folder, log = () => {}, closed = () => {}, 
     },
     awake: () => (joining ? Promise.resolve(null) : wakeAsked().done),
     said(via) { if (via === joining && streams) { open = true; wakeOver(null); } },
+    /* What the hello says of the window it takes for those streams, where the joining's computer says it takes a wider one. */
+    taken: () => bounds?.taken,
     /* The workspace's door the joining's computer told beside its bounds, or null. */
     door: () => (joining ? door : null),
     has: (id) => streams?.has(id) === true,

@@ -276,6 +276,10 @@ export const MACHINE_STREAM_CHUNK_BYTES = 16 * 1024;
 /* The most bytes of one stream of the session road sent to this machine and not yet acknowledged: a sender past it has that stream ended, the line kept. */
 export const MACHINE_STREAM_WINDOW_BYTES = 256 * 1024;
 
+/* The most bytes of one stream up to a workspace not yet acknowledged that this machine takes, each way, from a computer
+ * that says it takes more than MACHINE_STREAM_WINDOW_BYTES: a stream carries at most this much a round trip. */
+export const MACHINE_WORKSPACE_WINDOW_BYTES = 4 * 1024 * 1024;
+
 /* The most streams of the session road open to this machine at once on one joining: one more is ended as it opens. More than RUN_AT_ONCE, so one still closing never keeps the next from opening. */
 export const MACHINE_STREAMS = 4;
 

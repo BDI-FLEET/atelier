@@ -701,8 +701,8 @@ export async function holdLine(o) {
         }
         if (gave.prompts) can.push(PROMPTS_CAN);
         if (gave.many) can.push('run-many');
-        const on = gave.on;
-        answer = { hello: { name: o.name, system, ...(can.length ? { can, on } : {}), ...(ssh ? { ssh } : {}) } };
+        const on = gave.on, taken = work?.taken();
+        answer = { hello: { name: o.name, system, ...(can.length ? { can, on } : {}), ...(ssh ? { ssh } : {}), ...(taken ? { workspace: taken } : {}) } };
       } else if ('given' in f) {
         answer = { gives: { allowed: allowed().map(({ folder, kind }) => ({ folder, kind })) } };
       } else if (SEALED_ONLY.some((k) => k in f)) {

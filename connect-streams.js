@@ -13,7 +13,7 @@
  */
 import crypto from 'node:crypto';
 import { STREAM_ID } from './machine-session.js';
-import { MACHINE_STREAM_CHUNK_BYTES, MACHINE_STREAM_WINDOW_BYTES, MACHINE_WORKSPACE_STREAMS } from './limits.js';
+import { MACHINE_STREAM_CHUNK_BYTES, MACHINE_STREAM_WINDOW_BYTES, MACHINE_WORKSPACE_STREAMS, MACHINE_WORKSPACE_WINDOW_BYTES } from './limits.js';
 
 export const STREAMS_SAYS = Object.freeze({
   notAStream: 'a stream frame dropped: it names no stream',
@@ -30,11 +30,16 @@ export const STREAMS_SAYS = Object.freeze({
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 const isCount = (v) => Number.isSafeInteger(v) && v > 0;
 
-/* A computer's bounds for streams up to its workspace (WorkspaceStreams), where each is a whole number above 0 within this program's own; else null. */
+/* A computer's bounds for streams up to its workspace (WorkspaceStreams) as both ends hold them, where each is a whole number
+ * above 0 within this program's own; else null. Where it says it takes a wider window (`windowMostBytes`), the lower of that
+ * and this program's own is the window, and `taken` what the hello answers (WorkspaceTaken). */
 export function workspaceBoundsOf(b) {
   if (!b || typeof b !== 'object' || Array.isArray(b) || !['chunkBytes', 'windowBytes', 'streams'].every((k) => isCount(b[k]))) return null;
   if (b.chunkBytes > MACHINE_STREAM_CHUNK_BYTES || b.windowBytes > MACHINE_STREAM_WINDOW_BYTES || b.streams > MACHINE_WORKSPACE_STREAMS || b.windowBytes < b.chunkBytes) return null;
-  return { chunkBytes: b.chunkBytes, windowBytes: b.windowBytes, streams: b.streams };
+  const bounds = { chunkBytes: b.chunkBytes, windowBytes: b.windowBytes, streams: b.streams };
+  if (!isCount(b.windowMostBytes) || b.windowMostBytes < b.windowBytes) return bounds;
+  const windowBytes = Math.min(b.windowMostBytes, MACHINE_WORKSPACE_WINDOW_BYTES);
+  return { ...bounds, windowBytes, taken: { windowBytes } };
 }
 
 /**
