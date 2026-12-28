@@ -348,10 +348,11 @@ test('a verb whose stream her computer would not open says why, or, closed with 
 })
 
 test('Ctrl-C ends a verb that goes on: its stream is closed at once and it exits as a shell reports it; so does switching the atelier command off here', async () => {
-  const p = await paired()
+  const p = await paired(), runs = []
   const followed = async () => {
     const run = atelierSpawn(['logs', '-f'], p.env, { cwd: p.cwd }), ended = new Promise((r) => run.on('exit', (code) => r(code)))
     let out = '', err = ''
+    runs.push(run)
     run.stderr.on('data', (d) => { err += d })
     await within(new Promise((r) => run.stdout.on('data', (d) => { out += d; if (out.includes('started')) r() })), 'the log')
     return { run, ended, err: () => err }
@@ -373,7 +374,7 @@ test('Ctrl-C ends a verb that goes on: its stream is closed at once and it exits
     assert.equal(await within(c.ended, 'the end'), 1)
     assert.match(c.err(), /the computer went quiet before the op ended/)
     await until('its stream closed', () => p.seen.closed === 3)
-  } finally { await p.stop() }
+  } finally { for (const run of runs) run.kill('SIGKILL'); await p.stop() }
 })
 
 test('a verb wakes her computer, says so once on stderr and goes on once it is joined; one stopped while it waits asks nothing', async () => {
