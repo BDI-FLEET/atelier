@@ -159,6 +159,8 @@ enum FullDisk {
 enum LocalNetwork {
     /// Whether this macOS keeps the local network from programs at all.
     static let kept: Bool = { if #available(macOS 15, *) { return true } else { return false } }()
+    /// Whether she can take a program off macOS's list, after which macOS asks about it anew: until then an answer stays.
+    static let forgets: Bool = { if #available(macOS 27.2, *) { return true } else { return false } }()
     /// How long macOS is waited for, in seconds: at her press, where its question may stand before her, and at a look after
     /// it, within `Reads.limit`.
     static let asks: TimeInterval = 30, looks: TimeInterval = 1.8
@@ -253,6 +255,8 @@ struct Setup: Equatable {
     /// Those macOS was asked about, and has a question or an answer of; those pressed since the walk or the window they were
     /// pressed in began; and those whose question did not come back yet.
     private(set) var asked: Set<Step> = [], pressed: Set<Step> = [], waiting: Set<Step> = []
+    /// Whether the local network is looked at once more, and whether what is known of it is only what macOS last said.
+    private(set) var due = false, stale = true
     /// Whether Screen Recording was asked for since the app started: macOS tells a program what she answered at its next start.
     private(set) var screenAsked = false
     /// The step the walk waits at, nil where none runs, the permission pressed last, and whether the walk may ask by itself.
@@ -266,14 +270,25 @@ struct Setup: Equatable {
     }
     private func open(_ step: Step) -> Bool { [.needed, .unchecked].contains(state(step)) }
     /// Whether macOS may be looked at for `step` now: for the local network, where to look is to ask, only once she pressed
-    /// for it, for that row alone, and macOS refused, until it allows or the walk or the window ends.
-    func reads(_ step: Step) -> Bool { step != .command && !waiting.contains(step) && (step != .network || pressed.contains(step) && asked.contains(step) && seen[step] != .given) }
-    /// Whether `step` is allowed only as far as macOS last said: nothing looks at it before she presses.
-    func remembers(_ step: Step) -> Bool { step == .network && state(step) == .given && !pressed.contains(step) }
+    /// for it, for that row alone, and macOS refused, until it allows or the walk or the window ends; and where a look is due (`again`).
+    func reads(_ step: Step) -> Bool { step != .command && !waiting.contains(step) && (step != .network || due || pressed.contains(step) && asked.contains(step) && seen[step] != .given) }
+    /// Whether `step` is allowed only as far as macOS last said.
+    func remembers(_ step: Step) -> Bool { step == .network && state(step) == .given && stale && !due }
+    /// She opened Atelier's own window or came back to it, where the local network may have been switched since. With
+    /// `looks`, where macOS keeps an answer it gave in this run, a look asks her nothing, so it is looked at once more;
+    /// else what is known of it is only what macOS last said.
+    mutating func again(looks: Bool) {
+        due = looks && asked.contains(.network)
+        if !due { stale = true }
+    }
     /// What a look at `step` answered. Once macOS said whether it gives the local network, a Mac that left its network, or a
     /// slow answer, says nothing else.
     mutating func saw(_ step: Step, _ access: Step.Access) {
-        if step == .network, asked.contains(step) || seen[step] == .given, ![.given, .missing].contains(access) { return }
+        if step == .network {
+            let told = [.given, .missing].contains(access)
+            stale = !told; due = false
+            if !told, asked.contains(step) || seen[step] == .given { return }
+        }
         if !waiting.contains(step) { seen[step] = access }
     }
     /// The first step she has yet to answer.
@@ -303,13 +318,14 @@ struct Setup: Equatable {
     var complete: Bool { next == nil && !steps.contains { state($0) == .reopen } }
 
     /// What `step`'s button does now, nil where it has none. Automation's list holds Atelier only once macOS has an answer,
-    /// so until then the question is asked again.
+    /// so until then the question is asked again, as is that about the local network but where macOS refused.
     func action(_ step: Step) -> Action? {
         guard state(step) != .given else { return nil }
         switch step {
         case .command: return .install
         case .fullDisk: return .settings
-        case .accessibility, .network: return asked.contains(step) ? .settings : .ask
+        case .accessibility: return asked.contains(step) ? .settings : .ask
+        case .network: return asked.contains(step) && seen[step] == .missing ? .settings : .ask
         case .screen: return screenAsked ? .reopen : asked.contains(step) ? .settings : .ask
         case .automation: return seen[step] == .missing ? .settings : .ask
         }
@@ -349,7 +365,7 @@ struct Setup: Equatable {
         self.at = next
         return goes ? self.at : nil
     }
-    mutating func stop() { at = nil; last = nil; goes = false; pressed = [] }
+    mutating func stop() { at = nil; last = nil; goes = false; pressed = []; due = false; stale = true }
     /// The walk taken up again where macOS reopened the app during it, `asked` what macOS was asked before: it stands at
     /// the next step, which waits for her press. About the local network macOS is asked again there, which alone tells
     /// what she answered.
@@ -376,6 +392,7 @@ struct Setup: Equatable {
         seen[step] = access
         guard [.given, .missing].contains(access) else { return }
         asked.insert(step)
+        if step == .network { stale = false }
         if step == .screen, access == .missing { screenAsked = true; goes = false }
     }
 }
@@ -557,6 +574,30 @@ func setupSelfCheck() -> (Int, [String]) {
     check(net.state(.network) == .needed && net.action(.network) == .settings, "nor does a slow answer change what the row says")
     net.stop()
     check(!net.reads(.network), "nor is it looked at once the walk or the window she pressed in is over")
+    var later = Setup()
+    later.steps = [.network]
+    _ = later.press(.network); later.answered(.network, .given)
+    check(!later.remembers(.network) && !later.reads(.network), "just allowed, it is no memory, and nothing looks any more")
+    later.again(looks: false)
+    check(later.remembers(.network) && !later.reads(.network), "as she comes back to the window it is only what macOS last said, and where macOS may have forgotten her answer nothing looks, since to look would be to ask")
+    later.again(looks: true)
+    check(later.reads(.network) && !later.remembers(.network), "where macOS keeps it, it is looked at once more")
+    later.saw(.network, .unknown)
+    check(!later.reads(.network) && later.remembers(.network) && later.state(.network) == .given, "once, and an answer that tells nothing leaves what macOS last said, said to be that")
+    later.again(looks: true); later.saw(.network, .given)
+    check(!later.reads(.network) && !later.remembers(.network), "still allowed, it is no memory")
+    later.again(looks: true); later.saw(.network, .missing)
+    check(later.state(.network) == .needed && later.refused(.network) && later.action(.network) == .settings && later.reads(.network), "switched off since, the row says not allowed, its list opens, and it is looked at on as any refusal in the window she pressed in")
+    later.stop(); later.again(looks: true)
+    let once = later.reads(.network)
+    later.saw(.network, .missing)
+    check(once && !later.reads(.network) && later.refused(.network), "as she opens the window anew a refusal is looked at once more too, and once")
+    for known in [Step.Access.undetermined, .given] {
+        var unasked = Setup()
+        unasked.steps = [.network]; unasked.seen[.network] = known
+        unasked.again(looks: true)
+        check(!unasked.reads(.network) && unasked.remembers(.network) == (known == .given), "one macOS gave no answer for in this run, \(known), is not looked at")
+    }
     var beside = Setup()
     beside.steps = [.accessibility, .network]
     beside.seen = [.accessibility: .missing, .network: .given]

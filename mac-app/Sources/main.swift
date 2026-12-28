@@ -963,6 +963,8 @@ struct Outside {
     var now: () -> Date = { Date() }
     /// What macOS knows the app by: what it gave to one signed otherwise is not this one's.
     var signature: () -> String? = { Signature.requirement() }
+    /// Whether macOS may have forgotten what she answered about the local network.
+    var forgets = LocalNetwork.forgets
     /// How long a step just given says so before the walk goes on, how long macOS is given to say what it gives, and how
     /// long to come back from a question of its own, all in seconds.
     var fresh: TimeInterval = 1.5, reads = Reads.limit, asks: TimeInterval = 180
@@ -1599,6 +1601,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc func cameBack() {
         didAsked = nil
         askLately()
+        if homeWindow != nil { setup.again(looks: !outside.forgets); drawAgain() }
         lookAgain()
     }
 
@@ -1703,6 +1706,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             made.center()
             homeWindow = made
         }
+        setup.again(looks: !outside.forgets)
         drawHome()
         watchSetup()
         if hers { outside.front(homeWindow, true) } else { comes(homeWindow) }

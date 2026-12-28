@@ -16,7 +16,7 @@ private final class Bench {
     private static var made: [Bench] = []
 
     /// `network`: with the local network's row, which no other check needs.
-    init(_ access: [Step: Step.Access] = [:], defaults: [String: Any] = [:], network: Bool = false, official: Bool = true) {
+    init(_ access: [Step: Step.Access] = [:], defaults: [String: Any] = [:], network: Bool = false, official: Bool = true, forgets: Bool = true) {
         self.access = [.fullDisk: .missing, .accessibility: .missing, .screen: .missing, .automation: .undetermined].merging(access) { $1 }
         self.defaults = defaults
         var o = Outside()
@@ -46,7 +46,7 @@ private final class Bench {
         o.needed = { [unowned self] in self.locked { self.needed } }
         o.prompts = { [unowned self] in self.prompted.append($1) }
         o.placed = { [unowned self] in self.placed }
-        o.version = "0.33.0"; o.official = official; o.host = { [unowned self] in self.host }
+        o.version = "0.33.0"; o.official = official; o.forgets = forgets; o.host = { [unowned self] in self.host }
         o.fresh = 0.03; o.reads = 0.3
         d = AppDelegate(o)
         d.setup.steps = [.fullDisk, .accessibility, .screen, .automation] + (network ? [.network] : [])
@@ -193,6 +193,32 @@ func flowSelfCheck() -> (Int, [String]) {
         if let w = b.d.homeWindow { _ = b.d.windowShouldClose(w) }
         b.look(); b.opens(); b.look()
         check(pressed > 0 && b.looked(.network) == pressed, "after it the row is looked at while that window is open, and no more once it closed, nor when it opens again")
+        b.over()
+    }
+    for forgets in [true, false] {
+        b = Bench(rest.merging([.network: .given]) { $1 }, network: true, forgets: forgets)
+        b.answer = .given
+        b.d.takeNetwork()
+        b.opens(); b.homePress(.network)
+        check(b.row(.network)?.state == .given && b.homePill(.network) == nil && b.looked(.network) == 0, "allowed at her press, the row says no more than that")
+        b.give(.network, .missing)
+        b.look()
+        check(b.looked(.network) == 0, "and nothing looks while she stays in the window")
+        b.d.cameBack(); b.look()
+        if forgets {
+            check(b.looked(.network) == 0 && b.asks == [.network] && b.homePill(.network)?.title == Says.networkCheck && b.row(.network)?.why.contains(Says.networkLast) == true, "back in the window where macOS may have forgotten her answer, the row says it is what macOS last said, with Check again, and nothing looks")
+            b.homePress(.network); if let w = b.d.homeWindow { _ = b.d.windowShouldClose(w) }; b.d.openHome()
+            check(b.asks.count == 2 && b.looked(.network) == 0 && b.homePill(.network)?.title == Says.networkCheck, "so it does as the window opens again")
+            b.answer = .missing; b.homePress(.network)
+            check(b.asks.count == 3 && b.opened.isEmpty && b.row(.network)?.refused == true && b.homePill(.network)?.title == Says.setupSettings, "Check again asks each time, never opening the list in place of it, and one switched off since says so")
+        } else {
+            check(b.looked(.network) == 1 && b.asks == [.network] && b.row(.network)?.refused == true && b.homePill(.network)?.title == Says.setupSettings && b.defaults[Setup.networkKey] == nil, "back in the window where macOS keeps her answer, it is looked at once, and one switched off since says so")
+            if let w = b.d.homeWindow { _ = b.d.windowShouldClose(w) }
+            b.give(.network); b.look()
+            check(b.looked(.network) == 1, "not while the window is closed")
+            b.d.openHome(); b.look(); b.look()
+            check(b.looked(.network) == 2 && b.row(.network)?.state == .given && b.homePill(.network) == nil, "and once as it opens again")
+        }
         b.over()
     }
     b = Bench(rest, network: true)
