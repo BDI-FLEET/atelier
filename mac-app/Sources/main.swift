@@ -142,7 +142,7 @@ enum Says {
     static func finishLeft(_ left: Int) -> String { "\(left == 1 ? "1 step is" : "\(left) steps are") left. Choose Open Atelier… in that menu to do \(left == 1 ? "it" : "them") any time." }
     static let commandRemove = "Remove"
     static let commandTitle = "Use Atelier from the Terminal"
-    static func commandBody(_ name: String) -> String { "Type “atelier ask” in the Terminal to ask \(agent(name)) a question. Type “atelier ssh” to open your own computer at Atelier. Other programs on this Mac can use it too.\n\nInstall adds what you see below. It needs no password, and it is updated with this app." }
+    static func commandBody(_ name: String) -> String { "This adds the atelier command to the Terminal, where you can ask \(agent(name)) things and it acts as you on your own computer at Atelier. Type “atelier ask” to ask a question, or “atelier ssh” to open that computer. Other programs on this Mac can use it too.\n\nInstall adds what you see below. It needs no password, and it is updated with this app." }
     static let commandFile = "The file"
     static func commandAddedTo(_ profile: String) -> String { "Added to \(profile)" }
     static func commandLineNote(_ folder: String, else other: String?) -> String {
