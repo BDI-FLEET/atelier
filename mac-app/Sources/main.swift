@@ -125,7 +125,7 @@ enum Says {
     static let networkHow = "Answer macOS in its own window. No window? Press Open Settings, choose Local Network and switch on Atelier."
     static let networkAgain = "macOS has not said. No window? Press Allow to ask again, or Open Settings and switch on Atelier under Local Network."
     static let networkAway = "macOS can ask this only while this Mac is on a network, and it is not. Press Allow to try again, or skip it."
-    static func commandWhy(_ name: String) -> String { "Lets you ask \(agent(name)) things by typing in the Terminal. Never use the Terminal? Skip this one." }
+    static func commandWhy(_ name: String) -> String { "Adds the atelier command to the Terminal, where you can ask \(agent(name)) things and it acts as you on your own computer at Atelier. Never use the Terminal? Skip this one." }
     static func commandIsAt(_ file: String) -> String { "It is at \(file). You can remove it in the Atelier window." }
     static let finishConnected = "This Mac is connected to", finishConnecting = "Connecting to", finishStands = "This Mac is", finishPaused = "paused", finishAway = "not connected"
     static func finishBody(_ name: String) -> String { "Ask \(agent(name)) for something on this Mac, and it does it right here." }
