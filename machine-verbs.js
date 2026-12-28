@@ -2,7 +2,8 @@
  * (contract/ops.ts).
  *
  * The CLI cannot import the core, so this file carries its copy, the one list of them in this program: what connect-verbs.js
- * sends up this computer's line, everything else going to the host. test/connect-verbs.test.js holds it to its values.
+ * sends up this computer's line, everything else going to the host. The core's contract/machine-atelier.test.ts
+ * holds it to the contract itself, as it holds this program's other copies.
  */
 
 /* The verbs her computer takes on a stream `verbs`, those the contract's op table (contract/ops.ts OPS) marks `device`, in
