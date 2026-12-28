@@ -23,8 +23,11 @@
  * { state: 'kept', said } (what became of files of this computer's secrets, for What your agent did), { state: 'store', … } (the run asks for one of its secrets, or gives one to keep, connect-store.js), { state: 'ended', why }.
  * In: { signin: true }, { connect: true | false }, { takeOver: true | false }, { pause: true }, { resume: true }, { prompts: true | false } (programs here may prompt her
  * agent as her, or no longer: the one act that turns it on, for connect-prompts.js; any other value is dropped), { lately: true },
- * { logout: true } (her press on Disconnect: prompts ended, signed out as atelier connect logout does, then ended), { end: true } (the app quit, which ends prompts with the
+ * { logout: true } (her press on Disconnect in an app of 0.33.0: prompts ended, signed out as atelier connect logout does, then ended), { end: true } (the app quit, which ends prompts with the
  * line; the wire closed without it ends the line alone), { store: { id, … } } (the answer to one of those asks). A line that is no JSON object, or says none of these, is dropped.
+ *
+ * Since 0.34.0 the app ends the run at Disconnect, whatever version of the program that is, and then starts the program it
+ * carries as `atelier connect app logout`, on the same wire: it asks the store, says `signedOut` as above and ends.
  */
 import readline from 'node:readline';
 import { APP_LINE_BYTES, APP_LATELY_MOST } from './limits.js';

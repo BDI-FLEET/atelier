@@ -147,9 +147,9 @@ connect without the app says that the app connects this Mac.
 
 **What each act forgets**, as with files: Pause and quitting nothing of the secrets; Disconnect in the app, `atelier connect
 logout`, and a sign-in ended on her Profile page, the sign-in alone. Each of them turns prompts off (`atelier prompt`).
-Disconnect is that logout, asked of the run: the sign-in is taken out
-of the Keychain first, then the host is told with it, so a host that does not answer leaves none here either, and the app
-says so. A program older than the word is ended instead, and the app takes the sign-in out itself.
+Disconnect is that logout, done by the program the app carries once the run is ended, whatever version the run was of: the
+sign-in is taken out of the Keychain first, then the host is told with it, so a host that does not answer leaves none here
+either, and the app says so. Where that program could not start or gave no word, the app takes the sign-in out itself.
 
 **Node** starts without any `NODE_…` variable, `OPENSSL_CONF`, `OPENSSL_MODULES`, `SSL_CERT_FILE` or `SSL_CERT_DIR` of the
 environment, and with `--disable-sigusr1` where it knows it (the pinned 24.24.0 does). A run that has the store

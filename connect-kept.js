@@ -26,7 +26,7 @@ import { keyOfSeed, seedIn, SEED_BYTES } from './connect-agent.js';
 import { SECRETS } from './connect-store.js';
 import { hostName } from './connect-line.js';
 import { APP_SAYS } from './connect-app.js';
-import { forgetLineSignin, lineSigninAt, signinIn } from './connect-signin.js';
+import { forgetLineSignin, lineSigninAt, signinIn, SIGNIN_FILE } from './connect-signin.js';
 import { appForgotten, appHolds, appPlace, appSealed, byApp, changeEntry, fileEntryForgotten, movedToApp, othersInFile, ranInFile, sealKey, sealKeyIdle, sealKeyPath } from './connect-state.js';
 import { RUN_SEAL_KEY_BYTES } from './limits.js';
 
@@ -138,7 +138,7 @@ export async function keptIn({ store, host, system, say, asks, before = async ()
     fs.rmSync(place.agent, { force: true });
     const seed = await store.get(SECRETS.key), bytes = await store.get(SECRETS.signin);
     if (seed?.length === SEED_BYTES) taken(seed);
-    try { entry = signinIn(JSON.parse(String(bytes)), host); } catch {}
+    entry = signinIn(storedIn(bytes), host);
     if (filesLeft(host, system, own && seed, entry)) say(KEPT_SAYS.found(hostName(host), underHome(path.dirname(sealKeyPath()))));
     sealKeyIdle();
   } catch (e) { return { why: KEPT_SAYS.notRead(e.message) }; }
@@ -158,12 +158,25 @@ export async function keptIn({ store, host, system, say, asks, before = async ()
     },
     async forget() {
       entry = null;
-      await store.forget(SECRETS.signin).catch((e) => say(e.message));
+      await forgotten(store, say);
     },
     own: () => own,
     make,
   } };
 }
 
+/* Where the sign-in for `host` is kept, for a run that only signs it out, as SIGNIN_FILE is one: the app's `store`, this process
+ * then holding the state it seals, else the file, which a run whose files could not be moved in goes on with. A store that
+ * does not let it go is said by `say`, as keptIn's. */
+export async function signinKept(store, host, say) {
+  const [bytes, seal] = [await store.get(SECRETS.signin), await store.get(SECRETS.seal)];
+  if (seal?.length === RUN_SEAL_KEY_BYTES && appSealed(host, seal)) appHolds(host, seal);
+  const entry = signinIn(storedIn(bytes), host);
+  return entry ? { at: () => entry, forget: () => forgotten(store, say) } : SIGNIN_FILE;
+}
+
+const forgotten = (store, say) => store.forget(SECRETS.signin).catch((e) => say(e.message));
+/* The sign-ins the store's `bytes` hold by their host, null where they hold none. */
+const storedIn = (bytes) => { try { return JSON.parse(String(bytes)); } catch { return null; } };
 /* A sign-in as the store keeps it: with its host, so it is never sent to another whose folder has the same name. */
 const signinBytes = (host, entry) => Buffer.from(JSON.stringify({ [host]: entry }));

@@ -18,7 +18,7 @@ import { keptIn, KEPT_SAYS } from '../connect-kept.js'
 import { keyOfSeed, seedIn } from '../connect-agent.js'
 import { KEY_COMMENT, KEY_SAYS, keptKey, keyPlace } from '../connect-key.js'
 import { keepLineSignin, lineSigninAt, lineSigninsPath, SIGNIN_SAYS } from '../connect-signin.js'
-import { appHolds, appPlace, byApp, changeEntry, readState, runAt, sealKeyPath, statePath, BY_APP } from '../connect-state.js'
+import { appHolds, appPlace, byApp, changeEntry, pairedHosts, readState, runAt, sealKeyPath, statePath, BY_APP } from '../connect-state.js'
 import { askRun, WORKSPACE_SAYS } from '../connect-workspace.js'
 import { sessionRun } from '../connect-session.js'
 import { sessionWord } from '../machine-session.js'
@@ -379,6 +379,46 @@ test("her press on Disconnect forgets this computer's sign-in and tells the host
       assert.ok(!next.app.said.some((o) => ['signin', 'approved', 'holds'].includes(o.state)), 'nothing is asked or held before her press')
     } finally { s.child.kill('SIGKILL'); next?.child.kill('SIGKILL'); if (answers) await door.close() }
   }
+}))
+
+/* What the app's own program says and does once the run before it is over, whichever program that one ran. */
+async function signsOutAfter(w, options, before) {
+  const door = await machinesDoor({ key: OURS_PEM })
+  filesOf(door.url)
+  const s = await started(w, door, options)
+  let own
+  try {
+    await s.join()
+    await before?.(s, door)
+    assert.equal(await s.stop(), 0)
+    assert.ok(!door.others.some((o) => o.url === '/api/logout') && pairedHosts().includes(door.url), 'the run that ended signed nothing out')
+    own = await started(w, door, { ...options, kept: s.app.kept, on: {} }, {}, { words: ['logout'] })
+    const code = await within(own.over, 'the sign-out ends')
+    return { code, said: own.app.said, kept: s.app.kept, others: door.others, host: door.url }
+  } finally { s.child.kill('SIGKILL'); own?.child.kill('SIGKILL'); await door.close() }
+}
+for (const [where, options] of [['in the app\'s store', {}], ['in files, as the app has no store', { store: false }], ['in files that could not be moved in', { fault: (o) => (o.put ? { why: 'no' } : null) }]]) {
+  test(`once the run she disconnected is over, whatever program it was, the app's own signs this computer out at the host with the sign-in kept ${where}, asks her nothing and opens no line`, { skip: SKIP }, own(async (w) => {
+    const r = await signsOutAfter(w, options)
+    assert.deepEqual(r.said.filter((o) => o.state !== 'kept').map(({ at, ...o }) => o), [{ state: 'signedOut', told: true }])
+    assert.deepEqual([r.code, r.others.filter((o) => o.url === '/api/logout')], [0, [{ method: 'POST', url: '/api/logout', authorization: `Session ${LINE_SESSION}` }]])
+    assert.deepEqual([r.kept.has(SECRETS.signin), lineSigninAt(r.host), pairedHosts()], [false, null, []], 'the sign-in is kept nowhere, and this computer is paired with no host')
+  }))
+}
+
+test('prompts that cannot be switched off do not keep her press on Disconnect from signing this computer out', { skip: SKIP }, own(async (w) => {
+  const door = await machinesDoor({ key: OURS_PEM })
+  filesOf(door.url)
+  const s = await started(w, door), folder = appPlace(door.url).dir
+  try {
+    await s.join()
+    s.app.say({ prompts: true })
+    await s.app.heard('prompts on', (o) => o.state === 'holds' && o.prompts === true)
+    fs.chmodSync(folder, 0o500)
+    s.app.say({ logout: true })
+    const { told, why } = await s.app.heard('the word that it is signed out', (o) => o.state === 'signedOut')
+    assert.deepEqual([told, why, door.others.at(-1)], [true, undefined, { method: 'POST', url: '/api/logout', authorization: `Session ${LINE_SESSION}` }])
+  } finally { fs.chmodSync(folder, 0o700); s.child.kill('SIGKILL'); await door.close() }
 }))
 
 /* Every socket the run's door folder holds but its own two. */

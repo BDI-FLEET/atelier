@@ -699,10 +699,10 @@ final class Run {
 
     /// Started with the program `picked` in place of the app's own where there is one, the app's version named to it,
     /// `secrets` the store it may ask, given only to a program checked in the very bytes node runs, on the pinned node the
-    /// app carries, which knows the switch. Throws what the app says where nothing was started.
-    func start(_ picked: Picked? = nil, secrets: Secrets? = nil) throws {
+    /// app carries, which knows the switch, `more` words said after its own. Throws what the app says where nothing was started.
+    func start(_ picked: Picked? = nil, secrets: Secrets? = nil, more: [String] = []) throws {
         guard let at = Run.places(program: picked?.cli) else { throw Shut(why: Says.noProgram) }
-        let files = try Run.checked(at, picked), words = ["connect", "app", "--host", at.host]
+        let files = try Run.checked(at, picked), words = ["connect", "app"] + more + ["--host", at.host]
         guard secrets == nil || files != nil else { throw Shut(why: Says.changed) }
         let given = try files?.start(words) ?? (words: [at.program.path] + words, bytes: Data())
         self.secrets = secrets
@@ -932,9 +932,10 @@ struct Outside {
     var start: (() -> Void) -> Void = { $0() }
     /// The run asked what her agent did lately.
     var lately: (Run?) -> Void = { $0?.say("lately") }
-    /// The run asked to sign this Mac out, how long it is waited for, in seconds, and this Mac's sign-in taken out of the
-    /// store by the app itself, for a program older than that word: → whether there was a store.
-    var signOut: (Run?) -> Void = { $0?.say("logout") }
+    /// This Mac signed out by the program the app carries, in a run of its own that holds no line; how long that, and the end
+    /// of the run before it, are each waited for, in seconds; and this Mac's sign-in taken out of the store by the app itself
+    /// where that said nothing: → whether there was a store.
+    var signOut: (Run, Secrets?) throws -> Void = { try $0.start(secrets: $1, more: ["logout"]) }
     var signsOut: TimeInterval = 8
     var forget: (Secrets?) throws -> Bool = { try $0?.forget(Secrets.signin); return $0 != nil }
     /// A question put over a window of the app, which is dimmed and takes nothing until it is answered, and taken away again.
@@ -949,6 +950,8 @@ struct Outside {
         if (try? p.run()) != nil { NSApp.terminate(nil) }
     }
     var quit: () -> Void = { NSApp.terminate(nil) }
+    /// What quitting waited for is done.
+    var left: () -> Void = { NSApp.reply(toApplicationShouldTerminate: true) }
     /// What macOS says of the things it asks about when needed, read off the main thread; and whether the atelier command is there.
     var needed: () -> [Needed: Needed.State] = Needed.all
     /// Her word on programs here asking her agent as her, said to the run.
@@ -981,12 +984,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var homeAgain = false
     /// What it asks her once more, over it.
     private var asks: Asks?
-    /// What became of this Mac's sign-in since she disconnected it, until that run is over: asked, forgotten with whether her
-    /// atelier was told, or why it is still kept.
-    private enum SigningOut { case asked, done(told: Bool), kept(String) }
+    /// What became of this Mac's sign-in since she disconnected it, until it is signed out: the run she ended not over yet,
+    /// the sign-out asked of the app's own program, the sign-in forgotten with whether her atelier was told, or why it is
+    /// still kept.
+    private enum SigningOut { case ending, asked, done(told: Bool), kept(String) }
     private var signing: SigningOut?
-    /// Whether she pressed Connect while the run that ends was not over yet.
-    private var again = false
+    /// Whether she pressed Connect while the run that ends was not over yet, and whether quitting waits for the sign-out.
+    private var again = false, quits = false
     var commandHome = false
     /// What it shows beside the checklist: macOS's answers, whether they are being read, what her agent did, when that was
     /// last asked for, whether she waits for the whole list, and this Mac's name.
@@ -1053,6 +1057,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool { openHome(); return false }
 
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        quits = signing != nil
+        return quits ? .terminateLater : .terminateNow
+    }
     func applicationWillTerminate(_ note: Notification) { endedByHer = true; run?.end() }
 
     // MARK: the run
@@ -1095,9 +1103,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func over() {
-        let next = again
-        run = nil; again = false
+        run = nil
+        if case .ending = signing { disarmTrial(); disarmWatch(); if signOut() { return } }
+        let next = again && !quits
+        again = false
         if let signed = signing { signedOut(signed) }
+        if quits { quits = false; outside.left() }
         forgetPrompts()
         disarmTrial()
         if let w = watch, !endedByHer, w.ended() == .back { missed(w) }
@@ -1231,21 +1242,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if !paused { forgetWalk(); drawAgain() }
         run?.say(paused ? "resume" : "pause")
     }
-    /// Her word on Disconnect: the run signs this Mac out, as `atelier connect logout` does, and ends; one that does not
-    /// say so in time is ended, and the app forgets the sign-in itself (`signedOut`).
+    /// Her word on Disconnect: the run is ended, and once it is over this Mac is signed out (`signOut`).
     @objc func disconnect() {
         guard signing == nil else { return }
-        endedByHer = true; asks = nil; signing = .asked
+        endedByHer = true; asks = nil; signing = .ending
         state = "leaving"
         forgetWalk()
         forgetPrompts()
         menu()
         drawAgain()
-        outside.signOut(run)
-        DispatchQueue.main.asyncAfter(deadline: .now() + outside.signsOut) { [weak self, asked = run] in
-            guard let self, case .asked = self.signing, self.run === asked else { return }
-            if let asked { asked.end() } else { self.over() }
+        if let run { run.end(); bound(run) } else { over() }
+    }
+    /// `r`, asked to end or to sign this Mac out, waited for no longer than `signsOut`: past it the app goes on without it.
+    private func bound(_ r: Run) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + outside.signsOut) { [weak self] in
+            guard let self, self.signing != nil, self.run === r else { return }
+            r.said = nil; r.over = nil
+            r.stop()
+            self.over()
         }
+    }
+    /// This Mac signed out as `atelier connect logout` does, always by the program the app carries, since the one that held the
+    /// line may know no word for it. Where that run says nothing in time the app forgets the sign-in itself
+    /// (`signedOut`). → whether it started.
+    private func signOut() -> Bool {
+        signing = .asked
+        let r = Run()
+        r.said = { [weak self] o in self?.heard(o) }
+        r.over = { [weak self] in self?.over() }
+        do { try outside.signOut(r, store) } catch { return false }
+        run = r
+        bound(r)
+        return true
     }
     /// What she is told once the run she signed out is over: nothing but that it is not connected where her atelier was told.
     private func signedOut(_ signed: SigningOut) {
@@ -1255,7 +1283,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if case .asked = signed { do { left = try outside.forget(store) ? .done(told: false) : .kept("") } catch { left = .kept(error.localizedDescription) } }
         switch left {
         case .done(true): break
-        case .done, .asked: told = Says.signedOutUntold
+        case .done, .ending, .asked: told = Says.signedOutUntold
         case .kept(let why): told = Says.notSignedOut(why)
         }
         why = told
@@ -2308,7 +2336,7 @@ func selfCheck() -> Bool {
     }, "a sentence of \(Lately.saidChars) characters is whole in its row, and in its tooltip")
     check([2, 3].allSatisfy { table.rect(ofRow: $0).height < table.rect(ofRow: 0).height }, "a short one, and a command, keep a row of one line")
 
-    for (part, partFailed) in [programsSelfCheck(root: root), storeSelfCheck(root: root), setupSelfCheck(), flowSelfCheck()] { checks += part; failed += partFailed }
+    for (part, partFailed) in [programsSelfCheck(root: root), storeSelfCheck(root: root), setupSelfCheck(), flowSelfCheck(), signOutSelfCheck(root: root)] { checks += part; failed += partFailed }
     print(failed.isEmpty ? "self-check: \(checks) checks held" : "self-check: \(failed.count) of \(checks) failed:\n" + failed.map { "  \($0)" }.joined(separator: "\n"))
     return failed.isEmpty
 }

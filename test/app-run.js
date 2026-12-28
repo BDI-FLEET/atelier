@@ -54,10 +54,10 @@ export function own(run) {
 }
 
 /* `atelier connect app` started as the app starts it, on the bytes `given` of the program `cli`, in the world `w` with a door
- * of its own whose computer joins it. */
-export async function started(w, door, options, env = {}, { cli, given = givenOf(cli) } = {}) {
+ * of its own whose computer joins it, `words` after `app`. */
+export async function started(w, door, options, env = {}, { cli, given = givenOf(cli), words = [] } = {}) {
   const bin = fakeSsh({ bin: path.join(w.top, 'ssh-bin'), record: path.join(w.top, 'ssh.jsonl') })
-  const child = atelierGiven(['connect', 'app', '--host', door.url], { PATH: `${bin}:${process.env.PATH}`, ...homeEnv(w), BROWSER: '/usr/bin/true', [APP_SHELL_VARIABLE]: APP_STORE_SINCE, ...env }, given)
+  const child = atelierGiven(['connect', 'app', ...words, '--host', door.url], { PATH: `${bin}:${process.env.PATH}`, ...homeEnv(w), BROWSER: '/usr/bin/true', [APP_SHELL_VARIABLE]: APP_STORE_SINCE, ...env }, given)
   let err = ''
   child.stderr.on('data', (d) => { err += d })
   const app = standInApp(child.stdout, child.stdin, { on: { asks: { connect: true } }, ...options })

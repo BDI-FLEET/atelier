@@ -67,7 +67,7 @@ import { backgroundRun, windowRun, movedToThisCopy } from './connect-window.js';
 import { appWire, connectPressed, connectWord, ownRun, signinPressed, APP_SAYS, APP_LATELY_MOST } from './connect-app.js';
 import { programUpdates, olderThan } from './connect-program.js';
 import { storeOn, STORE_SAYS } from './connect-store.js';
-import { keptIn, KEPT_SAYS } from './connect-kept.js';
+import { keptIn, signinKept, KEPT_SAYS } from './connect-kept.js';
 import { askRun, WORKSPACE_SAYS } from './connect-workspace.js';
 import { PROMPTS_HERE, PROMPTS_SWITCH_SAYS } from './connect-prompts.js';
 import { fingerprintOf } from './machine-key.js';
@@ -81,6 +81,7 @@ const LAUNCHER = fileURLToPath(new URL('./cli.js', import.meta.url));
 const SUBS = ['again', 'status', 'off', 'forget', 'run', 'stay', 'background', 'app', 'key', 'logout'];
 const STAY_WORDS = ['on', 'off', 'status'];
 const KEY_WORDS = ['again'];
+const APP_WORDS = ['logout'];
 const SPEC = {
   usage: 'atelier connect [again] [--host <url>]\n       atelier connect status | off | logout [--host <url>]\n       atelier connect forget <folder> [--host <url>]\n       atelier connect run off [--host <url>]\n       atelier connect stay on | off | status [--host <url>]\n       atelier connect key [again] [--host <url>]',
   words: [['<folder>', 'as it is shown, from your home folder: Documents/invoices'],
@@ -93,8 +94,9 @@ const SPEC = {
 const fail = failer('connect');
 const argv = process.argv.slice(2);
 const sub = SUBS.includes(argv[0]) ? argv.shift() : null;
-const { opts, words } = readArgs(argv, { ...SPEC, sub, most: ['forget', 'run', 'stay', 'key'].includes(sub) ? 1 : 0 }, fail);
+const { opts, words } = readArgs(argv, { ...SPEC, sub, most: ['forget', 'run', 'stay', 'key', 'app'].includes(sub) ? 1 : 0 }, fail);
 if (inSandbox()) fail(NO_LOGIN_IN_SANDBOX, 1);
+if (sub === 'app' && words.length && !APP_WORDS.includes(words[0])) fail(`app takes logout or nothing\n\n${helpOf(SPEC)}`);
 const host = hostOf(opts.host, fail);
 if (sub === 'again' && !atTerminal(process.stdin, process.stdout)) fail(LINE_SAYS.keyAtTerminal, 1);
 if (sub === 'key' && words[0] === 'again' && !atTerminal(process.stdin, process.stdout)) fail(KEY_SAYS.againAtTerminal, 1);
@@ -338,18 +340,23 @@ if (sub === 'background') {
   await background().catch(fault);
 }
 
-/* This run's hold of the app's store, as connect-kept.js keptIn gives it: { kept, pressed }, or { files: true, pressed } where
- * the app has one and this run goes on with files; {} where the app has none, or { why } where nothing may run. An app older than
- * the store is never asked. An app new enough to have one that does not answer, and, where the store was used for this host
- * before, any app that has none, ends the run with nothing changed: it never goes back to files by itself. */
-async function heldByApp(ended_) {
+/* The app's store: { store }, {} where the app has none, or { why } where nothing may run. An app older than the store is
+ * never asked. An app new enough to have one that does not answer, and, where the store was used for this host before, any
+ * app that has none, ends the run with nothing changed: it never goes back to files by itself. */
+async function appStore() {
   const shell = process.env[APP_SHELL_VARIABLE], older = !!shell && olderThan(shell, APP_STORE_SINCE);
   const s = older ? { none: true } : await storeOn(wire, shell ? { askMs: APP_STORE_NAMED_MS } : {});
   if (s.fault) return { why: KEPT_SAYS.notRead(s.fault) };
   if (s.silent && (shell || byApp(host))) return { why: KEPT_SAYS.notRead(STORE_SAYS.noAnswer) };
   if (!s.store && byApp(host)) return { why: KEPT_SAYS.otherApp(hostName(host), appPlace(host).dir) };
-  if (!s.store) return {};
-  return keptIn({ store: s.store, host, system: process.platform, say: tellKept, asks: () => connectPressed({ wire, name: line.name, files: true }), before: async () => {
+  return s.store ? { store: s.store } : {};
+}
+/* This run's hold of that store, as connect-kept.js keptIn gives it: { kept, pressed }, or { files: true, pressed } where the
+ * app has one and this run goes on with files; {} or { why } as appStore says it. */
+async function heldByApp(ended_) {
+  const { store, why } = await appStore();
+  if (!store) return why ? { why } : {};
+  return keptIn({ store, host, system: process.platform, say: tellKept, asks: () => connectPressed({ wire, name: line.name, files: true }), before: async () => {
     const held = await liveAt(host, 'running');
     if (held) await takenOver(held, lineSigninAt(host)?.person?.id, ended_);
   } });
@@ -362,6 +369,32 @@ async function takenOver(held, person, ended_) {
   wire.emit({ state: 'held' });
   if (await Promise.race([wire.heard('takeOver'), wire.closed]) !== true) ended_(APP_SAYS.notTaken);
   if (held.background) await stayDown(); else if (!(await ended(held))) ended_(APP_SAYS.notEnded);
+}
+/* Her commands here as `person`'s, the token of the run that holds the line `token()`; null on a system where none run. */
+const commandsOf = (person, token) => (RUN_SYSTEMS.includes(process.platform) ? runGiving({ host, person, name: line.name, token,
+  did: (what) => logLine(host, what, null, new Date().toISOString()) }) : null);
+/* This computer signed out at the host with the sign-in in `signins` (lineSignOut), prompts ended by `noPrompts` meanwhile
+ * and this computer paired with the host no longer: neither of the two that fails, which is said, keeps it signed in. */
+async function signedOutHere(signins, noPrompts) {
+  const attempt = (change) => { try { change(); } catch (e) { say(e.message); } };
+  const signingOut = lineSignOut({ host, kept: signins });
+  attempt(noPrompts);
+  const out = await signingOut;
+  attempt(() => changeEntry(host, (e) => { delete e.sealed; }));
+  return out;
+}
+/* What became of a sign-out, for the app. */
+const tellSignedOut = (signingOut) => signingOut.then(({ told }) => ({ told }), (e) => ({ why: e.message })).then((o) => wire.emit({ state: 'signedOut', ...o }));
+/* `atelier connect app logout`, the program the app carries started once the run she disconnected is over: that run may be of
+ * a program that knows no word of a sign-out. It asks her nothing and holds no line, and ends at once where it is told to. */
+async function appLogout() {
+  ac.signal.addEventListener('abort', () => process.exit(0), { once: true });
+  const { store, why } = await appStore();
+  await tellSignedOut(why ? Promise.reject(new Error(why)) : (async () => {
+    const signins = store ? await signinKept(store, host, say) : SIGNIN_FILE;
+    return signedOutHere(signins, () => commandsOf(signins.at(host)?.person?.id, () => null)?.switchPrompts(false));
+  })());
+  process.exit(0);
 }
 /* The run the Atelier app starts (connect-app.js): this computer's own sign-in asked through the app where none is
  * kept, once she pressed on to it in an app that welcomes her, her word on Connect asked once, which gives her agent this whole computer as her (commands at Run as me, with
@@ -395,8 +428,7 @@ async function app() {
   const person = entry.person?.id;
   wire.emit({ state: 'approved', person: nameOf(entry.person?.name ?? '') });
   const token = () => readState()[host]?.running?.token ?? null;
-  run = RUN_SYSTEMS.includes(process.platform) ? runGiving({ host, person, name: line.name, token,
-    did: (what) => logLine(host, what, null, new Date().toISOString()) }) : null;
+  run = commandsOf(person, token);
   const gives = () => !!run && run.whole() === true;
   const give = () => (run.on() || run.switchOn()) === true && run.setLevel('whole') === true;
   /* The door this run holds the line by, once it has one: the record its claim writes carries that door's token. */
@@ -420,16 +452,8 @@ async function app() {
     holds();
   });
   wire.on('lately', () => wire.emit({ state: 'did', lines: lately(host, APP_LATELY_MOST) }));
-  const signOut = async () => {
-    noPrompts();
-    const out = await lineSignOut({ host, kept: signins });
-    changeEntry(host, (e) => { delete e.sealed; });
-    return out;
-  };
-  wire.on('logout', async () => {
-    wire.emit({ state: 'signedOut', ...await signOut().then(({ told }) => ({ told }), (e) => ({ why: e.message })) });
-    ac.abort();
-  });
+  const signOut = () => signedOutHere(signins, noPrompts);
+  wire.on('logout', async () => { await tellSignedOut(signOut()); ac.abort(); });
   /* Her computer's word of the app's program on each sealed joining (connect-program.js): once a version is placed, the
    * line goes to it at a quiet moment (holdLine's quiet: no ask, command, session or stream open) while her computer is
    * joined and she has not paused, and the app starts it. */
@@ -463,7 +487,7 @@ async function app() {
   if (result.yielded) { wire.emit({ state: 'swap', version: updates.ready() }); process.exit(0); }
   ended_(backgroundEnd(result).why);
 }
-if (sub === 'app') await app().catch((e) => { wire.emit({ state: 'ended', why: e.message }); process.exit(1); });
+if (sub === 'app') await (words[0] === 'logout' ? appLogout() : app()).catch((e) => { wire.emit({ state: 'ended', why: e.message }); process.exit(1); });
 
 /* This computer's own sign-in for the door: the one kept, else asked now with its own key, made the first time, its code
  * and both keys' fingerprints said and the Activate page opened in the browser, for her to approve there, the system's

@@ -10,13 +10,14 @@ private final class Bench {
     var answer: Step.Access = .missing
     var defaults: [String: Any] = [:], now = Date(timeIntervalSince1970: 1_000_000)
     var opened: [URL] = [], said: [String] = [], fronts: [Bool] = [], reopened = 0, quits = 0, copied: [String] = []
-    var signature = "one", needed: [Needed: Needed.State] = [:], placed = false, prompted: [Bool] = [], host = URL(string: "https://atelier.example.com"), box: NSWindow?, latelies = 0, starts = 0, signOuts = 0, forgets = 0, forgotten: () throws -> Bool = { true }
+    var signature = "one", needed: [Needed: Needed.State] = [:], placed = false, prompted: [Bool] = [], host = URL(string: "https://atelier.example.com"), box: NSWindow?, latelies = 0, starts = 0, signOuts = 0, forgets = 0, left = 0, forgotten: () throws -> Bool = { true }, signsOut: () throws -> Void = {}
     private(set) var d: AppDelegate!
     /// Each one made, since a read of it may still run after its check.
     private static var made: [Bench] = []
 
-    /// `network`: with the local network's row, which no other check needs.
-    init(_ access: [Step: Step.Access] = [:], defaults: [String: Any] = [:], network: Bool = false, official: Bool = true, forgets: Bool = true) {
+    /// `network`: with the local network's row, which no other check needs. `carried`: this Mac signed out by the program the app
+    /// carries, as the app does it. `signsOut`: how long a run is waited for once she pressed Disconnect.
+    init(_ access: [Step: Step.Access] = [:], defaults: [String: Any] = [:], network: Bool = false, official: Bool = true, forgets: Bool = true, carried: Bool = false, signsOut: TimeInterval = 8) {
         self.access = [.fullDisk: .missing, .accessibility: .missing, .screen: .missing, .automation: .undetermined].merging(access) { $1 }
         self.defaults = defaults
         var o = Outside()
@@ -31,9 +32,10 @@ private final class Bench {
         o.announce = { [unowned self] in self.said.append($0) }
         o.start = { [unowned self] _ in self.starts += 1 }
         o.lately = { [unowned self] _ in self.latelies += 1 }
-        o.signOut = { [unowned self] _ in self.signOuts += 1 }
+        if !carried { o.signOut = { [unowned self] _, _ in self.signOuts += 1; try self.signsOut() } }
         o.forget = { [unowned self] _ in self.forgets += 1; return try self.forgotten() }
-        o.signsOut = 0.03
+        o.signsOut = signsOut
+        o.left = { [unowned self] in self.left += 1 }
         o.cover = { [unowned self] question, _ in self.box = question }
         o.uncover = { [unowned self] in if self.box === $0 { self.box = nil } }
         o.reopen = { [unowned self] _ in self.reopened += 1 }
@@ -418,7 +420,7 @@ func flowSelfCheck() -> (Int, [String]) {
     b.homePress(.accessibility)
     asksToEnd(); boxed(leave)?.performClick(nil)
     check(b.box == nil && b.walk == nil, "her press on Disconnect there does it")
-    check(b.signOuts == 1 && b.d.homeDrawn?.line == .away, "it asks the run to sign this Mac out, and says at once that it is not connected")
+    check(b.signOuts == 1 && b.d.homeDrawn?.line == .away, "it has this Mac signed out, and says at once that it is not connected")
     b.d.heard(["state": "holds", "paused": false, "agent": "Bayard", "joined": true])
     check(b.d.homeDrawn?.line == .away, "whatever the run still says of the line")
     b.d.heard(["state": "signedOut", "told": true]); b.d.heard(["state": "ended", "why": "a line closed under it"]); b.d.over()
@@ -428,17 +430,43 @@ func flowSelfCheck() -> (Int, [String]) {
     check(b.d.window != nil && b.d.homeWindow == nil && b.opened.count == sent, "a start after it is the first page again, which opens no browser before her press")
     for (what, answer, forgotten, says) in [
         ("her atelier not reached", ["state": "signedOut", "told": false], { true }, Says.signedOutUntold),
-        ("a program older than the word, whose sign-in the app forgets itself", nil, { true }, Says.signedOutUntold),
+        ("a sign-out that ended with no word, after which the app forgets the sign-in itself", nil, { true }, Says.signedOutUntold),
         ("a sign-in that could not be forgotten", ["state": "signedOut", "why": "told why"], { true }, Says.notSignedOut("told why")),
-        ("an older program and no store", nil, { false }, Says.notSignedOut("")),
+        ("one with no word and no store", nil, { false }, Says.notSignedOut("")),
     ] as [(String, [String: Any]?, () throws -> Bool, String)] {
         b.over()
         b = Bench(first)
         b.forgotten = forgotten
         b.opens(); asksToEnd(); boxed(leave)?.performClick(nil)
-        if let answer { b.d.heard(answer); b.d.over() } else { b.settle(1) { b.forgets == 1 } }
+        answer.map(b.d.heard)
+        b.d.over()
         check(b.forgets == (answer == nil ? 1 : 0) && b.d.homeDrawn?.why == says && b.said.contains(says) && b.d.homeDrawn?.can == .connect, "\(what) is said")
     }
+    b.over()
+    b = Bench(first)
+    b.signsOut = { throw Run.Shut(why: Says.changed) }
+    b.opens(); asksToEnd(); boxed(leave)?.performClick(nil)
+    check(b.signOuts == 1 && b.forgets == 1 && b.d.homeDrawn?.why == Says.signedOutUntold, "nor is a sign-out that could not start waited for")
+    b.over()
+    // whatever program holds the line, it is ended first, and quitting waits until this Mac is signed out
+    b = Bench(first)
+    b.opens()
+    b.d.run = Run()
+    check(b.d.applicationShouldTerminate(NSApplication.shared) == .terminateNow, "quitting a connected Mac waits for nothing")
+    asksToEnd(); boxed(leave)?.performClick(nil)
+    check(b.signOuts == 0, "nothing is signed out while the run she ended is not over")
+    let waits = b.d.applicationShouldTerminate(NSApplication.shared)
+    b.d.over()
+    check(waits == .terminateLater && b.signOuts == 1 && b.left == 0, "then the app's own program signs this Mac out, though she quit meanwhile")
+    b.d.heard(["state": "signedOut", "told": true]); b.d.over()
+    check(b.left == 1 && b.starts == 0, "and Atelier quits once that is done")
+    b.over()
+    b = Bench(first, signsOut: 0.03)
+    b.opens()
+    b.d.run = Run()
+    asksToEnd(); boxed(leave)?.performClick(nil)
+    b.settle(2) { b.forgets == 1 }
+    check(b.signOuts == 1 && b.forgets == 1 && b.d.homeDrawn?.why == Says.signedOutUntold, "neither a run that does not end nor a sign-out that says nothing is waited for longer than its bound")
     b.over()
     // Connect is offered from her press on Disconnect on, though the run that signs this Mac out is not over yet
     let again = #selector(AppDelegate.connect)
@@ -452,6 +480,7 @@ func flowSelfCheck() -> (Int, [String]) {
         asksToEnd(); boxed(leave)?.performClick(nil)
         check(connected == [false, false] && offers(b) == [true, true] && b.d.homeDrawn?.says == Says.homeAway("Bayard"), "Connect is in the window and in the menu as soon as the window says to press it")
         b.homePills.first { $0.action == again }?.performClick(nil)
+        b.d.over()
         check(b.starts == 0 && b.d.homeDrawn?.line == .connecting && b.d.homeDrawn?.person == "" && offers(b) == [false, false], "pressed before the run is over it says that it connects, and starts none beside it")
         b.d.heard(["state": "signedOut", "told": told]); b.d.over()
         check(b.starts == starts && (told || b.d.homeDrawn?.why == Says.signedOutUntold && offers(b) == [true, true]), "\(what), \(told ? "the next run starts once that one is over" : "she is told so first, with Connect beside it")")
@@ -643,4 +672,43 @@ func flowSelfCheck() -> (Int, [String]) {
     check(shown && b.d.window == nil, "a run that ended while a page waited leaves no page for the next run's words")
     b.over()
     return (checks, failed)
+}
+
+/// Her press on Disconnect while the line is held by a program that knows no word of a sign-out, both programs run by the node
+/// ATELIER_APP_CHECK_NODE names: the host, a stand-in of node's, hears of it from the program this app carries, where it
+/// carries one, with the sign-in this Mac kept in a folder of `root`. → the number of checks and those that failed.
+func signOutSelfCheck(root: String) -> (Int, [String]) {
+    let env = ProcessInfo.processInfo.environment, home = "\(root)/signs-out"
+    guard let carried = Bundle.main.resourceURL?.appendingPathComponent("program/cli.js").path, FileManager.default.fileExists(atPath: carried) else { return (0, []) }
+    guard let node = env["ATELIER_APP_CHECK_NODE"] else { return (1, ["sign-out: a node to check with is named"]) }
+    try? FileManager.default.createDirectory(atPath: "\(home)/atelier", withIntermediateDirectories: true)
+    var calls: [[String: Any]] = [], held = false
+    func started(_ program: String, _ said: @escaping ([String: Any]) -> Void) -> Run {
+        let run = Run()
+        run.said = said
+        try? run.begin(node: URL(fileURLWithPath: node), words: ["--input-type=module", "--eval", program], first: Data(), environment: ["HOME": home, "PATH": "/usr/bin:/bin"])
+        return run
+    }
+    let b = Bench(defaults: [Setup.endedKey: true], carried: true)
+    let host = started("import http from 'node:http'; const s = http.createServer((q, r) => { console.log(JSON.stringify({ call: `${q.method} ${q.url}`, as: q.headers.authorization })); r.setHeader('content-type', 'application/json'); r.end('{\"ok\":true}'); }); s.listen(0, '127.0.0.1', () => console.log(JSON.stringify({ port: s.address().port })));") { calls.append($0) }
+    defer { host.stop() }
+    b.settle(20) { !calls.isEmpty }
+    guard let port = calls.first?["port"] as? Int else { return (1, ["sign-out: the stand-in host listens"]) }
+    let at = "http://127.0.0.1:\(port)", session = "line-of-this-mac"
+    let kept: [String: Any] = [at: ["session": session, "expires": "2099-01-01T00:00:00.000Z", "person": ["id": "person:1", "name": "Ana"]]]
+    try? JSONSerialization.data(withJSONObject: kept).write(to: URL(fileURLWithPath: "\(home)/atelier/line-signins"))
+    let named = ["ATELIER_APP_NODE": node, "ATELIER_APP_PROGRAM": carried, "ATELIER_APP_HOST": at, "HOME": home, "XDG_CONFIG_HOME": home, "ATELIER_FIXTURE_HOME": home]
+    named.forEach { setenv($0, $1, 1) }
+    defer { named.keys.forEach { name in if let was = env[name] { setenv(name, was, 1) } else { unsetenv(name) } } }
+    let older = started("import readline from 'node:readline'; console.log(JSON.stringify({ state: 'holds', paused: false, agent: 'Bayard' })); readline.createInterface({ input: process.stdin }).on('line', (l) => { if (JSON.parse(l).end) process.exit(0); });") { held = true; b.d.heard($0) }
+    older.over = { b.d.over() }
+    b.d.run = older
+    b.settle(20) { held }
+    b.opens()
+    b.d.disconnect()
+    b.settle(20) { b.d.run == nil }
+    let told = calls.dropFirst().map { "\($0["call"] ?? "") \($0["as"] ?? "")" }
+    let holds = told == ["POST /api/logout Session \(session)"] && b.d.homeDrawn?.why == "" && b.d.homeDrawn?.line == .away && !FileManager.default.fileExists(atPath: "\(home)/atelier/line-signins")
+    b.over()
+    return (1, holds ? [] : ["sign-out: Disconnect signs this Mac out at the host with its own sign-in, whatever program holds the line: \(told), \(b.said.last ?? "")"])
 }
