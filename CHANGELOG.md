@@ -2,6 +2,16 @@
 
 Still pre-1.0 — anything in the shell surface (URLs, ctx shape, config schema) can move between minor versions until 1.0. The pace will slow as real users land, but for now: assume any 0.x bump may break a module that hardcoded an internal.
 
+## 0.35.0
+
+**On a Mac connected to your atelier, `atelier` in the Terminal works on your own computer with no sign-in of its own.** `logs`, `ps`, `restart`, `run`, `config`, `data`, `files`, `artifacts adopt`, `apps adopt` and `memory adopt` for your own computer go through the connection the Mac already holds, and print and exit as before ([docs/CLI.md](./docs/CLI.md#your-verbs-through-this-computers-line)). It is on only where you switched on "Use Atelier from the Terminal" in the Atelier app, which installs that command; Remove there ends it, and so does Disconnect. If you had installed it before this version, it is on from now on: press Remove if you do not want it. Without the app, `atelier connect verbs on` at a terminal switches it on and `atelier connect verbs off` ends it.
+
+**What that means:** any program that runs as you on this Mac can use it, a command your agent runs here among them where you gave it your whole Mac. It can then do on your own computer what you can do with those verbs, and each act is in your record as yours. It reaches no room's computer, no company, none of your agents and nothing of your account, and it cannot answer a request your agent made of this Mac.
+
+**It needs a computer that knows this.** With an older one, with the switch off, or for any other verb or computer, nothing changes: `atelier` uses the sign-in `atelier login` made, or says how to make one. `push`, `clone`, `releases`, `computers`, `attach`, `agent` and the catalog still use that sign-in, so keep it for them. Where Atelier is not open, a verb says that opening it is another way.
+
+**A verb wakes your computer** where it sleeps, says so in one line and goes on once it is up, as `atelier ssh` does.
+
 ## 0.34.0
 
 **A program on your Mac can ask your agent to work on this Mac, as you.** `atelier prompt "<words>"` hands your agent a prompt and prints its final text alone; nothing of it goes into a chat ([docs/CLI.md](./docs/CLI.md#a-program-on-this-computer-prompts-her-agent-as-her)). It is off until you turn it on under "Programs on this Mac" in the Atelier window, which first asks you once more and says what that gives: any program running as you can then use it. Your agent treats it as your message for this Mac. A message to anyone, your logins and cards, your other computers, publishing and anything that cannot be undone still wait for your word in the chat; an email or a purchase your agent could make by itself is held back by your agent alone. Turn it off there at any time; Pause, Disconnect and quitting the app turn it off too. It needs an Atelier app that keeps this Mac's key in your Keychain, and a computer that takes prompts: an older one is said to be so. `atelier connect status` says whether it is on.

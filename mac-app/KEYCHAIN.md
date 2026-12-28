@@ -18,7 +18,10 @@ is not a wall against a program that runs as her: what such a program can still 
 | the host key of the app's own sshd | the file `session/host` | the same |
 | the host key the vouch named | the file `line/<host>/…/known_hosts`, public | the same |
 
-The CLI's `credentials` stays a file since `atelier` at a terminal runs without the app. The sshd's host key only answers on
+The CLI's `credentials` stays a file since `atelier` at a terminal runs without the app. A verb for your own computer that
+goes through the app's line needs no sign-in of its own ([docs/CLI.md](../docs/CLI.md#your-verbs-through-this-computers-line)),
+so a Mac used for those alone has no `credentials`; the file stays for everything else, and goes only once your whole
+account can be reached through the line. The sshd's host key only answers on
 127.0.0.1.
 
 ## The item
@@ -191,7 +194,13 @@ belong to; files kept elsewhere by such a variable are not looked for.
   your word in the app, none of it can turn them on by a verb, a file or a variable; a program let to click for you in other
   apps could press what you can press. Pause, Disconnect or quitting the app turns them off.
 - Move where the run makes its door and its agent's socket, through `TMPDIR` in the environment the app is started with.
-- Use her terminal's own sign-in (`credentials`), a file as before.
+- **Once "Use Atelier from the Terminal" is switched on, act as you on your own computer**, with the `atelier` command or
+  at the run's door as it does: read your apps' logs, restart them, run a command in one, set their settings, copy or
+  replace their data and your files. A command your agent runs here is such a program. It reaches no other computer, no
+  company, no agent and nothing of your account, and it answers no request your agent made of this Mac. Remove, or
+  Disconnect, ends it; Pause does not.
+- Use her terminal's own sign-in (`credentials`), a file as before, where she typed `atelier login`: that one is her whole
+  account.
 
 What it should not do: attach to the app or its node and read their memory, which the hardened runtime refuses without
 `get-task-allow`, and neither carries it. What was on the disk before may stay in older snapshots and backups: removing the
