@@ -73,7 +73,7 @@ import { PROMPTS_HERE, PROMPTS_SWITCH_SAYS } from './connect-prompts.js';
 import { fingerprintOf } from './machine-key.js';
 import { programVersion } from './login-screen.js';
 import { folderPath, notAFolder } from './machine.js';
-import { APP_SHELL_VARIABLE, APP_STORE_NAMED_MS, APP_STORE_SINCE, APP_WELCOME_VARIABLE, MACHINE_STATUS_LINES, MACHINE_OFF_WAIT_MS, MACHINE_WATCH_MS, MACHINE_RETRY_FIRST_MS, MACHINE_RETRY_MAX_MS, SAID_LINE_CHARS, SAID_NAME_CHARS, SAID_PATH_CHARS } from './limits.js';
+import { APP_SETTLE_MS, APP_SHELL_VARIABLE, APP_STORE_NAMED_MS, APP_STORE_SINCE, APP_WELCOME_VARIABLE, MACHINE_STATUS_LINES, MACHINE_OFF_WAIT_MS, MACHINE_WATCH_MS, MACHINE_RETRY_FIRST_MS, MACHINE_RETRY_MAX_MS, SAID_LINE_CHARS, SAID_NAME_CHARS, SAID_PATH_CHARS } from './limits.js';
 
 /* The program the system starts to keep this computer connected: this package's own launcher. */
 const LAUNCHER = fileURLToPath(new URL('./cli.js', import.meta.url));
@@ -432,9 +432,9 @@ async function app() {
   const gives = () => !!run && run.whole() === true;
   const give = () => (run.on() || run.switchOn()) === true && run.setLevel('whole') === true;
   /* The door this run holds the line by, once it has one: the record its claim writes carries that door's token. */
-  let ownToken = null, joined = false;
+  let ownToken = null, joined = false, settled = false;
   const ours = () => ownRun(readState()[host]?.running, ownToken);
-  const holds = () => wire.emit({ state: 'holds', paused: !gives(), name: line.name, agent: nameOf(ours()?.agent ?? ''), joined, ...(kept ? { prompts: run.prompts() } : {}) });
+  const holds = () => wire.emit({ state: 'holds', paused: !gives(), name: line.name, agent: nameOf(ours()?.agent ?? ''), joined: joined && settled, ...(kept ? { prompts: run.prompts() } : {}) });
   if (!run) ended_(APP_SAYS.otherPerson);
   const word = await connectWord({ wire, name: line.name, gives, give, pressed });
   if (word !== true) ended_(word === false ? APP_SAYS.declined : APP_SAYS.otherPerson);
@@ -461,11 +461,15 @@ async function app() {
   const swapNow = async () => updates.ready() !== null && gives() && ours()?.joined === true;
   /* Whom the files she pressed Connect on joined this computer to is said once, since another program may have written them. */
   let byFiles = pressed;
+  /* The app is told that this run joined only once it is known to go on as the program it is, or past APP_SETTLE_MS: one that
+   * goes to the program her computer names would else be shown connected, gone, and connected again. */
+  const settle = () => { if (!settled) { settled = true; holds(); } };
   const joinedSealed = (joined) => {
     wire.emit({ state: 'joined' });
+    if (!settled) setTimeout(settle, APP_SETTLE_MS).unref();
     if (byFiles) tellKept(KEPT_SAYS.joined(nameOf(entry.person?.name ?? '') || '?', nameOf(joined.agent ?? '') || '?'));
     byFiles = false;
-    void updates.told(joined.program);
+    void updates.told(joined.program).then(() => { if (updates.ready() === null) settle(); });
   };
   /* What another process of this program asks this run at its door (askRun), since the store is this run's alone. */
   const asked = async ({ ask, folder }) => {

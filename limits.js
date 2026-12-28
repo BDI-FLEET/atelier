@@ -505,6 +505,9 @@ export const PROGRAM_UNPACKED_BYTES = 80 * 1024 * 1024;
 /* The most files that package holds: past it nothing is placed. */
 export const PROGRAM_FILES = 2000;
 
+/* How long a run that joined waits to know whether it goes on as the program it is, before the app is told that it joined: her computer's package fetched, placed, and the line's next look whether to go to it (MACHINE_YIELD_LOOK_MS); past it the app is told, and shows the change once it comes. */
+export const APP_SETTLE_MS = 20_000;
+
 /* How long fetching that package may take. */
 export const PROGRAM_FETCH_MS = 5 * 60_000;
 

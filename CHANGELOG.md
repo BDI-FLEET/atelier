@@ -12,6 +12,8 @@ Still pre-1.0 — anything in the shell surface (URLs, ctx shape, config schema)
 
 **Disconnect signs this Mac out also where your atelier runs an older program.** The Atelier app runs the version of its program your atelier names. Where that was one from before 0.33.0, Disconnect ended the connection and forgot the sign-in on this Mac, but your atelier was never told: the window said to sign this Mac out on your Profile page too, and until you did, that sign-in stayed there. Now the app does it with its own program, whatever version held the connection. If you pressed Disconnect in 0.33.0 and the window said so, look at your Profile page and sign out what you no longer use.
 
+**The app no longer shows this Mac connected, not connected and connected again as it starts.** That happened where it went from its own program to the one your atelier names. It now says "Connecting…" until it runs the one it stays with.
+
 **The Local Network row no longer goes on saying "Allowed" after you switched it off in System Settings.** When you open the Atelier window or come back to it, the row says that this is what macOS last said, with "Check again" beside it; before macOS 27.2 it looks again by itself once macOS has answered since Atelier was opened. From macOS 27.2 on it does not, since you can take Atelier off macOS's list there, and looking would then bring macOS's question without your press. "Check again" now always checks: where macOS had answered since Atelier was opened, it used to open System Settings instead.
 
 **The question before you press Connect says one thing more**: your agent can work on this Mac at any time, also when you have not just written to it.

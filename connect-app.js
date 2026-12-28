@@ -10,7 +10,8 @@
  * name, files } (her word on Connect asked, `files` true where it also moves the files of a run before into the Keychain,
  * connect-kept.js), { state: 'held' } (another atelier connect holds this computer's line: her word
  * asked to take it), { state: 'holds', paused, name, agent, joined, prompts? } (what this computer gives now, her agent's name once the line said it,
- * whether her computer is joined now: said anew as it joins and as that ends, the name staying known, and
+ * whether her computer is joined now: said anew as it joins and as that ends, the name staying known, and never by a run that is
+ * about to go to the program her computer names, and
  * whether a program here may prompt her agent as her, said only by a run that can switch it, which keeps its key in the app's store), { state: 'prompts', refused }
  * (her word for that not taken, and why), { state: 'line', text } (a line the run
  * says), { state: 'did', lines } (the last things done), { state: 'joined' } (a sealed joining's first frame came: her

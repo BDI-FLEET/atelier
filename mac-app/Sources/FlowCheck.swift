@@ -331,6 +331,10 @@ func flowSelfCheck() -> (Int, [String]) {
     check(b.d.head == Says.connectedTo("Bayard") && b.d.finishDrawn?.line == .connected, "both do once it did")
     b.holds(["agent": "Bayard", "joined": false])
     check(b.d.head == Says.connecting && b.d.finishDrawn?.line == .connecting && b.d.finishDrawn?.agent == "Bayard", "and not once it dropped and the line is retried, her agent still named")
+    b.holds(["agent": "Bayard", "joined": false]); b.d.heard(["state": "joined"])
+    check(b.d.head == Says.connecting && b.d.finishDrawn?.line == .connecting, "nor while the program that joined may still go to the one her computer names")
+    b.d.heard(["state": "swap", "version": "0.32.5"])
+    check(b.d.head == Says.connecting && b.d.finishDrawn?.line == .connecting, "nor as it goes there")
     b.holds(["agent": "Bayard"])
     check(b.d.head == Says.connectedTo("Bayard"), "a program older than the word says it by her agent's name")
     if let copy = b.pills.first(where: { $0.action == #selector(AppDelegate.copyTry(_:)) }) { b.d.copyTry(copy) }

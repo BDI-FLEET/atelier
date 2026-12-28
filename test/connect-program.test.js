@@ -26,6 +26,7 @@ import { APP_COMMAND_MARKER, APP_COMMAND_VARIABLE, APP_STORE_SINCE, PROGRAM_STOR
 import { KEPT_SAYS } from '../connect-kept.js'
 import { STORE_SAYS } from '../connect-store.js'
 import { appCommandOf } from '../connect-workspace.js'
+import { SKIP, filesOf as keepsFiles, own, started } from './app-run.js'
 import { world, line, atelierSync, PERSON, MACHINE, OURS, OURS_PEM, FOLDER, ASK, AT } from './connect-world.js'
 import { within } from './connect-host.js'
 import { fakeKeygen, publicLine } from './fake-ssh-keygen.js'
@@ -122,6 +123,21 @@ test("her computer's word on a sealed joining has the host's own package fetched
     assert.equal(readState()[s.door.url]?.running, undefined, 'the line let go: the run the app starts next takes it')
   } finally { await s?.door.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
+
+for (const [what, more, after] of [['never tells the app that it joined where it then goes to the program her computer names', {}, 'swap'], ['tells the app that it joined once the program her computer names was refused', { sha256: 'f'.repeat(64) }, 'joined']]) {
+  test(`a run ${what}`, { skip: SKIP }, own(async (w) => {
+    const told = '0.32.5', bytes = tarOf([{ ...MANIFEST, bytes: Buffer.from(JSON.stringify({ version: told })) }, CLI])
+    const door = await machinesDoor({ key: OURS_PEM, files: { '/p.tgz': bytes } })
+    keepsFiles(door.url)
+    const s = await started(w, door)
+    try {
+      await s.join({ program: { version: told, from: `${door.url}/p.tgz`, sha256: sha(bytes), shellAtLeast: '0.0.1', ...more } })
+      await s.app.heard('what the run goes on as', (o) => o.state === 'swap' || (o.state === 'holds' && o.joined))
+      const said = s.app.said.flatMap((o) => (o.state === 'holds' && o.joined ? ['joined'] : ['update', 'swap'].includes(o.state) ? [o.state] : []))
+      assert.deepEqual(said.filter((x, i) => x !== said[i - 1]), ['update', after])
+    } finally { s.child.kill('SIGKILL'); await door.close() }
+  }))
+}
 
 test('while an ask of hers is open the placed program waits, and the line goes to it only once nothing is in hand', async () => {
   const w = world()
