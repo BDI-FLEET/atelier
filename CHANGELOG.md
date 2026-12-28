@@ -14,6 +14,8 @@ Still pre-1.0 — anything in the shell surface (URLs, ctx shape, config schema)
 
 **The app no longer shows this Mac connected, not connected and connected again as it starts.** That happened where it went from its own program to the one your atelier names. It now says "Connecting…" until it runs the one it stays with.
 
+**"What your agent did" says "Updated to" only where the program got newer.** Where your atelier asks for an older one than the app came with, the line now says "Program · Using 0.32.5, as your atelier asks".
+
 **The Local Network row no longer goes on saying "Allowed" after you switched it off in System Settings.** When you open the Atelier window or come back to it, the row says that this is what macOS last said, with "Check again" beside it; before macOS 27.2 it looks again by itself once macOS has answered since Atelier was opened. From macOS 27.2 on it does not, since you can take Atelier off macOS's list there, and looking would then bring macOS's question without your press. "Check again" now always checks: where macOS had answered since Atelier was opened, it used to open System Settings instead.
 
 **The question before you press Connect says one thing more**: your agent can work on this Mac at any time, also when you have not just written to it.

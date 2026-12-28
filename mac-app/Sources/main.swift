@@ -828,6 +828,8 @@ final class Lately: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         "looked": "Looked into", "copied": "Copied", "allowed": "You gave", "removed": "You took back", "asked": "Asked for",
         "declined": "You said no", "refused": "Refused",
     ]
+    /// What this app says of itself, each a sentence.
+    private static let told = ["update": Says.update, "program": Says.program, "kept": Says.kept]
     private static let off: Set<String> = ["run-refused", "refused", "run-declined", "declined", "run-unanswered", "run-stopped"]
     private static let stamp: ISO8601DateFormatter = { let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]; return f }()
     private static let shown: DateFormatter = { let f = DateFormatter(); f.dateFormat = "d MMM  HH:mm"; return f }()
@@ -837,9 +839,9 @@ final class Lately: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         rows = lines.map { l in
             let word = l["did"] as? String ?? "", exit = l["exit"] as? Int
             let at = (l["at"] as? String).flatMap { Lately.stamp.date(from: $0) }
-            let plain = word == "update" ? Says.update : word == "kept" ? Says.kept : Lately.did[word] ?? word.replacingOccurrences(of: "-", with: " ").capitalized
+            let plain = Lately.told[word] ?? Lately.did[word] ?? word.replacingOccurrences(of: "-", with: " ").capitalized
             let failed = word == "ran" ? exit.flatMap { $0 == 0 ? nil : $0 } : nil
-            let said = ["update", "kept"].contains(word)
+            let said = Lately.told[word] != nil
             let command = l["command"] as? String ?? (said ? l["said"] as? String : nil), folder = l["folder"] as? String
             let about = [command, command != nil ? folder.map { "in \($0)" } : folder].compactMap { $0 }.joined(separator: "   ")
             return Row(at: at, when: at.map { Lately.shown.string(from: $0) } ?? "", what: plain + (failed.map { " · exit \($0)" } ?? ""), about: about,
@@ -1376,8 +1378,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             disarmTrial()
             trial = nil
             if let at = programPlace() {
-                Programs.joined(home: at.home, host: at.host, version: t.version, before: t.before, own: Run.ownVersion())
-                Programs.note(home: at.home, host: at.host, Says.updated(t.version))
+                let own = Run.ownVersion(), took = Says.took(t.version, after: t.before ?? own)
+                Programs.joined(home: at.home, host: at.host, version: t.version, before: t.before, own: own)
+                Programs.note(home: at.home, host: at.host, took.said, did: took.did)
             }
             refreshCommand()
         case .arm: armTrial()

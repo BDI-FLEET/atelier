@@ -339,13 +339,18 @@ extension Says {
     static let newerHow = "Download it from your Profile page. Then quit Atelier, put the new one in Applications, open it."
     static let newerPage = "Open in browser"
     static func updated(_ version: String) -> String { "Updated to \(version)" }
+    static func using(_ version: String) -> String { "Using \(version), as your atelier asks" }
+    /// How a program gone to in place of the version `before` is told: an update only where it is no older.
+    static func took(_ version: String, after before: String?) -> (did: String, said: String) {
+        before.map { Programs.olderThan(version, $0) } == true ? ("program", using(version)) : ("update", updated(version))
+    }
     static func updateRefused(_ why: String) -> String { "An update was refused: \(why)" }
     static func updateBack(_ version: String) -> String { "An update did not connect: back to \(version)" }
     static func updateLeft(_ version: String, _ own: String) -> String { "\(version) did not connect on \(Programs.missesMost) starts in a row: back to \(own)" }
     static func updateNotFetched(_ version: String, _ why: String) -> String { "An update to \(version) waits: \(why)" }
     static let updateNotKept = "its fingerprint could not be kept in this Mac's Keychain"
     static let ownProgram = "the app's own program"
-    static let update = "Update"
+    static let update = "Update", program = "Program"
 }
 
 /// The rules of picking, checking and going back checked in `root`, a folder of the system's temporary one: a home made
@@ -391,6 +396,10 @@ func programsSelfCheck(root: String) -> (Int, [String]) {
         fm.createFile(atPath: "\(dir)/package.json", contents: Data("{\"version\":\"\(version)\"}".utf8))
         let record: [String: Any] = ["host": Programs.hostFolder(at)!, "version": version, "sha256": String(repeating: "a", count: 64), "tree": Programs.treeDigest(dir)!, "shellAtLeast": least, "placedAtMs": placedAtMs]
         fm.createFile(atPath: "\(base)/\(version)/\(Programs.placedFile)", contents: try! JSONSerialization.data(withJSONObject: record))
+    }
+    for (version, before, did, said) in [("0.32.5", "0.34.0", Says.program, "Using 0.32.5, as your atelier asks"), ("0.34.1", "0.34.0", Says.update, "Updated to 0.34.1"), ("0.10.0", "0.9.9", Says.update, "Updated to 0.10.0")] {
+        let took = Says.took(version, after: before), row = Lately([["did": took.did, "said": took.said]]).rows.first
+        check(row?.what == did && row?.about == said && row?.said == true, "going from \(before) to \(version) is told as \(did): \(said)")
     }
     let shell = "0.32.2"
     check(Programs.pick(home: home, host: host, shell: shell) == .floor, "nothing placed: the app's own program")
