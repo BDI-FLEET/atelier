@@ -9,6 +9,12 @@ name: sandbox
 on:
   push:
     branches: [hosted]
+    # what no computer runs: the Mac app's sources, the page the app is downloaded from, the workflows
+    paths-ignore:
+      - 'mac-app/**'
+      - 'docs/download/**'
+      - 'docs/wrangler.jsonc'
+      - '.github/**'
 
 jobs:
   send:
