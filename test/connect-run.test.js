@@ -314,7 +314,7 @@ const declined = (s, n, id, command, folder = 'Documents/invoices') => word(s, n
 const pressed = (s, n, id, command, folder = 'Documents/invoices') => word(s, n, orderOf({ args: { verb: 'machine-run', machine: MACHINE, ask: id, answer: 'once', commandDigest: runDigest(id, folder, command) },
   person: PERSON, privateKey: OURS, at: new Date(s.clock.at).toISOString() }))
 
-test('a press the kernel did not sign is refused on this computer and runs nothing, and Don\'t run is obeyed', async () => {
+test('a press the kernel did not sign, or one asked through a paired computer, is refused on this computer and runs nothing, and Don\'t run is obeyed', async () => {
   const w = world(), s = await asHerLine(w)
   try {
     await joined(s, KNOWS_UNWALLED)
@@ -323,6 +323,8 @@ test('a press the kernel did not sign is refused on this computer and runs nothi
     const forged = orderOf({ args: { verb: 'machine-run', machine: MACHINE, ask: ASK, answer: 'once', commandDigest: runDigest(ASK, 'Documents/invoices', ASKED) }, person: PERSON, privateKey: other, at: new Date(s.clock.at).toISOString() })
     assert.deepEqual(await word(s, 3, forged), { n: 3, refused: WORD_SAYS.unsigned })
     assert.deepEqual(await word(s, 4, { ...press(s), stamp: { ...press(s).stamp, sig: 'x' } }), { n: 4, refused: WORD_SAYS.unsigned })
+    const through = orderOf({ args: JSON.parse(press(s).body).args, person: PERSON, privateKey: OURS, at: new Date(s.clock.at).toISOString(), bodyExtra: { device: 'a1b2c3d4' } })
+    assert.deepEqual(await word(s, 6, through), { n: 6, refused: WORD_SAYS.byDevice }, 'one the kernel signed, asked through a paired computer')
     assert.equal(s.fake.calls.length, 0, 'nothing started')
     assert.deepEqual(await word(s, 5, press(s, { answer: 'declined' })), { n: 5, ok: true })
     assert.equal(s.fake.calls.length, 0, 'still nothing started')

@@ -39,6 +39,8 @@ test('an allowance asked by another person, of another verb, or for another mach
   assert.equal(checkWord(FIXTURE.order, ctxOf({ person: 'person:0000000000000000' })).why, WORD_SAYS.otherPerson, 'signed in as someone else')
   assert.equal(checkWord(ours({ stamp: { word: 'person:0000000000000000' } }), ctxOf(withOurs)).why, WORD_SAYS.otherPerson, 'on another person\'s word')
   assert.equal(checkWord(ours({ bodyExtra: { person: 'person:0000000000000000' } }), ctxOf(withOurs)).why, WORD_SAYS.otherPerson, 'the body names another person')
+  assert.equal(checkWord(ours(), ctxOf(withOurs)).why, undefined, 'her press on her page')
+  assert.equal(checkWord(ours({ bodyExtra: { device: 'a1b2c3d4' } }), ctxOf(withOurs)).why, WORD_SAYS.byDevice, 'the same order asked through a paired computer')
   assert.equal(checkWord(ours({ args: { verb: 'machine-join' } }), ctxOf(withOurs)).why, WORD_SAYS.notAnAllow)
   assert.equal(checkWord(ours({ args: { kind: 'forever' } }), ctxOf(withOurs)).why, WORD_SAYS.notAnAllow)
   assert.equal(checkWord(FIXTURE.order, ctxOf({ machine: `mc-${'0'.repeat(32)}` })).why, WORD_SAYS.otherMachine)

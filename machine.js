@@ -235,6 +235,7 @@ export const WORD_SAYS = Object.freeze({
   notAnAllow: 'that order is not an allowance',
   otherPerson: 'that order was asked by someone other than the person this machine is signed in as',
   otherMachine: 'that order is for another machine',
+  byDevice: 'that order was asked through a paired computer, which presses nothing for her',
   noAsk: 'that request is not waiting on this machine',
   otherFolder: 'that order names another folder than the one this machine showed',
   expired: 'that order has expired',
@@ -265,11 +266,12 @@ function signedOp(order, key) {
   return { stamp: s, body, args: isObject(body) && isObject(body.args) ? body.args : null };
 }
 
-/* Why an order checked by signedOp is not for this machine as this person, or null: the stamp's who and word and the
- * body's person, then the machine named. */
+/* Why an order checked by signedOp is no press of this person's for this machine, or null: the stamp's who and word and
+ * the body's person, then an order asked through a paired computer of hers (OpsBody `device`), then the machine named. */
 const notOurs = ({ stamp: s, body, args }, ctx) =>
   s.who !== ctx.person || s.word !== ctx.person || body.person !== ctx.person ? WORD_SAYS.otherPerson
-    : args.machine !== ctx.machine ? WORD_SAYS.otherMachine : null;
+    : body.device !== undefined ? WORD_SAYS.byDevice
+      : args.machine !== ctx.machine ? WORD_SAYS.otherMachine : null;
 
 /* Whether an order is still in time and new: → { why } or { until }, how long its id is kept as seen. */
 function inTime(order, ctx) {
@@ -282,8 +284,8 @@ function inTime(order, ctx) {
 /**
  * Her allowance, checked here before anything is read: the kernel's signature with the key kept when this machine was
  * connected; that the stamp is an op's and covers this order's id, body and time; that the op is `machine-allow`; that
- * the person who asked is the one this machine is signed in as (the stamp's who and word, the body's person); that the
- * machine named is this one; that the ask is one it holds and the digest is that ask's folder's; that the order has not
+ * the person who asked is the one this machine is signed in as (the stamp's who and word, the body's person), and pressed
+ * it herself, not through a paired computer of hers (the body's `device`); that the machine named is this one; that the ask is one it holds and the digest is that ask's folder's; that the order has not
  * expired, with `marginMs` for this clock and no more; that its id was not obeyed before; and that the folder is not one
  * no press allows. `ctx` = { key, person, machine, asks: Map(id → { folder }), seen(id), now (ms), marginMs, system,
  * home }. Answers { why } or { args, ask, until }, `until` how long its id is kept as seen.
@@ -309,7 +311,7 @@ export function checkWord(order, ctx) {
  * Her press on a run, Run once or Always allow this kind, checked here before anything runs, in this order: the kernel's
  * signature with the key kept when this machine was connected; that the stamp is an op's and covers this order's id,
  * body and time; that the op is `machine-run` answering once or kind (Don't run never reaches this check: it only
- * closes); that the person who asked is the one this machine is signed in as, and the machine named is this one; that the
+ * closes); that the person who asked is the one this machine is signed in as, not through a paired computer of hers, and the machine named is this one; that the
  * ask is one it holds and waiting; that the digest is that ask's (runDigest of its id, folder and command); that the
  * order has not expired, with `marginMs` for this clock and no more, and was never obeyed before; that the command,
  * classed again now, is not refused; that a kind is never pressed for a command always asked, nor where this machine's
