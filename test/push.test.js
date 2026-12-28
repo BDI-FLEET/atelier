@@ -237,7 +237,7 @@ test('computers given no host lists the computers at the host of the one login t
     const h = home(host.url)
     const r = await cli(h, h, ['computers'])
     assert.equal(r.code, 0, r.out)
-    assert.match(r.stdout, /alex-sam +your chat with Sam · 2 modules\n  alex +your own · 1 module\n/)
+    assert.match(r.stdout, /alex-sam +your chat with Sam · 2 modules\n  alex +your own · 1 module · atelier ssh\n/)
   } finally { await host.close() }
 })
 
