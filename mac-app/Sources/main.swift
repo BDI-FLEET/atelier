@@ -959,6 +959,9 @@ struct Outside {
     /// Her word on programs here asking her agent as her, said to the run.
     var prompts: (Run?, Bool) -> Void = { $0?.say("prompts", $1) }
     var placed: () -> Bool = { Command.placed(home: Command.home()) }
+    /// Whether the atelier command is installed for her Terminal, and that said to the run, which then takes it through this Mac's line.
+    var terminal: () -> Bool = { Command.isOurs(Command.file(Command.home())) }
+    var tellTerminal: (Run?, Bool) -> Void = { $0?.say("verbs", $1) }
     /// This app's version, whether it was built to be given out (mac-app/build.sh), and the address of her atelier.
     var version = Programs.shellVersion, official = !teamBuiltFor.isEmpty
     var host: () -> URL? = { Run.places().flatMap { URL(string: $0.host) } }
@@ -1000,6 +1003,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// Whether programs here may ask her agent as her, as the run said it, nil where it says nothing of it; and why it did
     /// not take her word.
     private var prompts: Bool?, promptsRefused = ""
+    /// What the run was last told of the atelier command, nil where it was told nothing.
+    private var terminalTold: Bool?
     /// The newer app published for this host, once the run said so.
     private var published: Newer?
     /// How often what her agent did is asked for while that window can be seen, in seconds; as it opens and as Atelier
@@ -1091,6 +1096,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         refreshCommand()
         do { try r.start(picked.program, secrets: store) } catch { state = "ended"; why = (error as? Run.Shut)?.why ?? Says.noProgram; show(); menu(); return }
         run = r
+        terminalTold = nil
+        sayTerminal()
         programNow = picked.version
         trial = picked.trial
         watch = picked.watch
@@ -1153,6 +1160,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         case "holds":
             let still = paused
             state = "holds"; paused = o["paused"] as? Bool ?? false
+            sayTerminal()
             prompts = o["prompts"] as? Bool
             if prompts == true || still != paused { promptsRefused = "" }
             mac = o["name"] as? String ?? mac
@@ -1788,6 +1796,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         rest()
         forgetWalk()
     }
+    /// Whether the atelier command is installed, said to the run where it was told otherwise or nothing.
+    private func sayTerminal() {
+        let now = outside.terminal()
+        guard terminalTold != now else { return }
+        terminalTold = now
+        outside.tellTerminal(run, now)
+    }
     private func forgetPrompts() { prompts = nil; promptsRefused = "" }
     /// Turning it on asks her once more over the window, and only her press there says it to the run; what is shown is what the run says after.
     @objc func askPrompts() { promptsRefused = ""; ask(.prompts) }
@@ -1917,6 +1932,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 guard let self else { return }
                 self.commandAsking = false
                 if case .success(let placed) = done { self.commandFound = placed.seen }
+                self.sayTerminal()
                 self.setupChanged()
                 self.menu()
                 guard self.commandWaits else { return }
@@ -1935,6 +1951,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             DispatchQueue.main.async {
                 guard let self else { return }
                 if case .failure(let why) = done { self.commandHome = true; self.drawCommand(.failed(why.localizedDescription)) }
+                self.sayTerminal()
                 self.askShell { _ in }
             }
         }

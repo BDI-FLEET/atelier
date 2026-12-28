@@ -10,7 +10,7 @@ private final class Bench {
     var answer: Step.Access = .missing
     var defaults: [String: Any] = [:], now = Date(timeIntervalSince1970: 1_000_000)
     var opened: [URL] = [], said: [String] = [], fronts: [Bool] = [], reopened = 0, quits = 0, copied: [String] = []
-    var signature = "one", needed: [Needed: Needed.State] = [:], placed = false, prompted: [Bool] = [], host = URL(string: "https://atelier.example.com"), box: NSWindow?, latelies = 0, starts = 0, signOuts = 0, forgets = 0, left = 0, forgotten: () throws -> Bool = { true }, signsOut: () throws -> Void = {}
+    var signature = "one", needed: [Needed: Needed.State] = [:], placed = false, prompted: [Bool] = [], terminal = false, terminals: [Bool] = [], host = URL(string: "https://atelier.example.com"), box: NSWindow?, latelies = 0, starts = 0, signOuts = 0, forgets = 0, left = 0, forgotten: () throws -> Bool = { true }, signsOut: () throws -> Void = {}
     private(set) var d: AppDelegate!
     /// Each one made, since a read of it may still run after its check.
     private static var made: [Bench] = []
@@ -48,6 +48,8 @@ private final class Bench {
         o.needed = { [unowned self] in self.locked { self.needed } }
         o.prompts = { [unowned self] in self.prompted.append($1) }
         o.placed = { [unowned self] in self.placed }
+        o.terminal = { [unowned self] in self.terminal }
+        o.tellTerminal = { [unowned self] in self.terminals.append($1) }
         o.version = "0.33.0"; o.official = official; o.forgets = forgets; o.host = { [unowned self] in self.host }
         o.fresh = 0.03; o.reads = 0.3
         d = AppDelegate(o)
@@ -102,6 +104,15 @@ func flowSelfCheck() -> (Int, [String]) {
     }
     let start = Date(timeIntervalSince1970: 1_000_000)
     func kept(_ asked: Set<Step>, ago: TimeInterval) -> [String: Any] { [Walk.key: Walk.kept(asked, at: start.addingTimeInterval(-ago)), Setup.endedKey: true] }
+
+    // the atelier command as the run is told of it
+    let terminal = Bench()
+    terminal.holds(); terminal.holds()
+    check(terminal.terminals == [false], "the run is told once that the atelier command is not installed")
+    terminal.terminal = true
+    terminal.holds(); terminal.holds()
+    check(terminal.terminals == [false, true], "and once more as it is")
+    terminal.over()
 
     // a walk macOS reopened the app in
     var b = Bench([.fullDisk: .given], defaults: kept([.accessibility], ago: 5))
