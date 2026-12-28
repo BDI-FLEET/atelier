@@ -72,13 +72,13 @@ enum Says {
     static let microphone = "Microphone", camera = "Camera", bluetooth = "Bluetooth", contacts = "Contacts", calendar = "Calendar", reminders = "Reminders", photos = "Photos"
     static let prompts = "Programs on this Mac", promptsOn = "On", promptsOff = "Off", promptsTurnOn = "Turn on…", promptsTurnOff = "Turn off", promptsAgree = "Turn it on", promptsMore = "Learn more"
     static func promptsWhat(_ name: String) -> String { "Let your scripts and tools on this Mac ask \(agent(name)) for help. Its answers go to them, not to your chat." }
-    static let promptsUntil = "On until you pause, disconnect or quit."
+    static func promptsSince(_ name: String) -> String { "On because this whole Mac is given to \(agent(name)), and you can turn it off at any time." }
     /// What turning it on gives, what stays closed, and until when; the rest is behind Learn more (Docs.prompts).
     static func promptsAsk(_ name: String) -> Question.Words {
         Question.Words(title: "Let programs on this Mac ask \(agent(name))?", lines: [
             "Any program on this Mac can then ask \(agent(name)) to work here, as if you had asked.",
             "Your chats, logins, cards and other computers stay closed to them.",
-            "Off again when you pause, disconnect or quit.",
+            "They cannot while Atelier is paused, disconnected or quit.",
         ], leave: notNow, act: promptsAgree, more: promptsMore)
     }
     static func homeDid(_ name: String) -> String { "What \(agent(name)) did today" }
