@@ -16,10 +16,15 @@
  * Which host, one rule for every verb (resolveHost): --host <url> for that
  * call, else ATELIER_HOST (how a machine names its default host), else the
  * host the remote atelier of the module folder it runs in names, else the
- * host of the one login this machine holds; signed in at several, none of
- * them chosen, the verb names them and how to choose one; signed in nowhere,
- * DEFAULT_HOST (the default host in dev), and a verb that finds nothing there
- * says that no host was chosen and how to choose one.
+ * host this computer is paired with (connect-state.js pairedHosts), its line
+ * up or not, signed in there or not, else the host of the one login this
+ * machine holds; paired with several, or paired with none and signed in at
+ * several, none of them chosen, the verb names them and how to choose one;
+ * neither paired nor signed in, DEFAULT_HOST (the default host in dev), and a
+ * verb that finds nothing there says that no host was chosen and how to choose
+ * one. A verb that works only through this computer's line (connect-state.js
+ * lineHost) takes neither the remote nor a login: --host, ATELIER_HOST, else
+ * the paired host whose line is held now.
  *
  * Kept free of packages (node builtins, global fetch, limits.js and sandbox.js) and apart from the
  * server: nothing here runs in the serving process.
@@ -84,27 +89,33 @@ export function writeCredentials(creds) {
 /* The hosts this machine holds a session at, in the order they were first signed in to. */
 const signedInHosts = (creds = readCredentials()) => Object.keys(creds).filter((h) => sessionFor(creds, h));
 
-/* How the verb's host was chosen, set as the verb resolves it: 'flag', 'env', 'here', 'login', or 'default' when it
- * fell to DEFAULT_HOST, nothing naming one. */
+/* How the verb's host was chosen, set as the verb resolves it: 'flag', 'env', 'here', 'paired', 'login', or
+ * 'default' when it fell to DEFAULT_HOST, nothing naming one. */
 let chosenBy = null;
 let chosenHost = null;
 
-/* Several hosts, none of them chosen: `at` says what they are, signed in at by default. */
-export const severalHosts = (hosts, at = 'signed in at') =>
+/* Whether `host` was chosen as the one this computer is paired with. */
+export const chosenAsPaired = (host) => chosenBy === 'paired' && host === chosenHost;
+
+/* Several hosts, none of them chosen: `at` says what they are. */
+const severalHosts = (hosts, at) =>
   `${at} ${hosts.slice(0, -1).join(', ')} and ${hosts.at(-1)}, and no host was chosen · choose one: --host <url>, or ATELIER_HOST=<url> for every call`;
 
-/* The host a verb acts on (the rule above). `here()` answers the host the module folder's remote names, or null; `fail`
- * ends the verb when the machine is signed in at several hosts and none was chosen (exit 2). */
-export function resolveHost(flagHost, fail, here = () => null) {
+/* The host a verb acts on (the rule above). `here()` answers the host the module folder's remote names, or null; `paired()`
+ * the hosts this computer is paired with, `pairedAt` the words for several; `unpaired()`, where given, ends a verb that
+ * takes no login where there is none. `fail` ends the verb where several hosts are left and none was chosen (exit 2). */
+export function resolveHost(flagHost, fail, { here = () => null, paired = () => [], pairedAt = 'this computer is paired with', unpaired } = {}) {
   const pick = (by, host) => { chosenBy = by; chosenHost = normalHost(host); return chosenHost; };
   if (flagHost) return pick('flag', flagHost);
   if (process.env.ATELIER_HOST) return pick('env', process.env.ATELIER_HOST);
   const local = here();
   if (local) return pick('here', local);
-  const hosts = signedInHosts();
-  if (hosts.length === 1) return pick('login', hosts[0]);
-  if (hosts.length > 1) fail(severalHosts(hosts), 2);
-  return pick('default', DEFAULT_HOST);
+  const theOne = (hosts, at) => { if (hosts.length > 1) fail(severalHosts(hosts, at), 2); return hosts[0]; };
+  const own = theOne(paired(), pairedAt);
+  if (own) return pick('paired', own);
+  if (unpaired) return unpaired();
+  const login = theOne(signedInHosts(), 'signed in at');
+  return login ? pick('login', login) : pick('default', DEFAULT_HOST);
 }
 
 /* One call to the host's API. Answers { status, body, cookies }; a host that

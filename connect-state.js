@@ -70,7 +70,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { credentialsDir, resolveHost, severalHosts } from './session.js';
+import { credentialsDir, resolveHost } from './session.js';
 import { PROMPT_DIDS } from './machine-prompts.js';
 import { newMachineId, MACHINE_DIDS, RUN_DIDS, RUN_LEVELS, RUN_LEVEL_START, cutToLine } from './machine.js';
 import { outsideLine } from './terminal-select.js';
@@ -483,21 +483,22 @@ export function answers(record) {
   });
 }
 
+/* The hosts this computer is paired with: its entry there is marked `sealed`, from her approval of this computer until
+ * atelier connect logout or the app's Disconnect. A Pause, the app quit, a run that ended or a line that is down leave it. */
+export const pairedHosts = (state = readState()) => Object.keys(state).filter((host) => state[host]?.sealed === true);
+
 /* The hosts whose run holds this computer's sealed line now: kept as `running`, the door taken, and still running (answers). */
 export async function heldHosts(state = readState()) {
   const held = await Promise.all(Object.entries(state).map(async ([host, e]) => (e?.running?.sealed === true && (await answers(e.running)) ? host : null)));
   return held.filter(Boolean);
 }
 
-/* The host a verb that works only through this computer's line acts on: --host or ATELIER_HOST as every verb takes them,
- * else the one host whose run holds the line now (heldHosts). Several: `fail` names them and how to choose (exit 2);
- * none: `fail(none, 1)`, `none` the verb's own sentence. */
+/* The host a verb that works only through this computer's line acts on, by the one rule (session.js resolveHost): --host or
+ * ATELIER_HOST, else the one host whose run holds the line now (heldHosts); none: `fail(none, 1)`, `none` the verb's own
+ * sentence. */
 export async function lineHost(flagHost, fail, none) {
-  if (flagHost || process.env.ATELIER_HOST) return resolveHost(flagHost, fail);
-  const hosts = await heldHosts();
-  if (hosts.length === 1) return hosts[0];
-  if (hosts.length > 1) fail(severalHosts(hosts, 'atelier connect holds this computer\'s line at'), 2);
-  return fail(none, 1);
+  const held = flagHost || process.env.ATELIER_HOST ? [] : await heldHosts();
+  return resolveHost(flagHost, fail, { paired: () => held, pairedAt: 'atelier connect holds this computer\'s line at', unpaired: () => fail(none, 1) });
 }
 
 /* The run kept at `field` ('running' or 'waiting') of the host's entry while it still runs (answers), else null. */

@@ -24,8 +24,8 @@
  *
  * Either way the session the host answers with is kept in
  * ~/.config/atelier/credentials, one entry per host. Which host is the rule
- * every verb follows (session.js resolveHost); the one login a machine holds
- * is where a verb given no host acts. Signing in
+ * every verb follows (session.js resolveHost); on a machine paired with no host
+ * the one login it holds is where a verb given no host acts. Signing in
  * says who you are and grants nothing; what you may do is the grants (see
  * `atelier whoami --grants`).
  */

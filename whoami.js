@@ -5,6 +5,7 @@
  *
  *   acting as Alex · at http://127.0.0.1:4350
  *
+ * ` · paired with this computer` follows where the host was taken because it is.
  * --grants adds what you may do, in words, one line each: the grants the host
  * holds for you, never anybody else's.
  * --sessions adds every machine signed in as you there, each with until when,
@@ -13,7 +14,7 @@
  * Exit 0 done · 1 the host cannot be reached or refused · 2 written wrongly ·
  * 3 not signed in on that host.
  */
-import { askHost, hostAnswer } from './session.js';
+import { askHost, chosenAsPaired, hostAnswer } from './session.js';
 import { failer, hostOf, sessionAt } from './ops.js';
 import { readArgs, HOST } from './args.js';
 import { ISO_MINUTE_CHARS, TOKEN_SHOWN_CHARS } from './limits.js';
@@ -28,7 +29,7 @@ const host = hostOf(flagHost, fail);
 const me = hostAnswer(await askHost(host, 'GET', '/api/whoami', { session: sessionAt(host, fail).session }), host, fail);
 
 const person = me.person || {};
-console.log(`\n  acting as ${person.name ?? person.id ?? '?'} · at ${host}`);
+console.log(`\n  acting as ${person.name ?? person.id ?? '?'} · at ${host}${chosenAsPaired(host) ? ' · paired with this computer' : ''}`);
 if (grants) {
   const lines = Array.isArray(me.grants) ? me.grants : [];
   for (const g of lines) console.log(`    ${inWords(g)}`);

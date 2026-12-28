@@ -11,6 +11,8 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { screen, SCENE, SCENE_WIDTH } from '../login-screen.js'
 import { resolveHost, unreachable, DEFAULT_HOST } from '../session.js'
+import { stayName } from '../connect-stay.js'
+import { atelierRun, homeEnv } from './connect-world.js'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const CLI = path.resolve(HERE, '..', 'cli.js')
@@ -185,6 +187,70 @@ test('a verb given no host acts on the host of the one login this machine holds;
     assert.equal(none.stderr, `\natelier whoami: not signed in at ${DEFAULT_HOST} · atelier login\n\n`)
     assert.ok(!(me.out + which.out + there.out + out.out).includes(SECRET), 'the session is never printed')
   } finally { await host.close() }
+})
+
+// `home` paired with each of `hosts` and no run going: the mark atelier connect keeps from the approval of this computer
+// until its logout, in machine.json, or, `byApp`, in the file the Atelier app's run keeps for that host
+function pairedWith(home, hosts, { byApp = false } = {}) {
+  const dir = path.dirname(credFile(home)), entry = { machine: 'machine:0a1b2c3d', person: 'p_alex', allowed: [], sealed: true }
+  if (!byApp) return fs.writeFileSync(path.join(dir, 'machine.json'), JSON.stringify(Object.fromEntries(hosts.map((h) => [h, entry]))), { mode: 0o600 })
+  for (const h of hosts) {
+    fs.mkdirSync(path.join(dir, 'app', stayName(h)), { recursive: true })
+    fs.writeFileSync(path.join(dir, 'app', stayName(h), 'machine.json'), JSON.stringify({ [h]: entry }), { mode: 0o600 })
+  }
+}
+
+test('a paired computer signed in at several hosts acts on the host it is paired with, its line up or not; --host, ATELIER_HOST and the remote of the module folder still win', async () => {
+  const paired = await fakeHost(), other = await fakeHost()
+  for (const h of [paired, other]) h.sessions.add(SECRET)
+  try {
+    for (const byApp of [false, true]) {
+      const home = signedInAt(other.url, paired.url)
+      pairedWith(home, [paired.url], { byApp })
+      const me = await cli(home, ['whoami'])
+      assert.deepEqual([me.code, me.stdout, me.stderr], [0, `\n  acting as Alex · at ${paired.url} · paired with this computer\n\n`, ''], byApp ? 'kept by the app' : 'kept by atelier connect')
+
+      const mod = path.join(home, 'notes')
+      fs.mkdirSync(mod)
+      fs.writeFileSync(path.join(mod, 'module.json'), '{ "name": "notes" }\n')
+      spawnSync('git', ['init', '-q'], { cwd: mod })
+      spawnSync('git', ['remote', 'add', 'atelier', `${other.url}/git/alex/notes.git`], { cwd: mod })
+      for (const [what, args, how] of [['--host', ['whoami', '--host', other.url], {}], ['ATELIER_HOST', ['whoami'], { env: { ATELIER_HOST: other.url } }], ['the remote', ['whoami'], { cwd: mod }]]) {
+        const r = await cli(home, args, how)
+        assert.deepEqual([r.code, r.stdout], [0, `\n  acting as Alex · at ${other.url}\n\n`], `${what} wins`)
+      }
+    }
+  } finally { await paired.close(); await other.close() }
+})
+
+test('a paired computer not signed in at its host says so and how to sign in there, whatever other login it holds; that login lands at that host', async () => {
+  const paired = await fakeHost(), other = 'http://127.0.0.1:9'
+  try {
+    const home = signedInAt(other)
+    pairedWith(home, [paired.url])
+    const none = await cli(home, ['whoami'])
+    assert.deepEqual([none.code, none.stderr], [3, `\natelier whoami: not signed in at ${paired.url} · atelier login\n\n`])
+    const signed = await cli(home, ['login', '--no-browser'])
+    assert.equal(signed.code, 0, signed.out)
+    assert.equal(creds(home)[paired.url].session, SECRET)
+  } finally { await paired.close() }
+})
+
+test('a computer paired with several hosts names them and how to choose, one login or more; one whose pairing ended acts as if it never was', async () => {
+  const a = 'http://127.0.0.1:9', b = 'http://127.0.0.1:10', c = 'http://127.0.0.1:11'
+  for (const logins of [[a], [a, b, c]]) {
+    const home = signedInAt(...logins)
+    pairedWith(home, [a])
+    pairedWith(home, [b], { byApp: true })
+    const which = await cli(home, ['whoami'])
+    assert.deepEqual([which.code, which.stderr], [2, `\natelier whoami: this computer is paired with ${a} and ${b}, and no host was chosen · choose one: --host <url>, or ATELIER_HOST=<url> for every call\n\n`])
+  }
+  const home = signedInAt(a, b)
+  pairedWith(home, [a])
+  const out = await atelierRun(['connect', 'logout'], { PATH: process.env.PATH, ...homeEnv({ home, config: path.join(home, '.config') }) })
+  assert.equal(out.code, 0, out.err)
+  const which = await cli(home, ['whoami'])
+  assert.deepEqual([which.code, which.stderr], [2, `\natelier whoami: signed in at ${a} and ${b}, and no host was chosen · choose one: --host <url>, or ATELIER_HOST=<url> for every call\n\n`])
 })
 
 test('the session is kept private, per host (0600 in a 0700 folder), and never reaches the terminal', async () => {

@@ -30,6 +30,7 @@ import { readCredentials, askHost, sessionFor, sentenceOf, notSignedIn, unreacha
 import { inSandbox, askSocket } from './sandbox.js';
 import { DEFAULT_REMOTE, NOT_A_MODULE_FOLDER, moduleHere, parseRemote, remoteOf, remoteHostHere } from './repo.js';
 import { readArgs, REMOTE } from './args.js';
+import { pairedHosts } from './connect-state.js';
 import { outsideLine } from './terminal-select.js';
 import { OP_QUIET_MS, OP_FOLLOW_MS, MACHINE_NAME_CHARS, PIECE, SAID_HOST_CHARS, MACHINE_PRESS_MS } from './limits.js';
 
@@ -55,8 +56,9 @@ export function whereOf(remote, fail, verb) {
   return { ...where, dir: mod.dir };
 }
 
-/* The host a verb acts on, by the one rule (session.js resolveHost), the module folder's remote among its choices. */
-export const hostOf = (flagHost, fail) => resolveHost(flagHost, fail, remoteHostHere);
+/* The host a verb acts on, by the one rule (session.js resolveHost), the module folder's remote and the host this
+ * computer is paired with among its choices. */
+export const hostOf = (flagHost, fail) => resolveHost(flagHost, fail, { here: remoteHostHere, paired: pairedHosts });
 
 /* What is stored for a host ({ session, person, … }) when it holds a session, or exit 3. */
 export function sessionAt(host, fail) {

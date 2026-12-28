@@ -10,7 +10,7 @@ import { DEFAULT_REMOTE } from './repo.js';
 import { HELP_COLUMN } from './limits.js';
 
 export const HOST = {
-  flag: '--host', value: 'url', help: `the host, for this call (default: ATELIER_HOST, else this module's remote's, else the one you are signed in at, else ${DEFAULT_HOST})`,
+  flag: '--host', value: 'url', help: `the host, for this call (default: ATELIER_HOST, else this module's remote's, else the one this computer is paired with, else the one you are signed in at, else ${DEFAULT_HOST})`,
   check: (h) => /^https?:\/\//.test(h) || `"${h}" isn't a host url (http:// or https://)`,
 };
 
