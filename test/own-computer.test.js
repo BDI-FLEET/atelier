@@ -3,13 +3,13 @@
 // host that keeps what each one asks for and refuses it there, so a run ends once its computer is known.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
 import { homeAt, cli } from './adopt-host.js'
 import { SECRET } from './files-host.js'
-import { read, codeLines, ROOT } from './ours.js'
+import { codeLines, ROOT } from './ours.js'
 
 const ME = 'person:7f3a2c', REFUSED = 'asked, and refused here'
 const NOTES = { module: 'module:aa01', name: 'Notes', label: 'notes', maintain: true }
@@ -112,4 +112,9 @@ test('remote always needs its computer named, one or many, own among the words i
       assert.equal(execFileSync('git', ['remote', 'get-url', 'atelier'], { cwd: mod, encoding: 'utf8' }).trim(), `${host.url}/git/alex/notes.git`)
     })
   }
+})
+
+test('no verb asks a person anything but where they wrote the word that asks for it: login with a number, its code', () => {
+  const asking = fs.readdirSync(ROOT).filter((f) => f.endsWith('.js')).flatMap((f) => codeLines(f).filter(({ line }) => /\.question\(/.test(line)).map(() => f))
+  assert.deepEqual(asking.filter((f) => !f.startsWith('connect')), ['login.js'])
 })

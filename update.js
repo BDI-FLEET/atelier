@@ -8,7 +8,7 @@
  *   npx atelier update                          everything, across all subscriptions
  *   npx atelier update <collection>             one collection's installed modules
  *   npx atelier update <collection>/<module>    one module
- *   … [--merge | --overwrite]                   decide for dirty modules without a prompt
+ *   … [--merge | --overwrite]                   decide for dirty modules
  *   npx atelier update <collection>/<module> --continue | --abort
  *
  * update is the counterpart of add: add only creates, update only upgrades
@@ -17,27 +17,24 @@
  * module came from — the merge base):
  *
  *   no local edits      → take the new cut (build-gated, atomically swapped)
- *   local edits         → the merge is STAGED FIRST, so the prompt reports
- *                         facts, not predictions: merge verified clean →
- *                         [M]erge / [o]verwrite / [s]kip / [d] show my edits;
- *                         real conflicts → the merge option disappears and
- *                         [a] stages the half-merged tree in
+ *   local edits         → skipped and reported, unless a flag decides:
+ *                         --merge lands a merge verified clean, and with real
+ *                         conflicts stages the half-merged tree in
  *                         <module>/.update-merge/ for your agent to resolve
- *                         (then --continue gates + lands it, --abort discards)
+ *                         (then --continue gates + lands it, --abort discards);
+ *                         --overwrite takes the new cut
  *
  * Nothing is ever decided silently: true conflicts are never auto-resolved
  * (picking a side produces wrong code wearing a ✓), markers are never dumped
  * into the live module (it keeps running the old version until a resolved,
- * building merge swaps in), and without a TTY the default is skip + report —
- * an agent must not choose between merging and discarding the operator's
- * edits. Merge output is fully local: the mirror stays pull-pristine, and
+ * building merge swaps in), and nothing is asked, at a terminal or without one:
+ * the default is skip + report. Merge output is fully local: the mirror stays pull-pristine, and
  * your surviving edits simply become the new local delta, re-merged on every
  * future update. Live data/ and .env* are preserved on every path.
  */
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import readline from 'node:readline/promises';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { resolveRoot } from './discovery.js';
@@ -61,7 +58,7 @@ const USAGE = `usage: atelier update [module]                 pull a module's cl
                (real conflicts are staged for resolution, never auto-picked)
   --overwrite  when you have local edits: take the new cut exactly as published,
                discarding your edits
-  (no flag, no terminal → dirty modules are skipped and reported)`;
+  (no flag → dirty modules are skipped and reported; nothing is asked)`;
 const args = process.argv.slice(2);
 let target = null, mode = null, cont = false, abort = false;
 for (let i = 0; i < args.length; i++) {
@@ -180,7 +177,7 @@ function stageMerge(mirror, m) {
       conflicts = git(['diff', '--name-only', '--diff-filter=U'], scratch).trim().split('\n').filter(Boolean);
     }
   }
-  return { scratch, baseSha, oursSha, targetSha, baseVersion, newVersion, dirty, editedFiles, merged, conflicts };
+  return { scratch, targetSha, baseVersion, newVersion, dirty, editedFiles, merged, conflicts };
 }
 
 /* ---- landing — the staged, atomic swap (add's pattern) ------------------------
@@ -259,16 +256,6 @@ function stageHandoff(m, st) {
   console.log(`    have your agent resolve it:`);
   console.log(`      claude "resolve the merge conflicts in ${stagingDir}, then run: ${CLI_NAME} update ${qual} --continue"`);
   console.log(`    or discard it:  ${CLI_NAME} update ${qual} --abort`);
-}
-
-/* ---- prompts ----------------------------------------------------------------- */
-const interactive = process.stdin.isTTY && process.stdout.isTTY;
-async function ask(question, letters, def) {
-  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-  const a = (await rl.question(question)).trim().toLowerCase();
-  rl.close();
-  if (!a) return def;
-  return letters.includes(a[0]) ? a[0] : def;
 }
 
 /* ---- --continue / --abort ------------------------------------------------------ */
@@ -394,32 +381,15 @@ for (const coll of collections) {
       continue;
     }
 
-    // dirty — the merge already ran in scratch; decide from facts
-    const decide = async () => {
-      if (mode) return mode === 'merge' ? (st.merged ? 'm' : 'a') : 'o';
-      if (!interactive) return 's';
-      const head_ = st.merged
-        ? `  ${m.id} ${vline} — you've edited ${st.editedFiles.length} file${st.editedFiles.length === 1 ? '' : 's'}. your edits merge cleanly ✓\n      [M] merge — take the update, keep your edits   [o] overwrite   [s] skip   [d] show my edits\n      > `
-        : `  ${m.id} ${vline} — you've edited ${st.editedFiles.length} file${st.editedFiles.length === 1 ? '' : 's'}; ${st.conflicts.length} conflict with the update ✗\n      [a] agent — stage the merge for your agent to resolve   [o] overwrite   [s] skip   [d] show my edits\n      > `;
-      const letters = st.merged ? ['m', 'o', 's', 'd'] : ['a', 'o', 's', 'd'];
-      const def = st.merged ? 'm' : 'a';
-      for (;;) {
-        const a = await ask(head_, letters, def);
-        if (a !== 'd') return a;
-        console.log(git(['diff', st.baseSha, st.oursSha], st.scratch));
-      }
-    };
-
-    let choice = await decide();
+    // dirty — the merge already ran in scratch; the flag decides, and without one the module stays as it is
+    let choice = !mode ? 's' : mode === 'overwrite' ? 'o' : st.merged ? 'm' : 'a';
 
     if (choice === 'm') {
       const problems = await gateDir(st.scratch);
       if (problems.length) {
         // textually clean, semantically broken — raise it, never land it
         console.log(`  ! ${qual} ${vline}: your edits merge cleanly but the result doesn't build ✗`);
-        choice = mode ? 'a' : (interactive
-          ? await ask(`      [a] agent — stage it for your agent to fix   [o] overwrite   [s] skip\n      > `, ['a', 'o', 's'], 'a')
-          : 's');
+        choice = 'a';
       } else {
         if (landModule(st.scratch, m, st.targetSha)) {
           console.log(`  ✓ ${qual} ${vline}   (your ${st.editedFiles.length} edited file${st.editedFiles.length === 1 ? '' : 's'} kept)`);

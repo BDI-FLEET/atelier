@@ -9,6 +9,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { awayFromHome } from './helpers.js'
+import { atTerminal, NO_TERMINAL } from './at-terminal.js'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -216,4 +217,14 @@ test('a bare update whose pull of a module clone fails exits 1, also when every 
   const none = cli(c, ['update'])
   assert.equal(none.code, 1, none.out)
   assert.match(none.out, /nothing to update/)
+})
+
+test('at a terminal a module with local edits is skipped and reported as without one, nothing asked: --merge and --overwrite decide', { skip: NO_TERMINAL }, async () => {
+  const p = producer(), c = consumerOf(p)
+  fs.writeFileSync(path.join(c, 'app', 'frontend.jsx'), 'export default function App() { return <div>mine</div>; }\n')
+  p.write('1.1.0', 'v1', 'v2'); p.cut()
+  const r = await atTerminal(['update', 'app'], { cwd: c, env: { ...process.env, ...awayFromHome(), ATELIER_ROOT: c, GIT_TERMINAL_PROMPT: '0' } })
+  assert.equal(r.code, 0, r.out)
+  assert.match(r.out, /app skipped — you have local edits \(1 file\); decide with --merge or --overwrite\n\n  1 skipped\.\n/)
+  assert.match(frontendOf(c), /mine/)
 })

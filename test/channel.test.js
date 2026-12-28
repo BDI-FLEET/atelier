@@ -7,6 +7,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { awayFromHome } from './helpers.js'
+import { atTerminal, NO_TERMINAL } from './at-terminal.js'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -78,7 +79,7 @@ test('unpublished local cuts never become the channel — no silent overwrite', 
   assert.equal(provOf(c).commit, headOf(p.coll), 'provenance advanced to the new published cut')
 })
 
-test('publish rejection prints the realign recipe (non-TTY: manual commands)', () => {
+test('publish rejection prints the realign recipe with the commands that realign, runs none of them and asks nothing, at a terminal as without one', async () => {
   const bare = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-chan-origin-')), 'app')
   sh('git', ['init', '-q', '--bare', bare])
   const p = producer()
@@ -98,6 +99,14 @@ test('publish rejection prints the realign recipe (non-TTY: manual commands)', (
   assert.match(r.out, /package app --to app/)                  // recut hint names the module
   assert.match(r.out, /update-ref refs\/atelier\/discarded/)   // non-destructive keep-ref
   assert.match(r.out, /reset --hard/)
+  if (!NO_TERMINAL) {
+    const mirror = path.join(c, '_collections', 'app'), was = headOf(mirror)
+    const t = await atTerminal(['publish', 'app'], { cwd: c, env: { ...process.env, ...awayFromHome(), ATELIER_ROOT: c, GIT_TERMINAL_PROMPT: '0' } })
+    assert.equal(t.code, 1, t.out)
+    assert.match(t.out, /reset --hard/)
+    assert.doesNotMatch(t.out, /\?/)
+    assert.equal(headOf(mirror), was, 'the mirror is as it was')
+  }
 
   // reception is unaffected by the divergence
   const r2 = cli(c, ['add', 'app'])

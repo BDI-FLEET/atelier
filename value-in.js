@@ -1,7 +1,6 @@
 /* atelier · a value read from your input rather than the command line, for a secret: piped in (`… | atelier config set
- * KEY`), or typed at a terminal with nothing shown. The value is never written anywhere by this file. And the app's
- * label, typed to go on with a verb that replaces its live data. And a line typed by a person at a terminal, which no
- * pipe and no file can answer.
+ * KEY`), or typed at a terminal with nothing shown. The value is never written anywhere by this file. And a line typed by
+ * a person at a terminal, which no pipe and no file can answer.
  *
  * Kept free of packages (node builtins only); nothing here runs on import.
  */
@@ -59,15 +58,6 @@ export function pipedValue(input) {
 /* The value for `key` from `input`: typed at a terminal, else piped. null when the person stopped. */
 export const valueOf = (key, input = process.stdin, screen = process.stderr) =>
   (input.isTTY ? typedValue(key, input, screen) : pipedValue(input));
-
-/* The app's label for a verb that replaces its live data (data push, data restore): `given` (--confirm) as it is, else
- * typed at a terminal after the one question; null when there is no terminal to ask at. */
-export async function labelTyped(given, input = process.stdin, screen = process.stderr) {
-  if (given !== null && given !== undefined) return given;
-  if (!input.isTTY) return null;
-  const rl = readline.createInterface({ input, output: screen });
-  try { return (await rl.question('Type the app\'s name to continue: ')).trim(); } finally { rl.close(); }
-}
 
 /* Whether a person can be asked here: a terminal on `input` and on `screen` alike. */
 export const atTerminal = (input, screen) => !!input.isTTY && !!screen.isTTY;

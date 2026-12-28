@@ -11,6 +11,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { freePort, sleep, awayFromHome } from './helpers.js'
+import { atTerminal, NO_TERMINAL } from './at-terminal.js'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const CLI = path.resolve(HERE, '..', 'cli.js')
@@ -149,6 +150,18 @@ test('package pulls a pinned chrome into the collection (closure)', () => {
   assert.ok(fs.existsSync(path.join(root, '_collections', 'app', 'mychrome', 'frontend.jsx')), 'pinned chrome travels')
   assert.match(r.out, /✓ app 1\.0\.0/)
   assert.match(r.out, /✓ mychrome 1\.0\.0/)
+})
+
+test('at a terminal package takes the pinned chrome in and asks nothing, as without one; --no-chrome leaves it out', { skip: NO_TERMINAL }, async () => {
+  for (const [more, travels] of [[[], true], [['--no-chrome'], false]]) {
+    const root = mkInstance()
+    mkModule(root, 'app', { frontend: `export const meta = { chrome: 'mychrome' };\nexport default function App() { return <div>app</div>; }\n` })
+    mkModule(root, 'mychrome', { frontend: `export const meta = { isChrome: true };\nexport default function Chrome({ children }) { return <div>{children}</div>; }\n` })
+    const r = await atTerminal(['package', 'app', ...more], { cwd: root, env: { ...process.env, ...awayFromHome(), ATELIER_ROOT: root } })
+    assert.equal(r.code, 0, r.out)
+    assert.doesNotMatch(r.out, /\?/)
+    assert.equal(fs.existsSync(path.join(root, '_collections', 'app', 'mychrome')), travels)
+  }
 })
 
 test('package --data snapshots sqlite databases live-consistently (no wal/shm in the cut)', (t) => {

@@ -13,13 +13,12 @@
  * always a git repo, which is what makes it publishable and subscribable.
  *
  * With no --to, the collection is named after the module (a collection of
- * one). If the module pins a chrome via `meta.chrome`, the chrome is offered
- * into the collection alongside — so what arrives on the other side is the
+ * one). If the module pins a chrome via `meta.chrome`, the chrome is cut into
+ * the collection alongside (--no-chrome leaves it out) — so what arrives on the other side is the
  * app as its author saw it, not an unstyled fragment.
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import readline from 'node:readline/promises';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
@@ -41,15 +40,15 @@ usage: atelier package <module> [--to <collection>] [--data] [--yes] [--no-chrom
   <module>      a module in this instance: <id>, or <ws>/<id> for a workspace module
   --to          the collection to cut into (default: a collection named after the module)
   --data        include the module's data/ in the cut (content ships; point-in-time)
-  --yes         no prompts — accept defaults (include a pinned chrome)
+  --yes         taken, and changes nothing: no question is asked
   --no-chrome   never include the pinned chrome`;
 const args = process.argv.slice(2);
-let modArg = null, to = null, includeData = false, yes = false, noChrome = false;
+let modArg = null, to = null, includeData = false, noChrome = false;
 for (let i = 0; i < args.length; i++) {
   const a = args[i];
   if (a === '--to') to = args[++i] || fail('--to needs a collection name');
   else if (a === '--data') includeData = true;
-  else if (a === '--yes' || a === '-y') yes = true;
+  else if (a === '--yes' || a === '-y') continue;
   else if (a === '--no-chrome') noChrome = true;
   else if (!a.startsWith('-') && modArg === null) modArg = a;
   else fail(`unknown option: ${a}\n\n${USAGE}`);
@@ -104,8 +103,9 @@ async function gate(dir, id, { isChrome }) {
 
 /* ---- chrome closure ----------------------------------------------------------
  * meta.chrome names the chrome this module renders in. If that chrome lives in
- * this instance, offer to cut it into the collection too — a collection should
- * be the working set, not a fragment.
+ * this instance, it is cut into the collection too — a collection should be the
+ * working set, not a fragment — unless --no-chrome, which on a recut also leaves
+ * the cut already there as it is.
  * ------------------------------------------------------------------------------ */
 const meta = readModuleMeta(modDir);
 const toCut = [{ dir: modDir, id: modId, isChrome: !!meta.isChrome, data: includeData }];
@@ -116,18 +116,7 @@ if (pinned && pinned !== modId && !noChrome) {
   if (!isModuleFolder(chromeDir)) {
     console.log(`  ! ${modId} pins chrome "${pinned}", which isn't in this instance — not included`);
   } else {
-    // Only the FIRST inclusion asks — once the chrome is in the collection,
-    // the decision is made; recuts include it silently to keep it fresh
-    // (--no-chrome skips a recut without removing the existing cut).
-    const alreadyIn = isModuleFolder(path.join(collectionDir(ROOT, collection), pinned));
-    let include = true;
-    if (!alreadyIn && !yes && process.stdin.isTTY && process.stdout.isTTY) {
-      const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-      const answer = await rl.question(`  ${modId} pins chrome "${pinned}" — include it in the collection? [Y/n] `);
-      rl.close();
-      include = !/^n/i.test(answer.trim());
-    }
-    if (include) toCut.push({ dir: chromeDir, id: pinned, isChrome: true, data: false });
+    toCut.push({ dir: chromeDir, id: pinned, isChrome: true, data: false });
   }
 }
 

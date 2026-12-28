@@ -5,14 +5,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn, execFileSync } from 'node:child_process'
-import { PassThrough } from 'node:stream'
 import fs from 'node:fs'
 import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { labelTyped } from '../value-in.js'
-import { codeLines } from './ours.js'
+import { atTerminal, NO_TERMINAL } from './at-terminal.js'
 
 const CLI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'cli.js')
 const SECRET = 'sess_test_5a1c9e3b7d2f4a6c8e0b1d3f5a7c9e2b'
@@ -73,12 +71,16 @@ function moduleAt(host) {
   return { home, mod }
 }
 
+function envOf(home) {
+  const env = { ...process.env, HOME: home }
+  delete env.ATELIER_HOST; delete env.ATELIER_SOCKET; delete env.ATELIER_SANDBOX; delete env.XDG_CONFIG_HOME
+  return env
+}
+
 /* The CLI in the module folder, its input not a terminal. */
 function cli({ home, mod }, args) {
   return new Promise((resolve) => {
-    const env = { ...process.env, HOME: home }
-    delete env.ATELIER_HOST; delete env.ATELIER_SOCKET; delete env.ATELIER_SANDBOX; delete env.XDG_CONFIG_HOME
-    const p = spawn(process.execPath, [CLI, ...args], { cwd: mod, env, stdio: ['pipe', 'pipe', 'pipe'] })
+    const p = spawn(process.execPath, [CLI, ...args], { cwd: mod, env: envOf(home), stdio: ['pipe', 'pipe', 'pipe'] })
     let out = '', err = ''
     p.stdout.on('data', (d) => { out += d })
     p.stderr.on('data', (d) => { err += d })
@@ -149,16 +151,21 @@ test('an op the host closed, its computer not woken, is said as the host said it
   }
 })
 
-test('the app\'s label is typed at a terminal for data push and data restore alike, one question; given with --confirm it is not asked; with no terminal there is no word', async () => {
-  const input = Object.assign(new PassThrough(), { isTTY: true }), screen = new PassThrough()
-  let asked = ''
-  screen.on('data', (d) => { asked += d })
-  const typed = labelTyped(null, input, screen)
-  input.write('notes\n')
-  assert.equal(await typed, 'notes')
-  assert.equal(asked, 'Type the app\'s name to continue: ')
-  assert.equal(await labelTyped('notes', Object.assign(new PassThrough(), { isTTY: true }), new PassThrough()), 'notes')
-  assert.equal(await labelTyped(null, Object.assign(new PassThrough(), { isTTY: false }), new PassThrough()), null)
-  assert.equal(codeLines('data.js').filter(({ line }) => /labelTyped\(/.test(line)).length, 1, 'data.js asks for the label in one place, for push and restore')
-  assert.deepEqual(codeLines('data.js').filter(({ line }) => /Type the app's name/.test(line)), [], 'the question is value-in.js\'s alone')
+test('at a terminal data pull, push and restore ask nothing, as in a script: each stops with the flag that goes on, exit 2, nothing changed and nothing sent', { skip: NO_TERMINAL }, async () => {
+  for (const [args, said, sent] of [
+    [['data', 'pull'], 'atelier data: this folder has a data/ (5 B): --yes replaces it', []],
+    [['data', 'push'], "atelier data: type the app's name to continue: --confirm notes", []],
+    [['data', 'restore', PUSHED], "atelier data: type the app's name to continue: --confirm notes", ['data-backups']],
+  ]) {
+    const host = await standIn(), { home, mod } = moduleAt(host.url)
+    fs.mkdirSync(path.join(mod, 'data'))
+    fs.writeFileSync(path.join(mod, 'data', 'mine'), 'local')
+    try {
+      const r = await atTerminal(args, { cwd: mod, env: envOf(home) }), scripted = await cli({ home, mod }, args)
+      assert.deepEqual([r.code, scripted.code], [2, 2], `${args.join(' ')}: ${r.out}`)
+      for (const out of [r.out, scripted.err]) assert.ok(out.includes(`\n${said}\n`), `${args.join(' ')}: ${out}`)
+      assert.deepEqual(host.ops.map((o) => o.op.verb), [...sent, ...sent])
+      assert.equal(fs.readFileSync(path.join(mod, 'data', 'mine'), 'utf8'), 'local')
+    } finally { await host.close(); fs.rmSync(home, { recursive: true, force: true }) }
+  }
 })

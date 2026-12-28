@@ -9,23 +9,22 @@
  *   atelier data restore <id> [-r remote] [--confirm <app>]
  *
  * pull copies a consistent snapshot of the live data into the module's local
- * data/, to reproduce a bug on real data; it asks before replacing local data
- * that exists. The computer stops the app while it takes data/ as one tar,
+ * data/, to reproduce a bug on real data; local data that exists is replaced
+ * only with --yes. The computer stops the app while it takes data/ as one tar,
  * starts it again, and the tar comes down in pieces; here it replaces this
- * folder's data/ (asked first, or --yes).
+ * folder's data/.
  * push seeds a live app with what was built up locally: it shows what it will
- * replace, makes you type the app's name, backs up the live data, replaces
- * it, restarts the app, and records the act. --confirm <app> types
- * the name for a script or an agent.
+ * replace, goes on only where the app's name is typed with --confirm, backs up
+ * the live data, replaces it, restarts the app, and records the act. Nothing is
+ * asked, at a terminal or without one.
  *
  *   This replaces the live data of notes in computer k1.
  *     yours:  48 MB
- *   Type the app's name to continue: notes
  *   remote: live data backed up as data-push-op-… (12 kB) · data replaced (48 MB) · notes restarted
  *
  * backups lists the backups of the live data the computer holds, one line
  * each, the newest first, its id first; then the computer's keeping rule.
- * restore puts one back by its id: it shows the backup's line, asks for the
+ * restore puts one back by its id: it shows the backup's line, takes the
  * app's name as push does, and the computer backs up the live data first, so
  * a restore is undone by restoring the backup it took.
  *
@@ -35,18 +34,16 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import readline from 'node:readline/promises';
 import { spawnSync } from 'node:child_process';
 import { failer, whereOf, runOp, exitOf, sizeWords, shaOf, putPieces, printFrame, computerOlder } from './ops.js';
 import { readArgs, helpOf, REMOTE } from './args.js';
-import { labelTyped } from './value-in.js';
 
 const SUBS = ['pull', 'push', 'backups', 'restore'];
 const SNAPSHOT = 'data.tar';
 const SPEC = {
   usage: 'atelier data pull [-r remote] [--yes]\n       atelier data push [-r remote] [--confirm <app>]\n       atelier data backups [-r remote]\n       atelier data restore <id> [-r remote] [--confirm <app>]',
-  options: [REMOTE, { flag: '--yes', subs: ['pull'], help: "replace this folder's data/ without asking" },
-    { flag: '--confirm', value: 'app', subs: ['push', 'restore'], help: "the app's name, typed for a script or an agent" }],
+  options: [REMOTE, { flag: '--yes', subs: ['pull'], help: "replace this folder's data/ where it holds something" },
+    { flag: '--confirm', value: 'app', subs: ['push', 'restore'], help: "the app's name, typed: the live data is replaced only with it" }],
 };
 const fail = failer('data');
 const argv = process.argv.slice(2);
@@ -59,14 +56,12 @@ if (sub === 'restore' && !id) fail(`data restore takes a backup's id: atelier da
 const where = whereOf(remote, fail, `data ${sub}`);
 const local = path.join(where.dir, 'data');
 const size = (d) => { let n = 0; const go = (p) => { for (const e of fs.readdirSync(p, { withFileTypes: true })) { const q = path.join(p, e.name); if (e.isDirectory()) go(q); else if (e.isFile()) n += fs.statSync(q).size; } }; try { go(d); } catch {} return n; };
-const ask = async (q) => { const rl = readline.createInterface({ input: process.stdin, output: process.stderr }); try { return (await rl.question(q)).trim(); } finally { rl.close(); } };
 
-/* The app's label, typed or given with --confirm, before anything replaces the live data; another word changes nothing. */
-async function confirmed() {
-  const word = await labelTyped(given);
-  if (word === null) fail(`type the app's name to continue: --confirm ${where.module}`, 2);
-  if (word !== where.module) fail(`"${word}" is not ${where.module}; nothing changed`, 1);
-  return word;
+/* The app's label, given with --confirm, before anything replaces the live data; none or another word changes nothing. */
+function confirmed() {
+  if (given === null) fail(`type the app's name to continue: --confirm ${where.module}`, 2);
+  if (given !== where.module) fail(`"${given}" is not ${where.module}; nothing changed`, 1);
+  return given;
 }
 
 /* An op that always says something, its frames as `onFrame` takes them: its code; ended by its computer saying nothing
@@ -88,15 +83,12 @@ if (sub === 'restore') {
   const backup = out.join('').split('\n').find((l) => l.split(' · ')[0] === id);
   if (!backup) fail(`no backup ${id} of ${where.module}'s data on ${where.computer}: atelier data backups lists those it holds`, 1);
   console.error(`\nThis replaces the live data of ${where.module} in computer ${where.computer} with the backup\n  ${backup}`);
-  const confirm = await confirmed();
+  const confirm = confirmed();
   process.exit(exitOf(await said({ verb: 'data-restore', id, confirm })));
 }
 
 if (sub === 'pull') {
-  if (fs.existsSync(local) && size(local) > 0 && !yes) {
-    if (!process.stdin.isTTY) fail(`this folder has a data/ (${sizeWords(size(local))}): --yes replaces it`, 2);
-    if (!/^y(es)?$/i.test(await ask(`This replaces your local data/ (${sizeWords(size(local))}) with the live one. Continue? [y/N] `))) fail('nothing changed', 1);
-  }
+  if (fs.existsSync(local) && size(local) > 0 && !yes) fail(`this folder has a data/ (${sizeWords(size(local))}): --yes replaces it`, 2);
   const work = fs.mkdtempSync(path.join(where.dir, '.atelier-data-'));
   process.on('exit', () => fs.rmSync(work, { recursive: true, force: true }));
   const tar = path.join(work, SNAPSHOT);
@@ -137,7 +129,7 @@ if (sub === 'pull') {
 // push: what will be replaced, the app's name typed, then the tar in pieces
 if (!fs.existsSync(local) || !fs.statSync(local).isDirectory()) fail('this folder has no data/ to push', 2);
 console.error(`\nThis replaces the live data of ${where.module} in computer ${where.computer}.\n  yours:  ${sizeWords(size(local))}`);
-const confirm = await confirmed();
+const confirm = confirmed();
 const work = fs.mkdtempSync(path.join(where.dir, '.atelier-data-'));
 process.on('exit', () => fs.rmSync(work, { recursive: true, force: true }));
 const tar = path.join(work, SNAPSHOT);
