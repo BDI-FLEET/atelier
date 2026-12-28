@@ -3,9 +3,10 @@
  * computer; what still waits for her own word in the chat is in docs/CLI.md. That is what sets it apart from atelier ask
  * (connect-says.js), whose words are information.
  *
- * Any program run as her may call it, so it works only while she switched it on in the Atelier app: `prompts` in the sealed
- * record of her commands (connect-state.js), which the app's word on its pipe alone turns on (connect-app.js), only where
- * the app keeps the key that seals it in the Keychain, and which Pause, Turn off and Disconnect end. The verb asks the run
+ * Any program run as her may call it, so it works only while she gives her agent this whole computer in the Atelier app and
+ * did not switch it off there: her own word on it is `prompts` in the sealed record of her commands (connect-state.js),
+ * which only the app's word on its pipe changes (connect-app.js), and it counts only where the app keeps the key that seals
+ * it in the Keychain. The verb asks the run
  * whether it is on before it hands anything; the run reads it again for every prompt, and once more as it goes up.
  *
  * A program hands its words to the run that holds the line of that host through a folder of that host's own
@@ -43,7 +44,10 @@ export const PROMPTS_HERE = Object.freeze({
   noAnswer: 'the atelier connect that holds this computer\'s line handed no answer back: the prompt may have been acted on',
   cut: (most) => `the answer was longer than ${most} characters: what is printed is its beginning`,
   folder: (at) => `${at} is not a folder of this user's alone: nothing was asked`,
-  status: (on) => (on ? 'Prompts: on. Any program run as you here can prompt your agent as you, with atelier prompt. You turn them off in the Atelier app.' : 'Prompts: off. You turn them on in the Atelier app.'),
+  /* `on` whether they are now, `word` her own word on them, null where she said none or it is not known. */
+  status: (on, word) => (on ? `Prompts: on, ${word ? 'as you chose' : 'by default, since this computer is given to your agent whole'}. Any program run as you here can prompt your agent as you, with atelier prompt. You turn them off in the Atelier app.`
+    : word === 'off' ? 'Prompts: off, as you chose. You turn them on in the Atelier app.'
+      : 'Prompts: off now. They are on by default while the Atelier app is connected and this computer is given to your agent whole, unless you turned them off there.'),
   usage: 'usage: atelier prompt "<words>" [--host <url>]   (or the words on its input)',
 });
 /* Why the app's word that turns prompts on was not taken, for the app to show. */

@@ -1,6 +1,6 @@
-// A program on this computer prompts her agent as her (connect-prompts.js, machine-prompts.js): only while she switched it
-// on in the Atelier app, whose word on its pipe is the one act that does and whose key in the Keychain (a stand-in's map
-// here, never a keychain) seals it; off with Pause, Turn off and Disconnect; sent only to a computer that said its bounds,
+// A program on this computer prompts her agent as her (connect-prompts.js, machine-prompts.js): while she gives her agent
+// this whole computer in the Atelier app, unless its word on its pipe said no, kept under its key in the Keychain (a stand-in's map
+// here, never a keychain); sent only to a computer that said its bounds,
 // one at a time, her computer woken first; the agent's text alone and whole on stdout, every other end one sentence on
 // stderr; each prompt two lines of the log and of the machine's report, its first line with secrets hidden. The run is
 // atelier itself as the app starts it (app-run.js), the verb as a person's program runs it.
@@ -9,7 +9,7 @@ import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import { appHolds, appPlace, changeAs, changeEntry, logPath, movedToApp, promptsSwitched, readState, runAt, runSwitchedOn, runSwitchedOff, sealKeyPath, statePath } from '../connect-state.js'
+import { appHolds, changeEntry, logLine, logPath, movedToApp, runAt, runForgotten, statePath } from '../connect-state.js'
 import { runGiving } from '../connect-run.js'
 import { askRun, WORKSPACE_SAYS } from '../connect-workspace.js'
 import { promptsAt, promptsHanded, PROMPTS_HERE, PROMPTS_SWITCH_SAYS } from '../connect-prompts.js'
@@ -25,56 +25,46 @@ import { MACHINE_PROMPT_CHARS } from '../limits.js'
 const BOUNDS = { wordsChars: 8000, answerChars: 20_000, queueMs: 120_000, answerWaitMs: 900_000 }
 /* What a computer that takes her whole computer says of commands in its first frame. */
 const WHOLE = { run: { unwalled: true, whole: true } }
-const HOST = 'https://atelier.example.com', LATER = '2026-12-24T10:00:00.000Z'
+const HOST = 'https://atelier.example.com'
 const giving = (host = HOST) => runGiving({ host, person: PERSON, name: 'mac', token: () => null, did: () => {} })
 const wholeAt = (host = HOST) => { changeEntry(host, (e) => { Object.assign(e, { machine: MACHINE, person: PERSON }) }); const g = giving(host); assert.ok(g.switchOn() && g.setLevel('whole')); return g }
-/* The record of her commands with prompts on, sealed with `key` as this program seals it: what a program of hers that reads the key can write. */
-function forged(key, r) {
-  const next = { ...r, prompts: true, promptsAt: AT }
-  delete next.seal
-  const said = [PERSON, MACHINE, next.on, next.level, next.kinds, next.until, next.lasts, next.at, ['whole', true], ['prompts', AT]]
-  return { ...next, seal: crypto.createHmac('sha256', key).update(JSON.stringify(said)).digest('hex') }
-}
 
-test('prompts are switched on only beside her whole computer in the entry the app keeps with its own key: with the key in a file they never are, though a program sealed the record itself, and none comes in with that file', own(async () => {
-  const g = wholeAt()
-  assert.deepEqual([g.switchPrompts(true), g.prompts(), runAt(HOST, PERSON).whole], [false, false, true], 'the key in a file')
-  const key = fs.readFileSync(sealKeyPath())
-  changeEntry(HOST, (e) => { e.run = forged(key, e.run) })
-  assert.deepEqual([runAt(HOST, PERSON).on, g.prompts()], [true, false], 'its seal checks, and it says nothing')
+test('prompts are on by default beside her whole computer alone and only in the entry the app keeps, and her own word outlasts every change of what she gives; a press only an earlier version logged keeps them off', own(async () => {
+  const g = wholeAt(), now = () => { const { whole, prompts, promptsWord } = runAt(HOST, PERSON); return [whole, prompts, promptsWord] }
+  changeEntry(HOST, (e) => { Object.assign(e.run, { prompts: 'on', promptsAt: AT }) })
+  assert.deepEqual([g.switchPrompts(true), now()], [false, [true, false, null]], 'the key in a file')
   movedToApp(HOST, crypto.randomBytes(32))
-  assert.deepEqual([runAt(HOST, PERSON).whole, g.prompts()], [true, false], 'moved in without it')
-  assert.deepEqual([g.switchPrompts(true), g.prompts(), runAt(HOST, PERSON).at !== runAt(HOST, PERSON).promptsAt], [true, true, true])
-  assert.ok(giving().takeBack('nothing kept') === false && g.prompts(), 'another change keeps it')
+  assert.deepEqual(now(), [true, true, null], 'moved in, by default')
+  g.setLevel('ask')
+  assert.deepEqual([now(), g.switchPrompts(true)], [[false, false, null], false], 'not given whole')
+  g.setLevel('whole')
+  assert.deepEqual([g.switchPrompts(false), now()], [true, [true, false, 'off']])
+  for (const [what, act] of [['Pause', () => g.off()], ['a level lowered', () => g.setLevel('ask')], ['another key of the system', () => changeEntry(HOST, runForgotten)]]) {
+    act()
+    g.switchOn(); g.setLevel('whole')
+    assert.deepEqual(now(), [true, false, 'off'], `${what}, then given whole again`)
+  }
+  assert.deepEqual([g.switchPrompts(true), now()], [true, [true, true, 'on']])
+  changeEntry(HOST, (e) => { delete e.run })
+  g.switchOn(); g.setLevel('whole'); g.keepEarlierPrompts()
+  assert.deepEqual(now(), [true, true, null], 'nothing in the log')
+  logLine(HOST, 'prompts-off', null, AT)
+  g.keepEarlierPrompts()
+  assert.deepEqual(now(), [true, false, 'off'])
 }))
 
-test('a file of the app\'s edited to say prompts are on turns off what it seals and never them on, and every act that ends or lowers what she gives ends them', own(async () => {
+test("a file of the app's edited to take away her word that prompts are off turns off what it seals and never them on", own(async () => {
   appHolds(HOST, crypto.randomBytes(32))
   changeEntry(HOST, () => {})
-  const kept = () => JSON.parse(fs.readFileSync(statePath(HOST), 'utf8'))
   const g = wholeAt()
-  const edited = kept()
-  Object.assign(edited[HOST].run, { prompts: true, promptsAt: AT })
+  g.switchPrompts(false)
+  const edited = JSON.parse(fs.readFileSync(statePath(HOST), 'utf8'))
+  delete edited[HOST].run.prompts
   fs.writeFileSync(statePath(HOST), JSON.stringify(edited))
   assert.deepEqual([runAt(HOST, PERSON).on, g.prompts()], [false, false])
-  for (const [what, act] of [['Pause', () => g.off()], ['Turn off', () => changeAs(HOST, PERSON, { gives: false }, (e) => runSwitchedOff(e, PERSON, LATER))], ['a level lowered', () => g.setLevel('ask')],
-    ['Connect again', () => g.setLevel('whole')], ['its own word', () => g.switchPrompts(false)]]) {
-    fs.rmSync(appPlace(HOST).dir, { recursive: true })
-    appHolds(HOST, crypto.randomBytes(32))
-    wholeAt()
-    assert.ok(g.switchPrompts(true) && g.prompts(), what)
-    act()
-    assert.equal(g.prompts(), false, what)
-    if (what !== 'its own word') { g.switchOn(); g.setLevel('whole') }
-    assert.deepEqual([runAt(HOST, PERSON).whole, g.prompts()], [true, false], `${what}: given again, they stay off`)
-  }
-  g.off()
-  assert.deepEqual([g.switchPrompts(true), g.prompts()], [false, false], 'paused, nothing to stand beside')
-  changeEntry(HOST, (e) => { runSwitchedOn(e, AT); assert.equal(promptsSwitched(e, PERSON, true, AT), false) })
-  assert.equal(readState()[HOST].run.prompts, undefined, 'commands on at a lower level')
 }))
 
-/* The run the app starts, joined by a computer that says `run` of commands, prompts on where `on` says so and her computer told of it: its app, `prompt(words, input)`
+/* The run the app starts, joined by a computer that says `run` of commands, prompts as by default, or switched off where `on` is false and her computer told of it: its app, `prompt(words, input)`
  * the verb as a program runs it, `next(key)` the next frame up that has `key`, `again(more)` the joining after a change. */
 async function road(w, { bounds = BOUNDS, on = true, wake, joins = true, run = WHOLE.run } = {}) {
   const door = await machinesDoor({ key: OURS_PEM, ...(wake ? { wake: () => wake(r) } : {}) })
@@ -90,8 +80,8 @@ async function road(w, { bounds = BOUNDS, on = true, wake, joins = true, run = W
     answers: async (prompted, n = 9) => { r.end.send({ n, prompted }); for (;;) { const f = await r.end.next(); if (f.n === n) return f } },
     stop: async () => { s.child.kill('SIGKILL'); await door.close() } }
   try {
-    if (joins) { await r.again(); if (on) { await r.switched(true); if (bounds) await r.again() } }
-    else { await rung(); await r.switched(true) }
+    if (!joins) await rung()
+    else { await r.again(); if (!on) { await r.switched(false); await r.again() } }
   } catch (e) { await r.stop(); throw e }
   return r
 }
@@ -130,14 +120,25 @@ test("a program's words go up as they were given and her agent's text comes back
   } finally { await r.stop() }
 }))
 
-test("prompts are off until the app's own word, and no verb, variable or ask at the run's door turns them on; Pause, a terminal's off and Disconnect end them, and the next start finds them off", { skip: SKIP }, own(async (w) => {
-  const r = await road(w, { on: false }), given = async () => (await askRun(r.door.url, { ask: 'given' })).prompts
+test("the hello says prompts by default while her whole computer is given and never once she switched them off, which no verb, variable or ask at the run's door undoes, nor Pause and Resume, a new start or Disconnect", { skip: SKIP }, own(async (w) => {
+  const r = await road(w), given = async () => (await askRun(r.door.url, { ask: 'given' })).prompts
   /* What atelier connect status says of prompts. */
   const status = async () => (await atelierRun(['connect', 'status', '--host', r.door.url], { PATH: process.env.PATH, ...homeEnv(w) })).out.split('\n').map((l) => l.trim()).filter((l) => l.startsWith('Prompts'))
+  const pressed = async (word, paused) => { r.app.say({ [word]: true }); await r.app.heard(word, () => r.app.said.findLast((o) => o.state === 'holds').paused === paused) }
   const off = { code: 1, out: '', err: `atelier prompt: ${PROMPTS_HERE.off}\n` }
   try {
-    assert.ok(!r.end.hello.can.includes(PROMPTS_CAN) && r.app.said.findLast((o) => o.state === 'holds').prompts === false)
-    assert.deepEqual(await status(), [PROMPTS_HERE.status(false)])
+    assert.ok(r.end.hello.can.includes(PROMPTS_CAN))
+    assert.deepEqual([await status(), await given()], [[PROMPTS_HERE.status(true, null)], true])
+    await pressed('pause', true)
+    assert.deepEqual([(await r.again()).includes(PROMPTS_CAN), await status(), await given()], [false, [PROMPTS_HERE.status(false, null)], false], 'not given whole')
+    r.app.say({ prompts: true })
+    assert.equal((await r.app.heard('refused', (o) => o.state === 'prompts')).refused, PROMPTS_SWITCH_SAYS.paused)
+    await pressed('resume', false)
+    assert.ok((await r.again()).includes(PROMPTS_CAN), 'given whole again')
+
+    await r.switched(false)
+    assert.ok(!(await r.again()).includes(PROMPTS_CAN))
+    assert.deepEqual(await status(), [PROMPTS_HERE.status(false, 'off')])
     assert.deepEqual(await r.prompt('hello', '', { ATELIER_PROMPTS: '1', ATELIER_PROMPT: 'on' }), off)
     for (const words of [['--prompts', 'on'], ['--on']]) assert.equal((await r.prompt(words)).code, 2, words.join(' '))
     for (const ask of [{ ask: 'prompts' }, { ask: 'prompts', on: true }, { ask: 'prompts on' }]) assert.deepEqual(await askRun(r.door.url, ask), { refused: WORKSPACE_SAYS.notAnAsk })
@@ -147,36 +148,17 @@ test("prompts are off until the app's own word, and no verb, variable or ask at 
     fs.writeFileSync(path.join(dir, `${ref}.ask`), JSON.stringify({ words: 'hello' }), { mode: 0o600 })
     for (const until = Date.now() + 10_000; !fs.existsSync(said) && Date.now() < until;) await new Promise((k) => setTimeout(k, 20))
     assert.deepEqual([JSON.parse(fs.readFileSync(said, 'utf8')), await given()], [{ away: PROMPTS_HERE.off }, false])
-
-    await r.switched(true)
-    assert.ok((await r.again()).includes(PROMPTS_CAN))
-    assert.deepEqual(await status(), [PROMPTS_HERE.status(true)])
-    r.app.say({ pause: true })
-    await r.app.heard('paused', () => r.app.said.at(-1).paused === true)
-    assert.equal(await given(), false)
-    r.app.say({ prompts: true })
-    assert.equal((await r.app.heard('refused', (o) => o.state === 'prompts')).refused, PROMPTS_SWITCH_SAYS.paused)
-    r.app.say({ resume: true })
-    await r.app.heard('given again', () => r.app.said.at(-1).paused === false)
-    assert.deepEqual([await given(), (await r.prompt('hello')).err], [false, off.err], 'Resume gives commands alone')
-    await r.switched(true)
-    assert.equal((await atelierRun(['connect', 'run', 'off', '--host', r.door.url], { PATH: process.env.PATH, ...homeEnv(w) })).code, 0)
-    assert.equal(await given(), false, 'a terminal turned commands off')
-    r.app.say({ resume: true })
-    await r.app.heard('given once more', () => r.app.said.at(-1).paused === false)
-    await r.switched(true)
+    await pressed('pause', true)
+    await pressed('resume', false)
+    assert.equal(await given(), false, 'Resume gives commands alone')
     assert.equal(await r.s.stop(), 0)
     r.door.closeBell('over')
     const next = await started(w, r.door, { kept: r.app.kept })
     try {
-      assert.equal((await next.app.heard('the line held', (o) => o.state === 'holds')).prompts, false, 'quitting the app ended them')
-      const kept = () => JSON.parse(fs.readFileSync(statePath(r.door.url), 'utf8'))[r.door.url].run.prompts
-      next.app.say({ prompts: true })
-      await next.app.heard('on again', () => next.app.said.findLast((o) => o.state === 'holds')?.prompts === true)
-      assert.equal(kept(), true)
+      assert.equal((await next.app.heard('the line held', (o) => o.state === 'holds')).prompts, false, 'a new start')
       next.app.say({ logout: true })
       await next.app.heard('signed out', (o) => o.state === 'signedOut')
-      assert.equal(kept(), undefined, 'Disconnect ends them as it signs this computer out')
+      assert.equal(JSON.parse(fs.readFileSync(statePath(r.door.url), 'utf8'))[r.door.url].run.prompts, 'off', 'signed out')
     } finally { next.child.kill('SIGKILL') }
   } finally { await r.stop() }
 }))

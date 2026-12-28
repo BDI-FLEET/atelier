@@ -52,7 +52,7 @@ import { keyAgent } from './connect-agent.js';
 import { relayHere } from './connect-pipe.js';
 import { SIGNIN_SAYS } from './connect-signin.js';
 import { askedFolder, givenFolder, reach, wholeWalls, look, copyList, pieceOf, privacyRefused, FOLDER_SAYS } from './connect-folders.js';
-import { changeEntry, changeAs, OTHER_PERSON, openDoor, claim, machineAt, allowedNow, allowIn, allowedOut, logLine, lately, readState, runAt, statePath, appPlace } from './connect-state.js';
+import { changeEntry, changeAs, OTHER_PERSON, openDoor, claim, machineAt, allowedNow, allowIn, allowedOut, logLine, lately, readState, runAt, runForgotten, statePath, appPlace } from './connect-state.js';
 import { opDone } from './ops.js';
 import { saysAt, SAYS_CAN } from './connect-says.js';
 import { promptsAt } from './connect-prompts.js';
@@ -160,7 +160,7 @@ const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const iso = (ms) => new Date(ms).toISOString();
 /* Everything kept for whoever this computer served, in `entry`, closed where another person, another system's key or
  * another computer of hers takes it: her computer, the rooms' computers and her commands. */
-const servedForgotten = (entry) => { delete entry.computer; delete entry.guests; delete entry.guestLabels; delete entry.run; };
+const servedForgotten = (entry) => { delete entry.computer; delete entry.guests; delete entry.guestLabels; runForgotten(entry); };
 /* The lower of the machine's own bound and its computer's, when the computer's is a whole number above 0. */
 const lower = (own, theirs) => Math.min(own, Number.isInteger(theirs) && theirs > 0 ? theirs : own);
 
@@ -341,7 +341,7 @@ export async function holdLine(o) {
   const workDoor = work && (await work.start()) ? work.path : null;
   const claimed = await claim(host, 'running', { token: runDoor.token, door: runDoor.door, pid: process.pid, since: iso(now()), connected: false, agent: null,
     ...(o.background ? { background: true } : {}), ...(sealedAt ? { sealed: true } : {}), ...(workDoor ? { work: workDoor, rooms: true } : {}), ...(o.program ? { program: o.program } : {}) }, (e) => {
-    if (e.person !== person) { e.person = person; e.allowed = []; e.seen = {}; servedForgotten(e); }
+    if (e.person !== person) { e.person = person; e.allowed = []; e.seen = {}; servedForgotten(e); delete e.run; }
     e.allowed = (e.allowed ?? []).filter((a) => a.kind === 'always');
   });
   if (!claimed) { work?.end(); await agentHere?.end(); if (ownDoor) runDoor.close(); return { code: 1, why: LINE_SAYS.runsAlready(host), held: true }; }
