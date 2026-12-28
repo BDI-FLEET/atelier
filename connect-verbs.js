@@ -57,15 +57,23 @@ export const VERBS_SAYS = Object.freeze({
  */
 export async function herLine(host, { computer, workspace }, verb) {
   if (PRESS_VERBS.includes(verb) || workspace) return {};
+  if (computer && computer !== OWN && computer !== readState()[host]?.own) return {};
+  const { entry: e, or } = await herRun(host);
+  const work = e?.running.verbs === true ? workOf(e.running) : null;
+  return work ? { work, token: e.running.token, name: e.own } : or ? { or } : {};
+}
+
+/**
+ * The run that holds this computer's line at `host` for its person: → { entry }, the host's entry as kept, that run in it;
+ * { or }, how to have it where it is not up; {} where this computer is not paired there, or atelier login is signed in there
+ * as another person.
+ */
+export async function herRun(host) {
   const e = readState()[host], login = sessionFor(readCredentials(), host)?.person?.id;
   if (e?.sealed !== true || !e.person || (login !== undefined && login !== e.person)) return {};
-  if (computer && computer !== OWN && computer !== e.own) return {};
-  if (e.running?.sealed !== true || !(await answers(e.running))) {
-    if (e.byApp) return e.verbs?.on === false ? {} : { or: VERBS_SAYS.openApp };
-    return e.verbs?.on === true ? { or: VERBS_SAYS.runConnect } : {};
-  }
-  const work = e.running.verbs === true ? workOf(e.running) : null;
-  return work ? { work, token: e.running.token, name: e.own } : {};
+  if (e.running?.sealed === true && (await answers(e.running))) return { entry: e };
+  if (e.byApp) return e.verbs?.on === false ? {} : { or: VERBS_SAYS.openApp };
+  return e.verbs?.on === true ? { or: VERBS_SAYS.runConnect } : {};
 }
 
 /* The JSON lines of a stream of bytes, each as it came; a line that is no JSON is left out. */

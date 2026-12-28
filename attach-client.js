@@ -28,9 +28,10 @@
  *
  * Dependency-free: node builtins and global fetch with a streaming body.
  */
-import { askHost, sentenceOf, hostAnswer, hostAnswered, unreachable, notSignedIn, normalHost, COMPUTERS_PATH } from './session.js';
+import { askHost, fetchHost, sentenceOf, hostAnswer, hostAnswered, unreachable, notSignedIn, normalHost, COMPUTERS_PATH } from './session.js';
 import { DEFAULT_REMOTE, moduleHere, parseRemote, remoteOf } from './repo.js';
-import { failer, hostOf, sessionAt } from './ops.js';
+import { failer, hostOf } from './ops.js';
+import { accountAt } from './connect-account.js';
 import { readArgs, helpOf, HOST, OWN } from './args.js';
 import { ownAmong, nameOne } from './own-computer.js';
 import { attachTerminal, terminalSize, markedLines, SHELL_EXITED } from './attach-terminal.js';
@@ -94,7 +95,7 @@ export async function runAttach(onto) {
   const mode = opts.watch ? 'watch' : opts.write ? 'write' : verb.mode, watch = mode === 'watch';
 
   const host = hostOf(opts.host, fail);
-  const entry = sessionAt(host, fail), { session } = entry;
+  const entry = await accountAt(host, fail), { session } = entry;
 
   // 1 · asked: the session, the target, what to be put in front of, and this terminal's size, to the host
   const to = await targetFor(target, host, entry, fail, verb.name);
@@ -110,7 +111,7 @@ export async function runAttach(onto) {
   async function* screen() {
     let res;
     try {
-      res = await fetch(`${host}${attachPath('screen')}`, { headers: { authorization: `Session ${session}` }, signal: stream.signal });
+      res = await fetchHost(host, 'GET', attachPath('screen'), { session, signal: stream.signal });
     } catch {
       throw new Error(unreachable(host));
     }

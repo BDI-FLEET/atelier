@@ -15,7 +15,8 @@
  * 3 not signed in on that host.
  */
 import { askHost, chosenAsPaired, hostAnswer } from './session.js';
-import { failer, hostOf, sessionAt } from './ops.js';
+import { failer, hostOf } from './ops.js';
+import { accountAt } from './connect-account.js';
 import { readArgs, HOST } from './args.js';
 import { ISO_MINUTE_CHARS, TOKEN_SHOWN_CHARS } from './limits.js';
 
@@ -26,7 +27,7 @@ const { opts: { grants, sessions, host: flagHost } } = readArgs(process.argv.sli
 }, fail);
 
 const host = hostOf(flagHost, fail);
-const me = hostAnswer(await askHost(host, 'GET', '/api/whoami', { session: sessionAt(host, fail).session }), host, fail);
+const me = hostAnswer(await askHost(host, 'GET', '/api/whoami', { session: (await accountAt(host, fail)).session }), host, fail);
 
 const person = me.person || {};
 console.log(`\n  acting as ${person.name ?? person.id ?? '?'} · at ${host}${chosenAsPaired(host) ? ' · paired with this computer' : ''}`);

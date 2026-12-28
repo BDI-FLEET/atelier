@@ -51,6 +51,7 @@ import { fileURLToPath } from 'node:url';
 import { failer, hostOf, sessionAt, machineName, inSandbox } from './ops.js';
 import { lineSigninAt, askLineSignin, lineSignOut, linePerson, SIGNIN_FILE, SIGNIN_SAYS } from './connect-signin.js';
 import { MACHINES_DOOR_PATH, doorPathOf, kernelKeyFingerprint } from './machine-line.js';
+import { lineAskSigned } from './machine-asks.js';
 import { openBrowser } from './login-screen.js';
 import { NO_LOGIN_IN_SANDBOX, localTime, credentialsDir, readCredentials, sessionFor, notSignedIn } from './session.js';
 import { readArgs, helpOf, HOST } from './args.js';
@@ -63,14 +64,14 @@ import { terminalUi, outsideLine } from './terminal-select.js';
 import { ownForm } from './connect-folders.js';
 import { homeOf } from './connect-home.js';
 import { atTerminal } from './value-in.js';
-import { readState, changeEntry, changeAs, isOwn, allowedNow, allowedOut, lately, logLine, liveAt, runAt, runSwitchedOff, byApp, appPlace, pairedHosts, unpaired, verbsAt, verbsSwitched } from './connect-state.js';
+import { askRun, readState, changeEntry, changeAs, isOwn, allowedNow, allowedOut, lately, logLine, liveAt, runAt, runSwitchedOff, byApp, appPlace, pairedHosts, unpaired, verbsAt, verbsSwitched } from './connect-state.js';
 import { runGiving, RUN_SYSTEMS, RUN_OFF_SAYS } from './connect-run.js';
 import { backgroundRun, windowRun, movedToThisCopy } from './connect-window.js';
 import { appWire, connectPressed, connectWord, ownRun, signinPressed, APP_SAYS, APP_LATELY_MOST } from './connect-app.js';
 import { programUpdates, olderThan } from './connect-program.js';
 import { storeOn, STORE_SAYS } from './connect-store.js';
 import { keptIn, signinKept, KEPT_SAYS } from './connect-kept.js';
-import { askRun, WORKSPACE_SAYS } from './connect-workspace.js';
+import { WORKSPACE_SAYS } from './connect-workspace.js';
 import { PROMPTS_HERE, PROMPTS_SWITCH_SAYS } from './connect-prompts.js';
 import { VERBS_SAYS } from './connect-verbs.js';
 import { fingerprintOf } from './machine-key.js';
@@ -502,13 +503,18 @@ async function app() {
     void updates.told(joined.program).then(() => { if (updates.ready() === null) settle(); });
   };
   /* What another process of this program asks this run at its door (askRun), since the store is this run's alone. */
-  const asked = async ({ ask, folder }) => {
+  const asked = async ({ ask, folder, method, path, bodySha256 }) => {
     const off = () => { noPrompts(); changeEntry(host, (e) => { if (e.running?.token === ownToken) e.running.off = ownToken; e.offAt = new Date().toISOString(); }); };
     if (ask === 'given') { const { on, level, whole, prompts } = runAt(host, person); return { on, level, whole, prompts, verbs: verbsAt(host, person), kernelKey: kernelKeyFingerprint(readState()[host]?.key) }; }
     if (ask === 'off') { off(); return { ok: true }; }
     if (ask === 'forget' && typeof folder === 'string') return { was: forgotten(folder) };
     if (ask === 'run off') { const was = runOff(person); look?.(); holds(); return { was }; }
     if (ask === 'logout') return { said: (await signOut()).said };
+    if (ask === 'sign' && [method, path, bodySha256].every((v) => typeof v === 'string')) {
+      const held = signins.at(host)?.session, own = kept?.own();
+      if (!verbsAt(host, person)) return { refused: VERBS_SAYS.off };
+      return held && own ? { session: held, signed: lineAskSigned(held, { method, path, bodySha256 }, own.sign) } : { refused: SIGNIN_SAYS.none(hostName(host)) };
+    }
     return { refused: WORKSPACE_SAYS.notAnAsk };
   };
   holds();

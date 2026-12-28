@@ -23,7 +23,7 @@ import { UNSEEN, hideSecrets } from './machine.js';
 import { handedIn } from './connect-handed.js';
 import { readState, runOf, answers, logLine, lineHost } from './connect-state.js';
 import { linePerson } from './connect-signin.js';
-import { askRun } from './connect-workspace.js';
+import { askRun } from './connect-state.js';
 import { failer, inSandbox } from './ops.js';
 import { NO_LOGIN_IN_SANDBOX } from './session.js';
 import { readArgs, HOST } from './args.js';

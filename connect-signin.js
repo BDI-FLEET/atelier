@@ -7,9 +7,9 @@
  * One entry per host. It is asked by its own activation, { machine, line: true, key } (machine-key.js lineActivation):
  * the machine's name, and its own key's public line; its start's answer carries the system's key, and both keys'
  * fingerprints are said under the code for her to compare with the two the Activate page shows. A sign-in answered that is not of the line's kind (its held secret does not begin with
- * LINE_HELD_MARK, as an older host would mint) is signed out at once and never kept. It is used for the door and for the
- * two things a line sign-in may ask the portal, the kernel's key and its own sign-out, and for nothing else; login's is
- * never used for the line. The session is never printed.
+ * LINE_HELD_MARK, as an older host would mint) is signed out at once and never kept. It is used for the door, for the
+ * two things a line sign-in may ask the portal unsigned, the kernel's key and its own sign-out, and, where the app keeps it,
+ * for her account, each request signed (connect-account.js); login's is never used for the line. The session is never printed.
  *
  * Kept free of packages (node builtins, limits.js and the files beside it).
  */
@@ -30,7 +30,7 @@ export const lineSigninsPath = () => path.join(credentialsDir(), 'line-signins')
 /* What asking and ending this computer's own sign-in says. */
 export const SIGNIN_SAYS = Object.freeze({
   approve: (link, code, fingerprint, kernel) => [
-    'This computer asks for a sign-in of its own, to hold its connection to your agent. Once you switch it on here with atelier connect verbs on, the atelier command on it also acts as you on your own computer, and nowhere else.',
+    'This computer asks for a sign-in of its own, to hold its connection to your agent. It also lets this computer act as you on your account, except for money, your saved logins and cards, your approvals and what cannot be undone: the atelier command does so through the Atelier app, and with atelier connect alone only on your own computer, once you switch it on with atelier connect verbs on.',
     `Approve it in your browser: ${link}`,
     `The code: ${code}`,
     `This computer's key: ${fingerprint}`,

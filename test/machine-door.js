@@ -101,7 +101,7 @@ export async function machinesDoor({ door = '/machines', status = null, key = nu
       return send(a.code, a.body)
     }
     if (req.method === 'GET' && Object.hasOwn(files, req.url)) { res.writeHead(200, { 'content-type': 'application/gzip', 'content-length': files[req.url].length }); return res.end(files[req.url]) }
-    if (portal && (await portal({ method: req.method, url: req.url, session: req.headers.authorization, body: raw ? JSON.parse(raw) : {}, send, res }))) return
+    if (portal && (await portal({ method: req.method, url: req.url, session: req.headers.authorization, headers: req.headers, raw, body: raw ? JSON.parse(raw) : {}, send, res }))) return
     others.push({ method: req.method, url: req.url, authorization: req.headers.authorization ?? null })
     send(404, { refused: 'no such route' })
   })

@@ -29,7 +29,8 @@
  * such remote · 3 not signed in on that host · 4 the host's 403, its sentence.
  */
 import { DEFAULT_REMOTE, commitIn, notACommit } from './repo.js';
-import { failer, hostOf, sessionAt, inSandbox, whereOf } from './ops.js';
+import { failer, hostOf, inSandbox, whereOf } from './ops.js';
+import { accountAt } from './connect-account.js';
 import { readArgs, HOST, REMOTE } from './args.js';
 import { CATALOG_SAYS, readCatalog, newestOf, copyWords, dayOf, offersShown, offeredApp, offerWords, offerApp } from './catalog-host.js';
 
@@ -55,14 +56,14 @@ if (sub === 'add') {
   const sha = commit === undefined ? undefined : commitIn(dir, commit);
   if (sha === null) fail(notACommit(commit));
   const said = Object.fromEntries(Object.entries({ description: opts.description, note: opts.note, commit: sha }).filter(([, v]) => v !== undefined));
-  const a = await offerApp(host, sessionAt(host, fail).session, { computer, app: module, ...said }, fail);
+  const a = await offerApp(host, (await accountAt(host, fail)).session, { computer, app: module, ...said }, fail);
   const at = a.offer?.commit ?? sha;
   console.log(a.entry && a.version ? CATALOG_SAYS.inCatalog(a.entry.label ?? module, a.version.n, at) : CATALOG_SAYS.offered(module, at));
   process.exit(0);
 }
 
 const host = hostOf(opts.host, fail);
-const { session } = sessionAt(host, fail);
+const { session } = await accountAt(host, fail);
 const { entries, installs, offers } = await readCatalog(host, session, fail);
 const named = offersShown(offers).map((o) => ({ app: offeredApp(o), o }));
 

@@ -6,7 +6,8 @@
  * person whose own 1:1 that chat is. Someone alone in another chat too has several of the kind: the one whose `direct` is
  * them is theirs, and where the host says it of none, the first it lists.
  */
-import { askHost, hostAnswer, sessionAt, COMPUTERS_PATH } from './session.js';
+import { askHost, hostAnswer, COMPUTERS_PATH } from './session.js';
+import { accountAt } from './connect-account.js';
 import { herLine } from './connect-verbs.js';
 import { OWN } from './args.js';
 
@@ -18,7 +19,7 @@ export function ownAmong(computers, person) {
 
 /* The person's computers at `host`, each with its label, and which is their own: { session, person, computers, own }. */
 export async function listingAt(host, fail, answer) {
-  const { session, person } = sessionAt(host, fail, answer?.or);
+  const { session, person } = await accountAt(host, fail, answer?.or);
   const listed = hostAnswer(await askHost(host, 'GET', COMPUTERS_PATH, { session }), host, fail, answer);
   const computers = (Array.isArray(listed.computers) ? listed.computers : []).filter((c) => c && typeof c.label === 'string' && c.label);
   return { session, person, computers, own: ownAmong(computers, person) };

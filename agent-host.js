@@ -17,7 +17,7 @@
  * Who may share what with whom is the kernel's: the CLI names the chat, the host's sentence says a refusal.
  */
 import { askHost, hostAnswer, AGENTS_PATH } from './session.js';
-import { sessionAt } from './ops.js';
+import { accountAt } from './connect-account.js';
 import { listingAt } from './own-computer.js';
 
 /* How the person's own 1:1 is said: the one chat their own computer serves. */
@@ -25,7 +25,7 @@ export const YOUR_ONE_TO_ONE = 'your 1:1';
 
 /* The person's agents at `host` and what one may be shared with, as the host answers them. */
 export async function listedAt(host, fail) {
-  const listed = hostAnswer(await askHost(host, 'GET', AGENTS_PATH, { session: sessionAt(host, fail).session }), host, fail);
+  const listed = hostAnswer(await askHost(host, 'GET', AGENTS_PATH, { session: (await accountAt(host, fail)).session }), host, fail);
   const agents = (Array.isArray(listed.agents) ? listed.agents : []).filter((a) => a && typeof a.id === 'string' && typeof a.name === 'string');
   const chats = (Array.isArray(listed.choices?.chats) ? listed.choices.chats : []).filter((c) => c && typeof c.id === 'string' && typeof c.name === 'string');
   return { agents, chats };
@@ -75,7 +75,7 @@ export const ANSWERED = Object.freeze({ share: 201, unshare: 200, rules: 200, de
 
 /* One of an agent's routes asked on the person's session: its answer, or `fail` with the host's sentence. */
 export async function agentAnswer(host, fail, agent, verb, body = {}) {
-  const r = await askHost(host, 'POST', `${AGENTS_PATH}/${encodeURIComponent(agent.id)}/${verb}`, { session: sessionAt(host, fail).session, body });
+  const r = await askHost(host, 'POST', `${AGENTS_PATH}/${encodeURIComponent(agent.id)}/${verb}`, { session: (await accountAt(host, fail)).session, body });
   return hostAnswer(r, host, fail, { ok: ANSWERED[verb] });
 }
 

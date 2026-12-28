@@ -11,7 +11,9 @@
  *
  * One entry per host, readable by you alone; the network and the number are
  * kept for the next login.
- * Nothing else is stored. The session value is never printed.
+ * Nothing else is stored. The session value is never printed. On a Mac the
+ * Atelier app connected, a verb needs none of it: each call goes on that
+ * computer's own sign-in, signed by its key (connect-account.js).
  *
  * Which host, one rule for every verb (resolveHost): --host <url> for that
  * call, else ATELIER_HOST (how a machine names its default host), else the
@@ -118,6 +120,15 @@ export function resolveHost(flagHost, fail, { here = () => null, paired = () => 
   return login ? pick('login', login) : pick('default', DEFAULT_HOST);
 }
 
+/* One request to the host on `session`: the held words of a sign-in, or this computer's line (connect-account.js), which signs
+ * each request it sends. Answers as fetch does. */
+export function fetchHost(host, method, route, { headers = {}, body, session, signal } = {}) {
+  const send = (more = {}) => fetch(host + route, { method, headers: { ...headers, ...more }, body, signal });
+  if (!session) return send();
+  return typeof session === 'string' ? send(onSession(session)) : session.sent({ method, route, body }, send);
+}
+export const onSession = (held) => ({ authorization: `Session ${held}` });
+
 /* One call to the host's API. Answers { status, body, cookies }; a host that
  * cannot be reached answers { status: 0 }. `cookies` is what the host set in
  * its answer, as a call hands it back (`beside`): a host may take the second
@@ -126,11 +137,10 @@ export function resolveHost(flagHost, fail, { here = () => null, paired = () => 
 export async function askHost(host, method, route, { body, session, beside, signal } = {}) {
   const headers = { accept: 'application/json' };
   if (body !== undefined) headers['content-type'] = 'application/json';
-  if (session) headers.authorization = `Session ${session}`;
   if (beside) headers.cookie = beside;
   let res;
   try {
-    res = await fetch(host + route, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal });
+    res = await fetchHost(host, method, route, { headers, body: body === undefined ? undefined : JSON.stringify(body), session, signal });
   } catch {
     return { status: 0, body: {}, cookies: '' };
   }
@@ -185,7 +195,8 @@ export function sessionFor(creds, host) {
   return e?.session ? e : null;
 }
 
-/* What is stored for a host ({ session, person, … }) when it holds a session, or exit 3; `or`, another way there. */
+/* What atelier login stored for a host ({ session, person, … }) when it holds a session, or exit 3; `or`, another way there. A
+ * verb that acts on her account asks connect-account.js accountAt, which takes this computer's own line first. */
 export function sessionAt(host, fail, or) {
   const entry = sessionFor(readCredentials(), host);
   if (!entry) fail(notSignedIn(host, { or }), exitOfRefusal(401));

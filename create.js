@@ -34,7 +34,8 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { readCredentials, askHost, sessionFor, unreachable, notSignedIn, COMPUTERS_PATH } from './session.js';
+import { askHost, unreachable, notSignedIn, COMPUTERS_PATH } from './session.js';
+import { accountHere } from './connect-account.js';
 import { DEFAULT_REMOTE, GITIGNORE, SANDBOX_REMOTE_HOST, appOf, git, remoteUrl, setRemote } from './repo.js';
 import { inSandbox, computerHere } from './sandbox.js';
 import { failer, hostOf } from './ops.js';
@@ -111,7 +112,7 @@ if (inSandbox()) {
   console.log(`${made} · the remote ${DEFAULT_REMOTE} is not set: ${here.refused}`);
   process.exit(0);
 }
-const entry = sessionFor(readCredentials(), host);
+const { account: entry } = await accountHere(host);
 const later = `${made} · ${notSignedIn(host)}, then atelier remote <computer>`;
 if (!entry) { console.log(later); process.exit(0); }
 const r = await askHost(host, 'GET', COMPUTERS_PATH, { session: entry.session });

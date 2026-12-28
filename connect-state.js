@@ -53,7 +53,7 @@
  *   app/<host>/agent          a link to the socket of the run's agent, while an ssh of the line may sign in (connect-agent.js)
  *
  * Any other process reads that entry (`byApp`) without its sealed fields and never writes it: it asks the run
- * (connect-workspace.js askRun). An older version of this program knows nothing of the file, so it never breaks its seal.
+ * (askRun). An older version of this program knows nothing of the file, so it never breaks its seal.
  * machine.json is written whole through a temp file renamed into place, under a lock every writer takes, so a folder
  * forgotten in one terminal is never lost to a write in another.
  *
@@ -513,6 +513,24 @@ export const WORK_SOCKET = 'work.sock';
 /* The run's door for streams up as its record keeps it, only where it is WORK_SOCKET in the folder of the run's own door; else null. */
 export const workOf = (running) => (typeof running?.work === 'string' && typeof running.door === 'string' && path.basename(running.work) === WORK_SOCKET
   && path.dirname(running.work) === path.dirname(running.door) ? running.work : null);
+
+/**
+ * One ask of the run the app started that holds the line at `host`, at its door: `ask` = { ask, … } as connect.js answers
+ * them. → its answer, or null where no such run holds it.
+ */
+export async function askRun(host, ask) {
+  const running = readState()[host]?.running, work = workOf(running);
+  if (!work || !(await answers(running))) return null;
+  return new Promise((done) => {
+    const c = net.connect(work);
+    let got = '';
+    c.setEncoding('utf8');
+    c.on('connect', () => c.write(`${JSON.stringify({ ...ask, token: running.token })}\n`));
+    c.on('data', (d) => { got += d; });
+    c.on('error', () => done(null));
+    c.on('close', () => { let said = null; try { said = JSON.parse(got); } catch {} done(isEntry(said) ? said : null); });
+  });
+}
 
 /* The hosts this computer is paired with: its entry there is marked `sealed`, from her approval of this computer until
  * atelier connect logout or the app's Disconnect. A Pause, the app quit, a run that ended or a line that is down leave it. */

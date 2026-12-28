@@ -18,10 +18,10 @@ is not a wall against a program that runs as her: what such a program can still 
 | the host key of the app's own sshd | the file `session/host` | the same |
 | the host key the vouch named | the file `line/<host>/…/known_hosts`, public | the same |
 
-The CLI's `credentials` stays a file since `atelier` at a terminal runs without the app. A verb for your own computer that
-goes through the app's line needs no sign-in of its own ([docs/CLI.md](../docs/CLI.md#your-verbs-through-this-computers-line)),
-so a Mac used for those alone has no `credentials`; the file stays for everything else, and goes only once your whole
-account can be reached through the line. The sshd's host key only answers on
+The CLI's `credentials` is `atelier login`'s, which a Mac with the app does not need: `atelier` at a terminal acts on her
+account by this Mac's own sign-in, each request signed by the app's run
+([docs/CLI.md](../docs/CLI.md#your-account-through-this-macs-own-sign-in)). Where she typed `atelier login` the file stays,
+for what a Mac's connection never does and for a host older than that. The sshd's host key only answers on
 127.0.0.1.
 
 ## The item
@@ -141,8 +141,14 @@ given `IdentityAgent`, `IdentitiesOnly yes` and `IdentityFile` naming the public
 one key. `app/<host>/agent` points to the socket for as long, so the lines `atelier ssh-config` prints stay true; lines
 printed before are refused at the run's door in one sentence.
 
-**The sign-in** is handed to no other process: the run dials the pipe itself, and ssh's ProxyCommand only carries bytes to a
-socket that takes one connection.
+**The sign-in** is handed to no process of the line's: the run dials the pipe itself, and ssh's ProxyCommand only carries bytes
+to a socket that takes one connection. To the `atelier` command at a terminal the run gives it with each request that command
+has signed (`{ ask: 'sign' }` at the run's door, by its token), only while "Use Atelier from the Terminal" is on. Alone it
+opens nothing of her account: it can take this Mac's place at the machines' door until the run rings again, never join her
+computer, which asks the key, and sign this Mac out.
+
+**What the key signs** beside an ssh sign-in: the digest of one request at her host, made by the run itself of the method, the
+path, the body's digest, the time and a nonce, and never bytes a program hands it (`machine-asks.js` `lineAskSigned`).
 
 **Other processes of the program** (a terminal's `atelier connect status`, `forget`, `run off`, `off`, `logout`, `key`,
 `atelier ask`, `atelier prompt`, the session road's wrapper) cannot read the seal, so they ask the run at its door with its token. What would
@@ -194,11 +200,12 @@ belong to; files kept elsewhere by such a variable are not looked for.
   your word in the app, none of it can turn them on by a verb, a file or a variable; a program let to click for you in other
   apps could press what you can press. Pause, Disconnect or quitting the app turns them off.
 - Move where the run makes its door and its agent's socket, through `TMPDIR` in the environment the app is started with.
-- **Once "Use Atelier from the Terminal" is switched on, act as you on your own computer**, with the `atelier` command or
-  at the run's door as it does: read your apps' logs, restart them, run a command in one, set their settings, copy or
-  replace their data and your files. A command your agent runs here is such a program. It reaches no other computer, no
-  company, no agent and nothing of your account, and it answers no request your agent made of this Mac. Remove, or
-  Disconnect, ends it; Pause does not.
+- **Once "Use Atelier from the Terminal" is switched on, act as you on your account**, with the `atelier` command or at the
+  run's door as it does: your computers, your rooms' and your apps on them, your companies; read logs, run a command, push a
+  version, copy or replace data and files. A command your agent runs here is such a program. Never money, your saved logins
+  and cards, your approvals (a request your agent made of this Mac among them) or what cannot be undone, like deleting a
+  company: her host refuses those to a Mac's connection. It has the run sign each request and never has the key, so it stops
+  with the run. Remove, or Disconnect, ends it; Pause does not.
 - Use her terminal's own sign-in (`credentials`), a file as before, where she typed `atelier login`: that one is her whole
   account.
 

@@ -293,7 +293,7 @@ export function givingAt({ host, person, ctx, now = Date.now, run = null }) {
  * the app's program in it). `standing(joined)`, where given, is told true once that first frame was answered and false once
  * the joining ended, however it did. `kept`, where the app keeps this computer's secrets (connect-kept.js), is the run's own hold of
  * them: each joining's ssh then signs in through the run's agent and the pipe is dialled here, and `asked(ask)` answers
- * another process of this program at the run's door (connect-workspace.js askRun). The line is claimed first, in one step (claim): when another
+ * another process of this program at the run's door (connect-state.js askRun). The line is claimed first, in one step (claim): when another
  * run holds it, nothing else is done; as it ends, what it opened is closed only while no other run holds the line, so a
  * run that lost it never touches the state of the one that took it. Answers { code, why?, held?, lineEnded? } once the
  * line ends for good: 0 ended here (off, or `signal`), 1 the host cannot hold one or another run holds it here (`held`),

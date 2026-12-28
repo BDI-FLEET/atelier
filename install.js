@@ -16,7 +16,8 @@
  * still runs · 2 written wrongly · 3 not signed in on that host · 4 the host's 403, its sentence.
  */
 import { askHost, hostAnswer } from './session.js';
-import { failer, hostOf, sessionAt, inSandbox } from './ops.js';
+import { failer, hostOf, inSandbox } from './ops.js';
+import { accountAt } from './connect-account.js';
 import { readArgs, helpOf, HOST } from './args.js';
 import { CATALOG_SAYS, INSTALL_PATH, readCatalog, entryNamed, standingOf, newestOf, followInstall, installFailedWords } from './catalog-host.js';
 
@@ -30,7 +31,7 @@ if (!word) fail(`install takes <app>\n\n${helpOf(SPEC)}`);
 if (inSandbox()) fail(CATALOG_SAYS.inSandbox, 1);
 
 const host = hostOf(opts.host, fail);
-const { session } = sessionAt(host, fail);
+const { session } = await accountAt(host, fail);
 const { entries, installs } = await readCatalog(host, session, fail);
 const { entry, refused } = entryNamed(entries, word);
 if (refused) fail(refused, 1);

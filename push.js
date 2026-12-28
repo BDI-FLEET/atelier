@@ -51,7 +51,8 @@
  */
 import { inSandbox, askSocket } from './sandbox.js';
 import { DEFAULT_REMOTE, git, gitToken, gitWithToken } from './repo.js';
-import { failer, sessionAt, socketAnswer, whereOf } from './ops.js';
+import { failer, socketAnswer, whereOf } from './ops.js';
+import { accountAt } from './connect-account.js';
 import { askHost, grantMissing, RELEASES_PATH } from './session.js';
 import { readArgs } from './args.js';
 import { PUSH_QUIET_MS, SHORT_SHA_CHARS } from './limits.js';
@@ -116,7 +117,7 @@ if (inSandbox()) {
 }
 
 // the session at the remote's host, a token for this one push, and git pushing with it; the remote lines kept for the verdict
-const { session } = sessionAt(host, fail);
+const { session } = await accountAt(host, fail);
 sayWhere(await liveNow(session));
 const { url: target, token } = await gitToken('push', host, session, { computer, module }, fail, grantMissing(computer));
 let said = '';

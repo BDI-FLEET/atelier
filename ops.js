@@ -6,7 +6,8 @@
  * From a machine paired with the remote's host, where its line takes your verbs, for your own computer and every op but
  * your own presses, your vault and your agents (connect-verbs.js herLine), with no session: one stream of that line, the
  * same JSON lines both ways.
- * From any other laptop, and for anything else (your session for the remote's host):
+ * From any other laptop, and for anything else (your session for the remote's host: a Mac the Atelier app connected signs
+ * each request itself, connect-account.js, any other holds atelier login's):
  *   POST /api/ops { computer, module?, workspace?, op, machine }  → 201 { op }
  *   GET  /api/ops/<id>/stream   JSON lines: { started }, { line }, { out }, … { done, code }
  *   POST /api/ops/<id>/in       what goes into the op once it started: a run's
@@ -29,12 +30,13 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import crypto from 'node:crypto';
-import { readCredentials, askHost, sessionAt, sessionFor, sentenceOf, unreachable, hostAnswer, hostAnswered, exitOfRefusal, resolveHost } from './session.js';
+import { readCredentials, askHost, fetchHost, sessionAt, sessionFor, sentenceOf, unreachable, hostAnswer, hostAnswered, exitOfRefusal, resolveHost } from './session.js';
 import { inSandbox, askSocket } from './sandbox.js';
 import { DEFAULT_REMOTE, NOT_A_MODULE_FOLDER, moduleHere, parseRemote, remoteOf, remoteHostHere } from './repo.js';
 import { readArgs, OWN, REMOTE } from './args.js';
 import { computerNamed } from './own-computer.js';
 import { herLine, jsonLines, verbAsked, VERBS_SAYS } from './connect-verbs.js';
+import { accountAt } from './connect-account.js';
 import { pairedHosts } from './connect-state.js';
 import { outsideLine } from './terminal-select.js';
 import { OP_QUIET_MS, OP_FOLLOW_MS, MACHINE_NAME_CHARS, PIECE, SAID_HOST_CHARS, MACHINE_PRESS_MS } from './limits.js';
@@ -144,9 +146,9 @@ async function onHerLine(target, op, fail) {
   return {};
 }
 
-/* The op through the host, on the session this computer holds there, `or` another way there: → its { frames, into, close }. */
+/* The op through the host, on the session this computer holds there (connect-account.js accountAt), `or` another way there: → its { frames, into, close }. */
 async function throughTheHost(target, op, fail, or) {
-  const { host } = target, { session } = sessionAt(host, fail, or);
+  const { host } = target, { session } = await accountAt(host, fail, or);
   const computer = target.computer === OWN ? await computerNamed(OWN, host, fail) : target.computer;
   const asked = await askHost(host, 'POST', '/api/ops', { session, body: { computer,
     ...(target.module ? { module: target.module } : {}), ...(target.workspace ? { workspace: target.workspace } : {}), op, machine: machineName() } });
@@ -156,7 +158,7 @@ async function throughTheHost(target, op, fail, or) {
   const ac = new AbortController();
   stoppedBy(() => ac.abort());
   let res;
-  try { res = await fetch(`${host}/api/ops/${id}/stream`, { headers: { authorization: `Session ${session}`, accept: 'application/x-ndjson' }, signal: ac.signal }); }
+  try { res = await fetchHost(host, 'GET', `/api/ops/${id}/stream`, { session, headers: { accept: 'application/x-ndjson' }, signal: ac.signal }); }
   catch { fail(unreachable(host), 1); }
   if (res.status !== 200) fail(`${hostAnswered(host, res.status)} for the op's stream`, 1);
   return { frames: jsonLines(res.body), close: () => ac.abort(), async into(body) {
@@ -192,7 +194,7 @@ async function opRead(host, session, op, { machine, signal }) {
   if (asked.status !== 201 || typeof asked.body.op !== 'string') return { code: 1, said: sentenceOf(asked, hostAnswered(host, asked.status)) };
   let said = '';
   try {
-    const res = await fetch(`${host}/api/ops/${encodeURIComponent(asked.body.op)}/stream`, { headers: { authorization: `Session ${session}`, accept: 'application/x-ndjson' }, signal });
+    const res = await fetchHost(host, 'GET', `/api/ops/${encodeURIComponent(asked.body.op)}/stream`, { session, headers: { accept: 'application/x-ndjson' }, signal });
     if (res.status !== 200) return { code: 1, said: hostAnswered(host, res.status) };
     for await (const f of jsonLines(res.body)) {
       if (typeof f.line === 'string') said = f.line;

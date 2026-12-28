@@ -25,7 +25,7 @@
  * stream is closed at once.
  *
  * The run the app started answers at that door too what another process of this program may not read or write for itself,
- * { token, ask } (askRun): what it gives now, and her acts at a terminal here. A command of the session road asks its place
+ * { token, ask } (connect-state.js askRun): what it gives now, and her acts at a terminal here. A command of the session road asks its place
  * among those run at once there, { token, place }, by its ask's id, and holds it as long as its connection stands
  * (runPlace): the run ends its side to stop that command, the program closes it once the command ended.
  *
@@ -151,7 +151,7 @@ const NO_VERBS = Object.freeze([VERBS_SAYS.off, VERBS_SAYS.notTaken]);
  * `closed()` told after each stream ended, `wake()` the machines' door asked to wake her computer, { withinMs } or { why }
  * (none: no wake), `wakeJoinMs` what the wait has past the door's own, `signsIn()` the run's agent held open for an ssh to
  * sign in, → its release, where the app keeps the key, `guests` the run's guest lines (connect-guest.js guestLines; none: no
- * room's computer), `verbs()` whether she switched the atelier command on here, `asked(ask)` the answer to an ask of another process (askRun), `placed(id, stop)` a command's place
+ * room's computer), `verbs()` whether she switched the atelier command on here, `asked(ask)` the answer to an ask of another process (connect-state.js askRun), `placed(id, stop)` a command's place
  * (connect-run.js onSession; none: no place).
  * → { path, start(), joined(first frame's `joined`, joining), takes(to) whether that computer said its bounds for a place of
  * STREAM_TO, verbs() whether this door takes her verbs as far as it knows, watch() her switch read again, awake() her
@@ -346,24 +346,6 @@ export async function heldRun({ host, person, computer }) {
   if (!person || !e || e.person !== person || e.running?.sealed !== true || !(await answers(e.running))) return { err: WORKSPACE_SAYS.notHeld };
   const work = workOf(e.running);
   return computer !== undefined && (!work || e.running.rooms !== true) ? { err: WORKSPACE_SAYS.noGuests } : { e, work };
-}
-
-/**
- * One ask of the run the app started that holds the line at `host`, at its door: `ask` = { ask, … } as connect.js answers
- * them. → its answer, or null where no such run holds it.
- */
-export async function askRun(host, ask) {
-  const running = readState()[host]?.running, work = workOf(running);
-  if (!work || !(await answers(running))) return null;
-  return new Promise((done) => {
-    const c = net.connect(work);
-    let got = '';
-    c.setEncoding('utf8');
-    c.on('connect', () => c.write(`${JSON.stringify({ ...ask, token: running.token })}\n`));
-    c.on('data', (d) => { got += d; });
-    c.on('error', () => done(null));
-    c.on('close', () => { let said = null; try { said = JSON.parse(got); } catch {} done(isObject(said) ? said : null); });
-  });
 }
 
 /**

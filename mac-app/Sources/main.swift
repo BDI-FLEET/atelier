@@ -125,7 +125,7 @@ enum Says {
     static let networkHow = "Answer macOS in its own window. No window? Press Open Settings, choose Local Network and switch on Atelier."
     static let networkAgain = "macOS has not said. No window? Press Allow to ask again, or Open Settings and switch on Atelier under Local Network."
     static let networkAway = "macOS can ask this only while this Mac is on a network, and it is not. Press Allow to try again, or skip it."
-    static func commandWhy(_ name: String) -> String { "Adds the atelier command to the Terminal, where you can ask \(agent(name)) things and it acts as you on your own computer at Atelier. Never use the Terminal? Skip this one." }
+    static func commandWhy(_ name: String) -> String { "Adds the atelier command to the Terminal, where you can ask \(agent(name)) things and it acts as you on your account. Never use the Terminal? Skip this one." }
     static func commandIsAt(_ file: String) -> String { "It is at \(file). You can remove it in the Atelier window." }
     static let finishConnected = "This Mac is connected to", finishConnecting = "Connecting to", finishStands = "This Mac is", finishPaused = "paused", finishAway = "not connected"
     static func finishBody(_ name: String) -> String { "Ask \(agent(name)) for something on this Mac, and it does it right here." }
@@ -142,7 +142,7 @@ enum Says {
     static func finishLeft(_ left: Int) -> String { "\(left == 1 ? "1 step is" : "\(left) steps are") left. Choose Open Atelier… in that menu to do \(left == 1 ? "it" : "them") any time." }
     static let commandRemove = "Remove"
     static let commandTitle = "Use Atelier from the Terminal"
-    static func commandBody(_ name: String) -> String { "This adds the atelier command to the Terminal, where you can ask \(agent(name)) things and it acts as you on your own computer at Atelier. Type “atelier ask” to ask a question, or “atelier ssh” to open that computer. Other programs on this Mac can use it too.\n\nInstall adds what you see below. It needs no password, and it is updated with this app." }
+    static func commandBody(_ name: String) -> String { "This adds the atelier command to the Terminal, where you can ask \(agent(name)) things and it acts as you on your Atelier account, except for money, your saved logins and cards, your approvals and what cannot be undone. Type “atelier ask” to ask a question, or “atelier ssh” to open your own computer there. Other programs on this Mac can use it too.\n\nInstall adds what you see below. It needs no password, and it is updated with this app." }
     static let commandFile = "The file"
     static func commandAddedTo(_ profile: String) -> String { "Added to \(profile)" }
     static func commandLineNote(_ folder: String, else other: String?) -> String {
