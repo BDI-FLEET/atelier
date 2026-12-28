@@ -3,7 +3,9 @@
  * live app through the host, which checks on each call that the caller may do
  * it.
  *
- * From a laptop (your session for the remote's host):
+ * From a machine paired with the remote's host, where its line takes your verbs, for your own computer and one of the
+ * verbs it takes so (connect-verbs.js herLine), with no session: one stream of that line, the same JSON lines both ways.
+ * From any other laptop, and for anything else (your session for the remote's host):
  *   POST /api/ops { computer, module?, workspace?, op, machine }  → 201 { op }
  *   GET  /api/ops/<id>/stream   JSON lines: { started }, { line }, { out }, … { done, code }
  *   POST /api/ops/<id>/in       what goes into the op once it started: a run's
@@ -16,7 +18,7 @@
  * `remote: …` on stderr, as git prints a receiver's lines; output ({ out }, a
  * run's, the log's) as it came, on stdout.
  *
- * Exit, the same for every verb: 0 done · 1 the host refused or the work
+ * Exit, the same for every verb and every road: 0 done · 1 the host refused or the work
  * failed (a run whose command failed) · 2 written wrongly, outside a module
  * folder, no such remote · 3 not signed in at the remote's host · 4 signed
  * in, but the grant is missing (the host's sentence names it).
@@ -26,15 +28,17 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import crypto from 'node:crypto';
-import { readCredentials, askHost, sessionFor, sentenceOf, notSignedIn, unreachable, hostAnswer, hostAnswered, exitOfRefusal, resolveHost } from './session.js';
+import { readCredentials, askHost, sessionAt, sessionFor, sentenceOf, unreachable, hostAnswer, hostAnswered, exitOfRefusal, resolveHost } from './session.js';
 import { inSandbox, askSocket } from './sandbox.js';
 import { DEFAULT_REMOTE, NOT_A_MODULE_FOLDER, moduleHere, parseRemote, remoteOf, remoteHostHere } from './repo.js';
-import { readArgs, REMOTE } from './args.js';
+import { readArgs, OWN, REMOTE } from './args.js';
+import { computerNamed, listingAt } from './own-computer.js';
+import { herLine, jsonLines, verbAsked, VERBS_SAYS } from './connect-verbs.js';
 import { pairedHosts } from './connect-state.js';
 import { outsideLine } from './terminal-select.js';
 import { OP_QUIET_MS, OP_FOLLOW_MS, MACHINE_NAME_CHARS, PIECE, SAID_HOST_CHARS, MACHINE_PRESS_MS } from './limits.js';
 
-export { inSandbox };
+export { inSandbox, sessionAt };
 
 /* What went wrong for a verb that goes on: one sentence. */
 export const complainer = (name) => (msg) => console.error(`\natelier ${name}: ${msg}\n`);
@@ -59,13 +63,6 @@ export function whereOf(remote, fail, verb) {
 /* The host a verb acts on, by the one rule (session.js resolveHost), the module folder's remote and the host this
  * computer is paired with among its choices. */
 export const hostOf = (flagHost, fail) => resolveHost(flagHost, fail, { here: remoteHostHere, paired: pairedHosts });
-
-/* What is stored for a host ({ session, person, … }) when it holds a session, or exit 3. */
-export function sessionAt(host, fail) {
-  const entry = sessionFor(readCredentials(), host);
-  if (!entry) fail(notSignedIn(host), 3);
-  return entry;
-}
 
 /* The computer's answer on the socket: its code, or the verb fails with the computer's sentence, its exit from the
  * refusal's status as from the host's (1 when the socket cannot be reached or the refusal has no status). */
@@ -93,7 +90,7 @@ export const printFrame = (f) => {
 
 /**
  * One op, from wherever this runs. `target`: { host, computer, module?, workspace? }; `op` the verb and its arguments;
- * `during(into)`: what goes into the op once it started, on a laptop (`into(body)` answers the computer's reply);
+ * `during(into)`: what goes into the op once it started, on a machine (`into(body)` answers the computer's reply);
  * `socket`: what a sandbox hands over on the socket instead (prompt, into, from). Answers the exit code of the op.
  */
 export async function runOp(name, target, op, { during, socket, onFrame = printFrame, follow = false } = {}) {
@@ -105,57 +102,73 @@ export async function runOp(name, target, op, { during, socket, onFrame = printF
     if (a.refused === notAnOp(op.verb)) fail(hostOlder(target.host, op.verb), 1);
     return socketAnswer(a, fail, 'op');
   }
-  const { session } = sessionAt(target.host, fail);
-  const asked = await askHost(target.host, 'POST', '/api/ops', { session, body: { computer: target.computer,
-    ...(target.module ? { module: target.module } : {}), ...(target.workspace ? { workspace: target.workspace } : {}), op, machine: machineName() } });
-  if (asked.status === 400 && asked.body?.error === notAnOp(op.verb)) fail(hostOlder(target.host, op.verb), 1);
-  const started = hostAnswer(asked, target.host, fail, { ok: 201 });
-  if (typeof started.op !== 'string') fail(`the host at ${target.host} started no op`, 1);
-  const id = started.op;
-  const into = async (body) => {
-    const x = await askHost(target.host, 'POST', `/api/ops/${id}/in`, { session, body });
-    if (x.status !== 200) throw new Error(sentenceOf(x, hostAnswered(target.host, x.status)));
-    return x.body;
-  };
-  const ac = new AbortController();
-  for (const sig of ['SIGINT', 'SIGTERM']) process.once(sig, () => { ac.abort(); process.exit(INTERRUPTED); });
-  let res;
-  try { res = await fetch(`${target.host}/api/ops/${id}/stream`, { headers: { authorization: `Session ${session}`, accept: 'application/x-ndjson' }, signal: ac.signal }); }
-  catch { fail(unreachable(target.host), 1); }
-  if (res.status !== 200) fail(`${hostAnswered(target.host, res.status)} for the op's stream`, 1);
-  let code = null, side = null;
+  const hers = await onHerLine(target, op, fail);
+  const { frames, into, close } = hers.frames ? hers : await throughTheHost(target, op, fail, hers.or);
+  let code = null, started = false;
   try {
-    for await (const f of opFrames(res.body)) {
-      if (f.started && during) side = during(into).catch((e) => { process.stderr.write(`remote: ${e.message}\n`); });
-      else if (f.done) code = codeOf(f);
-      else if (typeof f.closed === 'string') { process.stderr.write(`remote: ${f.closed}\n`); code = 1; onFrame(f); }
+    for await (const f of frames) {
+      const ended = f.closed ?? f.refused;
+      if (f.started) {
+        started = true;
+        // not waited for: a run's input may still be open as the op ends
+        if (during) during(into).catch((e) => { process.stderr.write(`remote: ${e.message}\n`); });
+      } else if (f.done) code = codeOf(f);
+      else if (typeof f.refused === 'string' && !started) fail(f.refused === notAnOp(op.verb) ? computerOlder(target.computer ?? OWN, op.verb) : f.refused, exitOfRefusal(f.status));
+      else if (typeof ended === 'string') { process.stderr.write(`remote: ${ended}\n`); code = 1; onFrame({ closed: ended }); }
       else onFrame(f);
       if (code !== null) break;
     }
-  } catch (e) { if (!ac.signal.aborted) fail(`the stream broke: ${e.message}`, 1); }
-  ac.abort();
-  void side;   // what went in ended before the op did (a run's input may still be open: it is not waited for)
+  } catch (e) { fail(`the stream broke: ${e.message}`, 1); }
+  close();
   if (code === null) fail(OP_WENT_QUIET, 1);
   return code;
 }
 
+/* `stop` called as this verb is stopped by Ctrl-C, which ends it. */
+function stoppedBy(stop) {
+  for (const sig of ['SIGINT', 'SIGTERM']) process.once(sig, () => { stop(); process.exit(INTERRUPTED); });
+}
+
+/**
+ * The op on this computer's own line to her own computer (connect-verbs.js): → its { frames, into, close }, or where it goes
+ * to the host { or? } (herLine): that line is not there for it, or took nothing and this computer is signed in at the host.
+ * Which computer a remote names is asked of the host once, where it is not known here.
+ */
+async function onHerLine(target, op, fail) {
+  const { host } = target, signedIn = () => sessionFor(readCredentials(), host) !== null;
+  let line = await herLine(host, target, op.verb);
+  if (line.unnamed && signedIn()) { await listingAt(host, fail); line = await herLine(host, target, op.verb); }
+  if (!line.work) return line;
+  const asked = await verbAsked(line, { ...(target.module ? { module: target.module } : {}), op }, () => process.stderr.write(`atelier: ${VERBS_SAYS.waking}\n`));
+  if (asked.frames) { stoppedBy(asked.close); return asked; }
+  if (!asked.none && !signedIn()) fail(asked.refused, 1);
+  return {};
+}
+
+/* The op through the host, on the session this computer holds there, `or` another way there: → its { frames, into, close }. */
+async function throughTheHost(target, op, fail, or) {
+  const { host } = target, { session } = sessionAt(host, fail, or);
+  const computer = target.computer === OWN ? await computerNamed(OWN, host, fail) : target.computer;
+  const asked = await askHost(host, 'POST', '/api/ops', { session, body: { computer,
+    ...(target.module ? { module: target.module } : {}), ...(target.workspace ? { workspace: target.workspace } : {}), op, machine: machineName() } });
+  if (asked.status === 400 && asked.body?.error === notAnOp(op.verb)) fail(hostOlder(host, op.verb), 1);
+  const { op: id } = hostAnswer(asked, host, fail, { ok: 201, or });
+  if (typeof id !== 'string') fail(`the host at ${host} started no op`, 1);
+  const ac = new AbortController();
+  stoppedBy(() => ac.abort());
+  let res;
+  try { res = await fetch(`${host}/api/ops/${id}/stream`, { headers: { authorization: `Session ${session}`, accept: 'application/x-ndjson' }, signal: ac.signal }); }
+  catch { fail(unreachable(host), 1); }
+  if (res.status !== 200) fail(`${hostAnswered(host, res.status)} for the op's stream`, 1);
+  return { frames: jsonLines(res.body), close: () => ac.abort(), async into(body) {
+    const x = await askHost(host, 'POST', `/api/ops/${id}/in`, { session, body });
+    if (x.status !== 200) throw new Error(sentenceOf(x, hostAnswered(host, x.status)));
+    return x.body;
+  } };
+}
+
 const OP_WENT_QUIET = 'the computer went quiet before the op ended';
 const codeOf = (done) => (typeof done.code === 'number' ? done.code : 1);
-
-/* The frames of an op's stream, each JSON line as it came; a line that is no JSON is left out. */
-export async function* opFrames(body) {
-  const dec = new TextDecoder();
-  let buf = '';
-  for await (const chunk of body) {
-    buf += dec.decode(chunk, { stream: true });
-    for (let nl = buf.indexOf('\n'); nl >= 0; nl = buf.indexOf('\n')) {
-      let f;
-      try { f = JSON.parse(buf.slice(0, nl)); } catch { f = null; }
-      buf = buf.slice(nl + 1);
-      if (f) yield f;
-    }
-  }
-}
 
 /* What a press says when its op did not end within its wait. */
 export const PRESS_UNCONFIRMED = 'your computer did not confirm it in time';
@@ -182,7 +195,7 @@ async function opRead(host, session, op, { machine, signal }) {
   try {
     const res = await fetch(`${host}/api/ops/${encodeURIComponent(asked.body.op)}/stream`, { headers: { authorization: `Session ${session}`, accept: 'application/x-ndjson' }, signal });
     if (res.status !== 200) return { code: 1, said: hostAnswered(host, res.status) };
-    for await (const f of opFrames(res.body)) {
+    for await (const f of jsonLines(res.body)) {
       if (typeof f.line === 'string') said = f.line;
       else if (typeof f.closed === 'string') return { code: 1, said: f.closed };
       else if (f.done) return { code: codeOf(f), said };

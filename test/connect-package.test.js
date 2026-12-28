@@ -87,7 +87,7 @@ test("a word that only looks like an import in a carried file, a quoted list hol
 /* The files that hold this computer's line and its own key: no verb that works with a host as the person reaches them. */
 const LINE_FILES = ['machine-key.js', 'connect-key.js', 'connect-signin.js', 'machine-line.js']
 
-test("no client verb, nor login, whoami or logout, reaches a file of this computer's line or its own key, nor cli.js, through any import, so each acts with atelier login's sign-in alone", async () => {
+test("no client verb, nor login, whoami or logout, reaches a file of this computer's line or its own key, nor cli.js, through any import, so none holds this computer's own sign-in: each acts with atelier login's, or asks the run that holds the line", async () => {
   for (const verb of [...CLIENT_VERBS, 'login', 'whoami', 'logout']) {
     const { metafile } = await build({
       entryPoints: [`${verb}.js`, ...(SUB_FILES[verb] ?? [])], absWorkingDir: ROOT, bundle: true, platform: 'node', format: 'esm', packages: 'external',

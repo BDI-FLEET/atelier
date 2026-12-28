@@ -6,8 +6,8 @@
  * person whose own 1:1 that chat is. Someone alone in another chat too has several of the kind: the one whose `direct` is
  * them is theirs, and where the host says it of none, the first it lists.
  */
-import { askHost, hostAnswer, COMPUTERS_PATH } from './session.js';
-import { sessionAt } from './ops.js';
+import { askHost, hostAnswer, sessionAt, COMPUTERS_PATH } from './session.js';
+import { herLine, keepOwnName } from './connect-verbs.js';
 import { OWN } from './args.js';
 
 /* The person's own among the `computers` the host lists, or null. */
@@ -16,22 +16,28 @@ export function ownAmong(computers, person) {
   return own.find((c) => c.direct === person?.id) ?? own[0] ?? null;
 }
 
-/* The person's computers at `host`, each with its label, and which is their own: { session, person, computers, own }. */
+/* The person's computers at `host`, each with its label, and which is their own, its name kept for her line
+ * (connect-verbs.js): { session, person, computers, own }. */
 export async function listingAt(host, fail, answer) {
-  const { session, person } = sessionAt(host, fail);
+  const { session, person } = sessionAt(host, fail, answer?.or);
   const listed = hostAnswer(await askHost(host, 'GET', COMPUTERS_PATH, { session }), host, fail, answer);
   const computers = (Array.isArray(listed.computers) ? listed.computers : []).filter((c) => c && typeof c.label === 'string' && c.label);
-  return { session, person, computers, own: ownAmong(computers, person) };
+  const own = ownAmong(computers, person);
+  keepOwnName(host, person?.id, own?.label ?? null);
+  return { session, person, computers, own };
 }
 
 export const noOwnAt = (host) => `no computer of your own at ${host}`;
 /* What a verb given no computer says where the person has none of their own; `how` names one. */
 export const nameOne = (host, how) => `${noOwnAt(host)}: name one, ${how} · atelier computers lists them`;
 
-/* The name of the computer a verb acts on: `word` as typed, the person's own where it is `own` or none. */
-export async function computerNamed(word, host, fail, how) {
+/* The name of the computer a verb acts on: `word` as typed, the person's own where it is `own` or none; that name as last
+ * known, or `own` itself, where the op `verb` goes there through this computer's own line, which needs no sign-in to ask. */
+export async function computerNamed(word, host, fail, how, verb) {
   if (word && word !== OWN) return word;
-  const { own } = await listingAt(host, fail);
+  const line = verb ? await herLine(host, { computer: OWN }, verb) : {};
+  if (line.work) return line.name ?? OWN;
+  const { own } = await listingAt(host, fail, { or: line.or });
   if (!own) fail(nameOne(host, how));
   return own.label;
 }

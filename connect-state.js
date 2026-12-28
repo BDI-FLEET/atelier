@@ -3,7 +3,7 @@
  *
  *   machine.json   per host: { machine, key, keyFor, door, computer, person, allowed: [{ folder, kind, at, ask?, until? }],
  *                  seen: { <order id>: <ms> }, run?: { on, level, kinds, until, lasts, at, always?, whole?, prompts?, promptsAt?, seal },
- *                  running?: { token, door, pid, since, connected, agent, off?, background?, sealed?, work?, workDoor?, rooms? }, waiting?: { token, door,
+ *                  verbs?: { on, at, seal? }, running?: { token, door, pid, since, connected, agent, off?, background?, sealed?, work?, workDoor?, rooms?, verbs? }, waiting?: { token, door,
  *                  pid, since }, a background waiting to take the line, guests?: { <computer id>: { key } },
  *                  guestLabels?: { <label>: <computer id> }, offAt?, when an off last ended it, seal,
  *                  broken?, set where a seal did not check }
@@ -41,6 +41,9 @@
  * careless write, a file put back from elsewhere. What it does not: any program running as this user, which can read
  * seal.key as atelier does and seal what it likes, a command run as her among them: runClass refuses a command that
  * names atelier's own places, a help, not a wall.
+ * `verbs`, that the atelier command here goes through this computer's line as her (connect-verbs.js), is on only as she
+ * switched it on, by the Atelier app's word or at a terminal here, and sealed by itself, outside the entry's seal, which an
+ * older version of this program then still checks; one that does not check reads as off, and its off is kept plain.
  * Where the Atelier app keeps this computer's secrets for a host (connect-kept.js), that host's entry lies apart, in a file
  * of the same shape in a folder of its own (appPlace), sealed with a key the app keeps in the Keychain (appHolds). That
  * seal does not stop a file of an earlier time put back whole, which still checks:
@@ -61,7 +64,7 @@
  * step (claim). `work`, kept by a run that holds the sealed line, is the path of its door for streams up to her workspace
  * (connect-workspace.js), in its door's own folder; `workDoor`, { user, known }, the workspace's door her computer told:
  * the account its SSH server takes a session as and the known-hosts file holding its key; `rooms`, that this run opens lines
- * to rooms' computers too (connect-guest.js). Those computers lie in `guests`, each under its id, its line's key as last
+ * to rooms' computers too (connect-guest.js); `verbs`, that it takes her verbs for her own computer now (connect-verbs.js). Those computers lie in `guests`, each under its id, its line's key as last
  * vouched for, apart from `computer`, her own, and `guestLabels` holds the computer each label last led to: both outside the
  * seal, since each line's vouch proves its computer again and what is kept only ever refuses.
  */
@@ -365,6 +368,26 @@ export function runSwitchedOff(entry, person, at) {
   return was;
 }
 
+/* Whether the atelier command goes through this computer's line at `entry`'s host as `person`: only as she switched it on
+ * there, its record sealed as her commands' switch is. */
+const verbsSeal = (key, entry, { at }) => crypto.createHmac('sha256', key).update(JSON.stringify(['verbs', entry.person, entry.machine ?? null, at])).digest('hex');
+function verbsOf(entry, person) {
+  const v = entry?.verbs, key = v?.on === true && entry.person === person ? keyFor(entry) : null;
+  return !!key && typeof v.seal === 'string' && v.seal.length === 64 && crypto.timingSafeEqual(Buffer.from(verbsSeal(key, entry, v)), Buffer.from(v.seal));
+}
+export const verbsAt = (host, person) => verbsOf(readState()[host], person);
+/* That switched on or off for `person` at `host` by her act, at `at`: → whether it is as asked. */
+export function verbsSwitched(host, person, on, at) {
+  if (readState()[host]?.verbs?.on === on && verbsAt(host, person) === on) return true;
+  return changeAs(host, person, { gives: on }, (e) => {
+    e.machine ??= newMachineId();
+    e.verbs = { on, at };
+    if (on) e.verbs.seal = verbsSeal(keyFor(e, { make: true }), e, e.verbs);
+  }) !== OTHER_PERSON;
+}
+/* This computer paired with `host` no longer, and what she switched on for the atelier command there gone with it. */
+export const unpaired = (host) => changeEntry(host, (e) => { delete e.sealed; delete e.verbs; });
+
 /* `line` appended to the log, moved aside first past MACHINE_LOG_BYTES. */
 function logged(line) {
   const file = logPath();
@@ -482,6 +505,12 @@ export function answers(record) {
     c.on('error', () => done(false));
   });
 }
+
+/* The socket of a run's door for streams up, in the run's door folder, its name no longer than the run's own door's. */
+export const WORK_SOCKET = 'work.sock';
+/* The run's door for streams up as its record keeps it, only where it is WORK_SOCKET in the folder of the run's own door; else null. */
+export const workOf = (running) => (typeof running?.work === 'string' && typeof running.door === 'string' && path.basename(running.work) === WORK_SOCKET
+  && path.dirname(running.work) === path.dirname(running.door) ? running.work : null);
 
 /* The hosts this computer is paired with: its entry there is marked `sealed`, from her approval of this computer until
  * atelier connect logout or the app's Disconnect. A Pause, the app quit, a run that ended or a line that is down leave it. */

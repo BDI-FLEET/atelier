@@ -28,5 +28,5 @@ if (!sub) which();
 if (inSandbox()) fail('inside a sandbox the drive is its files/: apps adopt is a machine\'s', 1);
 if (words.length !== 1) fail(`adopt takes <computer>:/<path>\n\n${USAGE}`);
 const drive = driveOf(words[0], fail, USAGE), host = hostOf(opts.host, fail);
-const computer = await computerNamed(drive.computer, host, fail, DRIVE);
+const computer = await computerNamed(drive.computer, host, fail, DRIVE, 'apps-adopt');
 process.exit(exitOf(await runOp('apps', { host, computer }, { verb: 'apps-adopt', path: drive.path })));

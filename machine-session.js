@@ -12,8 +12,9 @@ import { lineKeyOf } from './machine-line.js';
 
 /* A stream by the id the side that opens it gives it: idShape('st'), one space on a joining for the streams of both sides. */
 export const STREAM_ID = /^st-[0-9a-f]{8}(?:[0-9a-f]{24})?$/;
-/* Where a stream this machine opens goes: the workspace of her own 1:1 on the computer the joining reached. */
-export const STREAM_TO = Object.freeze(['workspace']);
+/* Where a stream this machine opens goes: the workspace of her own 1:1 on the computer the joining reached; or, for one verb
+ * of the atelier command asked as her of that computer, its supervisor, outside every sandbox (connect-verbs.js). */
+export const STREAM_TO = Object.freeze(['workspace', 'verbs']);
 /* The account an SSH server takes a session as, as a computer names it: one word of letters, digits, `_`, `.` and `-`, not starting with `-`, at most 64. */
 export const SESSION_USER = /^[A-Za-z0-9_.][A-Za-z0-9_.-]{0,63}$/;
 /* The workspace's door her computer tells beside its bounds ({ key, user }: the host key of the SSH server that answers a

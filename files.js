@@ -65,7 +65,7 @@ const way = ways[0] ?? null;
 if (words.length !== 2) fail(`${sub} takes ${sub === 'pull' ? '<computer>:/<path> <folder>' : '<folder> <computer>:/<path>'}\n\n${USAGE}`);
 if (sub === 'sync' && !way) fail(`say the direction: --up, --down or --both\n\n${USAGE}`);
 const drive = driveOf(words[dir], fail, USAGE), remotePath = drive.path;
-const computer = await computerNamed(drive.computer, host, fail, DRIVE);
+const computer = await computerNamed(drive.computer, host, fail, DRIVE, 'files-push');
 const folder = path.resolve(words[1 - dir]);
 const t0 = Date.now();
 

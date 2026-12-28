@@ -17,6 +17,13 @@
  * { opens: false } beside it asks for the joining alone: { ok: true } once one stands, and no stream. A stream that ends before either is a stream that reached nothing, and its program says so. A program is let in on what any program run as this user can read:
  * the boundary is this user, as for a command run as her.
  *
+ * The same door takes her verbs from the atelier command here (`to: 'verbs'`, connect-verbs.js), each one stream to her own
+ * computer's supervisor over her own line and never a room's: only while she switched that on here (`verbs`), on a joining
+ * whose computer said its bounds for them and whose hello said so in `on`, within bounds of their own. It is answered
+ * { ok: true, lineBytes } as its stream opens, and her computer's refusal to open it then comes as one JSON line of the
+ * stream; { refused, none: true } says that this road is not there. Once she switches it off, or the program is gone, its
+ * stream is closed at once.
+ *
  * The run the app started answers at that door too what another process of this program may not read or write for itself,
  * { token, ask } (askRun): what it gives now, and her acts at a terminal here. A command of the session road asks its place
  * among those run at once there, { token, place }, by its ask's id, and holds it as long as its connection stands
@@ -62,9 +69,10 @@ import { stayName } from './connect-stay.js';
 import { keyPlace } from './connect-key.js';
 import { AGENT_SAYS, reaches } from './connect-agent.js';
 import { toolOn } from './connect-home.js';
-import { streamsOf, workspaceBoundsOf } from './connect-streams.js';
+import { streamsOf, verbBoundsOf, workspaceBoundsOf } from './connect-streams.js';
+import { VERBS_CAN, VERBS_SAYS } from './connect-verbs.js';
 import { GUEST_COMPUTER, GUEST_SAYS } from './connect-guest.js';
-import { readState, changeEntry, answers, lineHost, appPlace } from './connect-state.js';
+import { readState, changeEntry, answers, lineHost, appPlace, workOf, WORK_SOCKET } from './connect-state.js';
 import { linePerson } from './connect-signin.js';
 import { failer, inSandbox } from './ops.js';
 import { NO_LOGIN_IN_SANDBOX } from './session.js';
@@ -98,15 +106,13 @@ const hostOfBlock = (computer) => (computer === undefined ? WORKSPACE_HOST : `${
 export const SSH_PROXY = fileURLToPath(new URL('./ssh-proxy.js', import.meta.url));
 /* What an ssh-proxy says whose ssh signs in through the run's agent. */
 const BY_AGENT = Object.freeze({ flag: '--agent', help: 'the Atelier app keeps this computer\'s key, and ssh signs in through it' });
-/* The door's socket, in the run's door folder, its name no longer than the run's own door's. */
-export const WORK_SOCKET = 'work.sock';
 
 export const WORKSPACE_SAYS = Object.freeze({
   notAnAsk: 'a stream up starts with one line { token, to } and nothing else came',
   notYours: 'that is not the token of the atelier connect that holds this computer\'s line: nothing was opened',
   nowhere: 'a stream up goes to your workspace alone',
   notJoined: 'your computer is not joined to this one now: open the Atelier app and press Connect, then try again',
-  waking: 'waking your computer: this goes on once it is up',
+  waking: VERBS_SAYS.waking,
   notAwake: 'your computer did not wake up in time, so nothing was opened: try again in a moment',
   notTaken: 'your computer does not take streams to its workspace: it may be older than this program',
   tooMany: (most) => `${most} streams to your computer are open already: close one and try again`,
@@ -135,19 +141,29 @@ const sameToken = (said, token) => {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 };
 
+/* The bounds her computer said in its first frame for each place a stream goes (STREAM_TO), or null. */
+const BOUNDS_OF = Object.freeze({ [WORKSPACE_CAN]: (first) => workspaceBoundsOf(first?.workspace), [VERBS_CAN]: (first) => verbBoundsOf(first?.verbs) });
+/* The refusals that say there is no road for her verbs here, so the verb goes to the host. */
+const NO_VERBS = Object.freeze([VERBS_SAYS.off, VERBS_SAYS.notTaken]);
+
 /**
  * The run's part, while it holds the line: `token` the run's own, `folder` its door's folder (none: no door), `log(why)`,
  * `closed()` told after each stream ended, `wake()` the machines' door asked to wake her computer, { withinMs } or { why }
  * (none: no wake), `wakeJoinMs` what the wait has past the door's own, `signsIn()` the run's agent held open for an ssh to
  * sign in, → its release, where the app keeps the key, `guests` the run's guest lines (connect-guest.js guestLines; none: no
- * room's computer), `asked(ask)` the answer to an ask of another process (askRun), `placed(id, stop)` a command's place
+ * room's computer), `verbs()` whether she switched the atelier command on here, `asked(ask)` the answer to an ask of another process (askRun), `placed(id, stop)` a command's place
  * (connect-run.js onSession; none: no place).
- * → { path, start(), joined(first frame's `joined`, joining) whether the hello says
- * WORKSPACE_CAN, awake() her computer asked awake where no joining stands, → null once one does or why none does, said(joining) once that hello went up, has(id), heard(frame, joining), busy(), apart(joining?), end() }.
+ * → { path, start(), joined(first frame's `joined`, joining), takes(to) whether that computer said its bounds for a place of
+ * STREAM_TO, verbs() whether this door takes her verbs as far as it knows, watch() her switch read again, awake() her
+ * computer asked awake where no joining stands, → null once one does or why none does, said(joining, hello) once that hello
+ * went up, has(id), heard(frame, joining), busy(), apart(joining?), end() }.
  */
-export function workspaceAt({ token, folder, log = () => {}, closed = () => {}, wake = null, wakeJoinMs = MACHINE_WAKE_JOIN_MS, signsIn = async () => () => {}, guests = null, asked = null, placed = null }) {
+export function workspaceAt({ token, folder, log = () => {}, closed = () => {}, wake = null, wakeJoinMs = MACHINE_WAKE_JOIN_MS, signsIn = async () => () => {}, guests = null, verbs = () => false, asked = null, placed = null }) {
   const at = folder ? path.join(folder, WORK_SOCKET) : null;
-  let joining = null, bounds = null, open = false, streams = null, server = null, door = null;
+  let joining = null, server = null, door = null, older = false;
+  /* The places of the joining now, each { bounds, streams, open }, `open` once the hello that says it went up; `older`:
+   * the last computer joined takes none of her verbs; the verbs left here, of which that computer may still say something. */
+  const places = new Map(), left = new Set(), holding = (id) => [...places.values()].find((p) => p.streams.has(id));
   /* The wake asked now, for every program that waits for it: whether the door took it, when it is over (its why, or null
    * once a joining stands), how many wait. */
   let waking = null;
@@ -176,17 +192,20 @@ export function workspaceAt({ token, folder, log = () => {}, closed = () => {}, 
   function refusalOf(ask) {
     if (!isObject(ask) || !sameToken(ask.token, token)) return WORKSPACE_SAYS.notYours;
     if (!STREAM_TO.includes(ask.to)) return WORKSPACE_SAYS.nowhere;
+    if (ask.to === VERBS_CAN && ask.computer !== undefined) return VERBS_SAYS.ownOnly;
+    if (ask.to === VERBS_CAN && !verbs()) return VERBS_SAYS.off;
     if (ask.computer !== undefined) return guests ? null : WORKSPACE_SAYS.noGuests;
     if (!joining) return WORKSPACE_SAYS.notJoined;
-    if (!bounds || !open || !streams) return WORKSPACE_SAYS.notTaken;
-    if (streams.size() >= bounds.streams) return WORKSPACE_SAYS.tooMany(bounds.streams);
-    return null;
+    const place = places.get(ask.to);
+    if (!place?.open) return ask.to === VERBS_CAN ? VERBS_SAYS.notTaken : WORKSPACE_SAYS.notTaken;
+    return place.streams.size() >= place.bounds.streams ? WORKSPACE_SAYS.tooMany(place.bounds.streams) : null;
   }
 
   /* One program at the door: its first line read, then its stream opened up, or one sentence and the door hangs up. */
   function served(c) {
     c.on('error', () => {});
-    const refuse = (why) => { c.end(`${JSON.stringify({ refused: why })}\n`); log(why); };
+    const say = (line) => c.write(`${JSON.stringify(line)}\n`);
+    const refuse = (why) => { say({ refused: why, ...(NO_VERBS.includes(why) ? { none: true } : {}) }); c.end(); log(why); };
     const timer = setTimeout(() => { c.off('data', first); refuse(WORKSPACE_SAYS.notAnAsk); }, MACHINE_WORKSPACE_ASK_MS);
     timer.unref?.();
     let head = Buffer.alloc(0);
@@ -210,8 +229,9 @@ export function workspaceAt({ token, folder, log = () => {}, closed = () => {}, 
       const why = refusalOf(ask);
       if (why === WORKSPACE_SAYS.notJoined && ask.wakes === true && wake) void awaited(ask);
       else if (why) refuse(why);
-      else await opened(ask);
+      else await reached(ask);
     }
+    const reached = (ask) => (ask.to === VERBS_CAN ? verb(ask.to) : opened(ask));
     /* A command's place, held until its program's connection is gone. */
     function held(id) {
       const p = placed(id, () => c.end());
@@ -230,7 +250,17 @@ export function workspaceAt({ token, folder, log = () => {}, closed = () => {}, 
       if (await w.taken) c.write(`${JSON.stringify({ waking: true })}\n`);
       const why = (await w.done) ?? refusalOf(ask);
       if (c.destroyed) return;
-      if (why) refuse(why); else await opened(ask);
+      if (why) refuse(why); else await reached(ask);
+    }
+    /* One verb of hers: its stream opened, and closed as soon as its program's connection is, whatever still waits on it. */
+    function verb(to) {
+      const { streams, bounds } = places.get(to);
+      const id = streams.up(c, { to, refused: (said) => say({ refused: outsideLine(said, SAID_HOST_CHARS) || VERBS_SAYS.ended }) });
+      const gone = () => { if (streams.has(id)) { left.add(id); streams.drop(id); } };
+      c.once('end', gone);
+      c.once('close', gone);
+      say({ ok: true, lineBytes: bounds.lineBytes });
+      c.resume();
     }
     /* The run's agent stands from before the stream opens, and MACHINE_WORKSPACE_SIGNIN_MS past the first word of the
      * workspace's SSH server, however long that server took to start. */
@@ -250,7 +280,7 @@ export function workspaceAt({ token, folder, log = () => {}, closed = () => {}, 
       let answered = false;
       const answer = (line) => { if (!answered) { answered = true; over = setTimeout(signedIn, MACHINE_WORKSPACE_SIGNIN_MS); over.unref?.(); c.write(`${JSON.stringify(line)}\n`); } };
       const how = { first: () => answer({ ok: true }), refused: (said) => answer({ refused: outsideLine(said, SAID_HOST_CHARS) || unanswered(computer) }) };
-      const no = computer !== undefined ? (await guests.up(computer, c, how)).refused : streams.up(c, { to: ask.to, ...how }) ? null : WORKSPACE_SAYS.tooMany(bounds.streams);
+      const no = computer !== undefined ? (await guests.up(computer, c, how)).refused : places.get(ask.to).streams.up(c, { to: ask.to, ...how }) ? null : WORKSPACE_SAYS.tooMany(places.get(ask.to).bounds.streams);
       if (no) { signedIn(); refuse(no); return; }
       c.resume();
     }
@@ -259,11 +289,10 @@ export function workspaceAt({ token, folder, log = () => {}, closed = () => {}, 
 
   function apart(j) {
     if (j !== undefined && j !== joining) return;
-    streams?.end();
-    streams = null;
+    for (const { streams } of places.values()) streams.end();
+    places.clear();
+    left.clear();
     joining = null;
-    bounds = null;
-    open = false;
     door = null;
   }
   return {
@@ -278,27 +307,32 @@ export function workspaceAt({ token, folder, log = () => {}, closed = () => {}, 
     joined(first, via) {
       apart();
       joining = via ?? null;
-      bounds = via ? workspaceBoundsOf(first?.workspace) : null;
-      if (!bounds) { if (via) wakeOver(null); return false; }
-      door = workspaceDoorOf(first?.workspace);
-      streams = streamsOf({ send: (f) => { if (joining === via) via.send(f); }, connect: () => null, own: bounds, peer: bounds, may: () => null, log, closed });
-      return true;
+      if (!via) return;
+      for (const to of STREAM_TO) {
+        const bounds = BOUNDS_OF[to](first);
+        if (bounds) places.set(to, { bounds, open: false, streams: streamsOf({ send: (f) => { if (joining === via) via.send(f); }, connect: () => null, own: bounds, peer: bounds, may: () => null, log, closed }) });
+      }
+      older = !places.has(VERBS_CAN);
+      if (places.has(WORKSPACE_CAN)) door = workspaceDoorOf(first?.workspace);
     },
+    takes: (to) => places.has(to),
+    verbs: () => !older && verbs(),
+    watch() { if (!verbs()) places.get(VERBS_CAN)?.streams.closeAll(); },
     awake: () => (joining ? Promise.resolve(null) : wakeAsked().done),
-    said(via) { if (via === joining && streams) { open = true; wakeOver(null); } },
+    said(via, { can = [], on = [] }) {
+      if (!via || via !== joining) return;
+      for (const [to, place] of places) place.open = to === VERBS_CAN ? on.includes(to) : can.includes(to);
+      wakeOver(null);
+    },
     /* The workspace's door the joining's computer told beside its bounds, or null. */
     door: () => (joining ? door : null),
-    has: (id) => streams?.has(id) === true,
-    heard(f, via) { if (via === joining) streams?.heard(f); },
-    busy: () => !!waking || (streams?.size() ?? 0) > 0,
+    has: (id) => left.has(id) || holding(id) !== undefined,
+    heard(f, via) { if (via === joining) holding(f?.stream)?.streams.heard(f); },
+    busy: () => !!waking || [...places.values()].some((p) => p.streams.size() > 0),
     apart,
     end() { apart(); wakeOver(WORKSPACE_SAYS.notJoined); server?.close(); server = null; if (at) fs.rmSync(at, { force: true }); },
   };
 }
-
-/* The run's door for streams up as its record keeps it, only where it is WORK_SOCKET in the folder of the run's own door; else null. */
-const workOf = (running) => (typeof running?.work === 'string' && typeof running.door === 'string' && path.basename(running.work) === WORK_SOCKET
-  && path.dirname(running.work) === path.dirname(running.door) ? running.work : null);
 
 /* One line said to whoever runs this, never on its output. */
 const sayAside = (line) => { process.stderr.write(`atelier: ${line}\n`); };

@@ -30,7 +30,7 @@ export const lineSigninsPath = () => path.join(credentialsDir(), 'line-signins')
 /* What asking and ending this computer's own sign-in says. */
 export const SIGNIN_SAYS = Object.freeze({
   approve: (link, code, fingerprint, kernel) => [
-    'This computer asks for a sign-in of its own, to hold its connection to your agent and nothing else.',
+    'This computer asks for a sign-in of its own, to hold its connection to your agent. Once you switch it on here with atelier connect verbs on, the atelier command on it also acts as you on your own computer, and nowhere else.',
     `Approve it in your browser: ${link}`,
     `The code: ${code}`,
     `This computer's key: ${fingerprint}`,

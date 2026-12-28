@@ -27,5 +27,5 @@ if (!sub) which();
 if (inSandbox()) fail('inside a sandbox the drive is its files/: artifacts adopt is a machine\'s', 1);
 if (words.length !== 1) fail(`adopt takes <computer>:/<path>\n\n${USAGE}`);
 const drive = driveOf(words[0], fail, USAGE), host = hostOf(opts.host, fail);
-const computer = await computerNamed(drive.computer, host, fail, DRIVE);
+const computer = await computerNamed(drive.computer, host, fail, DRIVE, 'artifacts-adopt');
 process.exit(exitOf(await runOp('artifacts', { host, computer }, { verb: 'artifacts-adopt', path: drive.path })));

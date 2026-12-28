@@ -46,13 +46,14 @@ import { machinesPathOf, doorPathOf, checkVouch, isDoorRefusal, kernelKeyFingerp
 import { sealedJoining, SSH_SAYS } from './connect-ssh.js';
 import { sessionRoad } from './connect-sshd.js';
 import { workspaceAt, keepDoor, keepGuest, guestEntered, WORKSPACE_CAN, WORKSPACE_SAYS } from './connect-workspace.js';
+import { VERBS_CAN } from './connect-verbs.js';
 import { guestLines } from './connect-guest.js';
 import { keptKey, KEY_SAYS } from './connect-key.js';
 import { keyAgent } from './connect-agent.js';
 import { relayHere } from './connect-pipe.js';
 import { SIGNIN_SAYS } from './connect-signin.js';
 import { askedFolder, givenFolder, reach, wholeWalls, look, copyList, pieceOf, privacyRefused, FOLDER_SAYS } from './connect-folders.js';
-import { changeEntry, changeAs, OTHER_PERSON, openDoor, claim, machineAt, allowedNow, allowIn, allowedOut, logLine, lately, readState, runAt, statePath, appPlace } from './connect-state.js';
+import { changeEntry, changeAs, OTHER_PERSON, openDoor, claim, machineAt, allowedNow, allowIn, allowedOut, logLine, lately, readState, runAt, verbsAt, statePath, appPlace } from './connect-state.js';
 import { opDone } from './ops.js';
 import { saysAt, SAYS_CAN } from './connect-says.js';
 import { promptsAt } from './connect-prompts.js';
@@ -159,8 +160,8 @@ export const LINE_SAYS = Object.freeze({
 const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const iso = (ms) => new Date(ms).toISOString();
 /* Everything kept for whoever this computer served, in `entry`, closed where another person, another system's key or
- * another computer of hers takes it: her computer, the rooms' computers and her commands. */
-const servedForgotten = (entry) => { delete entry.computer; delete entry.guests; delete entry.guestLabels; delete entry.run; };
+ * another computer of hers takes it: her computer, the rooms' computers, her commands and the atelier command. */
+const servedForgotten = (entry) => { delete entry.computer; delete entry.guests; delete entry.guestLabels; delete entry.run; delete entry.verbs; };
 /* The lower of the machine's own bound and its computer's, when the computer's is a whole number above 0. */
 const lower = (own, theirs) => Math.min(own, Number.isInteger(theirs) && theirs > 0 ? theirs : own);
 
@@ -335,12 +336,12 @@ export async function holdLine(o) {
     own: () => readState()[host]?.computer?.id ?? null, log: (what, why) => did(what, null, why), open: guestSsh,
     keep: (computer, g) => { if (keepGuest(host, computer, g)) did('guest-key', null, g.name); },
     moved: (name, computer) => { const other = guestEntered(host, name, computer); if (other) did('guest-other', null, name); return other; } }) : null;
-  /* Streams a program here opens up to her workspace, or a room's (connect-workspace.js), through a door of this run's own, on a sealed line alone. */
-  const work = sealedAt ? workspaceAt({ token: runDoor.token, folder: runDoor.folder, guests, log: (why) => did('refused', null, why), closed: () => void report(), wake: wakeAsked, wakeJoinMs: S.wakeJoinMs, placed: runs?.onSession,
+  /* Streams a program here opens up to her workspace, or a room's (connect-workspace.js), and her verbs, through a door of this run's own, on a sealed line alone. */
+  const work = sealedAt ? workspaceAt({ token: runDoor.token, folder: runDoor.folder, guests, verbs: () => verbsAt(host, person), log: (why) => did('refused', null, why), closed: () => void report(), wake: wakeAsked, wakeJoinMs: S.wakeJoinMs, placed: runs?.onSession,
     ...(agentHere ? { signsIn: () => agentHere.hold(), asked: o.asked } : {}) }) : null;
   const workDoor = work && (await work.start()) ? work.path : null;
   const claimed = await claim(host, 'running', { token: runDoor.token, door: runDoor.door, pid: process.pid, since: iso(now()), connected: false, agent: null,
-    ...(o.background ? { background: true } : {}), ...(sealedAt ? { sealed: true } : {}), ...(workDoor ? { work: workDoor, rooms: true } : {}), ...(o.program ? { program: o.program } : {}) }, (e) => {
+    ...(o.background ? { background: true } : {}), ...(sealedAt ? { sealed: true } : {}), ...(workDoor ? { work: workDoor, rooms: true, verbs: work.verbs() } : {}), ...(o.program ? { program: o.program } : {}) }, (e) => {
     if (e.person !== person) { e.person = person; e.allowed = []; e.seen = {}; servedForgotten(e); }
     e.allowed = (e.allowed ?? []).filter((a) => a.kind === 'always');
   });
@@ -367,6 +368,8 @@ export async function holdLine(o) {
   };
   const allowed = () => allowedNow(host, person, now(), ctx);
   const running = (change) => changeEntry(host, (e) => { if (e.running?.token === runDoor.token) Object.assign(e.running, change); });
+  /* Whether this run takes her verbs, in its record as it is now. */
+  const verbsKept = () => { const now = work?.verbs() === true; if (workDoor && readState()[host]?.running?.verbs !== now) running({ verbs: now }); };
   /* Her acts on the entry as this line obeys them (connect-state.js changeAs). */
   const gives = (change) => changeAs(host, person, { gives: true }, change), closes = (change) => changeAs(host, person, { gives: false }, change);
 
@@ -443,10 +446,11 @@ export async function holdLine(o) {
   /* Whether her whole computer is given on the joining a frame came by: the sealed joining now, whose hello says
    * `run-whole` (connect-run.js canWhole); never on the older road. */
   const wholeBy = (via) => !!via && via === joining && runs?.canWhole() === true;
-  /* What the hello says this machine gives on the joining `via`, from what gives it alone: the commands offered, whether
-   * they are on, whether a program here may prompt her agent as her, and whether commands run at once here. */
-  const givesOn = (via) => ({ can: [...runs.can(), ...(via && runs.canUnwalled() ? ['run-unwalled'] : []), ...(via && runs.canWhole() ? ['run-whole'] : [])],
-    on: runs.on() ? ['run'] : [], prompts: !!via && prompts?.offered() === true, many: !!via && runs.canMany() });
+  /* What the hello says this machine gives on the joining `via`, from what gives it alone: the commands offered, what she
+   * switched on (commands, and the atelier command where that computer takes it), whether a program here may prompt her
+   * agent as her, and whether commands run at once here. */
+  const givesOn = (via) => ({ can: runs ? [...runs.can(), ...(via && runs.canUnwalled() ? ['run-unwalled'] : []), ...(via && runs.canWhole() ? ['run-whole'] : [])] : [],
+    on: [...(runs?.on() ? ['run'] : []), ...(via && work?.takes(VERBS_CAN) && work.verbs() ? [VERBS_CAN] : [])], prompts: !!via && prompts?.offered() === true, many: !!via && runs?.canMany() === true });
 
   /* An ask taken off the terminal: out of the queue, and its question withdrawn where it is asked now. → whether it was. */
   function unasked(id) {
@@ -690,17 +694,20 @@ export async function holdLine(o) {
         if (!saidConnected) { saidConnected = true; o.say(LINE_SAYS.connected(agent, allowed().map((a) => ({ ...a, folder: named(a.folder) })))); }
         const ssh = via ? await road?.joined(via, f.joined.ssh) : null;
         prompts?.joined(f.joined, !!via);
-        const gave = runs ? givesOn(via) : { can: [], on: [], prompts: false, many: false };
-        if (via && runs) told = { via, gave: JSON.stringify(gave) };
+        work?.joined(f.joined, via);
+        verbsKept();
+        const gave = givesOn(via);
+        if (via) told = { via, gave: JSON.stringify(gave) };
         const can = [...gave.can, ...(ssh ? ['run-ssh'] : [])];
         if (says?.joined(f.joined, !!via)) can.splice(can.includes('run-ssh') ? can.length - 1 : can.length, 0, SAYS_CAN);
-        if (work?.joined(f.joined, via)) {
+        if (work?.takes(WORKSPACE_CAN)) {
           can.push(WORKSPACE_CAN);
           const door = work.door();
           if (door) try { running({ workDoor: keepDoor(host, door) }); } catch { did('refused', null, WORKSPACE_SAYS.noSession); }
         }
         if (gave.prompts) can.push(PROMPTS_CAN);
         if (gave.many) can.push('run-many');
+        if (work?.takes(VERBS_CAN)) can.push(VERBS_CAN);
         const on = gave.on;
         answer = { hello: { name: o.name, system, ...(can.length ? { can, on } : {}), ...(ssh ? { ssh } : {}) } };
       } else if ('given' in f) {
@@ -725,7 +732,7 @@ export async function holdLine(o) {
     }
     const went = await up(f.n, answer, via);
     if (went && answer?.hello) prompts?.said(answer.hello.can?.includes(PROMPTS_CAN) === true);
-    if (isObject(f.joined) && answer?.hello?.can?.includes(WORKSPACE_CAN)) work?.said(via);
+    if (went && isObject(f.joined) && answer?.hello) work?.said(via, answer.hello);
     if (first && isObject(f.joined) && sealedAt && via) {
       if (joining === via) o.standing?.(true);
       o.joinedSealed?.(f.joined);
@@ -857,7 +864,7 @@ export async function holdLine(o) {
    * so her computer only learns it once the joining is quiet. A change that alters nothing rings nothing. */
   function sayAgain() { later(0, () => saidAgain()); }
   function saidAgain() {
-    if (!runs || !told || told.via !== joining || stop.signal.aborted || told.gave === JSON.stringify(givesOn(joining))) return;
+    if (!told || told.via !== joining || stop.signal.aborted || told.gave === JSON.stringify(givesOn(joining))) return;
     if (!joiningQuiet()) {
       if (!lookingAgain) { lookingAgain = true; later(S.watchMs, () => { lookingAgain = false; saidAgain(); }); }
       return;
@@ -930,7 +937,7 @@ export async function holdLine(o) {
   watched = () => {
     const e = readState()[host];
     if (e?.running?.off === runDoor.token) end({ code: 0 });
-    else { void report(); runs?.watch(); road?.watch(); prompts?.watch(); sayAgain(); }
+    else { void report(); runs?.watch(); road?.watch(); prompts?.watch(); work?.watch(); verbsKept(); sayAgain(); }
   };
   fs.watchFile(statePath(host), { interval: S.watchMs }, watched);
   o.looks?.(watched);

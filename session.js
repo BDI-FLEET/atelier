@@ -151,9 +151,9 @@ export const unreachable = (host) => `the host at ${host} cannot be reached${cho
 export const NO_LOGIN_IN_SANDBOX = 'inside a sandbox there is no login: a person runs this on a machine signed in at the host';
 
 /* Not signed in at a host; with `hint`, the verb that signs in there: a bare `atelier login` when the same rule, run
- * from the same place, chose this host without --host. Inside a sandbox, that no login exists there. */
-export const notSignedIn = (host, { hint = true } = {}) => inSandbox() ? NO_LOGIN_IN_SANDBOX
-  : `not signed in at ${host}${hint ? ` · atelier login${chosenBy !== 'flag' && host === chosenHost ? '' : ` --host ${host}`}` : ''}`;
+ * from the same place, chose this host without --host; `or`, another way there. Inside a sandbox, that no login exists there. */
+export const notSignedIn = (host, { hint = true, or } = {}) => inSandbox() ? NO_LOGIN_IN_SANDBOX
+  : `not signed in at ${host}${hint ? ` · atelier login${chosenBy !== 'flag' && host === chosenHost ? '' : ` --host ${host}`}` : ''}${or ? ` · or ${or}` : ''}`;
 
 /* A status the verb did not expect from the host. */
 export const hostAnswered = (host, status) => `the host at ${host} answered ${status}`;
@@ -169,10 +169,11 @@ const REFUSAL_EXITS = Object.freeze({ 400: 2, 401: 3, 403: 4 });
 export const exitOfRefusal = (status) => REFUSAL_EXITS[status] ?? 1;
 
 /* The host's answer, when it is the one asked for (status `ok`); else the verb fails, as every verb does, its exit
- * from the status (1 when the host cannot be reached) and the host's sentence (`missing` for a 403 that gives none). */
-export function hostAnswer(r, host, fail, { ok = 200, missing = GRANT_MISSING, otherwise } = {}) {
+ * from the status (1 when the host cannot be reached) and the host's sentence (`missing` for a 403 that gives none, `or`
+ * another way there where the session is not valid). */
+export function hostAnswer(r, host, fail, { ok = 200, missing = GRANT_MISSING, otherwise, or } = {}) {
   if (r.status === 0) fail(unreachable(host), 1);
-  if (r.status === 401) fail(notSignedIn(host), exitOfRefusal(r.status));
+  if (r.status === 401) fail(notSignedIn(host, { or }), exitOfRefusal(r.status));
   const fallback = r.status === 403 ? missing : r.status === 400 ? 'written wrongly' : otherwise ?? hostAnswered(host, r.status);
   if (r.status !== ok) fail(sentenceOf(r, fallback), exitOfRefusal(r.status));
   return r.body;
@@ -182,6 +183,13 @@ export function hostAnswer(r, host, fail, { ok = 200, missing = GRANT_MISSING, o
 export function sessionFor(creds, host) {
   const e = creds[host] && typeof creds[host] === 'object' ? creds[host] : null;
   return e?.session ? e : null;
+}
+
+/* What is stored for a host ({ session, person, … }) when it holds a session, or exit 3; `or`, another way there. */
+export function sessionAt(host, fail, or) {
+  const entry = sessionFor(readCredentials(), host);
+  if (!entry) fail(notSignedIn(host, { or }), exitOfRefusal(401));
+  return entry;
 }
 
 /* The session a host answered with, kept for that host. The file is read again first (another login may have landed

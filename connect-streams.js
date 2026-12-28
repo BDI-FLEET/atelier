@@ -37,6 +37,12 @@ export function workspaceBoundsOf(b) {
   return { chunkBytes: b.chunkBytes, windowBytes: b.windowBytes, streams: b.streams };
 }
 
+/* A computer's bounds for her verbs (VerbStreams), read the same, with the longest line it takes; else null. */
+export function verbBoundsOf(b) {
+  const bounds = workspaceBoundsOf(b);
+  return bounds && isCount(b.lineBytes) ? { ...bounds, lineBytes: b.lineBytes } : null;
+}
+
 /**
  * The streams of one joining: `send(frame)` up the joining, `connect()` a new connection to the loopback port or null
  * where none is to be had, `own` and `peer` the two ends' { chunkBytes, windowBytes, streams }, `may()` a sentence that

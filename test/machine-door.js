@@ -60,10 +60,11 @@ export function framesIn(buf) {
  * `status` answers the bell with a status of the test's own; `key`, the kernel's key the portal answers the line
  * sign-in with (GET /api/machine/key), `names` naming the door's path beside it; `files`, the bytes a GET of each path
  * answers, as the host hands out a package; `wake`, called as the machine asks its computer awake (POST <door>/wake) with
- * the door's answer { code, body } its result, none given: a door older than the wake; `others` lists every other call, by
+ * the door's answer { code, body } its result, none given: a door older than the wake; `portal`, the host's own routes beside
+ * the door, handed each call the door does not take, → whether it answered it; `others` lists every other call, by
  * its method, address and sign-in.
  */
-export async function machinesDoor({ door = '/machines', status = null, key = null, names = false, files = {}, wake = null } = {}) {
+export async function machinesDoor({ door = '/machines', status = null, key = null, names = false, files = {}, wake = null, portal = null } = {}) {
   const bells = [], reports = [], pipes = [], others = []
   let bell = null, waiting = null, onBell = null
   const sockets = new Set()
@@ -100,6 +101,7 @@ export async function machinesDoor({ door = '/machines', status = null, key = nu
       return send(a.code, a.body)
     }
     if (req.method === 'GET' && Object.hasOwn(files, req.url)) { res.writeHead(200, { 'content-type': 'application/gzip', 'content-length': files[req.url].length }); return res.end(files[req.url]) }
+    if (portal && (await portal({ method: req.method, url: req.url, session: req.headers.authorization, body: raw ? JSON.parse(raw) : {}, send, res }))) return
     others.push({ method: req.method, url: req.url, authorization: req.headers.authorization ?? null })
     send(404, { refused: 'no such route' })
   })
