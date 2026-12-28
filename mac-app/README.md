@@ -111,7 +111,7 @@ image for the visitor's Mac, both where her browser does not say which chip it h
 her system. It links to `releases/latest/download/` of the repository its `atelier-repository` line names; with that line
 empty, of the one GitHub Pages serves it from (`https://<owner>.github.io/<repository>/…`). On any other host, a domain of
 your own in front of GitHub Pages among them, fill that line in. The latest release has to hold the disk images: one made
-before `dmg.sh` has none.
+before `dmg.sh` has none. `docs/wrangler.jsonc` lets a host that reads a Wrangler file serve that folder alone, run from `docs`.
 
 ## Her steps, once, when the Apple membership is active
 
