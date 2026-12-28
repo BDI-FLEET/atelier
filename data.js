@@ -4,9 +4,9 @@
  * each is a single act.
  *
  *   atelier data pull [-r remote] [--yes]
- *   atelier data push [-r remote] [--confirm <app>]
+ *   atelier data push [-r remote] --confirm <app>
  *   atelier data backups [-r remote]
- *   atelier data restore <id> [-r remote] [--confirm <app>]
+ *   atelier data restore <id> [-r remote] --confirm <app>
  *
  * pull copies a consistent snapshot of the live data into the module's local
  * data/, to reproduce a bug on real data; local data that exists is replaced
@@ -41,7 +41,7 @@ import { readArgs, helpOf, REMOTE } from './args.js';
 const SUBS = ['pull', 'push', 'backups', 'restore'];
 const SNAPSHOT = 'data.tar';
 const SPEC = {
-  usage: 'atelier data pull [-r remote] [--yes]\n       atelier data push [-r remote] [--confirm <app>]\n       atelier data backups [-r remote]\n       atelier data restore <id> [-r remote] [--confirm <app>]',
+  usage: 'atelier data pull [-r remote] [--yes]\n       atelier data push [-r remote] --confirm <app>\n       atelier data backups [-r remote]\n       atelier data restore <id> [-r remote] --confirm <app>',
   options: [REMOTE, { flag: '--yes', subs: ['pull'], help: "replace this folder's data/ where it holds something" },
     { flag: '--confirm', value: 'app', subs: ['push', 'restore'], help: "the app's name, typed: the live data is replaced only with it" }],
 };

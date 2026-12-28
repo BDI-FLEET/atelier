@@ -109,7 +109,8 @@ A typical "production" folder sets something like `{ "hotReload": false, "auth":
 - `login-screen.js` — the screen `atelier login` draws while it waits: the title, the scene, the link with the code, the code.
 - `whoami.js` — `atelier whoami`: who this machine acts as, on which host, with `--grants` and `--sessions`.
 - `logout.js` — `atelier logout`: ends the session on the host and forgets it here.
-- `computers.js` — `atelier computers`: the computers you hold a grant on.
+- `own-computer.js` — the computer a verb acts on: the one named, else the person's own, which the host marks; the drive side of `files` and the adopt verbs.
+- `computers.js` — `atelier computers`: the computers you hold a grant on, `--own` the name of your own, `--json` the list for a program.
 - `create.js` — `atelier create`: a module folder with its repository, its remote `atelier` set to your own computer.
 - `remote.js` — `atelier remote`: points this module at a computer you may maintain, `--name` for a second environment.
 - `clone.js` — `atelier clone`: an app's code from the host's git, never its data, with its remote set.

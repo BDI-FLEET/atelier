@@ -72,10 +72,10 @@ const USAGE = `usage: atelier <verb> [args]
   atelier ssh-proxy [room]      a stream to your own 1:1's computer, or to the computer of a room you are in by its label (atelier computers), its input and output this program's, while atelier connect holds this computer's line: what ssh -o ProxyCommand="atelier ssh-proxy" runs
   atelier ssh [room] [-- command…]   a shell in your own 1:1's computer, or in a room's, or a command run there, its exit code kept: the system's ssh through that stream, while atelier connect holds this computer's line
   atelier ssh-config [room]     the block for ~/.ssh/config that lets ssh my.atelier, or ssh <room>.atelier, do the same; prints it, writes nothing
-  atelier computers             the computers you hold a grant on, which take atelier ssh, and each one's apps by the label clone takes
+  atelier computers             the computers you hold a grant on, which take atelier ssh, and each one's apps by the label clone takes (--own: your own one's name alone; --json: for a program); a verb given no computer takes your own, and own names it anywhere
   atelier create [name]         an app folder with its repository; the remote atelier to your own computer, in a sandbox to its computer (the push makes the app)
   atelier remote <computer>     point this module at a computer (--name <remote>: a second environment)
-  atelier clone <app> [folder]  an app you may push: its code from the host's git, never its data; the remote atelier set
+  atelier clone <app> [folder]  an app you may push, on your own computer (--computer: on another): its code from the host's git, never its data; the remote atelier set
   atelier push [remote] [commit]  make the app live: says where it goes, then a git push whose answer is printed as remote: lines (--dry-run: where, nothing pushed)
   atelier releases [-r remote]  what was live and when: pushes, restarts, config changes, data pushes and restores
   atelier logs [-f] [--since t] [-r remote]   the app's log: its output, its requests, the runtime's lines
@@ -83,9 +83,9 @@ const USAGE = `usage: atelier <verb> [args]
   atelier restart [-r remote]   stop and start the app from the same commit (recorded)
   atelier run [-r remote] -- cmd   a command beside the live app, in its code, with its data/ and config (recorded)
   atelier config [set K=v… | set K | unset K…] [-r remote]   the app's settings and secrets; set K reads the value from your input; values never shown
-  atelier data pull | push [-r remote]   the live data/ down into this folder, or this folder's up (recorded)
-  atelier data backups | restore <id> [-r remote]   the computer's backups of the live data/, or one put back in its place (recorded)
-  atelier attach [c][/w]        a terminal into a workspace: its shell, through the host (--watch: see only)
+  atelier data pull | push [-r remote]   the live data/ down into this folder (--yes over one that is there), or this folder's up (--confirm <app>, recorded)
+  atelier data backups | restore <id> [-r remote]   the computer's backups of the live data/, or one put back in its place (--confirm <app>, recorded)
+  atelier attach [c][/w]        a terminal into a workspace, your own computer's main when none is named: its shell, through the host (--watch: see only)
   atelier agent [c][/w]         the agents in a workspace; agent new <name> [--prompt file] [--here --description line]; agent primary <name>
   atelier agent share|unshare <name> [<chat>]   who may ask one of your agents: your 1:1 when no chat is named
   atelier agent rules <name> --prompt file   its prompt replaced · agent rm <name>: it is deleted

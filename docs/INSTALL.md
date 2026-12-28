@@ -21,7 +21,7 @@ Atelier shares exactly one shape: a **collection** — a git repo whose top-leve
 
 | Verb | What it does |
 |---|---|
-| `atelier package <module> [--to <collection>] [--data]` | cut a **verified** snapshot of a module into a collection (default: a collection named after the module). The cut only lands if the module builds. |
+| `atelier package <module> [--to <collection>] [--data]` | cut a **verified** snapshot of a module into a collection (default: a collection named after the module), with the chrome it pins (`--no-chrome` leaves that out). The cut only lands if the module builds. |
 | `atelier publish <collection> [--to <git-url> \| --serve \| --bundle]` | move the collection somewhere: push it, host it on your network, or write it to a single file. Publishes **cuts**, never your working tree. |
 | `atelier add <source \| collection[/module]>` | subscribe to a collection (a scheme-prefixed source → `git clone`) and install its modules — or install what you're missing from one you already follow. |
 | `atelier update [<collection>[/<module>]] [--merge \| --overwrite]` | pull the channel and upgrade **installed** modules to newer cuts — merge-aware: your local edits ride on top; real conflicts are staged for your agent, never dumped into the running module. |
@@ -34,7 +34,6 @@ Two grammar rules worth internalizing: **sources wear schemes, names never do** 
 ```console
 # ── you ──────────────────────────────────────────────────────────
 $ npx atelier package kanban
-  kanban pins chrome "my-chrome" — include it in the collection? [Y/n] y
   ✓ packaged: kanban 1.0.0 + my-chrome 0.3.0  →  _collections/kanban/  (commit 33e4cc2)
 
 $ npx atelier publish kanban --serve
@@ -76,7 +75,7 @@ $ npx atelier update kanban
   · global/my-chrome up to date
 ```
 
-`update` reasons from the provenance `add` recorded (which cut you installed), so it knows whether you've edited a module since. (`package-lock.json` is machine-owned — npm rewrites it during the staged install — so it never counts as a local edit; a landing always carries the published cut's lockfile.) Untouched modules swap to the new cut silently (build-gated, atomically — live `data/` and `.env*` always survive). Edited modules are **your** call: interactively you're asked — merge (your edits stay on top), overwrite, skip, or show the edits first — and `--merge` / `--overwrite` decide without a prompt. Real conflicts are never auto-resolved and never leave markers in a running module; the half-merged tree is staged next to it instead, ready to hand to your agent:
+`update` reasons from the provenance `add` recorded (which cut you installed), so it knows whether you've edited a module since. (`package-lock.json` is machine-owned — npm rewrites it during the staged install — so it never counts as a local edit; a landing always carries the published cut's lockfile.) Untouched modules swap to the new cut silently (build-gated, atomically — live `data/` and `.env*` always survive). Edited modules are **your** call: `update` skips and reports them and asks nothing, `--merge` takes the update with your edits on top, `--overwrite` takes the cut as published. Real conflicts are never auto-resolved and never leave markers in a running module; the half-merged tree is staged next to it instead, ready to hand to your agent:
 
 ```console
 $ npx atelier update kanban --merge
@@ -88,7 +87,7 @@ $ npx atelier update kanban --merge
     or discard it:  atelier update kanban/kanban --abort
 ```
 
-`--continue` refuses leftover conflict markers, re-runs the build gate, and only then swaps the merge in. Without a terminal (an agent driving `update`), edited modules are skipped and reported — the merge-or-discard decision is never made on your behalf.
+`--continue` refuses leftover conflict markers, re-runs the build gate, and only then swaps the merge in. The merge-or-discard decision is never made on your behalf: without a flag an edited module is skipped and reported, at a terminal and in a script alike.
 
 ## Example 3 — a kit: many modules, one collection
 
@@ -97,7 +96,6 @@ A collection with several modules *is* a kit — cut each module into the same c
 ```console
 # ── you ──────────────────────────────────────────────────────────
 $ npx atelier package kanban --to studio
-  kanban pins chrome "my-chrome" — include it in the collection? [Y/n] y
   ✓ packaged: kanban 1.1.0 + my-chrome 0.3.0  →  _collections/studio/  (commit 4f09a11)
 $ npx atelier package crm --to studio
 $ npx atelier package reports --to studio --data     # --data: its content ships too
@@ -156,16 +154,18 @@ $ npx atelier publish studio
   Nothing is lost and nothing needs merging here: a cut is regenerated from
   your working tree in one command. The path is realign → recut → publish:
 
-    1. realign the mirror to the published channel   (offered below — your
+    1. realign the mirror to the published channel, with the two lines below   (your
        local cuts stay recoverable under refs/atelier/discarded/)
     2. only if others changed a module you also changed:
          npx atelier update studio --merge
     3. npx atelier package kanban --to studio
     4. npx atelier publish studio
 
-  realign now? (non-destructive — cuts kept under refs/atelier/discarded/) [Y/n] y
-  ✓ realigned to the published channel — your cuts are kept at refs/atelier/discarded/…
+  realign:
+    git -C …/_collections/studio update-ref refs/atelier/discarded/… HEAD
+    git -C …/_collections/studio reset --hard 40aa1c7
 
+$ …the two lines, run…
 $ npx atelier package kanban --to studio
 $ npx atelier publish studio
   ✓ pushed _collections/studio  →  git@github.com:acme/studio.git
