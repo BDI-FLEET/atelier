@@ -58,11 +58,11 @@ import { opDone } from './ops.js';
 import { saysAt, SAYS_CAN } from './connect-says.js';
 import { promptsAt } from './connect-prompts.js';
 import { PROMPTS_CAN } from './machine-prompts.js';
-import { outsideLine } from './terminal-select.js';
+import { outsideLine, wholeLine } from './terminal-select.js';
 import {
   PIECE, MACHINE_PRESS_MS, MACHINE_ONCE_MS, MACHINE_ASKS_PER_HOUR, MACHINE_ASKS_WINDOW_MS, MACHINE_ASK_WAIT_MS, MACHINE_CLOCK_MARGIN_MS, MACHINE_PAGE_ENTRIES,
   MACHINE_FOLDER_ENTRIES, MACHINE_COPY_FILES, MACHINE_RETRY_FIRST_MS, MACHINE_RETRY_MAX_MS, MACHINE_REPLACED_TRIES, MACHINE_NOTICE_EVERY_MS, MACHINE_LATELY, MACHINE_WATCH_MS, MACHINE_YIELD_LOOK_MS, MACHINE_WAKE_JOIN_MS,
-  SAID_NAME_CHARS, SAID_WHY_CHARS, SAID_HOST_CHARS, SAID_PATH_CHARS, MACHINE_GUEST_FRAME_BYTES,
+  SAID_NAME_CHARS, SAID_WHY_CHARS, SAID_HOST_CHARS, SAID_PATH_CHARS, MACHINE_GUEST_FRAME_BYTES, REMOTE_WORD_CHARS,
 } from './limits.js';
 
 /* The settings a line holds to, each named in limits.js. */
@@ -161,7 +161,7 @@ const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const iso = (ms) => new Date(ms).toISOString();
 /* Everything kept for whoever this computer served, in `entry`, closed where another person, another system's key or
  * another computer of hers takes it: her computer, the rooms' computers, her commands and the atelier command. */
-const servedForgotten = (entry) => { delete entry.computer; delete entry.guests; delete entry.guestLabels; delete entry.run; delete entry.verbs; };
+const servedForgotten = (entry) => { delete entry.computer; delete entry.guests; delete entry.guestLabels; delete entry.run; delete entry.verbs; delete entry.own; };
 /* The lower of the machine's own bound and its computer's, when the computer's is a whole number above 0. */
 const lower = (own, theirs) => Math.min(own, Number.isInteger(theirs) && theirs > 0 ? theirs : own);
 
@@ -368,6 +368,11 @@ export async function holdLine(o) {
   };
   const allowed = () => allowedNow(host, person, now(), ctx);
   const running = (change) => changeEntry(host, (e) => { if (e.running?.token === runDoor.token) Object.assign(e.running, change); });
+  /* The label her remotes name her own computer by, kept as the door says it now; none where it says none. */
+  const ownKept = (said) => {
+    const own = wholeLine(said, REMOTE_WORD_CHARS) ?? undefined;
+    if (readState()[host]?.own !== own) changeEntry(host, (e) => { if (e.running?.token === runDoor.token) e.own = own; });
+  };
   /* Whether this run takes her verbs, in its record as it is now. */
   const verbsKept = () => { const now = work?.verbs() === true; if (workDoor && readState()[host]?.running?.verbs !== now) running({ verbs: now }); };
   /* Her acts on the entry as this line obeys them (connect-state.js changeAs). */
@@ -918,7 +923,7 @@ export async function holdLine(o) {
           try { f = JSON.parse(buf.slice(0, nl)); } catch {}
           buf = buf.slice(nl + 1);
           if (sealedAt && f?.computer === 'joined') void onJoined(f);
-          else if (sealedAt && f?.computer === 'apart') { endJoining(); onStanding('apart'); }
+          else if (sealedAt && f?.computer === 'apart') { ownKept(f.own); endJoining(); onStanding('apart'); }
           else if (!sealedAt && isObject(f?.down)) void onFrame(f.down);
           else if (!sealedAt && (f?.computer === 'joined' || f?.computer === 'apart')) onStanding(f.computer);
           else if (typeof f?.closed === 'string' && f.closed === LINE_REPLACED) {

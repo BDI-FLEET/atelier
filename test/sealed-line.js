@@ -22,10 +22,10 @@ const hostKey = lineKeyOf(publicLine(crypto.randomBytes(32), 'root@computer'))
 
 /* One run of the sealed line on a joining its computer answers with `more` in its first frame: the computer end, the
  * hello, the door kept in machine.json, and the stop. `asleep`, the door's answer to a wake (machinesDoor `wake`; null, an
- * older door): no joining stands until `join()`. `portal`, the host's other routes (machinesDoor). */
-export async function sealed(w, more, { asleep, portal } = {}) {
+ * older door): no joining stands until `join()`. `portal`, the host's other routes, `own`, her own computer's label as the door says it (machinesDoor). */
+export async function sealed(w, more, { asleep, portal, own } = {}) {
   process.env.XDG_CONFIG_HOME = w.config
-  const door = await machinesDoor({ key: OURS_PEM, ...(asleep ? { wake: asleep } : {}), portal })
+  const door = await machinesDoor({ key: OURS_PEM, ...(asleep ? { wake: asleep } : {}), portal, own })
   fs.mkdirSync(path.join(w.config, 'atelier'), { recursive: true })
   fs.writeFileSync(path.join(w.config, 'atelier', 'machine.json'), JSON.stringify({ [door.url]: { machine: MACHINE, person: PERSON, allowed: [] } }))
   keepLineSignin(door.url, { session: LINE_SESSION, expires: EXPIRES, person: { id: PERSON, name: 'Ana' } })

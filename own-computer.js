@@ -7,7 +7,7 @@
  * them is theirs, and where the host says it of none, the first it lists.
  */
 import { askHost, hostAnswer, sessionAt, COMPUTERS_PATH } from './session.js';
-import { herLine, keepOwnName } from './connect-verbs.js';
+import { herLine } from './connect-verbs.js';
 import { OWN } from './args.js';
 
 /* The person's own among the `computers` the host lists, or null. */
@@ -16,15 +16,12 @@ export function ownAmong(computers, person) {
   return own.find((c) => c.direct === person?.id) ?? own[0] ?? null;
 }
 
-/* The person's computers at `host`, each with its label, and which is their own, its name kept for her line
- * (connect-verbs.js): { session, person, computers, own }. */
+/* The person's computers at `host`, each with its label, and which is their own: { session, person, computers, own }. */
 export async function listingAt(host, fail, answer) {
   const { session, person } = sessionAt(host, fail, answer?.or);
   const listed = hostAnswer(await askHost(host, 'GET', COMPUTERS_PATH, { session }), host, fail, answer);
   const computers = (Array.isArray(listed.computers) ? listed.computers : []).filter((c) => c && typeof c.label === 'string' && c.label);
-  const own = ownAmong(computers, person);
-  keepOwnName(host, person?.id, own?.label ?? null);
-  return { session, person, computers, own };
+  return { session, person, computers, own: ownAmong(computers, person) };
 }
 
 export const noOwnAt = (host) => `no computer of your own at ${host}`;

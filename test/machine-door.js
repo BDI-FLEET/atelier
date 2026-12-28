@@ -62,9 +62,9 @@ export function framesIn(buf) {
  * answers, as the host hands out a package; `wake`, called as the machine asks its computer awake (POST <door>/wake) with
  * the door's answer { code, body } its result, none given: a door older than the wake; `portal`, the host's own routes beside
  * the door, handed each call the door does not take, → whether it answered it; `others` lists every other call, by
- * its method, address and sign-in.
+ * its method, address and sign-in; `own`, the label the bell's `apart` says her own computer by, none: an older door.
  */
-export async function machinesDoor({ door = '/machines', status = null, key = null, names = false, files = {}, wake = null, portal = null } = {}) {
+export async function machinesDoor({ door = '/machines', status = null, key = null, names = false, files = {}, wake = null, portal = null, own } = {}) {
   const bells = [], reports = [], pipes = [], others = []
   let bell = null, waiting = null, onBell = null
   const sockets = new Set()
@@ -81,7 +81,7 @@ export async function machinesDoor({ door = '/machines', status = null, key = nu
       if (req.headers.authorization !== `Session ${LINE_SESSION}`) return refuse(401, 'sign in again')
       bell?.end(JSON.stringify({ closed: 'another line of this sign-in opened' }) + '\n')
       res.writeHead(200, { 'content-type': 'application/x-ndjson' })
-      res.write(JSON.stringify({ computer: 'apart' }) + '\n')
+      res.write(JSON.stringify({ computer: 'apart', own }) + '\n')
       bell = res
       onBell?.()
       return
@@ -158,7 +158,7 @@ export async function machinesDoor({ door = '/machines', status = null, key = nu
       bell.write(JSON.stringify({ computer: 'joined', joining, vouch }) + '\n')
       return { joining, dialled: () => within(dialled, 'the pipe dialled') }
     },
-    apart: () => bell?.write(JSON.stringify({ computer: 'apart' }) + '\n'),
+    apart: () => bell?.write(JSON.stringify({ computer: 'apart', own }) + '\n'),
     closeBell: (why) => { const b = bell; bell = null; b?.end(JSON.stringify({ closed: why }) + '\n') },
     close: () => new Promise((r) => { bell?.destroy(); for (const s of sockets) s.destroy(); server.closeAllConnections(); server.close(r) }),
   }

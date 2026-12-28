@@ -9,10 +9,8 @@
  * never another nor a workspace of it. Who else is signed in here, or how many computers she has, plays no part, but where
  * atelier login is signed in at that host as another person the verb is that person's, and goes to the host.
  *
- * A remote names a computer by its label, and nothing on the line says which label her own computer has: it is kept here as
- * the host last said it (own-computer.js listingAt), by the host and the person it is of:
- *
- *   own-names   { "<host>": { person, name } }   beside login's credentials, mode 0600
+ * A remote names a computer by its label: her own computer's is the one the machines' door last said on this computer's
+ * line (connect-state.js `own`). Where the door said none, as an older one does, no label names it here, only `own`.
  *
  * The verb connects to the run's door (connect-workspace.js), writes { token, to: 'verbs', wakes: true } and waits for
  * { ok: true, lineBytes }, her computer woken first where it sleeps ({ waking: true }); only then it writes its ask, so one
@@ -22,10 +20,8 @@
  *
  * Kept free of packages (node builtins and the files beside it).
  */
-import fs from 'node:fs';
 import net from 'node:net';
-import path from 'node:path';
-import { credentialsDir, readCredentials, sessionFor } from './session.js';
+import { readCredentials, sessionFor } from './session.js';
 import { readState, answers, workOf } from './connect-state.js';
 import { DEVICE_VERBS } from './machine-verbs.js';
 import { OWN } from './args.js';
@@ -54,39 +50,22 @@ export const VERBS_SAYS = Object.freeze({
   status: (on, byApp) => `The atelier command: ${on ? 'goes through this computer\'s line to your own computer, as you.' : 'does not go through this computer\'s line.'} ${byApp ? 'You switch it in the Atelier app: Use Atelier from the Terminal.' : `atelier connect verbs ${on ? 'off ends it' : 'on switches it on'}.`}`,
 });
 
-const namesPath = () => path.join(credentialsDir(), 'own-names');
-const namesKept = () => { try { const k = JSON.parse(fs.readFileSync(namesPath(), 'utf8')); return k && typeof k === 'object' && !Array.isArray(k) ? k : {}; } catch { return {}; } };
-/* What `host` last called the own computer of `person`, or null. */
-export const ownNameAt = (host, person) => { const e = namesKept()[host]; return person && e?.person === person && typeof e.name === 'string' ? e.name : null; };
-/* That name kept as the host says it now, none where it says the person has no computer of their own; one that cannot be written is only not known the next time. */
-export function keepOwnName(host, person, name) {
-  if (!person || ownNameAt(host, person) === name) return;
-  const { [host]: _was, ...rest } = namesKept(), tmp = `${namesPath()}.${process.pid}.tmp`;
-  try {
-    fs.writeFileSync(tmp, `${JSON.stringify(name === null ? rest : { ...rest, [host]: { person, name } }, null, 2)}\n`, { mode: 0o600 });
-    fs.renameSync(tmp, namesPath());
-  } catch {}
-}
-
 /**
  * Her line to her own computer for `verb` at `host`, on the computer and workspace the verb names: → { work, token, name },
- * the run's door, its token and that computer's name where it is known; { unnamed: true } where all that lacks is whether
- * the name the verb gives is her own computer's; { or }, how to have the line where its run is not up; {} where it is not there.
+ * the run's door, its token and that computer's name where it is known; { or }, how to have the line where its run is not
+ * up; {} where it is not there.
  */
 export async function herLine(host, { computer, workspace }, verb) {
   if (!DEVICE_VERBS.includes(verb) || workspace) return {};
   const e = readState()[host], login = sessionFor(readCredentials(), host)?.person?.id;
   if (e?.sealed !== true || !e.person || (login !== undefined && login !== e.person)) return {};
-  const name = ownNameAt(host, e.person), own = !computer || computer === OWN || computer === name;
-  if (!own && name !== null) return {};
+  if (computer && computer !== OWN && computer !== e.own) return {};
   if (e.running?.sealed !== true || !(await answers(e.running))) {
-    if (!own) return {};
     if (e.byApp) return e.verbs?.on === false ? {} : { or: VERBS_SAYS.openApp };
     return e.verbs?.on === true ? { or: VERBS_SAYS.runConnect } : {};
   }
   const work = e.running.verbs === true ? workOf(e.running) : null;
-  if (!work) return {};
-  return own ? { work, token: e.running.token, name } : { unnamed: true };
+  return work ? { work, token: e.running.token, name: e.own } : {};
 }
 
 /* The JSON lines of a stream of bytes, each as it came; a line that is no JSON is left out. */

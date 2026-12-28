@@ -32,7 +32,7 @@ import { readCredentials, askHost, sessionAt, sessionFor, sentenceOf, unreachabl
 import { inSandbox, askSocket } from './sandbox.js';
 import { DEFAULT_REMOTE, NOT_A_MODULE_FOLDER, moduleHere, parseRemote, remoteOf, remoteHostHere } from './repo.js';
 import { readArgs, OWN, REMOTE } from './args.js';
-import { computerNamed, listingAt } from './own-computer.js';
+import { computerNamed } from './own-computer.js';
 import { herLine, jsonLines, verbAsked, VERBS_SAYS } from './connect-verbs.js';
 import { pairedHosts } from './connect-state.js';
 import { outsideLine } from './terminal-select.js';
@@ -132,12 +132,10 @@ function stoppedBy(stop) {
 /**
  * The op on this computer's own line to her own computer (connect-verbs.js): → its { frames, into, close }, or where it goes
  * to the host { or? } (herLine): that line is not there for it, or took nothing and this computer is signed in at the host.
- * Which computer a remote names is asked of the host once, where it is not known here.
  */
 async function onHerLine(target, op, fail) {
   const { host } = target, signedIn = () => sessionFor(readCredentials(), host) !== null;
-  let line = await herLine(host, target, op.verb);
-  if (line.unnamed && signedIn()) { await listingAt(host, fail); line = await herLine(host, target, op.verb); }
+  const line = await herLine(host, target, op.verb);
   if (!line.work) return line;
   const asked = await verbAsked(line, { ...(target.module ? { module: target.module } : {}), op }, () => process.stderr.write(`atelier: ${VERBS_SAYS.waking}\n`));
   if (asked.frames) { stoppedBy(asked.close); return asked; }

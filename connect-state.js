@@ -5,7 +5,7 @@
  *                  seen: { <order id>: <ms> }, run?: { on, level, kinds, until, lasts, at, always?, whole?, prompts?, promptsAt?, seal },
  *                  verbs?: { on, at, seal? }, running?: { token, door, pid, since, connected, agent, off?, background?, sealed?, work?, workDoor?, rooms?, verbs? }, waiting?: { token, door,
  *                  pid, since }, a background waiting to take the line, guests?: { <computer id>: { key } },
- *                  guestLabels?: { <label>: <computer id> }, offAt?, when an off last ended it, seal,
+ *                  guestLabels?: { <label>: <computer id> }, own?, offAt?, when an off last ended it, seal,
  *                  broken?, set where a seal did not check }
  *   seal.key       the key the entries and her commands' switch are sealed with, made the first time one is sealed
  *   connect.log    one JSON line for each thing done: { at, host, did, folder, why?, chars? }, a line whose folder is null left
@@ -66,7 +66,9 @@
  * the account its SSH server takes a session as and the known-hosts file holding its key; `rooms`, that this run opens lines
  * to rooms' computers too (connect-guest.js); `verbs`, that it takes her verbs for her own computer now (connect-verbs.js). Those computers lie in `guests`, each under its id, its line's key as last
  * vouched for, apart from `computer`, her own, and `guestLabels` holds the computer each label last led to: both outside the
- * seal, since each line's vouch proves its computer again and what is kept only ever refuses.
+ * seal, since each line's vouch proves its computer again and what is kept only ever refuses. `own`, the label her remotes name her
+ * own computer by, is as the door last said it on this line, outside the seal too: it only picks the road of a verb
+ * (connect-verbs.js herLine), and a verb on this line reaches no computer but her own.
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -386,7 +388,7 @@ export function verbsSwitched(host, person, on, at) {
   }) !== OTHER_PERSON;
 }
 /* This computer paired with `host` no longer, and what she switched on for the atelier command there gone with it. */
-export const unpaired = (host) => changeEntry(host, (e) => { delete e.sealed; delete e.verbs; });
+export const unpaired = (host) => changeEntry(host, (e) => { delete e.sealed; delete e.verbs; delete e.own; });
 
 /* `line` appended to the log, moved aside first past MACHINE_LOG_BYTES. */
 function logged(line) {

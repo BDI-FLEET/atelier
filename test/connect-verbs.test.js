@@ -12,7 +12,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { changeEntry, verbsSwitched } from '../connect-state.js'
 import { writeCredentials } from '../session.js'
-import { VERBS_CAN, VERBS_SAYS, keepOwnName } from '../connect-verbs.js'
+import { VERBS_CAN, VERBS_SAYS } from '../connect-verbs.js'
 import { WORKSPACE_SAYS } from '../connect-workspace.js'
 import { sealed } from './sealed-line.js'
 import { homeEnv, world, atelierRun, PERSON } from './connect-world.js'
@@ -175,15 +175,14 @@ const notSignedIn = (verb, host) => `\natelier ${verb}: not signed in at ${host}
 const loginAt = (host) => writeCredentials({ [host]: { session: LOGIN, expires: '2099-10-31T12:00:00.000Z', person: { id: PERSON, name: 'Ana' } } })
 
 /* A run of the line in a world of its own whose computer says `joined`, this computer paired with its host, the atelier
- * command switched on where `on`, that computer's name known where `named`; `atelier(args, input)` the real CLI in the
+ * command switched on where `on`, that computer's label said by the door where `named`; `atelier(args, input)` the real CLI in the
  * folder of her app. */
 async function paired({ joined = { verbs: BOUNDS }, on = true, named = true } = {}) {
   const w = world(), portalAsked = []
   process.env.XDG_CONFIG_HOME = w.config
-  const s = await sealed(w, joined, { asleep: null, portal: portalOf(portalAsked) })
+  const s = await sealed(w, joined, { asleep: null, portal: portalOf(portalAsked), ...(named ? { own: OWN_LABEL } : {}) })
   changeEntry(s.url, (e) => { e.sealed = true })
   if (on) assert.ok(verbsSwitched(s.url, PERSON, true, new Date().toISOString()))
-  if (named) keepOwnName(s.url, PERSON, OWN_LABEL)
   const cwd = moduleIn(w, s.url), env = { PATH: process.env.PATH, ...homeEnv(w) }
   await until('the run\'s record says what she switched', () => (s.running().verbs === true) === on)
   await s.join()
@@ -221,7 +220,20 @@ test('a verb for her own computer goes up the line with nobody signed in here an
   assert.deepEqual(line.asks[0], { module: 'notes', op: { verb: 'logs', since: '1h' } })
 })
 
-test('with the switch off, an older computer, a verb that is not marked, another computer or a remote whose computer is not known, a verb goes to the host as before, or says how to sign in: exit 3, no stream opened', async () => {
+test('an app verb on a paired Mac nobody ever signed in on goes up the line where the remote names the label the door said, and one naming another label takes the host\'s road', async () => {
+  const p = await paired()
+  try {
+    assert.ok(!fs.existsSync(path.join(p.w.config, 'atelier', 'credentials')), 'never signed in with atelier login')
+    const { code, out, err } = await p.atelier(['logs'])
+    assert.deepEqual([code, out, err], [0, '09:41 started\n09:42 é ready\n', 'remote: that is all of today\n'])
+    assert.deepEqual(p.seen.asked, [{ module: 'notes', op: { verb: 'logs' } }])
+    const other = await p.atelier(['logs'], '', moduleIn(p.w, p.s.url, `${OWN_LABEL}-2`))
+    assert.deepEqual([other.code, other.err], [3, notSignedIn('logs', p.s.url)])
+    assert.deepEqual([p.seen.asked.length, p.portalAsked], [1, []])
+  } finally { await p.stop() }
+})
+
+test('with the switch off, an older computer, a verb that is not marked, another computer or a door that says no label, a verb goes to the host as before, or says how to sign in: exit 3, no stream opened', async () => {
   for (const [what, how, args, computer = OWN_LABEL] of [
     ['the switch off', { on: false }, ['logs']],
     ['an older computer', { joined: {} }, ['logs']],
@@ -229,7 +241,7 @@ test('with the switch off, an older computer, a verb that is not marked, another
     ['bounds with no line of theirs', { joined: { verbs: { ...BOUNDS, lineBytes: undefined } } }, ['logs']],
     ['a verb not marked', {}, ['agent', OWN_LABEL]],
     ['a room\'s computer', {}, ['logs'], 'room-1'],
-    ['a name not known', { named: false }, ['logs']],
+    ['a door that says no label', { named: false }, ['logs']],
   ]) {
     const p = await paired(how)
     try {
@@ -237,7 +249,6 @@ test('with the switch off, an older computer, a verb that is not marked, another
       const none = await p.atelier(args, '', cwd)
       assert.deepEqual([none.code, none.out, none.err], [3, '', args[0] === 'agent' ? `\natelier agent: not signed in at ${p.s.url} · atelier login\n\n` : notSignedIn('logs', p.s.url)], what)
       assert.deepEqual([p.seen.opened, p.portalAsked], [[], []], what)
-      if (what === 'a name not known') continue
       loginAt(p.s.url)
       const signed = await p.atelier(args, '', cwd)
       assert.equal(signed.code, 0, `${what}: ${signed.err}`)
