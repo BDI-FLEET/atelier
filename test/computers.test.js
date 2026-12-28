@@ -25,7 +25,7 @@ async function fakeHost(computers, companies = null) {
   return { url: `http://127.0.0.1:${server.address().port}`, close: () => new Promise((r) => { server.closeAllConnections(); server.close(r) }) }
 }
 
-function computers(host) {
+function computers(host, ...args) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-computers-'))
   fs.mkdirSync(path.join(home, '.config', 'atelier'), { recursive: true, mode: 0o700 })
   fs.writeFileSync(path.join(home, '.config', 'atelier', 'credentials'),
@@ -33,7 +33,7 @@ function computers(host) {
   return new Promise((resolve) => {
     const env = { ...process.env, HOME: home }
     delete env.ATELIER_HOST; delete env.ATELIER_SOCKET; delete env.ATELIER_SANDBOX; delete env.XDG_CONFIG_HOME
-    const p = spawn(process.execPath, [CLI, 'computers'], { cwd: home, env, stdio: ['ignore', 'pipe', 'pipe'] })
+    const p = spawn(process.execPath, [CLI, 'computers', ...args], { cwd: home, env, stdio: ['ignore', 'pipe', 'pipe'] })
     let stdout = '', stderr = ''
     p.stdout.on('data', (d) => { stdout += d })
     p.stderr.on('data', (d) => { stderr += d })
@@ -83,4 +83,39 @@ test('computers marks her own as taking atelier ssh and, by its label, a room sh
   }
   assert.deepEqual(await marked([{ id: 'company:ours', name: 'Ours', kind: 'company', role: 'member' }, { id: 'company:hers', name: 'Hers', kind: 'private', role: 'admin' }]), [['alex', 'atelier ssh'], ['holidays', 'atelier ssh holidays']])
   assert.deepEqual(await marked(null), [['alex', 'atelier ssh']], 'a host that does not say her companies: no room is marked')
+})
+
+/* Her own among others, beside another chat she is alone in, which the host marks of the same kind but not as her 1:1. */
+const HERS = { id: '9b3e', label: 'alex', kind: 'own', line: 'your own', direct: 'p_alex', modules: [{ module: 'module:bb01', name: 'Notes', label: 'notes', maintain: true }] }
+const ALONE = { id: '1c2d', label: 'old-group', kind: 'own', line: 'your own', direct: null, modules: [] }
+const SAM = { id: '5d1a', label: 'alex-sam', kind: 'chat', line: 'your chat with Sam', modules: 2 }
+const HOLIDAYS = { id: '2c7f', label: 'holidays', kind: 'room', line: 'a room you are in', modules: [], company: 'company:ours', members: [{ id: 'p_alex', name: 'Alex' }, { id: 'p_sam', name: 'Sam' }] }
+
+test('computers --own prints the name of her own computer and nothing else, the same with one, with several and beside another chat she is alone in; with none of her own it prints nothing and says so, exit 1', async () => {
+  for (const [listed, want] of [[[HERS], [0, 'alex\n', '']], [[SAM, HERS, HOLIDAYS], [0, 'alex\n', '']], [[ALONE, SAM, HERS], [0, 'alex\n', '']], [[SAM, HOLIDAYS], [1, '', null]], [[], [1, '', null]]]) {
+    const host = await fakeHost(listed)
+    try {
+      const r = await computers(host.url, '--own')
+      assert.deepEqual([r.code, r.stdout, r.stderr], [want[0], want[1], want[2] ?? `\natelier computers: no computer of your own at ${host.url}\n\n`])
+    } finally { await host.close() }
+  }
+})
+
+test('computers --json prints one JSON document: the host, and each computer by its name with whether it is her own, whether it takes atelier ssh, and its apps, no member of a room named; with --own hers alone; none is an empty list', async () => {
+  const mine = { name: 'alex', id: '9b3e', own: true, kind: 'own', line: 'your own', ssh: true, modules: 1, apps: [{ label: 'notes', name: 'Notes', maintain: true }] }
+  const host = await fakeHost([ALONE, SAM, HERS, HOLIDAYS], [{ id: 'company:ours' }])
+  try {
+    const all = await computers(host.url, '--json')
+    assert.equal(all.code, 0, all.stderr)
+    assert.deepEqual(JSON.parse(all.stdout), { host: host.url, computers: [
+      { name: 'old-group', id: '1c2d', own: false, kind: 'own', line: 'your own', ssh: false, modules: 0, apps: [] },
+      { name: 'alex-sam', id: '5d1a', own: false, kind: 'chat', line: 'your chat with Sam', ssh: false, modules: 2, apps: [] },
+      mine,
+      { name: 'holidays', id: '2c7f', own: false, kind: 'room', line: 'a room you are in', ssh: true, modules: 0, apps: [] },
+    ] })
+    const own = await computers(host.url, '--json', '--own')
+    assert.deepEqual([own.code, JSON.parse(own.stdout)], [0, { host: host.url, computers: [mine] }])
+  } finally { await host.close() }
+  const empty = await fakeHost([])
+  try { assert.deepEqual(JSON.parse((await computers(empty.url, '--json')).stdout), { host: empty.url, computers: [] }) } finally { await empty.close() }
 })
