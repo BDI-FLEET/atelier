@@ -233,13 +233,13 @@ test('an app verb on a paired Mac nobody ever signed in on goes up the line wher
   } finally { await p.stop() }
 })
 
-test('with the switch off, an older computer, a verb that is not marked, another computer or a door that says no label, a verb goes to the host as before, or says how to sign in: exit 3, no stream opened', async () => {
+test('with the switch off, an older computer, a verb on her agents, another computer or a door that says no label, a verb goes to the host as before, or says how to sign in: exit 3, no stream opened', async () => {
   for (const [what, how, args, computer = OWN_LABEL] of [
     ['the switch off', { on: false }, ['logs']],
     ['an older computer', { joined: {} }, ['logs']],
     ['bounds past this program\'s own', { joined: { verbs: { ...BOUNDS, chunkBytes: BOUNDS.chunkBytes + 1 } } }, ['logs']],
     ['bounds with no line of theirs', { joined: { verbs: { ...BOUNDS, lineBytes: undefined } } }, ['logs']],
-    ['a verb not marked', {}, ['agent', OWN_LABEL]],
+    ['a verb on her agents', {}, ['agent', OWN_LABEL]],
     ['a room\'s computer', {}, ['logs'], 'room-1'],
     ['a door that says no label', { named: false }, ['logs']],
   ]) {

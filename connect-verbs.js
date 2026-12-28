@@ -5,7 +5,7 @@
  *
  * It is there only while all of these hold: this computer is paired with the verb's host; the run that holds its line is up
  * and says it takes her verbs (`verbs` in its record), which is so while she switched it on here (connect-state.js verbsAt)
- * and her computer, once joined, said its bounds for them; the verb is one of DEVICE_VERBS; and it is for her own computer,
+ * and her computer, once joined, said its bounds for them; the verb is none of PRESS_VERBS; and it is for her own computer,
  * never another nor a workspace of it. Who else is signed in here, or how many computers she has, plays no part, but where
  * atelier login is signed in at that host as another person the verb is that person's, and goes to the host.
  *
@@ -23,7 +23,7 @@
 import net from 'node:net';
 import { readCredentials, sessionFor } from './session.js';
 import { readState, answers, workOf } from './connect-state.js';
-import { DEVICE_VERBS } from './machine-verbs.js';
+import { PRESS_VERBS } from './machine-verbs.js';
 import { OWN } from './args.js';
 import { outsideLine } from './terminal-select.js';
 import { SAID_HOST_CHARS } from './limits.js';
@@ -56,7 +56,7 @@ export const VERBS_SAYS = Object.freeze({
  * up; {} where it is not there.
  */
 export async function herLine(host, { computer, workspace }, verb) {
-  if (!DEVICE_VERBS.includes(verb) || workspace) return {};
+  if (PRESS_VERBS.includes(verb) || workspace) return {};
   const e = readState()[host], login = sessionFor(readCredentials(), host)?.person?.id;
   if (e?.sealed !== true || !e.person || (login !== undefined && login !== e.person)) return {};
   if (computer && computer !== OWN && computer !== e.own) return {};

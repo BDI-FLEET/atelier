@@ -3,8 +3,9 @@
  * live app through the host, which checks on each call that the caller may do
  * it.
  *
- * From a machine paired with the remote's host, where its line takes your verbs, for your own computer and one of the
- * verbs it takes so (connect-verbs.js herLine), with no session: one stream of that line, the same JSON lines both ways.
+ * From a machine paired with the remote's host, where its line takes your verbs, for your own computer and every op but
+ * your own presses, your vault and your agents (connect-verbs.js herLine), with no session: one stream of that line, the
+ * same JSON lines both ways.
  * From any other laptop, and for anything else (your session for the remote's host):
  *   POST /api/ops { computer, module?, workspace?, op, machine }  → 201 { op }
  *   GET  /api/ops/<id>/stream   JSON lines: { started }, { line }, { out }, … { done, code }
