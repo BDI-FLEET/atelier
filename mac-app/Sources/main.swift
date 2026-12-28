@@ -37,7 +37,8 @@ enum Says {
     static let signinOpen = "Open the sign-in page again"
     static let signinWaits = "Waiting for you in the browser. This window goes on by itself."
     static func asksTitle(_ mac: String, _ name: String) -> String { "Connect \(mac) to \(agent(name))?" }
-    static func asksBody(_ name: String) -> String { "\(agent(name, starts: true)) will be able to run any command on this Mac, as you. It can reach everything you can: your files, your apps, your keys and your logins. It does not ask you first." }
+    static func asksBody(_ name: String) -> String { "\(agent(name, starts: true)) will be able to run any command on this Mac, as you. It can reach everything you can: your files, your apps, your keys and your logins. It does not ask you first. \(asksAnyTime)" }
+    static let asksAnyTime = "It can work on this Mac at any time, also when you have not just written to it."
     static func asksNote(_ name: String) -> String { "This app shows you what \(agent(name)) did. You can pause or disconnect at any time.\n\nA message, web page or file it reads can try to trick it. Connect only a Mac you would let \(agent(name)) sit at." }
     static let asksFiles = "Atelier found this Mac's key and sign-in in files. Connect moves them into your Keychain. What you approved stays approved.\n\nYou see this once, right after an update. At any other time press Not now: another program wrote those files."
     static let connect = "Connect this Mac"

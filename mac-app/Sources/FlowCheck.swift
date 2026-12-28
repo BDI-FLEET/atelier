@@ -93,6 +93,11 @@ private final class Bench {
 func flowSelfCheck() -> (Int, [String]) {
     var failed: [String] = [], checks = 0
     func check(_ holds: Bool, _ what: String) { checks += 1; if !holds { failed.append("flow: \(what)") } }
+    /// The words of `w` in the order VoiceOver goes over them.
+    func read(_ w: NSWindow?) -> [String] {
+        func words(_ view: NSView) -> [String] { (view as? Pill).map { [$0.title] } ?? (view as? NSTextField).map { [$0.stringValue] } ?? view.subviews.flatMap(words) }
+        return w?.contentView.map(words) ?? []
+    }
     let start = Date(timeIntervalSince1970: 1_000_000)
     func kept(_ asked: Set<Step>, ago: TimeInterval) -> [String: Any] { [Walk.key: Walk.kept(asked, at: start.addingTimeInterval(-ago)), Setup.endedKey: true] }
 
@@ -306,6 +311,15 @@ func flowSelfCheck() -> (Int, [String]) {
     check(b.page?.takesReturn == false && b.fronts.last == false, "a step given brings the window forward with no button on Return either")
     b.over()
 
+    // what Connect gives
+    b = Bench()
+    for files in [false, true] {
+        b.d.heard(["state": "approved", "person": "ana"])
+        b.d.heard(["state": "asks", "name": "Mac", "files": files])
+        check(b.pills.contains { $0.title == Says.connect } && read(b.page).contains { $0.hasSuffix(Says.asksAnyTime) }, "the Connect question says that her agent can work here at any time\(files ? ", also where files of a run before are found" : "")")
+    }
+    b.over()
+
     // how the connection stands
     b = Bench([.fullDisk: .given, .accessibility: .given, .screen: .given, .automation: .given])
     b.d.heard(["state": "welcome"]); b.d.agreed()
@@ -504,11 +518,6 @@ func flowSelfCheck() -> (Int, [String]) {
     // programs on this Mac asking her agent as her
     func press(_ b: Bench, _ action: Selector) -> Pill? { b.homePills.first { $0.action == action } }
     let turnOn = #selector(AppDelegate.askPrompts), agree = #selector(AppDelegate.agreePrompts), turnOff = #selector(AppDelegate.endPrompts), more = #selector(AppDelegate.morePrompts)
-    /// The words of `w` in the order VoiceOver goes over them.
-    func read(_ w: NSWindow?) -> [String] {
-        func words(_ view: NSView) -> [String] { (view as? Pill).map { [$0.title] } ?? (view as? NSTextField).map { [$0.stringValue] } ?? view.subviews.flatMap(words) }
-        return w?.contentView.map(words) ?? []
-    }
     func says(_ more: [String: Any]) { b.d.heard(["state": "holds", "paused": false, "agent": "Bayard", "joined": true].merging(more) { $1 }) }
     b = Bench(rest)
     b.opens()
