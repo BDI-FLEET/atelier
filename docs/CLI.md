@@ -10,11 +10,19 @@ is coded against exactly this; the host's receiver (the hook of the host's git) 
 session header the other verbs send, `Authorization: Session <session>`, from `~/.config/atelier/credentials` for that
 host. A verb that reads the app from the module folder's remote (`push`, `releases`, the maintain verbs) asks the host the
 remote names; every other verb asks the host one rule picks (session.js `resolveHost`): `--host`, else `ATELIER_HOST`,
-else the host the module folder's remote `atelier` names, else the host of the one login the machine holds; with logins at
-several hosts and none chosen it names them and exits 2 before anything is asked; with none, `http://127.0.0.1:4350`. The
-verbs that work only through this computer's line (`ssh`, `ssh-proxy`, `ssh-config`, `ask`, `tell`) take `--host`, else
-`ATELIER_HOST`, else the one host whose run of `atelier connect` holds the sealed line now (connect-state.js `lineHost`),
-the logins playing no part: several, it names them and exits 2; none, its own sentence that no run holds the line, exit 1.
+else the host the module folder's remote `atelier` names, else the host this computer is paired with, else the host of the
+one login the machine holds, else `http://127.0.0.1:4350`. Paired with several, or paired with none and signed in at several,
+it names them and exits 2 before anything is asked. This computer is paired with a host from the moment its person approved
+it there, for the Atelier app or for `atelier connect`, until Disconnect or `atelier connect logout` (`sealed` in the host's
+entry, connect-state.js `pairedHosts`): Pause, the app quit, a line that is down, or a sign-in ended on the Profile page
+leave it paired. Which logins the machine holds plays no part then: not signed in at the paired host, a verb that needs it
+says `not signed in at <host> · atelier login` (exit 3), and that login goes to the same host. Paired with several, none is
+picked by which line is up; `atelier connect logout --host <url>` ends one. `atelier whoami` ends its line with
+` · paired with this computer` where the host was taken so.
+The verbs that work only through this computer's line (`ssh`, `ssh-proxy`, `ssh-config`, `ask`, `tell`, `prompt`) follow the
+same rule with two steps left out, the folder's remote and the logins, and need the line itself: `--host`, else
+`ATELIER_HOST`, else the one host whose run of `atelier connect` holds the sealed line now (connect-state.js `lineHost`):
+several, it names them and exits 2; none, its own sentence that no run holds the line, exit 1.
 
 ## The contract
 
@@ -30,7 +38,7 @@ the logins playing no part: several, it names them and exits 2; none, its own se
 
 ## Which computer a verb acts on
 
-One rule for every verb (own-computer.js): the computer named, else the person's own, the one of their own 1:1, whether they have one computer or twenty, and no verb asks which. What a verb takes that has no "own", an app, an agent, a chat to share with, a backup, is always named; a name missing is one sentence on stderr that says how to name it, exit 2. That holds at a terminal and in a script alike. The host is chosen by a rule of its own (above), the one thing here that still turns on a count: signed in at several with none chosen, a verb names them and exits 2.
+One rule for every verb (own-computer.js): the computer named, else the person's own, the one of their own 1:1, whether they have one computer or twenty, and no verb asks which. What a verb takes that has no "own", an app, an agent, a chat to share with, a backup, is always named; a name missing is one sentence on stderr that says how to name it, exit 2. That holds at a terminal and in a script alike. The host is chosen by a rule of its own (above), where a computer paired with one host always acts there; a count still matters in it alone: paired with several, or paired with none and signed in at several, a verb names them and exits 2.
 
 - **Which one is the own.** The row of `GET /api/computers` whose `kind` is `own` and whose `direct` (the person whose own 1:1 the computer's chat is) is the person signed in; where no row says so, the first of `kind` `own`. None: `no computer of your own at <host>: name one, atelier attach <computer> · atelier computers lists them` (exit 2), the same whether they are in no room, one or several.
 - **`own` as a name.** Wherever a computer's name is taken, `own` is that computer: `atelier attach own/pair`, `atelier agent own`, `atelier clone notes --computer own`, `atelier remote own`, `own:/research`, and `ssh`, `ssh-proxy` and `ssh-config`, where it is the same as no name (they take the person's own computer by no other: its label is refused there in one sentence). It always means that, also where a room is called `own`: `attach` reaches such a room by the host's own name for its computer (`id` in `atelier computers --json`).
