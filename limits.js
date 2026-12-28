@@ -499,12 +499,16 @@ export const APP_LATELY_MOST = 30;
  * longer download is ended and nothing is placed. The package is some hundreds of kilobytes. */
 export const PROGRAM_PACKAGE_BYTES = 20 * 1024 * 1024;
 
-/* The most bytes that package unpacks to, and the most files it holds: past either nothing is placed. */
+/* The most bytes that package unpacks to: past it nothing is placed. */
 export const PROGRAM_UNPACKED_BYTES = 80 * 1024 * 1024;
+
+/* The most files that package holds: past it nothing is placed. */
 export const PROGRAM_FILES = 2000;
 
-/* How long fetching that package may take, and the most redirects its address may take to its file. */
+/* How long fetching that package may take. */
 export const PROGRAM_FETCH_MS = 5 * 60_000;
+
+/* The most redirects that package's address may take to its file. */
 export const PROGRAM_REDIRECTS = 5;
 
 /* How many times the Atelier app tries a version told that did not join her computer, each at a later start of its run,
@@ -520,6 +524,8 @@ export const APP_SHELL_VARIABLE = 'ATELIER_APP_SHELL';
 export const APP_WELCOME_VARIABLE = 'ATELIER_APP_WELCOME';
 
 /* The variable the Atelier app's atelier command names its own whole path in, which atelier ssh-config writes as the
- * ProxyCommand in place of this copy's own path, and the line that file holds to be taken as the app's (main.swift Command.marker). */
+ * ProxyCommand in place of this copy's own path. */
 export const APP_COMMAND_VARIABLE = 'ATELIER_APP_COMMAND';
+
+/* The line that file holds to be taken as the app's (main.swift Command.marker). */
 export const APP_COMMAND_MARKER = "# The atelier command of the Atelier app: it runs the app's own node with the app's own program.";

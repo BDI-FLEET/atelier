@@ -26,7 +26,7 @@ import { APP_COMMAND_MARKER, APP_COMMAND_VARIABLE, APP_STORE_SINCE, PROGRAM_STOR
 import { KEPT_SAYS } from '../connect-kept.js'
 import { STORE_SAYS } from '../connect-store.js'
 import { appCommandOf } from '../connect-workspace.js'
-import { world, line, PERSON, MACHINE, OURS, OURS_PEM, FOLDER, ASK, AT } from './connect-world.js'
+import { world, line, atelierSync, PERSON, MACHINE, OURS, OURS_PEM, FOLDER, ASK, AT } from './connect-world.js'
 import { within } from './connect-host.js'
 import { fakeKeygen, publicLine } from './fake-ssh-keygen.js'
 import { machinesDoor, fakeSsh, vouchOf, LINE_SESSION } from './machine-door.js'
@@ -430,7 +430,7 @@ test("the package of this tree passes the placing code's own reader within its b
     const program = path.join(programsDir(home, host), VERSION, PROGRAM_FOLDER)
     for (let at = path.dirname(program); at !== path.dirname(at); at = path.dirname(at)) assert.equal(fs.existsSync(path.join(at, 'node_modules')), false, `no node_modules in ${at}`)
     const env = { PATH: '/usr/bin:/bin', HOME: home, XDG_CONFIG_HOME: path.join(home, '.config'), [FIXTURE_HOME]: home }
-    const run = (...args) => spawnSync(process.execPath, [path.join(program, 'cli.js'), ...args], { cwd: home, env, encoding: 'utf8' })
+    const run = (...args) => atelierSync(args, env, { cli: path.join(program, 'cli.js'), cwd: home })
     const verbs = run('--verbs')
     assert.equal(verbs.status, 0, verbs.stderr)
     const said = verbs.stdout.split('\n').filter(Boolean)
