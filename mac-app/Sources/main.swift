@@ -927,6 +927,8 @@ struct Outside {
     var announce: (String) -> Void = {
         NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [.announcement: $0, .priority: NSAccessibilityPriorityLevel.high.rawValue])
     }
+    /// A run started by her press, or as Atelier opens.
+    var start: (() -> Void) -> Void = { $0() }
     /// The run asked what her agent did lately.
     var lately: (Run?) -> Void = { $0?.say("lately") }
     /// The run asked to sign this Mac out, how long it is waited for, in seconds, and this Mac's sign-in taken out of the
@@ -980,6 +982,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// atelier was told, or why it is still kept.
     private enum SigningOut { case asked, done(told: Bool), kept(String) }
     private var signing: SigningOut?
+    /// Whether she pressed Connect while the run that ends was not over yet.
+    private var again = false
     var commandHome = false
     /// What it shows beside the checklist: macOS's answers, whether they are being read, what her agent did, when that was
     /// last asked for, whether she waits for the whole list, and this Mac's name.
@@ -992,7 +996,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// How often what her agent did is asked for while that window can be seen, in seconds; as it opens and as Atelier
     /// comes to the front it is asked for at once.
     static let latelyEvery: TimeInterval = 60
-    private var run: Run?
+    var run: Run?
     /// The store of the run started last, nil where this app keeps none.
     private var store: Secrets?
     private(set) var window: NSWindow?
@@ -1050,7 +1054,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     // MARK: the run
 
-    @objc func connect() { start() }
+    /// Connect pressed, or Atelier opened. A run that was ended and is not over yet is waited for first (`over`).
+    @objc func connect() {
+        guard run != nil else { outside.start { self.start() }; return }
+        again = true
+        state = "connecting"; person = ""
+        menu()
+        drawAgain()
+    }
+    /// Whether pressing Connect is what connects this Mac.
+    private var connects: Bool { run == nil || ["leaving", "ended"].contains(state) }
 
     /// The run started with the program Programs.pick picks, `skip` never tried; a version the run let the line go for
     /// that is not then tried is refused, so the two never disagree in a loop.
@@ -1079,7 +1092,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func over() {
-        run = nil
+        let next = again
+        run = nil; again = false
         if let signed = signing { signedOut(signed) }
         forgetPrompts()
         disarmTrial()
@@ -1094,6 +1108,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return
         }
         if let v = swapped, !endedByHer { start(swapped: v); return }
+        if next, state != "ended" { forgetWalk(); connect(); return }
         if state != "ended" || why.isEmpty { window?.close(); window = nil }
         if state != "ended" { state = "none" }
         waiting = false
@@ -1183,7 +1198,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             add(m, Says.lately(agent), #selector(lately), "list.bullet")
             add(m, paused ? Says.resume : Says.pause, #selector(pauseOrResume), paused ? "play" : "pause")
             add(m, Says.disconnect, #selector(askDisconnect), "xmark.circle")
-        } else if run == nil {
+        } else if connects {
             add(m, Says.connectAgain, #selector(connect), "link")
         }
         m.addItem(.separator())
@@ -1662,7 +1677,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc func getNewer() { if newer != nil { newerAt.map(outside.open) } }
 
     private var home: Home {
-        let can: Home.Can = state == "holds" ? (paused ? .resume : .pause) : run == nil ? .connect : .nothing
+        let can: Home.Can = state == "holds" ? (paused ? .resume : .pause) : connects ? .connect : .nothing
         let command: Home.Terminal? = !setup.steps.contains(.command) ? nil : setup.state(.command) == .given ? .installed : outside.placed() ? .unseen : Home.Terminal.none
         return Home(newer: newer, prompts: prompts == nil && promptsRefused.isEmpty ? nil : .init(on: prompts, refused: promptsRefused), line: standing, can: can, agent: agent, person: standing == .away ? "" : person, mac: mac, why: state == "ended" ? why : "", list: checklist, needed: needed,
                     did: did?.today(outside.now()), terminal: command, versions: Says.versions(Programs.shellVersion, programNow))
@@ -2378,7 +2393,7 @@ func homePictures(_ d: AppDelegate, whole: Bool = false, most: CGFloat = 860) ->
     let some: [Needed: Needed.State] = [.microphone: .allowed, .camera: .notAsked, .bluetooth: .notAsked, .contacts: .refused, .calendar: .allowed, .reminders: .notAsked, .photos: .notAsked]
     let none = Dictionary(uniqueKeysWithValues: Needed.allCases.map { ($0, Needed.State.notAsked) })
     func home(_ line: Finish.Line, _ can: Home.Can, _ setup: Setup, _ needed: [Needed: Needed.State], did: [Lately.Row]? = done, terminal: Home.Terminal = .installed, newer: Newer? = nil, prompts: Home.Prompts? = .init(on: false)) -> Home {
-        Home(newer: newer, prompts: prompts, line: line, can: can, agent: "Bayard", person: line == .away ? "" : "ana", mac: "Anas-MacBook", list: AppDelegate.Checklist(setup: setup, agent: "Bayard"), needed: needed, did: did, terminal: terminal, versions: Says.versions("0.33.0", "0.33.0"))
+        Home(newer: newer, prompts: line == .away ? nil : prompts, line: line, can: can, agent: "Bayard", person: line == .away ? "" : "ana", mac: "Anas-MacBook", list: AppDelegate.Checklist(setup: setup, agent: "Bayard"), needed: needed, did: did, terminal: terminal, versions: Says.versions("0.33.0", "0.33.0"))
     }
     let all = at(Set(Step.allCases))
     let shows: [(String, Home)] = [
