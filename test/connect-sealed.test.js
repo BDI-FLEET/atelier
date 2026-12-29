@@ -24,7 +24,7 @@ import { PIPE_MESSAGE_BYTES, MACHINE_SSH_ALIVE_S, MACHINE_SSH_ALIVE_COUNT, MACHI
 import { atelierRun, homeEnv, fixtureEnv, world, touchedBy, PERSON, MACHINE, FOLDER, ASK, AT, OURS, OURS_PEM } from './connect-world.js'
 import { within } from './connect-host.js'
 import { fakeKeygen } from './fake-ssh-keygen.js'
-import { changeEntry } from '../connect-state.js'
+import { changeEntry, readState } from '../connect-state.js'
 import { FIXTURE_HOME } from '../connect-home.js'
 import { machinesDoor, fakeSsh, sshRuns, vouchOf, LINE_SESSION } from './machine-door.js'
 import { publicLine } from './fake-ssh-keygen.js'
@@ -77,7 +77,8 @@ test("the bell rings on this computer's own sign-in, and a joining's ssh starts 
     assert.ok(config.startsWith(linePlace(s.door.url) + path.sep), 'its files are in atelier\'s own folder')
     assert.deepEqual(run.env.filter((k) => ['PATH', 'SSH_AUTH_SOCK', 'SSH_ASKPASS', 'HOME', 'XDG_CONFIG_HOME'].includes(k)), [], 'no agent, no askpass, nothing of her environment')
     const known = path.join(path.dirname(config), 'known_hosts')
-    assert.equal(run.config, sshConfig({ identity: keyPlace(s.door.url).file, knownHosts: known, nowhere: '/dev/null', proxy: run.config.match(/ProxyCommand (.*)/)[1].split(' ').map((w) => w.slice(1, -1)) }))
+    assert.equal(run.config, sshConfig({ identity: keyPlace(s.door.url).file, knownHosts: known, nowhere: '/dev/null', proxy: run.config.match(/ProxyCommand (.*)/)[1].split(' ').map((w) => w.slice(1, -1)),
+      control: path.join(path.dirname(readState()[s.door.url].running.door), 'line-1') }), 'its connection shared at a socket in the run\'s own door folder alone')
     for (const line of ['IdentitiesOnly yes', 'IdentityAgent none', 'BatchMode yes', 'StrictHostKeyChecking yes', 'GlobalKnownHostsFile /dev/null', 'ClearAllForwardings yes', 'RequestTTY no',
       `ServerAliveInterval ${MACHINE_SSH_ALIVE_S}`, `ServerAliveCountMax ${MACHINE_SSH_ALIVE_COUNT}`, `ConnectTimeout ${MACHINE_SSH_CONNECT_S}`, 'User machine', `HostKeyAlias ${LINE_ALIAS}`])
       assert.ok(run.config.split('\n').includes(`  ${line}`), line)
