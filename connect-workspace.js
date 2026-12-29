@@ -77,7 +77,7 @@ import { stayName } from './connect-stay.js';
 import { keyPlace } from './connect-key.js';
 import { AGENT_SAYS, controls, reaches } from './connect-agent.js';
 import { toolOn } from './connect-home.js';
-import { streamsOf, verbBoundsOf, workspaceBoundsOf } from './connect-streams.js';
+import { laneOpening, streamsOf, verbBoundsOf, workspaceBoundsOf } from './connect-streams.js';
 import { VERBS_CAN, VERBS_SAYS } from './connect-verbs.js';
 import { GUEST_COMPUTER, GUEST_SAYS } from './connect-guest.js';
 import { readState, changeEntry, answers, lineHost, appPlace, workOf, WORK_SOCKET } from './connect-state.js';
@@ -86,7 +86,7 @@ import { failer, inSandbox } from './ops.js';
 import { NO_LOGIN_IN_SANDBOX } from './session.js';
 import { readArgs, HOST, OWN } from './args.js';
 import { outsideLine } from './terminal-select.js';
-import { MACHINE_SSH_SAID_BYTES, MACHINE_WAKE_MAX_MS, MACHINE_WAKE_JOIN_MS, MACHINE_WORKSPACE_CONNECT_S, MACHINE_WORKSPACE_KEPT_S, WORKSPACE_KEPT_CHARS, MACHINE_WORKSPACE_STREAMS, MACHINE_WORKSPACE_ASK_BYTES, MACHINE_WORKSPACE_ASK_MS, MACHINE_WORKSPACE_SIGNIN_MS, SAID_HOST_CHARS, APP_COMMAND_VARIABLE, APP_COMMAND_MARKER, SSH_SAID_VARIABLE } from './limits.js';
+import { MACHINE_WAKE_MAX_MS, MACHINE_WAKE_JOIN_MS, MACHINE_WORKSPACE_CONNECT_S, MACHINE_WORKSPACE_KEPT_S, WORKSPACE_KEPT_CHARS, MACHINE_WORKSPACE_STREAMS, MACHINE_WORKSPACE_ASK_BYTES, MACHINE_WORKSPACE_ASK_MS, MACHINE_WORKSPACE_SIGNIN_MS, SAID_HOST_CHARS, APP_COMMAND_VARIABLE, APP_COMMAND_MARKER, SSH_SAID_VARIABLE } from './limits.js';
 
 /* The word of the hello that this machine opens streams up to her workspace. */
 export const WORKSPACE_CAN = 'workspace';
@@ -309,21 +309,11 @@ export function workspaceAt({ token, folder, log = () => {}, closed = () => {}, 
   function laneOf(place, c, { first, refused }) {
     const lane = place.lane();
     place.lanes.add(lane);
-    let head = Buffer.alloc(0);
-    const opening = (chunk) => {
-      head = Buffer.concat([head, chunk]);
-      const nl = head.indexOf(10);
-      if (nl < 0) { if (head.length > MACHINE_SSH_SAID_BYTES) lane.kill(); return; }
-      lane.stdout.off('data', opening);
-      lane.stdout.pause();
-      let said = null;
-      try { said = JSON.parse(head.subarray(0, nl).toString('utf8')); } catch {}
+    void laneOpening(lane).then((said) => {
       if (said?.ok !== true) { if (typeof said?.refused === 'string') refused(said.refused); lane.kill(); return; }
-      if (head.length > nl + 1) lane.stdout.unshift(head.subarray(nl + 1));
       lane.stdout.once('data', (b) => { first(); c.write(b); lane.stdout.pipe(c); });
       lane.stdout.resume();
-    };
-    lane.stdout.on('data', opening);
+    });
     lane.stdin.on('error', () => {});
     lane.on('error', () => {});
     c.pipe(lane.stdin);

@@ -51,8 +51,10 @@ export const MACHINE_DIDS = Object.freeze(['asked', 'allowed', 'declined', 'remo
  * computer's bound and this program's own, each ended by its own id alone, said only to a computer whose first frame said
  * that bound (RunBounds `atOnce`); a machine that does not say it is asked one act at a time. `verbs` (connect-verbs.js): the
  * atelier command here asks her verbs of her own computer as her, each on a stream this machine opens, said only on a
- * sealed joining whose computer said its bounds for them, and in `on` too where she switched it on here. */
-export const MACHINE_CANS = Object.freeze(['run', 'run-unwalled', 'run-whole', 'says', 'run-ssh', 'workspace', PROMPTS_CAN, 'run-many', 'verbs']);
+ * sealed joining whose computer said its bounds for them, and in `on` too where she switched it on here. Beside `run-ssh`
+ * alone, `down` (connect-sshd.js): this machine meets each connection of that road with a lane of its own, said only to a
+ * computer whose first frame named it among its `lanes`. */
+export const MACHINE_CANS = Object.freeze(['run', 'run-unwalled', 'run-whole', 'says', 'run-ssh', 'workspace', PROMPTS_CAN, 'run-many', 'verbs', 'down']);
 /* A run ask by the id its computer's supervisor gives it: idShape('ra'). */
 export const RUN_ASK_ID = /^ra-[0-9a-f]{8}(?:[0-9a-f]{24})?$/;
 /* How much runs on her machine without her answer each time, lowest first, said in RUN_LEVEL_SAID: a command runs only at

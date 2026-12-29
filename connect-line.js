@@ -45,7 +45,7 @@ import { commandsDoor, runGiving, ownPlaces, RUN_SYSTEMS, COMMAND_SAYS } from '.
 import { credentialsDir } from './session.js';
 import { machinesPathOf, doorPathOf, checkVouch, isDoorRefusal, kernelKeyFingerprint, JOINING_ID, SEALED_ONLY, NOT_SEALED } from './machine-line.js';
 import { sealedJoining, SSH_SAYS } from './connect-ssh.js';
-import { sessionRoad } from './connect-sshd.js';
+import { DOWN_CAN, sessionRoad } from './connect-sshd.js';
 import { workspaceAt, keepDoor, keepGuest, guestEntered, WORKSPACE_CAN, WORKSPACE_SAYS } from './connect-workspace.js';
 import { VERBS_CAN } from './connect-verbs.js';
 import { guestLines } from './connect-guest.js';
@@ -699,7 +699,8 @@ export async function holdLine(o) {
         runs?.bounds(f.joined.run);
         running({ agent });
         if (!saidConnected) { saidConnected = true; o.say(LINE_SAYS.connected(agent, allowed().map((a) => ({ ...a, folder: named(a.folder) })))); }
-        const ssh = via ? await road?.joined(via, f.joined.ssh) : null;
+        const byLanes = !!via?.lane && Array.isArray(f.joined.lanes) && f.joined.lanes.includes(DOWN_CAN);
+        const ssh = via ? await road?.joined(via, f.joined.ssh, byLanes) : null;
         prompts?.joined(f.joined, !!via);
         work?.joined(f.joined, via);
         verbsKept();
@@ -715,6 +716,7 @@ export async function holdLine(o) {
         if (gave.prompts) can.push(PROMPTS_CAN);
         if (gave.many) can.push('run-many');
         if (work?.takes(VERBS_CAN)) can.push(VERBS_CAN);
+        if (ssh && byLanes) can.push(DOWN_CAN);
         const on = gave.on, taken = work?.taken();
         answer = { hello: { name: o.name, system, ...(can.length ? { can, on } : {}), ...(ssh ? { ssh } : {}), ...(taken ? { workspace: taken } : {}) } };
       } else if ('given' in f) {

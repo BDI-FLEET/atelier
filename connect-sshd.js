@@ -18,7 +18,10 @@
  * to two hosts, never write each other's files.
  *
  * No terminal, no forwarding of any kind, no agent, no subsystem, so no sftp. The session's bytes ride the sealed line as
- * stream frames (connect-streams.js), each stream one connection of this program to the loopback port.
+ * stream frames (connect-streams.js), each stream one connection of this program to the loopback port; or, where that
+ * computer's first frame named `down` among its lanes and the joining's ssh shares its connection (connect-ssh.js `lane`),
+ * each such connection is joined to a lane of its own, an ssh session this program opens once that computer asked for it
+ * under an id, their bytes as they are.
  */
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -33,7 +36,8 @@ import { keygenRan, KEYGEN, KEY_SAYS } from './connect-key.js';
 import { lineKeyOf, LINE_KEY_TYPE, MACHINE_SSH } from './machine-line.js';
 import { RUN_SAYS } from './machine.js';
 import { runAt, logLine } from './connect-state.js';
-import { streamsOf } from './connect-streams.js';
+import { laneOpening, streamsOf, STREAMS_SAYS } from './connect-streams.js';
+import { laneWord, STREAM_ID } from './machine-session.js';
 import {
   MACHINE_KEYGEN_MS, MACHINE_SSHD_START_MS, MACHINE_SSHD_PORT_TRIES, MACHINE_SSHD_STOP_MS, MACHINE_SSHD_LOOK_MS, MACHINE_STREAM_CHUNK_BYTES, MACHINE_STREAM_WINDOW_BYTES, MACHINE_STREAMS,
 } from './limits.js';
@@ -45,6 +49,9 @@ export const WRAPPER = fileURLToPath(new URL('./connect-session-start.js', impor
 /* This machine's end of the session road (SessionEnd), its key beside it once made. */
 export const OWN_END = Object.freeze({ chunkBytes: MACHINE_STREAM_CHUNK_BYTES, windowBytes: MACHINE_STREAM_WINDOW_BYTES, streams: MACHINE_STREAMS });
 
+/* The word of the hello, and of a lane, that this machine meets each connection of the session road with a lane. */
+export const DOWN_CAN = 'down';
+
 export const SSHD_SAYS = Object.freeze({
   noSshd: "this computer has no sshd in /usr/sbin, where macOS keeps it, so the session road was not opened",
   notAKey: "the computer's key for the session road is not a line key, so the session road was not opened",
@@ -53,6 +60,7 @@ export const SSHD_SAYS = Object.freeze({
   notStrict: (place) => `${place} may be written by another user, so sshd would refuse its keys and the session road was not opened`,
   notStarted: 'sshd did not start listening on this computer, so the session road was not opened',
   stopped: 'the session road ended: sshd stopped by itself',
+  noLane: 'a command\'s connection ended before it opened: no session on the line for it',
 });
 
 /* A character sshd's settings, an authorized key's forced command or her shell reading it would take for more than itself. */
@@ -281,18 +289,56 @@ const isEnd = (end) => !!end && typeof end === 'object' && typeof end.key === 's
 /**
  * The session road of one run of the line: `runs` its commands (connect-run.js commandsDoor: canWhole, boundsNow), `token()`
  * the run's own, `env` where ssh-keygen is found, `report()` asked after each stream ended, `log(why)` the machine's log
- * (its own by default). → { joined(joining, theirs) → this machine's end (its sshd's host key, the account it takes the
+ * (its own by default). → { joined(joining, theirs, byLanes) → this machine's end (its sshd's host key, the account it takes the
  * session as, its bounds) or null, heard(frame, joining), watch(), apart(joining?),
- * end(), port() }. `joined` opens the road on a joining whose computer carried a whole end of its own, her whole computer
+ * end(), port() }. `byLanes` says that computer may ask its connections as lanes, held with the streams to one bound. `joined` opens the road on a joining whose computer carried a whole end of its own, her whole computer
  * given, once its sshd listens; nothing else opens it. `watch` and `apart` hold sshd to that: running while the joining
  * stands and her whole computer is given, ended otherwise, every stream closed with it; one that ended by itself is started
  * again, at most MACHINE_SSHD_PORT_TRIES times a joining. `busy()` says whether a session is open on it now.
  */
 export function sessionRoad({ host, person, token, system, home, env, runs, report = () => {}, log, sshd: sshdPath }) {
   const say = log ?? ((why) => logLine(host, 'session', null, new Date().toISOString(), why));
-  let joining = null, peer = null, streams = null, server = null, ended = false, chain = Promise.resolve(), restarts = 0;
+  /* The lanes open, by the id asked, each { lane, socket }, its ssh and its connection to sshd once it has one. */
+  const lanes = new Map();
+  let joining = null, peer = null, streams = null, laned = false, server = null, ended = false, chain = Promise.resolve(), restarts = 0;
   const wanted = () => !ended && joining !== null && peer !== null && runs.canWhole();
   const refusal = () => (!runAt(host, person).on ? RUN_SAYS.off : wanted() && server ? null : RUN_SAYS.notGiven);
+
+  /* How many connections of the road are open. */
+  const size = () => (streams?.size() ?? 0) + lanes.size;
+  /* That computer told that the lane it asked under `id` is not opened, `refused` the one sentence why where there is one. */
+  const notOpened = (id, refused) => joining?.send({ stream: id, close: true, ...(refused ? { refused } : {}) });
+  /* A lane ended, its ssh and its connection with it. */
+  function laneEnded(id) {
+    const l = lanes.get(id);
+    if (!l) return;
+    lanes.delete(id);
+    l.lane.kill();
+    if (l.socket) l.socket.destroy(); else { say(SSHD_SAYS.noLane); notOpened(id, refusal()); }
+    void report();
+  }
+  const lanesEnded = () => { for (const id of [...lanes.keys()]) laneEnded(id); };
+  /* One lane down, as that computer asked it under `id`: its ssh started, then its bytes and those of a connection to sshd
+   * joined until either ends. */
+  async function laneDown(id) {
+    if (lanes.has(id) || streams.has(id)) { say(STREAMS_SAYS.twice); return; }
+    if (size() >= OWN_END.streams) { say(STREAMS_SAYS.tooMany); notOpened(id); return; }
+    const refused = refusal();
+    if (refused) { notOpened(id, refused); return; }
+    const lane = joining.lane(laneWord(DOWN_CAN, id)), l = { lane, socket: null };
+    lanes.set(id, l);
+    lane.on('error', () => {});
+    lane.stdin.on('error', () => {});
+    lane.once('close', () => { if (lanes.get(id) === l) laneEnded(id); });
+    const said = await laneOpening(lane);
+    if (lanes.get(id) !== l) return;
+    if (said?.ok !== true || !server) { lane.kill(); return; }
+    const socket = l.socket = net.connect(server.port, '127.0.0.1');
+    socket.on('error', () => {});
+    lane.stdout.pipe(socket);
+    socket.pipe(lane.stdin);
+    socket.once('close', () => lane.stdin.end());
+  }
 
   /* sshd held to whether it is wanted now, one change at a time. */
   function hold() {
@@ -306,6 +352,7 @@ export function sessionRoad({ host, person, token, system, home, env, runs, repo
           if (server !== s) return;
           server = null;
           streams?.closeAll();
+          lanesEnded();
           say(SSHD_SAYS.stopped);
           if (restarts++ < MACHINE_SSHD_PORT_TRIES) void hold();
         });
@@ -313,6 +360,7 @@ export function sessionRoad({ host, person, token, system, home, env, runs, repo
         const s = server;
         server = null;
         streams?.closeAll();
+        lanesEnded();
         await s.stop();
       }
     }).catch((e) => say(e.message));
@@ -321,6 +369,7 @@ export function sessionRoad({ host, person, token, system, home, env, runs, repo
   function apart(j) {
     if (j !== undefined && j !== joining) return chain;
     streams?.end();
+    lanesEnded();
     streams = null;
     joining = null;
     peer = null;
@@ -329,8 +378,8 @@ export function sessionRoad({ host, person, token, system, home, env, runs, repo
   return {
     port: () => server?.port ?? null,
     /* Whether a session is open on it now. */
-    busy: () => (streams?.size() ?? 0) > 0,
-    async joined(j, theirs) {
+    busy: () => size() > 0,
+    async joined(j, theirs, byLanes = false) {
       const before = apart();
       if (ended || system !== 'darwin' || !isEnd(theirs) || !runs.canWhole()) { await before; return null; }
       /* The joining stands from here, with no computer's key yet: nothing starts for it until its checks passed, and an apart meanwhile ends it. */
@@ -341,6 +390,7 @@ export function sessionRoad({ host, person, token, system, home, env, runs, repo
       if (joining !== j) return null;
       if (made.why) { say(made.why); joining = null; return null; }
       peer = theirs;
+      laned = byLanes;
       restarts = 0;
       streams = streamsOf({ send: (f) => { if (joining === j) j.send(f); }, connect: () => (server ? net.connect(server.port, '127.0.0.1') : null),
         own: OWN_END, peer: theirs, may: refusal, log: say, closed: () => void report() });
@@ -349,7 +399,10 @@ export function sessionRoad({ host, person, token, system, home, env, runs, repo
       await apart(j);
       return null;
     },
-    heard(f, j) { if (j === joining) streams?.heard(f); },
+    heard(f, j) {
+      if (j !== joining || !streams) return;
+      if (laned && f.open === true && f.lane === DOWN_CAN && STREAM_ID.test(f.stream)) void laneDown(f.stream); else streams.heard(f);
+    },
     watch() { void hold(); },
     apart,
     async end() { ended = true; await apart(); },

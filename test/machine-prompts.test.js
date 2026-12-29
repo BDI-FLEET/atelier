@@ -28,7 +28,7 @@ const FILLS = { tooMany: 20, tooLong: 20 }
 
 test("this program's copy holds the contract's word, reference, outcomes and sentences", () => {
   assert.equal(copy.PROMPTS_CAN, PROMPTS.can)
-  assert.deepEqual(MACHINE_CANS.slice(MACHINE_CANS.indexOf(PROMPTS.can)), [PROMPTS.can, 'run-many', 'verbs'], 'after the earlier words, the later ones after it')
+  assert.deepEqual(MACHINE_CANS.slice(MACHINE_CANS.indexOf(PROMPTS.can)), [PROMPTS.can, 'run-many', 'verbs', 'down'], 'after the earlier words, the later ones after it')
   assert.equal(copy.PROMPT_REF.source, PROMPTS.ref)
   assert.deepEqual([...copy.PROMPT_DIDS], PROMPTS.dids)
   assert.deepEqual(Object.fromEntries(Object.entries(copy.PROMPT_AWAY).map(([k, v]) => [k, typeof v === 'function' ? v(FILLS[k] ?? 'Bayard') : v])), PROMPTS.away)

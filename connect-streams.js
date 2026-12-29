@@ -9,11 +9,12 @@
  * alone, said in the log; the joining and its other streams go on. Each byte passed on to the connection is acknowledged
  * once the system took it. A stream whose connection ended is closed once all it sent was acknowledged; one her computer
  * closed has its connection ended once what was written to it went. The same streams carry the ones this machine opens up
- * to her workspace (connect-workspace.js, `up`), each one connection of a program here to this run's door.
+ * to her workspace (connect-workspace.js, `up`), each one connection of a program here to this run's door. A lane (machine-session.js
+ * LANE_TO) rides none of this: laneOpening reads the one line it begins with, and its bytes go as they are.
  */
 import crypto from 'node:crypto';
 import { STREAM_ID } from './machine-session.js';
-import { MACHINE_STREAM_CHUNK_BYTES, MACHINE_STREAM_WINDOW_BYTES, MACHINE_WORKSPACE_STREAMS, MACHINE_WORKSPACE_WINDOW_BYTES } from './limits.js';
+import { MACHINE_SSH_SAID_BYTES, MACHINE_STREAM_CHUNK_BYTES, MACHINE_STREAM_WINDOW_BYTES, MACHINE_WORKSPACE_STREAMS, MACHINE_WORKSPACE_WINDOW_BYTES } from './limits.js';
 
 export const STREAMS_SAYS = Object.freeze({
   notAStream: 'a stream frame dropped: it names no stream',
@@ -47,6 +48,27 @@ export function workspaceBoundsOf(b) {
 export function verbBoundsOf(b) {
   const bounds = workspaceBoundsOf(b && { ...b, windowMostBytes: undefined });
   return bounds && isCount(b.lineBytes) ? { ...bounds, lineBytes: b.lineBytes } : null;
+}
+
+/* The one line her computer opens `lane` with, { ok: true } or { refused }, what came after it left on the lane's output,
+ * which is held from then on; null where no whole line came. */
+export function laneOpening(lane) {
+  return new Promise((done) => {
+    let head = Buffer.alloc(0);
+    const over = (said) => { lane.off('close', gone); lane.stdout.off('data', heard); lane.stdout.pause(); done(said); };
+    const gone = () => over(null);
+    const heard = (chunk) => {
+      head = Buffer.concat([head, chunk]);
+      const nl = head.indexOf(0x0a);
+      if (nl < 0) { if (head.length > MACHINE_SSH_SAID_BYTES) over(null); return; }
+      let said = null;
+      try { said = JSON.parse(head.subarray(0, nl).toString('utf8')); } catch {}
+      over(said);
+      if (head.length > nl + 1) lane.stdout.unshift(head.subarray(nl + 1));
+    };
+    lane.stdout.on('data', heard);
+    lane.once('close', gone);
+  });
 }
 
 /**

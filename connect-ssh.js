@@ -23,7 +23,7 @@
  * Inside the session the frames ride one JSON object a line each way (machine-line.js frameLine).
  *
  * Where `control` names a socket, in the run's own door folder, that ssh keeps its connection open to more sessions there
- * (ControlMaster), and `lane(to)` is one of them: `ssh -F <lane> -T atelier-line <to>` over that socket, with a config that
+ * (ControlMaster), and `lane(word)` is one of them: `ssh -F <lane> -T atelier-line <word>` over that socket, with a config that
  * can make no connection of its own, so a lane rides this joining or nothing. The socket is a way into her computer as this
  * one: it is named to no other program. Windows' ssh has none, and no lane.
  */
@@ -115,7 +115,7 @@ export function sshConfig({ identity, agent, knownHosts, proxy, nowhere, control
   ].join('\n');
 }
 
-/* ssh's own arguments: its config, no terminal, the one host, and the one word her computer reads: the machine's id, or the place a lane goes. */
+/* ssh's own arguments: its config, no terminal, the one host, and the one word her computer reads: the machine's id, or a lane's (machine-session.js laneWord). */
 export const sshArgs = (config, word) => ['-F', config, '-T', LINE_ALIAS, word];
 /* The ProxyCommand of a lane, which connects nowhere. */
 const NO_ROAD = Object.freeze(['false']);
@@ -141,9 +141,9 @@ const sshEnv = (env, system) => (system === 'win32' ? { SystemRoot: env.SystemRo
  * one form): `env` the environment ssh is found in, `system` the platform, `node` the node the relay runs on, `own` what
  * stands for the key's file and the sign-in's where the app keeps them ({ identity, agent, relay }: the key's public half,
  * the agent's socket, the relay's words), `frameBytes` the longest one frame may be, a longer one ending the frames (none said: no bound), `control` the socket its lanes go over (none: no lane). → { why }
- * when it was not started, else { frames, send(obj), end(), ended, lane(to) }: each frame of her computer as it comes, an answer
+ * when it was not started, else { frames, send(obj), end(), ended, lane(word) }: each frame of her computer as it comes, an answer
  * or her word sent up, the joining ended (ssh stopped, its files removed), and a promise of { code, said } once ssh ended;
- * `lane(to)` starts one lane, → its ssh, its input and output the lane's, which the caller ends; null where there is none.
+ * `lane(word)` starts one lane, → its ssh, its input and output the lane's, which the caller ends; null where there is none.
  */
 export function sealedJoining({ host, door, joining, machine, hostKey, env, system, node = process.execPath, own = null, frameBytes = Infinity, control = null }) {
   if (typeof machine !== 'string' || !MACHINE_ID.test(machine)) return { why: SSH_SAYS.notAMachine };
@@ -179,6 +179,6 @@ export function sealedJoining({ host, door, joining, machine, hostKey, env, syst
     send: (obj) => { if (child.stdin.writable) child.stdin.write(frameLine(obj)); },
     end: () => { child.stdin.end(); if (child.exitCode === null && child.signalCode === null) child.kill(); return ended; },
     ended,
-    lane: control ? (to) => spawn(ssh, sshArgs(laneConfig, to), { env: sshEnv(env, system), stdio: ['pipe', 'pipe', 'ignore'] }) : null,
+    lane: control ? (word) => spawn(ssh, sshArgs(laneConfig, word), { env: sshEnv(env, system), stdio: ['pipe', 'pipe', 'ignore'] }) : null,
   };
 }
