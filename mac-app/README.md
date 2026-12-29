@@ -2,7 +2,7 @@
 
 | file | what it is |
 |---|---|
-| `Sources/` | the app's own program (Swift): the menu, its pages, the run of the connect program it starts; `Setup.swift` the checklist of what macOS must allow, `Finish.swift` the page it ends with, `Home.swift` the window she opens from the menu, `Needed.swift` what macOS asks about when a command needs it, `Look.swift` how its pages are drawn: colours, letters, sizes, buttons; `FlowCheck.swift` the checks that run its pages and checklist with a stand-in for macOS |
+| `Sources/` | the app's own program (Swift): the menu, its pages, the run of the connect program it starts; `Setup.swift` the checklist of what macOS must allow, `Finish.swift` the page it ends with, `Home.swift` the window she opens from the menu, `Needed.swift` what macOS asks about when a command needs it, `Look.swift` how its pages are drawn: colours, letters, sizes, buttons; `FlowCheck.swift` the checks that run its pages and checklist with a stand-in for macOS; `UpdateKeys.swift` and `AppUpdate.swift` whom a list of versions is believed from and the rules it is held to; `Updater.swift` when it is asked for and what follows, `UpdaterFetch.swift` where it may be fetched from, `UpdaterInstall.swift` how a newer app is fetched, proved, put in place and put back, `UpdaterStarts.swift` the app started for itself alone to see that it does, `UpdaterCard.swift` what she sees of it, `UpdaterCheck.swift`, `UpdaterInstallCheck.swift` and `UpdaterBackCheck.swift` the checks of these |
 | `KEYCHAIN.md` | what a signed app keeps in her Keychain for its program (`Sources/Store.swift`), and what that does not stop |
 | `build.sh` | builds `Atelier.app`: signed ad hoc, or by the identity `ATELIER_SIGN_IDENTITY` names |
 | `sign.sh` | signs a built app with a named identity, from the inside out, under the hardened runtime, and checks it |
@@ -12,12 +12,113 @@
 | `dmg.sh` | makes the disk image a person opens: the built app beside a link to Applications, signed where an identity is named, then opened and checked |
 | `notarize.sh` | has Apple's notary check a signed app or its disk image, by a keychain profile's name, and staples the ticket |
 | `release.sh` | a release's files built, signed and notarized on a Mac that holds a Developer ID; prints the `gh` lines that publish them, and runs them with `--publish` |
+| `update.keys` | the public halves of the keys that sign the list of versions, built into the app; empty until the first is made |
+| `update.sh` | makes those keys (`update-key.swift`) and signs a list by one (`update-sign.swift`); `release.sh` runs it |
+| `repository.sh` | the repository on GitHub a checkout's origin is, for `build.sh` and `release.sh` |
 | `node.pin` | the node a whole app carries, by version and sha256 |
 | `host-folders.json` | the hosts' folder names the app's self-check holds to `connect-program.js` |
 
 Two things fill the GitHub release `app-<version>`, in either order, and neither replaces a file already there:
 `.github/workflows/app.yml` the program alone (`atelier-connect-<version>.tgz`), at the push of a new version to `hosted`,
 since that job cannot hold a Developer ID; `release.sh` the apps a person opens, and the program where it is not there yet.
+
+## The list of versions
+
+`atelier-app-update` on a release names the app's newest version. An app built with a key in `update.keys`, for one kind of
+Mac and signed by a team reads it and tells of a newer version (below). **Only a trial's app puts it in place yet.** An app built with no
+key asks, shows and keeps nothing of updates. The list's first line is the id of an update key and that key's signature; every byte after
+that line is signed, together with a fixed word of what it is:
+
+```
+<id: 16 hex letters of the key's digest> <the signature, base64>
+{
+  "what": "atelier-app-update",
+  "identifier": "cloud.atelier.connect",
+  "version": "1.2.3",
+  "leastMacOS": "13.0",
+  "updatesFrom": "0.0.0",
+  "apple": { "file": "Atelier-1.2.3-apple.zip", "bytes": 1, "sha256": "…" },
+  "intel": { "file": "Atelier-1.2.3-intel.zip", "bytes": 1, "sha256": "…" }
+}
+```
+
+It names no address: `build.sh` builds in the repository, the kind of Mac and the keys of `update.keys`. The app reads
+nothing of a list before one of those keys is found to have signed it, then takes it only where it is for this app, of a
+strictly newer version, for a macOS not newer than this one, and for apps as old as this one (`updatesFrom`, which
+`UPDATES_FROM` in `release.sh` says). A list with a field more or less than these is refused, so a list that is to say
+more needs a name of its own, or the apps already out never take it. It names the zips alone: an app that updates itself
+takes the zip, and the disk image of the same app is for a person to open. What the key is and what it stops is in
+[KEYCHAIN.md](KEYCHAIN.md#the-update-key).
+
+`release.sh`, where `update.keys` holds a key, refuses before the first build if no list can be signed here; once the apps
+are built, notarized and zipped it writes the list and has it signed, macOS asking her finger or the Mac's password once
+and naming the version; it then unpacks each whole app from its zip and has that app hold the list, and the zip beside it,
+to its own rules (`ATELIER_APP_CHECK_UPDATE`), or there is no release; and it uploads the list as it does the lasting
+names, never replaced and before the release is marked latest. Where `update.keys` holds no key it writes no list.
+
+## How the app learns of a newer one
+
+Once a start of the app has joined her computer it asks for the list, and again a day after each ask while it runs, never
+sooner, whatever came of the ask. In this order, and any one that does not hold ends it:
+
+1. The app is whole and signed by its team, as the start of its run found it.
+2. The list is fetched from `https://github.com/<the repository built in>/releases/latest/download/atelier-app-update`: over
+   https at `github.com`, sent on at most five times and only to it or to a host under `githubusercontent.com`, where it keeps
+   its files, at most 64 KB, waited for at most a minute. No default, variable or file of hers names another place. GitHub
+   sees her network's address and that an Atelier asks, not its version, nor who she is.
+3. One of the keys built in signed those very bytes, checked before anything of them is read.
+4. The list holds its rules (above).
+
+The menu then says "A newer Atelier is ready", and the window names the version: before one her own atelier told of, which
+stays where no list was read. Its button opens her atelier's own address, as for any other. A list that says this version is
+the newest takes the notice back. The switch "Update Atelier automatically", on until she switches it off, is in the window
+and kept in the Keychain ([KEYCHAIN.md](KEYCHAIN.md#what-the-updater-keeps-and-writes)); off, she is still told.
+
+## How a newer one is put in place
+
+**Only an app of a release's trial does this yet** (`ATELIER_RELEASE_TRIAL=1`); any other fetches and replaces nothing until
+`Updater.released` in `Sources/Updater.swift` says true. Nothing inside an app is ever written. An app is replaced only whole,
+by a whole app that an update key named, Atelier's developer signed and Apple checked, never by an older one. With the switch
+on, and the app at `/Applications/Atelier.app` or `~/Applications/Atelier.app`, hers and in a folder she may write (anywhere
+else the notice is all there is, and no administrator is ever asked for), it goes on from the list:
+
+5. The zip for this kind of Mac is fetched from the release of that version, held to the same hosts, into a new folder in
+   `.Atelier-update` beside the app, which is hers alone (0700), and stopped at the size the list says; its size and its
+   sha256 are the list's.
+6. Unpacked by `ditto`, there is one `Atelier.app` and nothing else, of plain files and folders alone: no link, no second name
+   of a file, nothing that would run as another.
+7. The whole app, every file and every kind of processor in it, is signed by a Developer ID of the team this app was built
+   for and checked by Apple's notary; its node is Atelier's; macOS would open it; it is the version the list named, strictly
+   newer than this one, and for this one's host.
+8. It waits there. "Atelier <version> will be installed when you quit" is in the menu and the window. The two are exchanged at
+   her Quit, once the run has ended, or at the next start, before its run; never while a run is on or this Mac is being signed
+   out, and never as she logs out.
+9. The app in place is still the one that runs, the newer one holds check 7 again and is the very one that was fetched; the
+   two are then exchanged in one step (`renameatx_np`, both folders opened through no link); and it is held once more where it
+   lies: where it does not hold there, they are exchanged back at once.
+
+The one before stays beside it until the newer one has joined, and she reads "Atelier was updated to <version>". The newer
+one is put back for it, once, and that version is not put in place again by itself, where
+
+- it does not start: right after the exchange the app before it runs it once for itself alone (`ATELIER_APP_STARTS`), where it
+  comes up, looks at its own signature, runs its node, says its version and ends, within a minute;
+- it does not join her computer within two minutes of its run, not counting the time she is asked something or a newer program
+  is on its own trial;
+- it ended without a word before it had joined: at its next start.
+
+What goes back is the very app that ran before, by the digest its signature gave it, signed as every other; where it does not
+hold any more the newer one stays. She then reads "Atelier <version> did not work here: <the one before> is back". A Mac that is
+offline for those two minutes goes back too; the version is then hers to get, and the next one is put in place as before.
+
+Every version must answer `ATELIER_APP_STARTS`, or no app puts it in place; a release holds each app it publishes to that,
+where its Mac can run it.
+
+One that does not hold is let go, counted, and noted in What your agent did, and after three times is not fetched again.
+Switched off, or taken back by a newer list, what waited goes.
+
+To see it on a Mac, make two trials that know each other, `ATELIER_TRIAL_KEY=<a file not there yet>` and
+`ATELIER_TRIAL_REPOSITORY=<owner>/<name>` the same for both, the second of a later version, and put the second's files on a
+release `app-<its version>` of that repository, marked latest. Never in this one: a trial's apps believe a key of no worth.
 
 ## Signing with a Developer ID
 
@@ -134,6 +235,22 @@ before `dmg.sh` has none. `docs/wrangler.jsonc` lets a host that reads a Wrangle
    third asks for the app-specific password at its own prompt and keeps it in her login keychain as the profile
    `atelier-notary`, the name `ATELIER_NOTARY_PROFILE` takes.
 
+## Her steps, once, for the update key
+
+From a checkout of this repository, in Terminal on the Mac that makes the releases:
+
+```
+mac-app/update.sh new
+```
+
+macOS asks for her finger, or the Mac's password, once: that proves the new key. The key stays in the Mac's Secure Enclave;
+the line it added to `mac-app/update.keys` is its public half. Then the spare, on a stick:
+`mac-app/update.sh spare /Volumes/<the stick>/atelier-spare-key`, the stick put away, or its words written on paper and the
+file removed. Then she commits `mac-app/update.keys`. Every app built from then on believes those keys, so both are made
+before the first release that is to have a list. Should the Mac be gone, a release is signed on another with
+`ATELIER_UPDATE_SPARE=<the spare's file>` before the line of `release.sh`; there `new` makes that Mac a key of its own, for
+the apps after it.
+
 ## Her steps for a release, in order
 
 1. Push the new version to `hosted`. GitHub's `app` job publishes the program: wait until it has ended.
@@ -148,7 +265,8 @@ before `dmg.sh` has none. `docs/wrangler.jsonc` lets a host that reads a Wrangle
    mac-app/release.sh https://<host> <a new folder>
    ```
 
-   The first signing may ask to let `codesign` use the key: Always Allow. A refusal says what to do.
+   The first signing may ask to let `codesign` use the key: Always Allow. Where `update.keys` holds a key, macOS asks for her
+   finger near the end, naming the version; closed by mistake, Return asks again. A refusal says what to do.
 5. Open `Atelier-<version>-apple.dmg` from that folder and the app in it, then run the printed `gh` lines in order. Where one
    fails, run it and those after it again: never build again for it, since an app signed again has other bytes and is
    refused. A line answered "already exists" has its file on the release: go on to the next. (`--publish` before the
@@ -161,4 +279,5 @@ before `dmg.sh` has none. `docs/wrangler.jsonc` lets a host that reads a Wrangle
    printed beside them.
 
 To try it without publishing: `ATELIER_RELEASE_TRIAL=1 NODE_DIST=<that folder> mac-app/release.sh https://<host> <a new
-folder>`. It needs no identity, no profile and no push, and writes the disk images and the zips a release holds.
+folder>`. It needs no identity, no profile and no push, and writes the disk images and the zips a release holds. It signs its
+list by a throwaway key made for it, the only one its apps believe.

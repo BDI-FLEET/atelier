@@ -14,6 +14,7 @@ is not a wall against a program that runs as her: what such a program can still 
 | the line's own sign-in | `line-signin` in the item, with the host it is for | its entry in `line-signins` |
 | the key the state is sealed with | `seal.key` in the item; what it seals in `app/<host>/machine.json` | `seal.key`, sealing `machine.json` |
 | the digest of each program placed | `programs` in the item, the app's own, never given to the program | `placed.json` beside the program |
+| whether the app updates itself | `app-update` in the item, the app's own, never given to the program | nowhere: such an app has no updater |
 | the CLI's sign-ins | the file `credentials` | the same |
 | the host key of the app's own sshd | the file `session/host` | the same |
 | the host key the vouch named | the file `line/<host>/…/known_hosts`, public | the same |
@@ -213,6 +214,48 @@ What it should not do: attach to the app or its node and read their memory, whic
 `get-task-allow`, and neither carries it. What was on the disk before may stay in older snapshots and backups: removing the
 item, and approving this Mac again, makes a new key and a new sign-in, and those worthless once the old sign-in is ended on
 her Profile page.
+
+## The update key
+
+It is not a secret of this Mac's app but of whoever makes the releases: it signs the list that names the newest Atelier
+(`README.md`, The list of versions). The app holds public halves alone (`update.keys`, built in by `build.sh`).
+
+- **Where it lives.** In the Secure Enclave of the Mac that makes the releases, made there by `mac-app/update.sh new`; it
+  never leaves the chip and is in no keychain. What lies in `~/Library/Application Support/Atelier release/update-key`
+  (0600) is the chip's own sealed handle of it, of no use on another Mac. Every signature waits for a finger or the Mac's
+  password. The tool is compiled from the sources at each run and holds no entitlement.
+- **The spare** is a key in a plain file, on a stick or paper, made by `mac-app/update.sh spare <file>`, for the day that Mac
+  is gone. Whoever has the file signs with it, asked nothing: it lies on no computer.
+- **One curve.** The enclave makes P-256 keys only, so both are P-256 and a signature is checked one way. The list names its
+  key by an id made of the key's own digest, and `update.keys` says of each whether it is the enclave's or the spare.
+- **Taking one back.** A key's line removed from `update.keys` is believed by no app built from then on. The apps already
+  out believe it until they are replaced.
+
+**What someone holding the GitHub account alone can do**, without either key: not have an installed app update to a build of
+theirs, nor to an older one of ours, since a list needs a signature and a newer version. They can take the list away or put
+back one signed before, and so hold updates back. They can put another file where a person downloads the app by hand: there
+Apple's check at the first opening is what remains, and it accepts any developer's notarized app, not ours alone. And they can
+change this repository: what is built from it is what gets signed, so a release is built only from a commit that was read,
+`update.keys` in it too.
+
+**What a program running as her on that Mac can do**: ask for a signature, with a sentence of its own in macOS's question, and
+have it if she answers. So she answers one only while `release.sh`, or `update.sh new`, waits for it. It can remove the
+handle: the key is then gone, and the spare is what remains.
+
+## What the updater keeps and writes
+
+The app alone keeps one value more in its item, `app-update`, which the program can neither read nor write: whether she
+switched updating off; which newer app waits beside this one or was put in place of the one before it, by its version, its
+folder and the digest its signature gives it; how often a version was tried; and which one was put back. A value that says nothing it knows is taken
+for off. A program running as her can remove the item, as before: updating is then on, as it begins, and what waited is let go.
+
+It writes in one place more, `.Atelier-update` beside the app, a folder that is hers alone: the zip of a newer app, that app
+unpacked, and, once the two are exchanged, the one before. The folder goes once the newer one has joined; an app dragged to
+the Trash before that leaves it behind. The app itself it replaces whole, never a file in it, and never with more than her own
+rights. What a program running as her can still do: change the newer app where it waits, which is then not put in place, since
+its signature is looked at again before and after; change the one before where it is kept, which is then not put back; quit and open Atelier, which puts in place sooner what would be anyway; or,
+where macOS lets it, replace the app by another itself, as it could before. It cannot have an app put in place that the key
+did not name and Atelier's developer did not sign, nor an older one.
 
 ## Not built
 

@@ -6,7 +6,8 @@
 # as the disk image a person opens (.dmg, mac-app/dmg.sh) and as a zip (.zip), the app in both and the disk image itself
 # signed by the identity named (mac-app/sign.sh) and notarized by the profile named (mac-app/notarize.sh),
 # and the program (atelier-connect-<version>.tgz), which .github/workflows/app.yml publishes too, each file's sha256
-# beside it (<file>.sha256) and in the release's notes (notes.md). Each whole app's files are there a second time, byte for
+# beside it (<file>.sha256) and in the release's notes (notes.md). Where mac-app/update.keys holds a key, the signed list of
+# versions too (atelier-app-update; mac-app/README.md). Each whole app's files are there a second time, byte for
 # byte, under names no version changes (Atelier-apple.dmg, Atelier-apple.zip and Intel's), so one address always gives the
 # latest release's: https://github.com/<owner>/<repository>/releases/latest/download/Atelier-apple.dmg. A release is made not
 # latest and marked so by the last line alone, once every file is on it, and never where the latest one is of a later
@@ -20,7 +21,10 @@
 # names, unpacked from an archive whose sha256 is the one pinned there.
 #
 # ATELIER_RELEASE_TRIAL=1 builds the same files to be looked at, never to be published: the identity and the profile may
-# be left out (signed ad hoc, not notarized) or be a trial's, and the commit may be one origin does not hold yet.
+# be left out (signed ad hoc, not notarized) or be a trial's, and the commit may be one origin does not hold yet. For a
+# trial of an app that updates itself, ATELIER_TRIAL_REPOSITORY names a repository of the trial's own, `<owner>/<name>`, that
+# its apps look for the list in, and ATELIER_TRIAL_KEY a file for its throwaway key, by its whole path, made where it is not
+# there: two trials that name one file believe each other's lists.
 set -euo pipefail
 refuse() { echo "no release: $1" >&2; exit 1; }
 PUBLISH=""
@@ -53,7 +57,7 @@ BRANCH="$(sed -nE 's/^ +branches: \[([A-Za-z0-9._/-]+)\]$/\1/p' .github/workflow
 [ -n "$BRANCH" ] || refuse ".github/workflows/app.yml names no one branch it publishes from"
 [ -n "$TRIAL" ] || git merge-base --is-ancestor "$COMMIT" "origin/$BRANCH" 2>/dev/null || refuse "this commit is not on origin/$BRANCH as last fetched: push it, git fetch origin, then run this again"
 # The repository the release is in, named to every gh line: a checkout may have another remote gh would pick.
-REPO="$(git remote get-url origin | sed -nE 's#^(https://([^/@]+@)?github\.com/|git@github\.com:)([^/]+/[^/]+)$#\3#p' | sed 's/\.git$//')"
+REPO="$(bash "$HERE/repository.sh")"
 [ -n "$REPO" ] || refuse "origin is not a repository on GitHub"
 [ -d "$ROOT/node_modules/ws" ] || refuse "the tree's packages are not installed: $ROOT/node_modules/ws is missing"
 
@@ -87,6 +91,35 @@ FILES=("$ALONE" "$PROGRAM" "${WHOLE[@]}")
 
 WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT
 sha() { shasum -a 256 "$1" | cut -d' ' -f1; }
+# The later of two versions.
+later() { printf '%s\n' "$1" "$2" | sort -t. -k1,1n -k2,2n -k3,3n | tail -1; }
+
+# The key that signs the list of versions: this Mac's update key, or the spare whose file ATELIER_UPDATE_SPARE names. A trial
+# signs by a throwaway key of its own, which the apps it builds hold in place of the real ones. With no key in
+# mac-app/update.keys a release writes no list. UPDATES_FROM is the oldest app that may update to this one by itself: 0.0.0
+# is every one.
+LIST=atelier-app-update; UPDATES_FROM=0.0.0; SIGNS=""; SPARE="${ATELIER_UPDATE_SPARE:-}"
+[ -z "${ATELIER_UPDATE_KEYS:-}" ] || refuse "ATELIER_UPDATE_KEYS is a trial's own, which makes it itself: an app is built with mac-app/update.keys"
+[ -n "$TRIAL" ] || [ -z "${ATELIER_TRIAL_REPOSITORY:-}${ATELIER_TRIAL_KEY:-}" ] || refuse "ATELIER_TRIAL_REPOSITORY and ATELIER_TRIAL_KEY are a trial's own"
+if [ -n "$TRIAL" ]; then
+  SIGNS=1; SPARE="$WORK/update-key"; export ATELIER_UPDATE_KEYS="$WORK/update.keys"; : >| "$ATELIER_UPDATE_KEYS"
+  if [ -n "${ATELIER_TRIAL_KEY:-}" ]; then
+    case "$ATELIER_TRIAL_KEY" in /*) ;; *) refuse "ATELIER_TRIAL_KEY names a file by its whole path" ;; esac
+    SPARE="$ATELIER_TRIAL_KEY"; ATELIER_UPDATE_KEYS="$SPARE.half"
+    [ -f "$SPARE" ] && [ -f "$ATELIER_UPDATE_KEYS" ] || : >| "$ATELIER_UPDATE_KEYS"
+  fi
+  [ -f "$SPARE" ] || bash "$HERE/update.sh" spare "$SPARE" >/dev/null || refuse "the trial's own update key could not be made"
+  bash "$HERE/update.sh" ready --spare "$SPARE" >/dev/null || refuse "the trial's own update key can not sign: name a file that is not there yet"
+  echo "a trial: the list of versions is signed by a throwaway key, the only one the trial's apps believe"
+elif grep -Evq '^(#|$)' "$HERE/update.keys"; then
+  SIGNS=1
+  bash "$HERE/update.sh" ready ${SPARE:+--spare "$SPARE"} || refuse "the list of versions can not be signed here, and the apps of mac-app/update.keys look for one"
+  grep -q '^spare ' "$HERE/update.keys" || echo "mac-app/update.keys holds no spare key: were this Mac lost, no installed app could be updated by itself again"
+fi
+if [ -n "$SIGNS" ]; then
+  [ "$UPDATES_FROM" != "$VERSION" ] && [ "$(later "$UPDATES_FROM" "$VERSION")" = "$VERSION" ] || refuse "no app older than $VERSION may update to it: UPDATES_FROM is $UPDATES_FROM"
+  LASTING+=("$LIST")
+fi
 # What GitHub has of the release now: ON_IT its files' names, one a line, empty where there is no release; anything but an
 # answer or "release not found" is refused.
 look() {
@@ -104,7 +137,7 @@ may_be_latest() {
   if gh release view -R "$REPO" --json tagName --jq .tagName >| "$WORK/latest" 2>| "$WORK/latest.err"; then now="$(cat "$WORK/latest")"
   else grep -q "release not found" "$WORK/latest.err" || refuse "which release GitHub marks latest could not be told: $(cat "$WORK/latest.err")"; fi
   printf '%s' "$now" | grep -Eq '^app-[0-9]+\.[0-9]+\.[0-9]+$' || return 0
-  [ "$(printf '%s\n' "${now#app-}" "$VERSION" | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)" = "$VERSION" ] && return 0
+  [ "$(later "${now#app-}" "$VERSION")" = "$VERSION" ] && return 0
   echo "$TAG is not marked latest: $now, a later version, is, and the lasting addresses stay with it"
   return 1
 }
@@ -164,6 +197,36 @@ for chip in arm64 x64; do
   done
 done
 
+# The list of versions, of the apps as they are published: signed, then held by each of those apps to its own rules
+# (Sources/AppUpdate.swift), or there is no release.
+of_app() { plutil -extract "$1" raw -o - "$WORK/apple/Atelier.app/Contents/Info.plist"; }
+of_file() { printf '{ "file": "%s", "bytes": %d, "sha256": "%s" }' "$(whole "$1" zip)" "$(wc -c < "$OUT/$(whole "$1" zip)")" "$(sha "$OUT/$(whole "$1" zip)")"; }
+if [ -n "$SIGNS" ]; then
+  cat >| "$WORK/$LIST" <<JSON
+{
+  "what": "$LIST",
+  "identifier": "$(of_app CFBundleIdentifier)",
+  "version": "$VERSION",
+  "leastMacOS": "$(of_app LSMinimumSystemVersion)",
+  "updatesFrom": "$UPDATES_FROM",
+  "apple": $(of_file apple),
+  "intel": $(of_file intel)
+}
+JSON
+  [ -n "$SPARE" ] || echo "macOS now asks for your finger, or this Mac's password, to sign the list of versions for $VERSION"
+  until bash "$HERE/update.sh" sign "$WORK/$LIST" "$OUT/$LIST" ${SPARE:+--spare "$SPARE"}; do
+    [ -t 0 ] && read -r -p "The apps are built and wait. Return asks again, Ctrl-C gives this release up: " || refuse "the list of versions was not signed"
+  done
+  for kind in apple intel; do
+    mkdir "$WORK/$kind-published"; ditto -x -k "$OUT/$(whole $kind zip)" "$WORK/$kind-published"
+    ATELIER_APP_CHECK_UPDATE="$OUT/$LIST" "$WORK/$kind-published/Atelier.app/Contents/MacOS/Atelier" || refuse "the app of $(whole $kind zip) does not take the list of versions written for it"
+    case $kind in apple) arch=arm64 ;; intel) arch=x86_64 ;; esac
+    if arch "-$arch" /usr/bin/true 2>/dev/null; then
+      [ "$(ATELIER_APP_STARTS=1 "$WORK/$kind-published/Atelier.app/Contents/MacOS/Atelier" starts "$VERSION")" = "starts $VERSION" ] || refuse "the app of $(whole $kind zip) does not start for itself alone, and one that updates to it would put itself back"
+    else echo "whether the app of $(whole $kind zip) starts is not checked: this Mac runs no $arch program"; fi
+  done
+fi
+
 cd "$OUT"
 if [ -n "$PROFILE" ]; then SIGNED="signed with a Developer ID and notarized by Apple"
 elif [ -n "$IDENTITY" ]; then SIGNED="signed by the identity named, not notarized"
@@ -174,13 +237,13 @@ for f in "${FILES[@]}"; do
   echo "    $(sha "$f")  $f" >> notes.md
 done
 for f in "${LASTING[@]}"; do echo "    $(sha "$f")  $f" >> notes.md; done
-{ echo; echo "Each file with no version in its name equals the one of its kind that has it, byte for byte: $(lasting apple dmg) is $(whole apple dmg)."; } >> notes.md
+{ echo; echo "Each file with no version in its name${SIGNS:+, but $LIST, the signed list of versions,} equals the one of its kind that has it, byte for byte: $(lasting apple dmg) is $(whole apple dmg)."; } >> notes.md
 say_files() {
   echo; echo "$TAG, $SIGNED, in $OUT:"
   for f in "${FILES[@]}" "${LASTING[@]}"; do echo "  $(sha "$f")  $f"; done
 }
 if [ -n "$TRIAL" ]; then
-  say_files; echo; echo "A TRIAL: none of these files may be published."
+  say_files; echo; echo "A TRIAL: none of these files may be published${ATELIER_TRIAL_REPOSITORY:+, but on a release $TAG of $ATELIER_TRIAL_REPOSITORY}."
   exit 0
 fi
 

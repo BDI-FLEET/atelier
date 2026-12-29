@@ -1047,8 +1047,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// the count cleared where it joins later in that run.
     private var programNow: String?, trial: Trial?, trialTimer: Timer?, suspect: (version: String, until: Date)?, swapTo: String?, endedByHer = false, newerShell = false
     private var watch: Trial?, watchTimer: Timer?, watchMissed = false
+    /// What updates the app itself, nil for one built with no update key (Updater.swift).
+    var updater: Updater? {
+        didSet {
+            updater?.changed = { [weak self] in self?.menu(); self?.drawAgain() }
+            updater?.stops = { [weak self] in
+                guard let self, !self.endedByHer else { return (true, nil) }
+                self.endedByHer = true
+                self.run?.stop()
+                return (false, self.run?.process)
+            }
+        }
+    }
 
     func applicationDidFinishLaunching(_ note: Notification) {
+        if updater?.begins(then: { [weak self] in self?.applicationDidFinishLaunching(note) }) == true { return }
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         setup.steps = Step.permissions + (Command.carried(Bundle.main.bundlePath) ? [.command] : [])
         setup.skipped = Set((outside.kept(Setup.skippedKey) as? [String] ?? []).compactMap(Step.init))
@@ -1068,7 +1081,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         quits = signing != nil
         return quits ? .terminateLater : .terminateNow
     }
-    func applicationWillTerminate(_ note: Notification) { endedByHer = true; run?.end() }
+    func applicationWillTerminate(_ note: Notification) { endedByHer = true; run?.end(); updater?.ends() }
 
     // MARK: the run
 
@@ -1086,7 +1099,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// The run started with the program Programs.pick picks, `skip` never tried; a version the run let the line go for
     /// that is not then tried is refused, so the two never disagree in a loop.
     private func start(skip: String? = nil, swapped: String? = nil) {
-        guard run == nil else { return }
+        guard run == nil, updater?.busy != true else { return }
         let r = Run()
         r.said = { [weak self] o in self?.heard(o) }
         r.over = { [weak self] in self?.over() }
@@ -1105,6 +1118,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         endedByHer = false
         if trial != nil { armTrial() }
         if watch != nil { armWatch() }
+        updater?.runs(programOnTrial: trial != nil)
         state = "connecting"
         joined = false
         menu()
@@ -1145,6 +1159,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if s == "signedOut", signing != nil { signing = (o["why"] as? String).map(SigningOut.kept) ?? .done(told: o["told"] as? Bool == true) }
         if signing != nil, ["holds", "ended"].contains(s) { return }
         heardOnTrial(s, agent: o["agent"] as? String)
+        updater?.heard(s, agent: o["agent"] as? String, by: programNow)
         switch s {
         case "welcome": state = s; page(AppDelegate.welcomePage())
         case "signin": state = s; show(signin: o)
@@ -1211,6 +1226,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let m = NSMenu(), (under, mark) = sign
         add(m, Says.open, #selector(openHome), "macwindow")
         if newer != nil { add(m, Says.newer, #selector(openHome), "arrow.down.circle") }
+        if let line = updater?.line { add(m, line, #selector(openHome), "arrow.down.circle") }
         m.addItem(.separator())
         let top = m.addItem(withTitle: head, action: nil, keyEquivalent: "")
         top.image = Look.mark(mark, 15)
@@ -1274,9 +1290,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     /// This Mac signed out as `atelier connect logout` does, always by the program the app carries, since the one that held the
     /// line may know no word for it. Where that run says nothing in time the app forgets the sign-in itself
-    /// (`signedOut`). → whether it started.
+    /// (`signedOut`), as where the app is being replaced and no run may start. → whether it started.
     private func signOut() -> Bool {
         signing = .asked
+        guard updater?.busy != true else { return false }
         let r = Run()
         r.said = { [weak self] o in self?.heard(o) }
         r.over = { [weak self] in self?.over() }
@@ -1300,8 +1317,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         state = told.isEmpty ? "none" : "ended"
         if !told.isEmpty { outside.announce(told) }
     }
-    /// Quit by her: the walk ends with it. macOS ends the app by a way of its own as it reopens it.
-    @objc func quit() { forgetWalk(); outside.quit() }
+    /// Quit by her: the walk ends with it. macOS ends the app by a way of its own as it reopens it. While this Mac is being
+    /// signed out that is waited for, and a newer app that waits takes this one's place at the next start.
+    @objc func quit() {
+        forgetWalk()
+        guard let updater, updater.installsAtQuit, signing == nil else { return outside.quit() }
+        let running = run?.process
+        endedByHer = true
+        run?.end()
+        updater.quits(running, then: outside.quit)
+    }
     /// A window that comes by itself: no Return decides anything in it until she clicked there.
     private func comes(_ w: NSWindow?) {
         (w as? PageWindow)?.takesReturn = false
@@ -1713,8 +1738,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     // MARK: Atelier's own window
 
-    /// The newer Atelier to tell her of; none in an app that was not built to be given out.
-    private var newer: Newer? { outside.official && (published != nil || newerShell) && newerAt != nil ? published ?? Newer(version: nil) : nil }
+    /// The newer Atelier to tell her of, by the signed list where one was read; none in an app that was not built to be given out.
+    private var newer: Newer? { outside.official && newerAt != nil ? updater?.newer ?? published ?? (newerShell ? Newer(version: nil) : nil) : nil }
     /// Where she gets it: her atelier's own address, as the app was built with it.
     private var newerAt: URL? { outside.host().flatMap { $0.scheme == "https" ? $0 : nil } }
     @objc func getNewer() { if newer != nil { newerAt.map(outside.open) } }
@@ -1723,7 +1748,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let can: Home.Can = state == "holds" ? (paused ? .resume : .pause) : connects ? .connect : .nothing
         let command: Home.Terminal? = !setup.steps.contains(.command) ? nil : setup.state(.command) == .given ? .installed : outside.placed() ? .unseen : Home.Terminal.none
         return Home(newer: newer, prompts: prompts == nil && promptsRefused.isEmpty ? nil : .init(on: prompts, refused: promptsRefused), line: standing, can: can, agent: agent, person: standing == .away ? "" : person, mac: mac, why: state == "ended" ? why : "", list: checklist, needed: needed,
-                    did: did?.today(outside.now()), terminal: command, versions: Says.versions(Programs.shellVersion, programNow))
+                    did: did?.today(outside.now()), terminal: command, updates: updater?.says, versions: Says.versions(Programs.shellVersion, programNow))
     }
 
     /// Atelier opened by her, from the menu or as an app that already runs: the page that waits for her where one does,
@@ -2067,6 +2092,7 @@ func snapshots(into folder: String) {
     Look.asked = (true, nil)
     draw(first() + homePictures(d) + homePictures(d, whole: true), "-contrast", into: folder)
     Look.asked = (nil, nil)
+    draw(updaterPictures(d), "", into: folder)
 }
 
 private func draw(_ pages: [(String, NSWindow)], _ kind: String, into folder: String) {
@@ -2356,7 +2382,7 @@ func selfCheck() -> Bool {
     }, "a sentence of \(Lately.saidChars) characters is whole in its row, and in its tooltip")
     check([2, 3].allSatisfy { table.rect(ofRow: $0).height < table.rect(ofRow: 0).height }, "a short one, and a command, keep a row of one line")
 
-    for (part, partFailed) in [programsSelfCheck(root: root), storeSelfCheck(root: root), setupSelfCheck(), flowSelfCheck(), signOutSelfCheck(root: root)] { checks += part; failed += partFailed }
+    for (part, partFailed) in [programsSelfCheck(root: root), storeSelfCheck(root: root), setupSelfCheck(), flowSelfCheck(), signOutSelfCheck(root: root), updateSelfCheck(), updaterSelfCheck(root: root)] { checks += part; failed += partFailed }
     print(failed.isEmpty ? "self-check: \(checks) checks held" : "self-check: \(failed.count) of \(checks) failed:\n" + failed.map { "  \($0)" }.joined(separator: "\n"))
     return failed.isEmpty
 }
@@ -2525,9 +2551,12 @@ func commandPictures(_ d: AppDelegate) -> [(String, NSWindow)] {
 }
 
 if ProcessInfo.processInfo.environment["ATELIER_APP_CHECK"] != nil { exit(selfCheck() ? 0 : 1) }
+if let list = ProcessInfo.processInfo.environment["ATELIER_APP_CHECK_UPDATE"] { exit(AppUpdate.releaseHolds(list) ? 0 : 1) }
 let app = NSApplication.shared
 if let folder = ProcessInfo.processInfo.environment["ATELIER_APP_PICTURES"] { snapshots(into: folder); exit(0) }
+if ProcessInfo.processInfo.environment[Installer.startsVariable] != nil { StartsAlone.run(app) }
 let delegate = AppDelegate()
+delegate.updater = Updater.own()
 app.delegate = delegate
 app.setActivationPolicy(.accessory)
 app.run()
