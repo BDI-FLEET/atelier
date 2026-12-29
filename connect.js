@@ -426,7 +426,8 @@ async function appLogout() {
  * a store for this computer's secrets, the run keeps them there (connect-kept.js), else in files. */
 async function app() {
   const ended_ = (why) => { wire.emit({ state: 'ended', ...(why ? { why } : {}) }); process.exit(0); };
-  let run = null, terminal = false, verbsTold = () => {};
+  let run = null, terminal = false, verbsTold = () => {}, inHand = null;
+  wire.on('busy', () => wire.emit({ state: 'busy', now: inHand?.() === true }));
   wire.on('verbs', (on) => { if (typeof on === 'boolean') { terminal = on; verbsTold(); } });
   wire.on('end', () => ac.abort());
   wire.closed.then(() => ac.abort());
@@ -516,7 +517,7 @@ async function app() {
   /* Each line the run says, the line's own among them, tells the app again what this computer gives and her agent's name once it joined. */
   const sayHolds = (text) => { say(text); holds(); };
   const result = await forgetEnded(await backgroundRun({ host, say: sayHolds, signal: ac.signal, pause, moved: async () => updates.ready() !== null, hold: (door) => { ownToken = door.token; return holdLine({ ...line, say: sayHolds, ...signedAs('door', entry),
-    door, asker: { ...dialog, run: dialog.command }, background: true, looks: (l) => { look = l; }, joinedSealed, standing: (now) => { joined = now; holds(); }, yieldsWhen: swapNow, ...(kept ? { kept, asked } : {}) }); } }), signins);
+    door, asker: { ...dialog, run: dialog.command }, background: true, looks: (l) => { look = l; }, inHand: (busy) => { inHand = busy; }, joinedSealed, standing: (now) => { joined = now; holds(); }, yieldsWhen: swapNow, ...(kept ? { kept, asked } : {}) }); } }), signins);
   if (result.yielded) { wire.emit({ state: 'swap', version: updates.ready() }); process.exit(0); }
   ended_(backgroundEnd(result).why);
 }

@@ -295,6 +295,32 @@ private func roadCheck(root: String) -> (Int, [String]) {
     u = y.starts(); y.joins(u)
     check(y.beside == nil && u.line == Says.updatedTo("1.4.0"), "as the newer one, which joins and is told of")
 
+    // at her press on Restart Atelier to update
+    var looked = 0
+    o.busy = { _ in looked += 1 }; o.busyWithin = 0.3
+    y.publishes("1.4.1", y.packed("1.4.1"))
+    u = y.starts(); d = AppDelegate(o); d.updater = u; d.run = Run()
+    d.heard(["state": "holds", "paused": false, "agent": "Bayard", "joined": true])
+    y.joins(u, waits: "1.4.1"); d.openHome()
+    check(tells(d, Says.restartToUpdate) && d.homeDrawn?.updates?.restart == true, "while one waits the menu and the window offer the restart")
+    let ends = quits, opens = y.reopened
+    d.restartToUpdate(); d.heard(["state": "busy", "now": true]); y.quiet()
+    check(looked == 1 && y.stands == "1.4.0" && !u.busy && d.homeDrawn?.updates?.held == Says.restartBusy("Bayard"), "where something runs here she is told, and nothing is ended")
+    d.restartToUpdate(); y.quiet { y.reopened > opens }
+    check(y.stands == "1.4.1" && y.reopened == opens + 1 && quits == ends, "her press again puts it in place, and the app is opened again")
+    d.homeWindow?.close()
+    y.publishes("1.4.2", y.packed("1.4.2"))
+    u = y.starts(); y.joins(u, waits: "1.4.2"); d = AppDelegate(o); d.updater = u; d.run = Run()
+    d.heard(["state": "holds", "paused": false, "agent": "Bayard", "joined": true])
+    d.restartToUpdate(); updaterSettles(0.6); y.quiet()
+    check(y.stands == "1.4.1" && d.homeDrawn?.updates?.held == Says.restartUnsure("Bayard"), "a run that says nothing of it is not taken for one at rest")
+    d.homeWindow?.close()
+    d = AppDelegate(o); d.updater = u; d.run = Run()
+    d.restartToUpdate(); d.heard(["state": "busy", "now": false]); y.quiet { y.reopened > opens + 1 }
+    check(y.stands == "1.4.2" && y.reopened == opens + 2, "and one at rest is ended at her first press")
+    u = y.starts(); y.joins(u)
+    let since = y.reopened
+
     // refused where it lies
     y.publishes("1.5.0", y.packed("1.5.0"))
     u = y.starts(); y.joins(u, waits: "1.5.0")
@@ -302,15 +328,15 @@ private func roadCheck(root: String) -> (Int, [String]) {
     u = y.starts(); went = 0
     let begun = u.begins(then: { went += 1 })
     y.quiet { went > 0 }
-    check(begun && went == 1 && y.reopened == 1 && y.stands == "1.4.0" && y.beside == nil && y.kept.held == nil && y.kept.tried("1.5.0") == 1 && !u.busy, "one changed since is not put in place: the start goes on, it is let go and counted")
+    check(begun && went == 1 && y.reopened == since && y.stands == "1.4.2" && y.beside == nil && y.kept.held == nil && y.kept.tried("1.5.0") == 1 && !u.busy, "one changed since is not put in place: the start goes on, it is let go and counted")
     check(!u.begins(then: {}) && y.notes.last == Says.updateRefused(AppProof.Refused.signature.rawValue), "once a start, and why is among what was done")
     y.joins(u, waits: "1.5.0")
     check(u.kept?.held?.version == "1.5.0", "it is fetched again with the next list")
     // cut short between what is kept and the exchange
-    y.keeps { $0.held?.stands = .tried; $0.held?.before = .init(version: "1.4.0", mark: y.installer().mark) }
+    y.keeps { $0.held?.stands = .tried; $0.held?.before = .init(version: "1.4.2", mark: y.installer().mark) }
     u = y.starts(); went = 0
-    _ = u.begins(then: { went += 1 }); y.quiet { y.reopened > 1 || went > 0 }
-    check(y.reopened == 2 && y.stands == "1.5.0", "a start cut short before the exchange does it at the next")
+    _ = u.begins(then: { went += 1 }); y.quiet { y.reopened > since || went > 0 }
+    check(y.reopened == since + 1 && y.stands == "1.5.0", "a start cut short before the exchange does it at the next")
     u = y.starts(); y.joins(u)
     check(y.beside == nil && y.kept.tries == nil, "and once joined its tries are forgotten")
 

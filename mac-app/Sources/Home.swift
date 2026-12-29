@@ -137,7 +137,7 @@ final class HomeView {
         if drawn == nil || drawn?.prompts != next.prompts || drawn?.agent != next.agent { ask(next, target) }
         if drawn?.did != next.did || drawn?.agent != next.agent || drawn?.can != next.can { lately(next, target) }
         if drawn?.terminal != next.terminal || drawn?.agent != next.agent { command(next, target) }
-        if drawn == nil || drawn?.updates != next.updates { updates.show(next.updates, target: (target as? AppDelegate)?.updater, width: inner) }
+        if drawn == nil || drawn?.updates != next.updates { updates.show(next.updates, target: target, updater: (target as? AppDelegate)?.updater, width: inner) }
         if drawn?.versions != next.versions {
             foot.arrangedSubviews.forEach { $0.removeFromSuperview() }
             foot.addArrangedSubview(Look.line(next.versions, Look.small, Look.quiet))

@@ -952,6 +952,9 @@ struct Outside {
         if (try? p.run()) != nil { NSApp.terminate(nil) }
     }
     var quit: () -> Void = { NSApp.terminate(nil) }
+    /// The run asked whether anything runs on this Mac through it now, and how long its answer is waited for, in seconds.
+    var busy: (Run?) -> Void = { $0?.say("busy") }
+    var busyWithin: TimeInterval = 2
     /// What quitting waited for is done.
     var left: () -> Void = { NSApp.reply(toApplicationShouldTerminate: true) }
     /// What macOS says of the things it asks about when needed, read off the main thread; and whether the atelier command is there.
@@ -1047,10 +1050,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// the count cleared where it joins later in that run.
     private var programNow: String?, trial: Trial?, trialTimer: Timer?, suspect: (version: String, until: Date)?, swapTo: String?, endedByHer = false, newerShell = false
     private var watch: Trial?, watchTimer: Timer?, watchMissed = false
+    /// Whether her press on Restart Atelier to update waits for the run to say what runs here; and what she was told of it, so
+    /// that her next press is her word on that.
+    private var restartAsked = false, restartHeld = ""
     /// What updates the app itself, nil for one built with no update key (Updater.swift).
     var updater: Updater? {
         didSet {
-            updater?.changed = { [weak self] in self?.menu(); self?.drawAgain() }
+            updater?.changed = { [weak self] in
+                guard let self else { return }
+                if !self.restarts { self.restartHeld = "" }
+                self.menu(); self.drawAgain()
+            }
             updater?.stops = { [weak self] in
                 guard let self, !self.endedByHer else { return (true, nil) }
                 self.endedByHer = true
@@ -1203,6 +1213,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         case "update": heardUpdate(o)
         case "kept": if let at = programPlace(), let said = o["said"] as? String { Programs.note(home: at.home, host: at.host, said, once: said, did: s) }
         case "swap": swapTo = o["version"] as? String
+        case "busy": heardBusy(o["now"] as? Bool)
         default: break
         }
         menu()
@@ -1228,6 +1239,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         add(m, Says.open, #selector(openHome), "macwindow")
         if newer != nil { add(m, Says.newer, #selector(openHome), "arrow.down.circle") }
         if let line = updater?.line { add(m, line, #selector(openHome), "arrow.down.circle") }
+        if restarts { add(m, Says.restartToUpdate, #selector(restartToUpdate), "arrow.clockwise.circle") }
         m.addItem(.separator())
         let top = m.addItem(withTitle: head, action: nil, keyEquivalent: "")
         top.image = Look.mark(mark, 15)
@@ -1322,11 +1334,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// signed out that is waited for, and a newer app that waits takes this one's place at the next start.
     @objc func quit() {
         forgetWalk()
-        guard let updater, updater.installsAtQuit, signing == nil else { return outside.quit() }
+        guard restarts else { return outside.quit() }
+        updater?.quits(endedRun(), then: outside.quit)
+    }
+    /// The run told to end by her: → its process, if any.
+    private func endedRun() -> pid_t? {
         let running = run?.process
         endedByHer = true
         run?.end()
-        updater.quits(running, then: outside.quit)
+        return running
+    }
+    /// Whether a newer app waits that her Quit, or her press on Restart Atelier to update, puts in place.
+    private var restarts: Bool { signing == nil && updater?.installsAtQuit == true }
+    /// Her press on Restart Atelier to update: what Quit does, and the app opened again. Where something runs here she is told
+    /// that first, and nothing is ended before she presses again.
+    @objc func restartToUpdate() {
+        guard restarts, !restartAsked else { return }
+        guard run != nil, restartHeld.isEmpty else { return restartNow() }
+        restartAsked = true
+        outside.busy(run)
+        DispatchQueue.main.asyncAfter(deadline: .now() + outside.busyWithin) { [weak self] in self?.heardBusy(nil) }
+    }
+    /// What the run said of it, nil where it said nothing in time, as a program from before the word does.
+    private func heardBusy(_ now: Bool?) {
+        guard restartAsked else { return }
+        restartAsked = false
+        guard restarts else { return }
+        guard now != false else { return restartNow() }
+        restartHeld = now == true ? Says.restartBusy(agent) : Says.restartUnsure(agent)
+        outside.announce(restartHeld)
+        openHome()
+        drawAgain()
+    }
+    private func restartNow() {
+        restartHeld = ""
+        forgetWalk()
+        updater?.restarts(endedRun())
     }
     /// A window that comes by itself: no Return decides anything in it until she clicked there.
     private func comes(_ w: NSWindow?) {
@@ -1745,11 +1788,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var newerAt: URL? { outside.host().flatMap { $0.scheme == "https" ? $0 : nil } }
     @objc func getNewer() { if newer != nil { newerAt.map(outside.open) } }
 
+    private var updates: UpdaterSays? {
+        var says = updater?.says
+        says?.restart = restarts
+        says?.held = restarts ? restartHeld : ""
+        return says
+    }
     private var home: Home {
         let can: Home.Can = state == "holds" ? (paused ? .resume : .pause) : connects ? .connect : .nothing
         let command: Home.Terminal? = !setup.steps.contains(.command) ? nil : setup.state(.command) == .given ? .installed : outside.placed() ? .unseen : Home.Terminal.none
         return Home(newer: newer, prompts: prompts == nil && promptsRefused.isEmpty ? nil : .init(on: prompts, refused: promptsRefused), line: standing, can: can, agent: agent, person: standing == .away ? "" : person, mac: mac, why: state == "ended" ? why : "", list: checklist, needed: needed,
-                    did: did?.today(outside.now()), terminal: command, updates: updater?.says, versions: Says.versions(Programs.shellVersion, programNow))
+                    did: did?.today(outside.now()), terminal: command, updates: updates, versions: Says.versions(Programs.shellVersion, programNow))
     }
 
     /// Atelier opened by her, from the menu or as an app that already runs: the page that waits for her where one does,

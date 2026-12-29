@@ -288,7 +288,8 @@ export function givingAt({ host, person, ctx, now = Date.now, run = null }) {
  * place. `background` marks the run as one the system started, `program` the copy of the program it runs (its cli.js), kept with it. `door` is this run's door
  * (connect-state.js openDoor), opened here when not given. `looks(look)`, where given, is handed the line's own look at
  * the kept file once it watches it, and null once it ended: a change made in this process (the app's Pause) calls it at
- * once rather than wait for the file's next poll. `joinedSealed(joined)`, where given, is handed the first frame of each
+ * once rather than wait for the file's next poll. `inHand(busy)`, where given, is handed what says whether a command, a session, a
+ * prompt, a stream or a copy is under way now, and null once the line ended. `joinedSealed(joined)`, where given, is handed the first frame of each
  * sealed joining once it was answered, never a later frame of that joining and never a frame of any other road (connect-program.js reads her computer's word of
  * the app's program in it). `standing(joined)`, where given, is told true once that first frame was answered and false once
  * the joining ended, however it did. `kept`, where the app keeps this computer's secrets (connect-kept.js), is the run's own hold of
@@ -946,6 +947,7 @@ export async function holdLine(o) {
   };
   fs.watchFile(statePath(host), { interval: S.watchMs }, watched);
   o.looks?.(watched);
+  o.inHand?.(() => !joiningQuiet() || !!guests?.busy());
 
   /* Whether nothing is in hand: her setup over, no ask waiting for her or asked where she is, no command, session, prompt, stream up, guest line or copy running. */
   const quiet = () => setupDone && asks.size === 0 && queued.length === 0 && !asking && !runs?.busy() && !road?.busy() && !says?.busy() && !prompts?.busy() && !work?.busy() && !guests?.busy() && copies.size === 0;
@@ -978,7 +980,7 @@ export async function holdLine(o) {
   return finish(ended ?? { code: 0 });
 
   function finish(result) {
-    if (watched) { fs.unwatchFile(statePath(host), watched); o.looks?.(null); }
+    if (watched) { fs.unwatchFile(statePath(host), watched); o.looks?.(null); o.inHand?.(null); }
     for (const t of timers) clearTimeout(t);
     endJoining();
     queued.splice(0);

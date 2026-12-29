@@ -19,6 +19,7 @@
  * word of the app's program, connect-program.js: placed and waiting, refused with nothing placed and why, its package not
  * downloaded and why, or needing a newer app),
  * { state: 'swap', version } (the line was let go at a quiet moment for the program placed, which the app starts now),
+ * { state: 'busy', now } (whether anything runs or is copied on this computer through the line now, asked by { busy: true }),
  * { state: 'signedOut', told } or { state: 'signedOut', why } (her word to sign this computer out done: its sign-in is
  * forgotten here, `told` whether the host took it too, or why it is still kept; the line then ends),
  * { state: 'kept', said } (what became of files of this computer's secrets, for What your agent did), { state: 'store', … } (the run asks for one of its secrets, or gives one to keep, connect-store.js), { state: 'ended', why }.
@@ -27,6 +28,7 @@
  * atelier command is placed for her Terminal, "Use Atelier from the Terminal": said as the run starts and as she installs or
  * removes it, and with it that command goes through this computer's line as her, connect-verbs.js; any other value is
  * dropped, and an app that never says it leaves it off), { lately: true },
+ * { busy: true } (asked before the app restarts itself; a program from before 0.35.0 says nothing to it),
  * { logout: true } (her press on Disconnect in an app of 0.33.0: signed out as atelier connect logout does, then ended), { end: true } (the app quit, which ends the
  * line as the wire closed without it does), { store: { id, … } } (the answer to one of those asks). A line that is no JSON object, or says none of these, is dropped.
  *
@@ -36,7 +38,7 @@
 import readline from 'node:readline';
 import { APP_LINE_BYTES, APP_LATELY_MOST } from './limits.js';
 
-export const APP_IN = Object.freeze(['signin', 'connect', 'takeOver', 'pause', 'resume', 'prompts', 'verbs', 'lately', 'logout', 'end', 'store']);
+export const APP_IN = Object.freeze(['signin', 'connect', 'takeOver', 'pause', 'resume', 'prompts', 'verbs', 'lately', 'busy', 'logout', 'end', 'store']);
 export const APP_SAYS = Object.freeze({
   noDoor: (host) => `${host} has no door for a computer's own sign-in: the app connects only where it has one`,
   declined: 'not connected: you did not press Connect',

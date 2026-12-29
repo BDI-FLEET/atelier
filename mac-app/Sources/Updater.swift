@@ -330,6 +330,8 @@ final class Updater: NSObject {
             DispatchQueue.main.async(execute: then)
         }
     }
+    /// As `quits`, and the app opened again, whatever came of it.
+    func restarts(_ running: pid_t?) { quits(running, then: world.reopen) }
     /// Whether the process `running`, if any, is gone, waited for at most so many seconds.
     private static func gone(_ running: pid_t?, within: TimeInterval) -> Bool {
         guard let running else { return true }
