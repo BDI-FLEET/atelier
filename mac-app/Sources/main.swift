@@ -1069,6 +1069,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         takeNetwork()
         menu()
         connect()
+        updater?.started()
         look()
         askShell()
         homeBack()

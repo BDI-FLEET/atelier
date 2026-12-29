@@ -1,5 +1,5 @@
 // How an installed Atelier comes to be the newest one, and what she decided about it. After the app has joined her computer,
-// and then once a day, it reads the signed list of versions (UpdaterFetch.swift), holds it to its rules (AppUpdate.swift),
+// or some minutes after a start that has not, and then once a day, it reads the signed list of versions (UpdaterFetch.swift), holds it to its rules (AppUpdate.swift),
 // and tells her of a newer version. Where it may, it has that one fetched and proved beside itself (UpdaterInstall.swift)
 // and put in its place as she quits or next opens it, never while a run is on. The one before is kept until the newer one has
 // joined; one that does not is put back for it, and tried again another day. An app built with no update key has no updater at all (`own`).
@@ -87,8 +87,8 @@ final class Updater: NSObject {
         var load: () throws -> Data?, save: (Data) throws -> Void
         /// The bytes of the list at an address.
         var list: (URL) throws -> Data = UpdateFeed.read
-        /// How long after one ask the next may be, in seconds.
-        var day: TimeInterval = 24 * 60 * 60
+        /// How long after one ask the next may be, and how long after a start the first is where the app has not joined, in seconds.
+        var day: TimeInterval = 24 * 60 * 60, late: TimeInterval = 5 * 60
         /// How long a run told to end is waited for as she quits, in seconds.
         var ends: TimeInterval = 15
         /// How long a newer app has to join once its run is on, in seconds, as a newer program has (Trial): only time in which
@@ -139,7 +139,7 @@ final class Updater: NSObject {
     /// updated to, once it has joined.
     private var fetching = false, updated: String?
     private(set) var busy = false
-    private var begun = false, read = false, joined = false, due = true, swept = false
+    private var begun = false, read = false, joined = false, late = false, due = true, swept = false
     /// This app on trial, as one newly put in place, its bound, and which count of it is on.
     private var trial: Trial?, clock: Timer?, count = 0
     /// The app's run told to end now: whether she had ended it herself, and its process, if any.
@@ -155,7 +155,7 @@ final class Updater: NSObject {
     /// as the word of the program at `version` tells it (joinedIn).
     func heard(_ state: String, agent: String?, by version: String?) {
         guard world.vouched() else { return }
-        if !read { read = true; change { _ in } }
+        reads()
         if joinedIn(state, agent: agent, by: version) { joined = true; settle(); ask() }
         switch trial?.heard(state, agent: agent) ?? .none {
         case .arm: arm()
@@ -164,12 +164,23 @@ final class Updater: NSObject {
         }
     }
 
-    /// The list asked for once after the app has joined, and again a day after each ask, whatever came of it.
+    private func reads() { if !read { read = true; change { _ in } } }
+    /// The app has started: an app that then does not join asks for the list all the same, so a version that mends it reaches it.
+    func started() {
+        DispatchQueue.main.asyncAfter(wallDeadline: .now() + world.late) { [weak self] in
+            guard let self, self.world.vouched() else { return }
+            self.late = true
+            self.reads()
+            self.ask()
+        }
+    }
+
+    /// The list asked for once after the app has joined or was late to, and again a day after each ask, the time this Mac
+    /// slept counted, whatever came of it.
     private func ask() {
-        guard joined, due, world.vouched(), let from = UpdateFeed.list(in: world.repository) else { return }
+        guard joined || late, due, world.vouched(), let from = UpdateFeed.list(in: world.repository) else { return }
         due = false
-        let next = Timer(timeInterval: world.day, repeats: false) { [weak self] _ in self?.due = true; self?.ask() }
-        RunLoop.main.add(next, forMode: .common)
+        DispatchQueue.main.asyncAfter(wallDeadline: .now() + world.day) { [weak self] in self?.due = true; self?.ask() }
         let world = self.world
         world.work.async { [weak self] in
             guard let file = try? world.list(from) else { return }
@@ -238,7 +249,7 @@ final class Updater: NSObject {
     /// put it in its place, it does not wait there already and did not fail too often. A refusal is counted and noted; one
     /// that could not be fetched is asked for again with the next list.
     private func fetch() {
-        guard wanted, !fetching, !busy, let offer, let installer = world.installer, let kept, mayInstall, kept.held?.version != offer.list.version,
+        guard wanted, !fetching, !busy, let offer, let installer = world.installer, let kept, mayInstall, kept.held.map({ $0.stands == .waits && $0.version != offer.list.version }) ?? true,
               kept.takes(offer.list.version, day: world.day) else { return }
         wanted = false
         fetching = true

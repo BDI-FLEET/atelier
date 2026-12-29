@@ -73,14 +73,14 @@ private final class Bench {
     let secret = P256.Signing.PrivateKey(), key: UpdateKey, work = DispatchQueue(label: "atelier.updates.check")
     private(set) var updater: Updater!
 
-    init(version: String = "1.2.3", kept: Data? = nil, day: TimeInterval = 3600) {
+    init(version: String = "1.2.3", kept: Data? = nil, day: TimeInterval = 3600, late: TimeInterval = 300) {
         key = UpdateKey(.spare, secret.publicKey.rawRepresentation)!
         item = kept
         struct Shut: Error {}
         updater = Updater(Updater.World(keys: [key], repository: "someone/atelier", app: .init(identifier: Signature.app, version: version, kind: "apple", macOS: [14, 0, 0]),
             vouched: { [unowned self] in self.vouched }, place: { [unowned self] in self.place },
             load: { [unowned self] in self.locked { self.item } }, save: { [unowned self] d in try self.locked { guard self.writes else { throw Shut() }; self.item = d } },
-            list: { [unowned self] url in try self.locked { self.from.append(url); return self.given }.get() }, day: day, work: work))
+            list: { [unowned self] url in try self.locked { self.from.append(url); return self.given }.get() }, day: day, late: late, work: work))
     }
     func locked<T>(_ work: () throws -> T) rethrows -> T { lock.lock(); defer { lock.unlock() }; return try work() }
     var kept: UpdaterKept { UpdaterKept.read(locked { item }) }
@@ -223,6 +223,12 @@ private func noticeCheck() -> (Int, [String]) {
     b.publishes("1.3.0"); b.hears("joined")
     b.publishes(nil as Data?); updaterSettles(2) { b.asks.count > 1 }; b.quiet()
     check(b.updater.newer?.version == "1.3.0", "a list that could not be read takes nothing back")
+
+    b = Bench(late: 0.2)
+    b.publishes("1.3.0"); b.updater.started(); b.hears("line")
+    let soon = b.asks.count
+    updaterSettles(5) { b.updater.newer != nil }
+    check(soon == 0 && b.asks.count == 1 && b.updater.newer?.version == "1.3.0", "an app that does not join asks for it too, some time after its start")
 
     b = Bench()
     b.vouched = false; b.publishes("1.3.0"); b.hears("joined")
