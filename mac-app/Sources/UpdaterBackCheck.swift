@@ -42,13 +42,15 @@ func updaterBackCheck(root: String) -> (Int, [String]) {
         y.quiet { went > before || y.reopened > reopened }
         return u
     }
+    /// Whether it is kept that `version` was put back for `before`.
+    func wentBack(_ version: String, _ before: String) -> Bool { y.kept.back?.version == version && y.kept.back?.before == before }
     let was = node(y.app)
 
     // one that does not start
     y.publishes("1.3.0", y.packed("1.3.0", program: "/usr/bin/false"))
     var u = y.starts(); y.joins(u, waits: "1.3.0")
     u.quits(nil) { quits += 1 }; y.quiet { quits > 0 }
-    check(quits == 1 && node(y.app) == was && y.stands == "1.2.3" && y.beside == nil && y.kept.held == nil && y.kept.back == .init(version: "1.3.0", before: "1.2.3"), "one that does not start is exchanged back at once and let go")
+    check(quits == 1 && node(y.app) == was && y.stands == "1.2.3" && y.beside == nil && y.kept.held == nil && wentBack("1.3.0", "1.2.3"), "one that does not start is exchanged back at once and let go")
     check(y.notes.last == Says.updateRefused(AppProof.Refused.starts.rawValue), "and that is among what was done")
     let d = AppDelegate(o)
     u = opened(); d.updater = u
@@ -77,12 +79,37 @@ func updaterBackCheck(root: String) -> (Int, [String]) {
     check(y.stands == "1.5.0", "one that starts is in place")
     y.quiet { y.reopened > reopened }
     check(stopped == 1 && y.reopened == reopened + 1 && node(y.app) == good && y.stands == "1.4.0" && u.busy, "one that does not join within its bound: its run is ended, the very app before it is back, and opened")
-    check(y.beside?.count == 1 && y.kept.back == .init(version: "1.5.0", before: "1.4.0"), "which is kept before the app that did it ends")
+    check(y.beside?.count == 1 && wentBack("1.5.0", "1.4.0"), "which is kept before the app that did it ends")
     went = 0; u = opened()
     check(went == 1 && y.beside == nil && y.kept.held == nil && u.line == Says.updatePutBack("1.5.0", "1.4.0") && y.notes.last == Says.updatePutBack("1.5.0", "1.4.0"), "the one before starts its run, lets the other go, and tells her")
     let before = y.server.asks.count
     y.joins(u)
-    check(y.server.asks.count == before && y.beside == nil && y.stands == "1.4.0" && y.reopened == reopened + 1, "and does not fetch it again")
+    check(y.server.asks.count == before && y.beside == nil && y.stands == "1.4.0" && y.reopened == reopened + 1 && y.kept.tried("1.5.0") == 1, "a miss is one try: it is not fetched again before a day has passed")
+    for n in 2...UpdaterKept.triesMost {
+        y.keeps { $0.back?.at = Date(timeIntervalSinceNow: -7200) }
+        u = y.starts(); y.joins(u, waits: "1.5.0")
+        check(u.kept?.held?.version == "1.5.0", "with the list of another day it is (\(n))")
+        reopened = y.reopened
+        u = y.starts(); _ = u.begins(then: {}); y.quiet { y.reopened > reopened }
+        u = opened(); reopened = y.reopened
+        y.quiet { y.reopened > reopened }
+        check(y.kept.tried("1.5.0") == n && node(y.app) == good, "and put back again where it does not join")
+        u = opened()
+    }
+    y.keeps { $0.back?.at = Date(timeIntervalSinceNow: -7200) }
+    let spent = y.server.asks.count
+    y.joins(u)
+    check(y.server.asks.count == spent && u.newer?.version == "1.5.0", "its tries spent it is given up, and hers to get")
+
+    // a host that does not answer
+    y.answers = false
+    u = placed("1.5.1", y.packed("1.5.1")); reopened = y.reopened
+    check(y.kept.back == nil && y.kept.tried("1.5.1") == 1, "a newer one named has the tries of the one before it forgotten")
+    updaterSettles(1.5); y.quiet()
+    check(y.reopened == reopened && y.stands == "1.5.1" && !u.busy, "while her host does not answer, nothing is held against the newer one")
+    y.answers = true; y.quiet { y.reopened > reopened }
+    check(node(y.app) == good && wentBack("1.5.1", "1.4.0"), "once it answers the bound runs")
+    u = opened()
 
     // what the bound waits for
     u = placed("1.6.0", y.packed("1.6.0")); reopened = y.reopened
@@ -106,7 +133,7 @@ func updaterBackCheck(root: String) -> (Int, [String]) {
     went = 0; u = opened()
     check(went == 0 && y.reopened == reopened + 1 && y.stands == "1.4.0" && node(y.app) == good, "one that neither joined nor ended in order is put back at its next start, before any run")
     u = opened(); y.joins(u)
-    check(y.kept.back?.version == "1.6.0" && y.beside == nil, "and not tried again")
+    check(y.kept.back?.version == "1.6.0" && y.beside == nil, "and not tried again that day")
 
     // the way back cut short, and one that cannot be kept
     u = placed("1.7.0", y.packed("1.7.0"))

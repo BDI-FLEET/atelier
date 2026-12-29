@@ -2,7 +2,7 @@
 // and then once a day, it reads the signed list of versions (UpdaterFetch.swift), holds it to its rules (AppUpdate.swift),
 // and tells her of a newer version. Where it may, it has that one fetched and proved beside itself (UpdaterInstall.swift)
 // and put in its place as she quits or next opens it, never while a run is on. The one before is kept until the newer one has
-// joined; one that does not is put back for it. An app built with no update key has no updater at all (`own`).
+// joined; one that does not is put back for it, and tried again another day. An app built with no update key has no updater at all (`own`).
 import AppKit
 
 extension Secrets {
@@ -28,10 +28,11 @@ struct UpdaterKept: Codable, Equatable {
         var open: Bool?
     }
     var held: Held?
-    /// A version that did not start or did not join, and the one put back for it: not put in place again by itself.
-    struct Back: Codable, Equatable { let version: String, before: String }
+    /// A version that did not start or did not join, the one put back for it, and when: it rests for a day from then.
+    struct Back: Codable, Equatable { let version: String, before: String; var at: Date? }
     var back: Back?
-    /// How often a version did not hold, or was put in place and is not known to have joined.
+    /// How often a version did not hold, or was put in place and is not known to have joined: `triesMost` times, and it is
+    /// given up, until a newer one is named.
     struct Tries: Codable, Equatable { let version: String, count: Int }
     var tries: Tries?
     static let triesMost = 3
@@ -39,6 +40,16 @@ struct UpdaterKept: Codable, Equatable {
     var automatic: Bool { off != true }
     func tried(_ version: String) -> Int { tries.flatMap { $0.version == version ? $0.count : nil } ?? 0 }
     mutating func counts(_ version: String) { tries = Tries(version: version, count: tried(version) + 1) }
+    mutating func givesUp(_ version: String) { tries = Tries(version: version, count: UpdaterKept.triesMost) }
+    /// What became of older versions than `version` forgotten.
+    mutating func forgets(before version: String) {
+        if tries.map({ Programs.olderThan($0.version, version) }) == true { tries = nil }
+        if back.map({ Programs.olderThan($0.version, version) }) == true { back = nil }
+    }
+    /// Whether `version` may be fetched to be put in place: not one given up, nor one put back less than `day` seconds ago.
+    func takes(_ version: String, day: TimeInterval) -> Bool {
+        tried(version) < UpdaterKept.triesMost && !(back?.version == version && back?.at.map { abs($0.timeIntervalSinceNow) < day } == true)
+    }
     /// What `bytes` say: nothing kept is as it begins; bytes that say nothing are taken for switched off, never for on.
     static func read(_ bytes: Data?) -> UpdaterKept {
         guard let bytes else { return UpdaterKept() }
@@ -80,8 +91,9 @@ final class Updater: NSObject {
         var day: TimeInterval = 24 * 60 * 60
         /// How long a run told to end is waited for as she quits, in seconds.
         var ends: TimeInterval = 15
-        /// How long a newer app has to join once its run is on, in seconds, as a newer program has (Trial).
-        var joins: TimeInterval = Programs.trialSeconds()
+        /// How long a newer app has to join once its run is on, in seconds, as a newer program has (Trial): only time in which
+        /// her host answers without a break counts (`answers`, asked off the main thread).
+        var joins: TimeInterval = Programs.trialSeconds(), answers: () -> Bool = { true }
         /// Where it reads and writes what is kept, asks for the list and exchanges apps, one thing at a time and off the main thread.
         var work = DispatchQueue(label: "atelier.updates")
         /// Whether this app puts a newer one in its place itself, and what does, nil where its own signature could not be read.
@@ -110,6 +122,7 @@ final class Updater: NSObject {
                              place: { UpdaterPlace.of(Bundle.main.bundlePath, folders: UpdaterPlace.folders(home: accountHome())) },
                              load: { guard let store = try Run.store() else { throw NoStore() }; return try store.get(Secrets.updates) },
                              save: { guard let store = try Run.store() else { throw NoStore() }; try store.put(Secrets.updates, $0) },
+                             answers: { UpdateFeed.answers(Run.places()?.host ?? "") },
                              installs: released || updateTrialBuiltIn, installer: installer,
                              vouch: { (try? Run.vouch()) != nil && Run.vouched }, reopen: { Outside().reopen(nil) },
                              note: { said in if let host = Run.places()?.host { Programs.note(home: Command.home(), host: host, said, once: said) } }))
@@ -127,8 +140,8 @@ final class Updater: NSObject {
     private var fetching = false, updated: String?
     private(set) var busy = false
     private var begun = false, read = false, joined = false, due = true, swept = false
-    /// This app on trial, as one newly put in place, and its bound.
-    private var trial: Trial?, clock: Timer?
+    /// This app on trial, as one newly put in place, its bound, and which count of it is on.
+    private var trial: Trial?, clock: Timer?, count = 0
     /// The app's run told to end now: whether she had ended it herself, and its process, if any.
     var stops: () -> (byHer: Bool, process: pid_t?) = { (false, nil) }
     /// Where a newer app is fetched and proved: it may take long, and holds up nothing else.
@@ -171,7 +184,7 @@ final class Updater: NSObject {
         case .success(let o):
             offer = UpdateFeed.file(o.file.file, of: o.list.version, in: world.repository).map { (o.list, o.file, $0) }
             wanted = true
-            fetch()
+            change { $0.forgets(before: o.list.version) }
         case .failure(let why): if why as? UpdateRefused == .notNewer { offer = nil; letGo() }
         }
         changed()
@@ -226,7 +239,7 @@ final class Updater: NSObject {
     /// that could not be fetched is asked for again with the next list.
     private func fetch() {
         guard wanted, !fetching, !busy, let offer, let installer = world.installer, let kept, mayInstall, kept.held?.version != offer.list.version,
-              kept.tried(offer.list.version) < UpdaterKept.triesMost, kept.back?.version != offer.list.version else { return }
+              kept.takes(offer.list.version, day: world.day) else { return }
         wanted = false
         fetching = true
         fetches.async { [weak self] in
@@ -324,7 +337,7 @@ final class Updater: NSObject {
         } catch { return false }
         do { try installer.install(held.folder, version: held.version, mark: held.mark); return true } catch {
             let why = error as? AppProof.Refused
-            _ = try? changed(world) { $0.held = nil; if why == .starts { $0.back = .init(version: held.version, before: installer.version) } }
+            _ = try? changed(world) { $0.held = nil; if why == .starts { $0.back = .init(version: held.version, before: installer.version, at: Date()); $0.givesUp(held.version) } }
             installer.drop(held.folder)
             if let why { world.note(Says.updateRefused(why.rawValue)) }
             return false
@@ -349,10 +362,27 @@ final class Updater: NSObject {
     private func arm() {
         guard let trial, !trial.joined else { return }
         disarm()
-        clock = Timer(timeInterval: world.joins, repeats: false) { [weak self] _ in self?.clock = nil; self?.missed() }
-        clock.map { RunLoop.main.add($0, forMode: .common) }
+        look(answered: 0)
     }
-    private func disarm() { clock?.invalidate(); clock = nil }
+    private func disarm() { count += 1; clock?.invalidate(); clock = nil }
+    /// In how many looks at her host, one after another, the bound passes: one it does not answer has the count begin anew, so
+    /// a Mac with no network, or a host that is down, never speaks against the newer app.
+    static let looks = 12
+    private func look(answered: Int) {
+        let world = self.world, count = self.count
+        let next = Timer(timeInterval: world.joins / TimeInterval(Updater.looks), repeats: false) { [weak self] _ in
+            DispatchQueue.global().async {
+                let answers = world.answers()
+                DispatchQueue.main.async {
+                    guard let self, self.count == count else { return }
+                    let now = answers ? answered + 1 : 0
+                    if now < Updater.looks { self.look(answered: now) } else { self.disarm(); self.missed() }
+                }
+            }
+        }
+        clock = next
+        RunLoop.main.add(next, forMode: .common)
+    }
 
     /// The newer app did not join within its bound: its run is ended and the one before it put back and opened. Where that one
     /// does not hold any more, or she ended the run herself, everything stays as it is.
@@ -378,7 +408,7 @@ final class Updater: NSObject {
     /// all the same, since what cannot be kept may be why this one did not join. One that does not hold is let go: this stays.
     private static func back(_ world: World, _ installer: Installer) -> Bool {
         guard let held = (try? UpdaterKept.read(world.load()))?.held, let before = held.before else { return false }
-        _ = try? changed(world) { $0.held?.stands = .back; $0.back = .init(version: held.version, before: before.version) }
+        _ = try? changed(world) { $0.held?.stands = .back; $0.back = .init(version: held.version, before: before.version, at: Date()) }
         do {
             try installer.goBack(held.folder, to: before)
             world.note(Says.updatePutBack(held.version, before.version))

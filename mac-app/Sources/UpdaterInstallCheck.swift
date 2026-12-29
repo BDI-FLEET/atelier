@@ -9,7 +9,7 @@ final class UpdaterYard {
     let apps: String, app: String, server: UpdaterServer
     private let root: String, lock = NSLock(), secret = P256.Signing.PrivateKey(), key: UpdateKey, work = DispatchQueue(label: "atelier.updates.yard")
     private var item: Data?, list = Data(), said: [String] = []
-    var installs = true, writes = true, assesses = true, reopened = 0, most = 0, ends: TimeInterval = 5, bound: TimeInterval = 20
+    var installs = true, writes = true, assesses = true, reopened = 0, most = 0, ends: TimeInterval = 5, bound: TimeInterval = 20, answers = true
     /// What the app at a path says in place of its own proof, where a check wants it to.
     var says: ((String) throws -> AppProof?)?
     /// Where the app is said to lie, in place of where it does.
@@ -88,7 +88,7 @@ final class UpdaterYard {
         return Updater(Updater.World(keys: [key], repository: "someone/atelier", app: .init(identifier: Signature.app, version: i.version, kind: "apple", macOS: [14, 0, 0]),
             vouched: { true }, place: { [unowned self] in self.lies ?? UpdaterPlace.of(self.app, folders: [self.apps]) },
             load: { [unowned self] in self.locked { self.item } }, save: { [unowned self] d in try self.locked { guard self.writes else { throw Shut() }; self.item = d } },
-            list: { [unowned self] _ in self.locked { self.list } }, day: 3600, ends: ends, joins: bound, work: work, installs: installs, installer: i,
+            list: { [unowned self] _ in self.locked { self.list } }, day: 3600, ends: ends, joins: bound, answers: { [unowned self] in self.answers }, work: work, installs: installs, installer: i,
             vouch: { true }, reopen: { [unowned self] in self.reopened += 1 }, note: { [unowned self] s in self.locked { self.said.append(s) } }))
     }
     var kept: UpdaterKept { UpdaterKept.read(locked { item }) }

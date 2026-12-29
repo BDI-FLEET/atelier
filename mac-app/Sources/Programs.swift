@@ -17,8 +17,8 @@ enum Programs {
     static let place = ["Library", "Application Support", "Atelier", "programs"]
     static let programFolder = "program", placedFile = "placed.json", currentFile = "current", nextFile = "next", refusedFile = "refused.json", notesFile = "notes.json", missesFile = "misses.json", backFile = "back"
     /// How long a newly placed program has to join her computer once it holds the line, in seconds: a variable of the
-    /// environment first, for the self-check.
-    static func trialSeconds(_ env: [String: String] = ProcessInfo.processInfo.environment) -> TimeInterval {
+    /// environment first, for the self-check, but never in an app built for a team.
+    static func trialSeconds(_ env: [String: String] = teamBuiltFor.isEmpty ? ProcessInfo.processInfo.environment : [:]) -> TimeInterval {
         env["ATELIER_APP_TRIAL_S"].flatMap(TimeInterval.init).flatMap { $0 > 0 ? $0 : nil } ?? 120
     }
     /// The first version of the program that says the word of joining (connect-app.js `joined`).

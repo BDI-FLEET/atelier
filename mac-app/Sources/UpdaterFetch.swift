@@ -24,6 +24,19 @@ enum UpdateFeed {
         return host == "github.com" || host.hasSuffix(".githubusercontent.com")
     }
 
+    /// Whether her host answers at `host` now, whatever it says but that it failed: not over no network, a network that asks
+    /// for a sign-in of its own first, or while the host is down.
+    static func answers(_ host: String) -> Bool {
+        guard let url = URL(string: host), url.scheme?.lowercased() == "https" else { return false }
+        do { try Fetch.run(url, most: SignedList.most, idle: 8, within: 8, allows: { $0.scheme == url.scheme && $0.host == url.host }) { _ in }; return true } catch {
+            switch error as? Fetch.Failed {
+            case .status(let said)?: return (300..<500).contains(said)
+            case .address?, .tooLarge?: return true
+            default: return false
+            }
+        }
+    }
+
     /// The bytes of the list at `url`.
     static func read(_ url: URL) throws -> Data {
         var all = Data()
