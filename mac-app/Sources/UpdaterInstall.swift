@@ -117,15 +117,16 @@ struct Installer {
             return (folder, proof.mark)
         } catch { drop(folder); throw error }
     }
-    /// The file at `from` written to `zip`, of the size and the digest `file` says.
+    /// The file at `from` written to `zip`, its bytes of the size and the digest `file` says as they came.
     private func take(_ from: URL, _ zip: String, _ file: AppUpdate.List.File) throws {
         let to = Darwin.open(zip, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
         guard to >= 0 else { throw Failed("the file could not be made") }
         let handle = FileHandle(fileDescriptor: to, closeOnDealloc: true)
-        do { try fetch(from, file.bytes) { try handle.write(contentsOf: $0) } } catch Fetch.Failed.tooLarge { throw AppProof.Refused.size }
+        var sum = SHA256(), had = 0
+        do { try fetch(from, file.bytes) { sum.update(data: $0); had += $0.count; try handle.write(contentsOf: $0) } } catch Fetch.Failed.tooLarge { throw AppProof.Refused.size }
         try handle.close()
-        guard let whole = try? Data(contentsOf: URL(fileURLWithPath: zip), options: .alwaysMapped), whole.count == file.bytes else { throw AppProof.Refused.size }
-        guard Programs.sha256(whole) == file.sha256 else { throw AppProof.Refused.sha256 }
+        guard had == file.bytes else { throw AppProof.Refused.size }
+        guard sum.finalize().map({ String(format: "%02x", $0) }).joined() == file.sha256 else { throw AppProof.Refused.sha256 }
     }
 
     /// The app in `folder`, held to every rule of one that may take this one's place: alone there, plain files and folders,
@@ -203,8 +204,33 @@ struct Installer {
     func sweep(keep: String? = nil) { sweep(only: { $0 != keep }) }
     private func sweep(only: (String) -> Bool) {
         guard access(beside, F_OK) == 0, let f = try? opened() else { return }
+        for name in Installer.names(f) where only(name) { Installer.remove(name, in: f) }
         close(f)
-        for name in (try? FileManager.default.contentsOfDirectory(atPath: beside)) ?? [] where only(name) { try? FileManager.default.removeItem(atPath: "\(beside)/\(name)") }
-        rmdir(beside)
+        guard let over = try? Installer.open(apps) else { return }
+        unlinkat(over, Installer.folderName, AT_REMOVEDIR)
+        close(over)
+    }
+    /// What lies in the folder opened as `f`.
+    private static func names(_ f: Int32) -> [String] {
+        let own = openat(f, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+        guard own >= 0 else { return [] }
+        guard let all = fdopendir(own) else { close(own); return [] }
+        defer { closedir(all) }
+        var found: [String] = []
+        while let one = readdir(all) {
+            let name = withUnsafePointer(to: &one.pointee.d_name) { $0.withMemoryRebound(to: CChar.self, capacity: Int(one.pointee.d_namlen) + 1) { String(cString: $0) } }
+            if name != ".", name != ".." { found.append(name) }
+        }
+        return found
+    }
+    /// `name` in the folder opened as `f` taken away with all that is in it, every folder of it opened from the one above it: a
+    /// link is taken away itself, and never followed.
+    private static func remove(_ name: String, in f: Int32) {
+        if unlinkat(f, name, 0) == 0 { return }
+        let inner = openat(f, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard inner >= 0 else { return }
+        for one in names(inner) { remove(one, in: inner) }
+        close(inner)
+        unlinkat(f, name, AT_REMOVEDIR)
     }
 }

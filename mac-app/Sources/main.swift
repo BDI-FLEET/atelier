@@ -1071,7 +1071,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applicationDidFinishLaunching(_ note: Notification) {
-        if updater?.begins(then: { [weak self] in self?.applicationDidFinishLaunching(note) }) == true { return }
+        guard updater?.begins(replaces: { [weak self] in self?.replacing() }, then: { [weak self] in self?.launched() }) != true else { return }
+        launched()
+    }
+    /// While another Atelier is put in place before the run, that is all the app shows, and it offers nothing.
+    private func replacing() {
+        let made = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        let image = Look.ownMark(18, filled: false)
+        image.isTemplate = true
+        made.button?.image = image
+        made.button?.imagePosition = .imageLeading
+        made.button?.title = Says.updating
+        item = made
+    }
+    private func launched() {
+        item.map(NSStatusBar.system.removeStatusItem)
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         setup.steps = Step.permissions + (Command.carried(Bundle.main.bundlePath) ? [.command] : [])
         setup.skipped = Set((outside.kept(Setup.skippedKey) as? [String] ?? []).compactMap(Step.init))
@@ -1086,7 +1100,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         NotificationCenter.default.addObserver(self, selector: #selector(cameBack), name: NSApplication.didBecomeActiveNotification, object: nil)
     }
 
-    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool { openHome(); return false }
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool { if updater?.busy != true { openHome() }; return false }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         quits = signing != nil

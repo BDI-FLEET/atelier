@@ -289,15 +289,15 @@ final class Updater: NSObject {
     private var waiting: UpdaterKept.Held? { mayInstall ? kept?.held.flatMap { $0.stands == .waits ? $0 : nil } : nil }
 
     /// Whether anything is looked at before this start's run: where a folder lies beside the app. Then one that waits is put in
-    /// its place, or one that did not join put back, off the main thread, and the app opened again as the other; else, or
-    /// where that failed, `then`.
-    func begins(then: @escaping () -> Void) -> Bool {
+    /// its place, or one that did not join put back, off the main thread, `replaces` said as that begins, and the app opened
+    /// again as the other; else, or where that failed, `then`.
+    func begins(replaces: @escaping () -> Void = {}, then: @escaping () -> Void) -> Bool {
         guard !begun, let installer = world.installer, access(installer.beside, F_OK) == 0, world.vouch() else { return false }
         begun = true
         busy = true
         let world = self.world
         world.work.async { [weak self] in
-            let done = Updater.first(world, installer), kept = try? UpdaterKept.read(world.load())
+            let done = Updater.first(world, installer) { DispatchQueue.main.async(execute: replaces) }, kept = try? UpdaterKept.read(world.load())
             DispatchQueue.main.async {
                 if done { return world.reopen() }
                 self?.busy = false
@@ -310,14 +310,14 @@ final class Updater: NSObject {
     }
     /// → whether the app in place is another now. A newer one that was started before, did not join and was not ended in
     /// order goes back, as does one whose way back was cut short; one that starts first is marked as started.
-    private static func first(_ world: World, _ installer: Installer) -> Bool {
-        guard let held = (try? UpdaterKept.read(world.load()))?.held, held.stands != .waits else { return install(world, installer) }
+    private static func first(_ world: World, _ installer: Installer, replaces: () -> Void) -> Bool {
+        guard let held = (try? UpdaterKept.read(world.load()))?.held, held.stands != .waits else { return install(world, installer, replaces: replaces) }
         guard held.mark == installer.mark else {
-            guard held.stands == .back else { return install(world, installer) }
+            guard held.stands == .back else { return install(world, installer, replaces: replaces) }
             if (try? changed(world) { $0.held = nil }) != nil { installer.drop(held.folder) }
             return false
         }
-        if held.stands == .back || held.open == true { return back(world, installer) }
+        if held.stands == .back || held.open == true { return back(world, installer, replaces: replaces) }
         _ = try? changed(world) { $0.held?.open = true }
         return false
     }
@@ -347,8 +347,9 @@ final class Updater: NSObject {
     /// → whether the app that waits took this one's place: what is about to be done is kept first, counted as a try, and
     /// where that cannot be kept nothing is done. One macOS came to no word on goes on waiting, not counted. One that neither holds there nor could be taken out again is kept as one
     /// to go back from.
-    private static func install(_ world: World, _ installer: Installer) -> Bool {
+    private static func install(_ world: World, _ installer: Installer, replaces: () -> Void = {}) -> Bool {
         guard world.installs, world.place() == .good, let kept = try? UpdaterKept.read(world.load()), kept.automatic, var held = kept.held, held.stands == .waits || held.stands == .tried && held.before?.mark == installer.mark && kept.tried(held.version) < UpdaterKept.triesMost else { return false }
+        replaces()
         do {
             held.stands = .tried
             held.before = .init(version: installer.version, mark: installer.mark)
@@ -433,8 +434,9 @@ final class Updater: NSObject {
     /// → whether the app before this one is in its place again. That it goes back is kept first; where it cannot be, it goes
     /// all the same, since what cannot be kept may be why this one did not join. One that does not hold is let go: this stays.
     /// Where the exchange itself failed the one before is kept, and put back at the next start, or let go once this one joins.
-    private static func back(_ world: World, _ installer: Installer) -> Bool {
+    private static func back(_ world: World, _ installer: Installer, replaces: () -> Void = {}) -> Bool {
         guard let held = (try? UpdaterKept.read(world.load()))?.held, let before = held.before else { return false }
+        replaces()
         _ = try? changed(world) { $0.held?.stands = .back; $0.back = .init(version: held.version, before: before.version, at: Date()) }
         do {
             try installer.goBack(held.folder, to: before)
