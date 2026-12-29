@@ -22,10 +22,10 @@ import { FIXTURE_HOME } from '../connect-home.js'
 import { packConnect, CONNECT_VERBS, CLIENT_VERBS } from '../connect-package.js'
 import { programVersion } from '../login-screen.js'
 import { programUpdates, programsDir, programsHost, placedAt, placeProgram, filesOf, treeDigest, fetchableFrom, PROGRAM_SAYS, PROGRAM_FOLDER, PLACED_FILE, REFUSED_FILE, PROGRAMS_PLACE } from '../connect-program.js'
-import { APP_COMMAND_MARKER, APP_COMMAND_VARIABLE, APP_STORE_SINCE, PROGRAM_STORE_SINCE, PROGRAM_REFUSED_TRIES, PROGRAM_PACKAGE_BYTES, PROGRAM_UNPACKED_BYTES, PROGRAM_FILES, SAID_ROW_CHARS } from '../limits.js'
+import { APP_COMMAND_MARKER, APP_COMMAND_PLACES, APP_COMMAND_VARIABLE, APP_STORE_SINCE, PROGRAM_STORE_SINCE, PROGRAM_REFUSED_TRIES, PROGRAM_PACKAGE_BYTES, PROGRAM_UNPACKED_BYTES, PROGRAM_FILES, SAID_ROW_CHARS } from '../limits.js'
 import { KEPT_SAYS } from '../connect-kept.js'
 import { STORE_SAYS } from '../connect-store.js'
-import { appCommandOf } from '../connect-command.js'
+import { appCommandFolder, appCommandOf } from '../connect-command.js'
 import { SKIP, filesOf as keepsFiles, own, started } from './app-run.js'
 import { world, line, atelierSync, PERSON, MACHINE, OURS, OURS_PEM, FOLDER, ASK, AT } from './connect-world.js'
 import { within } from './connect-host.js'
@@ -409,6 +409,23 @@ test("the tree's digest is the one the app computes, file by file in the order o
     fs.symlinkSync('/etc/hosts', path.join(top, 'link'))
     assert.equal(treeDigest(top), null)
   } finally { fs.rmSync(top, { recursive: true, force: true }) }
+})
+
+test("with no path kept, the app's atelier command is found where the app places it, and a file there without its marker is not taken", () => {
+  const w = world(), before = process.env.XDG_CONFIG_HOME, file = path.join(w.home, APP_COMMAND_PLACES[0])
+  process.env.XDG_CONFIG_HOME = w.config
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file, `#!/bin/sh\n${APP_COMMAND_MARKER}\n`, { mode: 0o755 })
+    assert.equal(appCommandFolder({ home: w.home }), path.dirname(file))
+    fs.writeFileSync(file, '#!/bin/sh\necho theirs\n')
+    assert.equal(appCommandFolder({ home: w.home }), null)
+    const [, folder, name] = /static let folder = "([^"]+)", name = "([^"]+)"/.exec(fs.readFileSync(path.join(ROOT, 'mac-app', 'Sources', 'main.swift'), 'utf8'))
+    assert.deepEqual(APP_COMMAND_PLACES, [`${folder}/${name}`], 'the places the app puts it')
+  } finally {
+    if (before === undefined) delete process.env.XDG_CONFIG_HOME; else process.env.XDG_CONFIG_HOME = before
+    fs.rmSync(w.top, { recursive: true, force: true })
+  }
 })
 
 test("atelier ssh-config names the app's atelier command as its ProxyCommand only when run through it, a file of the app's own that no one else may change", () => {

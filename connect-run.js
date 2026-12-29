@@ -182,7 +182,7 @@ export function commandsDoor(o) {
       return { ran: { ...NEVER_STARTED, by } };
     }
     if (p.refused) { left(id, mine); record({ did: 'run-refused', folder, command, why: p.refused }); return { refused: p.refused }; }
-    const run = runCommand({ command, cwd: p.cwd, env: o.env, shell: o.shell, first: appCommandFolder(), spawn: o.spawn, killGroup: o.killGroup, settings: boundsNow(), now });
+    const run = runCommand({ command, cwd: p.cwd, env: o.env, shell: o.shell, first: appCommandFolder({ home: ctx.home }), spawn: o.spawn, killGroup: o.killGroup, settings: boundsNow(), now });
     mine.running.stop = run.stop;
     const r = await run.done.catch((e) => ({ failed: e.message }));
     left(id, mine);

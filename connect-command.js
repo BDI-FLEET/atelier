@@ -1,9 +1,10 @@
 /* atelier connect · where the Atelier app's own atelier command lies, so a command run on this Mac finds that one first
  * (connect-runner.js `first`).
  *
- * The app starts the run of the line itself, not through that command, so the command says it: it names its own whole
- * path in APP_COMMAND_VARIABLE each time it runs, cli.js keeps that path in atelier's state folder, and the line's run
- * reads it there. What is kept is checked again at each read, so a command removed or replaced since is no longer named.
+ * The app starts the run of the line itself, not through that command, and does not say where it placed it. The command
+ * says it: it names its own whole path in APP_COMMAND_VARIABLE each time it runs, and cli.js keeps that path in atelier's
+ * state folder. The line's run takes the path kept, else the first of APP_COMMAND_PLACES, the places the app puts it;
+ * either is checked at each read (appCommandAt), so a command removed or replaced since is no longer named.
  *
  *   $XDG_CONFIG_HOME/atelier/app-command, else ~/.config/atelier/app-command
  *
@@ -12,7 +13,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { credentialsDir } from './session.js';
-import { APP_COMMAND_VARIABLE, APP_COMMAND_MARKER } from './limits.js';
+import { APP_COMMAND_VARIABLE, APP_COMMAND_PLACES, APP_COMMAND_MARKER } from './limits.js';
 
 const keptIn = () => path.join(credentialsDir(), 'app-command');
 
@@ -42,8 +43,10 @@ export function keepAppCommand({ env = process.env, uid = process.getuid?.() } =
   } catch {}
 }
 
-/* The folder of the app's command as last kept, or null where none is known, or where it could not be one folder of a PATH. */
-export function appCommandFolder({ uid = process.getuid?.() } = {}) {
-  const at = appCommandAt(kept(), uid);
-  return at === null || at.includes(path.delimiter) ? null : path.dirname(at);
+/* The folder of the app's command, as last kept or under `home` where the app places it, or null where none is there, or
+ * where it could not be one folder of a PATH. */
+export function appCommandFolder({ home, uid = process.getuid?.() }) {
+  const places = [kept(), ...APP_COMMAND_PLACES.map((place) => path.join(home, place))];
+  const at = places.find((place) => appCommandAt(place, uid) !== null && !place.includes(path.delimiter));
+  return at === undefined ? null : path.dirname(at);
 }

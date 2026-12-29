@@ -4,7 +4,7 @@ Still pre-1.0 — anything in the shell surface (URLs, ctx shape, config schema)
 
 ## 0.35.1
 
-**A command your agent runs on this Mac finds the Atelier app's own `atelier` first.** With another `atelier` installed on the Mac, an `atelier tell` or `atelier ask` inside such a command could reach that other one, which answered that it does not know the verb. Now the folder of the command the app installed comes first on the `PATH` of what your agent runs, the rest of the `PATH` as it was. The Mac learns where that command is the first time it is used, so after this update run `atelier --version` once in the Terminal.
+**A command your agent runs on this Mac finds the Atelier app's own `atelier` first.** With another `atelier` installed on the Mac, an `atelier tell` or `atelier ask` inside such a command could reach that other one, which answered that it does not know the verb. Now the folder of the command the app installed comes first on the `PATH` of what your agent runs, the rest of the `PATH` as it was.
 
 ## 0.35.0
 

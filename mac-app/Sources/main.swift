@@ -193,6 +193,7 @@ enum Says {
 /// node with the app's own program, and, only where a new terminal window or her login shell would not find it first, one
 /// marked line that puts that folder first, in the one profile where it does. Every path comes from the `home` it is handed.
 enum Command {
+    /// Where it is placed under her home; the program looks for it there too (limits.js APP_COMMAND_PLACES).
     static let folder = ".local/bin", name = "atelier"
     /// The script's second line, by which a file is known as this app's.
     static let marker = "# The atelier command of the Atelier app: it runs the app's own node with the app's own program."

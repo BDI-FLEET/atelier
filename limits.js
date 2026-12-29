@@ -557,5 +557,8 @@ export const APP_WELCOME_VARIABLE = 'ATELIER_APP_WELCOME';
  * (connect-command.js). */
 export const APP_COMMAND_VARIABLE = 'ATELIER_APP_COMMAND';
 
+/* Where the Atelier app places that command, each under her home, the first tried first (main.swift Command.folder, Command.name). */
+export const APP_COMMAND_PLACES = Object.freeze(['.local/bin/atelier']);
+
 /* The line that file holds to be taken as the app's (main.swift Command.marker). */
 export const APP_COMMAND_MARKER = "# The atelier command of the Atelier app: it runs the app's own node with the app's own program.";
