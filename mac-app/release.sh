@@ -97,7 +97,7 @@ later() { printf '%s\n' "$1" "$2" | sort -t. -k1,1n -k2,2n -k3,3n | tail -1; }
 
 # The key that signs the list of versions: this Mac's update key, or the spare whose file ATELIER_UPDATE_SPARE names. A trial
 # signs by a throwaway key of its own, which the apps it builds hold in place of the real ones. With no key in
-# mac-app/update.keys a release writes no list. UPDATES_FROM is the oldest app that may update to this one by itself: 0.0.0
+# mac-app/update.keys a release writes no list, its app never updates itself, and only ATELIER_RELEASE_NO_UPDATER=1 has it made. UPDATES_FROM is the oldest app that may update to this one by itself: 0.0.0
 # is every one.
 LIST=atelier-app-update; UPDATES_FROM=0.0.0; SIGNS=""; SPARE="${ATELIER_UPDATE_SPARE:-}"
 [ -z "${ATELIER_UPDATE_KEYS:-}" ] || refuse "ATELIER_UPDATE_KEYS is a trial's own, which makes it itself: an app is built with mac-app/update.keys"
@@ -113,9 +113,14 @@ if [ -n "$TRIAL" ]; then
   bash "$HERE/update.sh" ready --spare "$SPARE" >/dev/null || refuse "the trial's own update key can not sign: name a file that is not there yet"
   echo "a trial: the list of versions is signed by a throwaway key, the only one the trial's apps believe"
 elif grep -Evq '^(#|$)' "$HERE/update.keys"; then
+  [ -z "${ATELIER_RELEASE_NO_UPDATER:-}" ] || refuse "ATELIER_RELEASE_NO_UPDATER is for a release with no update key, and mac-app/update.keys holds one"
   SIGNS=1
   bash "$HERE/update.sh" ready ${SPARE:+--spare "$SPARE"} || refuse "the list of versions can not be signed here, and the apps of mac-app/update.keys look for one"
   grep -q '^spare ' "$HERE/update.keys" || echo "mac-app/update.keys holds no spare key: were this Mac lost, no installed app could be updated by itself again"
+else
+  NEVER="mac-app/update.keys holds no key, so this app will never update itself: whoever installs it installs the next one by hand too"
+  [ "${ATELIER_RELEASE_NO_UPDATER:-}" = 1 ] || refuse "$NEVER. Make the key first (mac-app/README.md), or give ATELIER_RELEASE_NO_UPDATER=1 to release it so"
+  echo "$NEVER"
 fi
 if [ -n "$SIGNS" ]; then
   [ "$UPDATES_FROM" != "$VERSION" ] && [ "$(later "$UPDATES_FROM" "$VERSION")" = "$VERSION" ] || refuse "no app older than $VERSION may update to it: UPDATES_FROM is $UPDATES_FROM"

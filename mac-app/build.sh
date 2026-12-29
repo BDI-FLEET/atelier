@@ -37,8 +37,7 @@ BRANCH="$(sed -nE 's/^ +branches: \[([A-Za-z0-9._/-]+)\]$/\1/p' "$ROOT/.github/w
 DOCS="https://github.com/$REPO/blob/${BRANCH:-HEAD}/docs"
 # The keys whose word the app takes on a newer Atelier (update.keys, or a trial's own file that ATELIER_UPDATE_KEYS names),
 # the repository it looks in, and the kind of Mac processor it is for (Sources/AppUpdate.swift); and whether it is a trial's
-# (ATELIER_RELEASE_TRIAL=1, as release.sh has it), which alone may look in a repository of its own (ATELIER_TRIAL_REPOSITORY)
-# and put a newer app in its place (Sources/Updater.swift).
+# (ATELIER_RELEASE_TRIAL=1, as release.sh has it), which alone may look in a repository of its own (ATELIER_TRIAL_REPOSITORY).
 KEYS_FILE="${ATELIER_UPDATE_KEYS:-$HERE/update.keys}"; [ -f "$KEYS_FILE" ] || { echo "there is no $KEYS_FILE to read the update keys from"; exit 1; }
 KEYS="$(grep -Ev '^(#|$)' "$KEYS_FILE" || true)"
 [ -z "$KEYS" ] || ! printf '%s\n' "$KEYS" | grep -Ev '^(enclave|spare) [A-Za-z0-9+/]+=*$' >/dev/null || { echo "a line of $KEYS_FILE is no update key"; exit 1; }

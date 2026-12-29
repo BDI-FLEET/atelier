@@ -102,8 +102,8 @@ final class Updater: NSObject {
         var vouch: () -> Bool = { false }, reopen: () -> Void = {}, note: (String) -> Void = { _ in }
     }
 
-    /// Whether an app given out puts a newer one in its place itself: until it does, only a trial's does (mac-app/build.sh).
-    static let released = false
+    /// Whether an app given out puts a newer one in its place itself; a trial's does whatever this says (mac-app/build.sh).
+    static let released = true
 
     /// The updater of the app this process runs; nil for one built with no key, for no one kind of Mac, from no repository or
     /// by no team, which then asks, shows and keeps nothing of updates.
