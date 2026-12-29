@@ -1,8 +1,8 @@
 /* atelier · the session road into this machine and the streams up to her workspace, in the core's contract's own words
  * (contract/machine-session.ts).
  *
- * The CLI cannot import the core, so this file carries its copy of what the streams read: a stream's id, the one place a
- * stream this machine opens goes, the workspace's door her computer tells, and the one word her computer's ssh asks this machine's own sshd to run, the run as its
+ * The CLI cannot import the core, so this file carries its copy of what the streams read: a stream's id, the places a
+ * stream this machine opens goes, those a computer may take as lanes, the workspace's door her computer tells, and the one word her computer's ssh asks this machine's own sshd to run, the run as its
  * frame would carry it. The core's contract/machine-atelier.test.ts holds each copy to the contract itself.
  *
  * Kept free of packages (node builtins and machine.js).
@@ -15,6 +15,10 @@ export const STREAM_ID = /^st-[0-9a-f]{8}(?:[0-9a-f]{24})?$/;
 /* Where a stream this machine opens goes: the workspace of her own 1:1 on the computer the joining reached; or, for one verb
  * of the atelier command asked as her of that computer, its supervisor, outside every sandbox (connect-verbs.js). */
 export const STREAM_TO = Object.freeze(['workspace', 'verbs']);
+/* The places of those a computer may also take as lanes, each an SSH session of its own on the joining's one connection,
+ * where its first frame names them (`lanes`): the session's word the place, one line down first, { ok: true } or
+ * { refused }, then the lane's bytes alone. */
+export const LANE_TO = Object.freeze(['workspace']);
 /* The account an SSH server takes a session as, as a computer names it: one word of letters, digits, `_`, `.` and `-`, not starting with `-`, at most 64. */
 export const SESSION_USER = /^[A-Za-z0-9_.][A-Za-z0-9_.-]{0,63}$/;
 /* The workspace's door her computer tells beside its bounds ({ key, user }: the host key of the SSH server that answers a

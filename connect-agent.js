@@ -17,7 +17,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { KEY_TYPE, fingerprintOf } from './machine-key.js';
-import { AGENT_MESSAGE_BYTES, SOCKET_PATH_BYTES } from './limits.js';
+import { AGENT_MESSAGE_BYTES, SOCKET_PATH_BYTES, SSH_CONTROL_ADDED_BYTES } from './limits.js';
 
 /* The bytes an Ed25519 private key is made of. */
 export const SEED_BYTES = 32;
@@ -41,6 +41,8 @@ export function sshReader(buf) {
 
 /** Whether a program can reach a socket by the path `p`. */
 export const reaches = (p) => Buffer.byteLength(p) <= SOCKET_PATH_BYTES;
+/* Whether ssh can make its control socket at `p`. */
+export const controls = (p) => Buffer.byteLength(p) + SSH_CONTROL_ADDED_BYTES <= SOCKET_PATH_BYTES;
 
 /** The key made of `seed`: → { key, its public line with `comment`, fingerprint, blob, sign(bytes) }. */
 export function keyOfSeed(seed, comment) {

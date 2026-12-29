@@ -492,6 +492,15 @@ export const PROGRAM_STORE_SINCE = '0.32.5';
 /* The longest path of a socket a program can reach, in bytes: macOS's own bound, its end counted out. */
 export const SOCKET_PATH_BYTES = 103;
 
+/* What ssh adds to the path of its control socket while it makes it, in bytes: a dot and sixteen characters at random. */
+export const SSH_CONTROL_ADDED_BYTES = 17;
+
+/* The variable that, set to LANES_FRAMES, keeps every stream up to her workspace on the joining's frames, also with a computer that takes lanes: for measuring the one against the other. */
+export const LANES_VARIABLE = 'ATELIER_LANES';
+
+/* The one word that variable is read for. */
+export const LANES_FRAMES = 'frames';
+
 /* The most bytes of one request the line's own ssh-agent reads (connect-agent.js): a longer one ends its connection. */
 export const AGENT_MESSAGE_BYTES = 16 * 1024;
 

@@ -37,6 +37,7 @@
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import path from 'node:path';
 import { askHost, hostAnswered, MACHINES_PATH } from './session.js';
 import { lineTyped } from './value-in.js';
 import { FOLDER_ASK_ID, RUN_ASK_ID, checkWord, argsOf, folderDigest, folderPath, folderRefused, MACHINE_SYSTEMS, WORD_SAYS, WHOLE_SAYS, RUN_REFUSED_SAYS } from './machine.js';
@@ -49,7 +50,7 @@ import { workspaceAt, keepDoor, keepGuest, guestEntered, WORKSPACE_CAN, WORKSPAC
 import { VERBS_CAN } from './connect-verbs.js';
 import { guestLines } from './connect-guest.js';
 import { keptKey, KEY_SAYS } from './connect-key.js';
-import { keyAgent } from './connect-agent.js';
+import { controls, keyAgent } from './connect-agent.js';
 import { relayHere } from './connect-pipe.js';
 import { SIGNIN_SAYS } from './connect-signin.js';
 import { askedFolder, givenFolder, reach, wholeWalls, look, copyList, pieceOf, privacyRefused, FOLDER_SAYS } from './connect-folders.js';
@@ -62,7 +63,7 @@ import { outsideLine, wholeLine } from './terminal-select.js';
 import {
   PIECE, MACHINE_PRESS_MS, MACHINE_ONCE_MS, MACHINE_ASKS_PER_HOUR, MACHINE_ASKS_WINDOW_MS, MACHINE_ASK_WAIT_MS, MACHINE_CLOCK_MARGIN_MS, MACHINE_PAGE_ENTRIES,
   MACHINE_FOLDER_ENTRIES, MACHINE_COPY_FILES, MACHINE_RETRY_FIRST_MS, MACHINE_RETRY_MAX_MS, MACHINE_REPLACED_TRIES, MACHINE_NOTICE_EVERY_MS, MACHINE_LATELY, MACHINE_WATCH_MS, MACHINE_YIELD_LOOK_MS, MACHINE_WAKE_JOIN_MS,
-  SAID_NAME_CHARS, SAID_WHY_CHARS, SAID_HOST_CHARS, SAID_PATH_CHARS, MACHINE_GUEST_FRAME_BYTES, REMOTE_WORD_CHARS,
+  SAID_NAME_CHARS, SAID_WHY_CHARS, SAID_HOST_CHARS, SAID_PATH_CHARS, MACHINE_GUEST_FRAME_BYTES, REMOTE_WORD_CHARS, LANES_FRAMES, LANES_VARIABLE,
 } from './limits.js';
 
 /* The settings a line holds to, each named in limits.js. */
@@ -779,10 +780,17 @@ export async function holdLine(o) {
   const keyHere = () => (o.kept ? o.kept.own() : keptKey({ host, system }));
   /* The ssh of the joining `id` started against `hostKey` alone (connect-ssh.js sealedJoining), `way` what stands for the
    * key's file and the sign-in's (ownRoad), let go once it ended. */
-  function sshOf(id, hostKey, way, frameBytes) {
-    const j = sealedJoining({ host, door: doorPath, joining: id, machine, hostKey, env: o.env ?? process.env, system, own: way?.own, frameBytes });
+  function sshOf(id, hostKey, way, { frameBytes, control } = {}) {
+    const j = sealedJoining({ host, door: doorPath, joining: id, machine, hostKey, env: o.env ?? process.env, system, own: way?.own, frameBytes, control });
     if (j.why) way?.gone(); else void j.ended.then(() => way?.gone());
     return j;
+  }
+  /* The socket the lanes of the run's joining number `n` go over, in its door folder, or null where they stay on the frames: Windows' ssh
+   * shares no connection, a folder gone or a path too long for a socket, which would end that ssh, or the frames asked for (LANES_VARIABLE). */
+  function laneSocket(n) {
+    if (system === 'win32' || !runDoor.folder || (o.env ?? process.env)[LANES_VARIABLE] === LANES_FRAMES) return null;
+    const at = path.join(runDoor.folder, `line-${n}`);
+    return controls(at) && fs.existsSync(runDoor.folder) ? at : null;
   }
   /* The same for a guest line (connect-guest.js `open`). */
   async function guestSsh({ joining: id, hostKey }) {
@@ -790,7 +798,7 @@ export async function holdLine(o) {
     if (!own?.key) return { why: own?.why ?? KEY_SAYS.none(hostName(host)) };
     const way = agentHere ? await ownRoad(id) : null;
     if (agentHere && !way) return { why: SSH_SAYS.noRelay };
-    const j = sshOf(id, hostKey, way, MACHINE_GUEST_FRAME_BYTES);
+    const j = sshOf(id, hostKey, way, { frameBytes: MACHINE_GUEST_FRAME_BYTES });
     return j.why ? j : { ...j, over: () => way?.over() };
   }
 
@@ -827,7 +835,7 @@ export async function holdLine(o) {
     const way = agentHere ? await ownRoad(id) : null;
     if (agentHere && !way) { notice('ssh', SSH_SAYS.noRelay); return; }
     if (mine !== joinings || stop.signal.aborted) { way?.gone(); return; }
-    const j = sshOf(id, v.key, way);
+    const j = sshOf(id, v.key, way, { control: laneSocket(mine) });
     if (j.why) { notice('ssh', j.why); return; }
     joining = j;
     running({ joined: true });

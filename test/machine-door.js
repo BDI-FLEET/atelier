@@ -10,6 +10,7 @@ import http from 'node:http'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
+import { Duplex } from 'node:stream'
 import { stampBytes } from '../machine.js'
 import { within } from './connect-host.js'
 
@@ -57,6 +58,7 @@ export function framesIn(buf) {
  * `joined(vouch)` says `joined` on the open bell with a joining of its own and resolves with the computer end once the
  * machine dials the pipe: `end.hostKey(line)` shows the host key ssh is to check, `end.send(obj)` writes a frame down
  * as a JSON line, `end.next()` resolves with the next line the machine wrote up, `end.text()` sends a text message.
+ * `joined(vouch, joining, { raw: true })` resolves with the pipe's bytes as they are in place of it, a stream both ways.
  * `status` answers the bell with a status of the test's own; `key`, the kernel's key the portal answers the line
  * sign-in with (GET /api/machine/key), `names` naming the door's path beside it; `files`, the bytes a GET of each path
  * answers, as the host hands out a package; `wake`, called as the machine asks its computer awake (POST <door>/wake) with
@@ -118,6 +120,20 @@ export async function machinesDoor({ door = '/machines', status = null, key = nu
     const accept = crypto.createHash('sha1').update(req.headers['sec-websocket-key'] + WS_GUID).digest('base64')
     socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`)
     let buf = Buffer.alloc(0), text = ''
+    if (waiting.raw) {
+      const raw = new Duplex({ read() { socket.resume() }, write: (b, _enc, done) => socket.write(frameOf(b), done), final: (done) => { socket.end(frameOf(Buffer.alloc(0), 8)); done() }, destroy: (e, done) => { socket.destroy(); done(e) } })
+      socket.on('data', (d) => {
+        const read = framesIn(Buffer.concat([buf, d]))
+        buf = read.rest
+        for (const f of read.frames) if (f.op === 8) socket.end(); else if (!raw.push(f.payload)) socket.pause()
+      })
+      socket.on('error', () => {})
+      socket.on('close', () => raw.destroy())
+      const w = waiting
+      waiting = null
+      w.resolve(raw)
+      return
+    }
     const ups = [], readers = []
     const end = {
       pipe,
@@ -153,8 +169,8 @@ export async function machinesDoor({ door = '/machines', status = null, key = nu
   return {
     url: `http://127.0.0.1:${server.address().port}`, door, bells, reports, pipes, others,
     open: () => within(new Promise((r) => { if (bell) r(); else onBell = () => { onBell = null; r() } }), 'the bell'),
-    joined(vouch, joining = `jn-${crypto.randomBytes(16).toString('hex')}`) {
-      const dialled = new Promise((resolve) => { waiting = { joining, resolve } })
+    joined(vouch, joining = `jn-${crypto.randomBytes(16).toString('hex')}`, { raw = false } = {}) {
+      const dialled = new Promise((resolve) => { waiting = { joining, resolve, raw } })
       bell.write(JSON.stringify({ computer: 'joined', joining, vouch }) + '\n')
       return { joining, dialled: () => within(dialled, 'the pipe dialled') }
     },

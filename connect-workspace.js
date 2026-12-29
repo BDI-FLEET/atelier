@@ -5,6 +5,11 @@
  * for them within this program's own (limits.js), which this machine then holds both ways; it asks neither commands nor her
  * whole computer given.
  *
+ * Where that computer's first frame also names the workspace among its `lanes` (machine-session.js LANE_TO) and the joining's
+ * ssh shares its connection (connect-ssh.js `lane`), each is a lane in place of a stream: one ssh of the run's own over that
+ * connection, its bytes as they are, counted with the streams, started for its program and ended with it or the joining.
+ * To the program at the door the two are one.
+ *
  * The run's door for them: a unix socket, work.sock, in the run's own door folder (connect-state.js openDoor), which only
  * this user may enter, its path kept as `work` beside the run's token in machine.json. A program connects and writes one
  * line, { token, to }: the token of the run that holds the line as machine.json keeps it, which only this user can read,
@@ -63,7 +68,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { STREAM_TO, SESSION_USER, workspaceDoorOf } from './machine-session.js';
+import { LANE_TO, STREAM_TO, SESSION_USER, workspaceDoorOf } from './machine-session.js';
 import { credentialsDir } from './session.js';
 import { stayName } from './connect-stay.js';
 import { keyPlace } from './connect-key.js';
@@ -78,7 +83,7 @@ import { failer, inSandbox } from './ops.js';
 import { NO_LOGIN_IN_SANDBOX } from './session.js';
 import { readArgs, HOST, OWN } from './args.js';
 import { outsideLine } from './terminal-select.js';
-import { MACHINE_WAKE_MAX_MS, MACHINE_WAKE_JOIN_MS, MACHINE_WORKSPACE_CONNECT_S, MACHINE_WORKSPACE_STREAMS, MACHINE_WORKSPACE_ASK_BYTES, MACHINE_WORKSPACE_ASK_MS, MACHINE_WORKSPACE_SIGNIN_MS, SAID_HOST_CHARS, APP_COMMAND_VARIABLE, APP_COMMAND_MARKER } from './limits.js';
+import { MACHINE_SSH_SAID_BYTES, MACHINE_WAKE_MAX_MS, MACHINE_WAKE_JOIN_MS, MACHINE_WORKSPACE_CONNECT_S, MACHINE_WORKSPACE_STREAMS, MACHINE_WORKSPACE_ASK_BYTES, MACHINE_WORKSPACE_ASK_MS, MACHINE_WORKSPACE_SIGNIN_MS, SAID_HOST_CHARS, APP_COMMAND_VARIABLE, APP_COMMAND_MARKER } from './limits.js';
 
 /* The word of the hello that this machine opens streams up to her workspace. */
 export const WORKSPACE_CAN = 'workspace';
@@ -143,6 +148,8 @@ const sameToken = (said, token) => {
 
 /* The bounds her computer said in its first frame for each place a stream goes (STREAM_TO), or null. */
 const BOUNDS_OF = Object.freeze({ [WORKSPACE_CAN]: (first) => workspaceBoundsOf(first?.workspace), [VERBS_CAN]: (first) => verbBoundsOf(first?.verbs) });
+/* How many of a place's streams and lanes are open. */
+const openAt = (place) => place.streams.size() + place.lanes.size;
 /* The refusals that say there is no road for her verbs here, so the verb goes to the host. */
 const NO_VERBS = Object.freeze([VERBS_SAYS.off, VERBS_SAYS.notTaken]);
 
@@ -161,7 +168,8 @@ const NO_VERBS = Object.freeze([VERBS_SAYS.off, VERBS_SAYS.notTaken]);
 export function workspaceAt({ token, folder, log = () => {}, closed = () => {}, wake = null, wakeJoinMs = MACHINE_WAKE_JOIN_MS, signsIn = async () => () => {}, guests = null, verbs = () => false, asked = null, placed = null }) {
   const at = folder ? path.join(folder, WORK_SOCKET) : null;
   let joining = null, server = null, door = null, older = false;
-  /* The places of the joining now, each { bounds, streams, open }, `open` once the hello that says it went up; `older`:
+  /* The places of the joining now, each { bounds, streams, lane, lanes, open }, `lane` what starts one there (none: streams alone),
+   * `lanes` those open, `open` once the hello that says it went up; `older`:
    * the last computer joined takes none of her verbs; the verbs left here, of which that computer may still say something. */
   const places = new Map(), left = new Set(), holding = (id) => [...places.values()].find((p) => p.streams.has(id));
   /* The wake asked now, for every program that waits for it: whether the door took it, when it is over (its why, or null
@@ -198,7 +206,7 @@ export function workspaceAt({ token, folder, log = () => {}, closed = () => {}, 
     if (!joining) return WORKSPACE_SAYS.notJoined;
     const place = places.get(ask.to);
     if (!place?.open) return ask.to === VERBS_CAN ? VERBS_SAYS.notTaken : WORKSPACE_SAYS.notTaken;
-    return place.streams.size() >= place.bounds.streams ? WORKSPACE_SAYS.tooMany(place.bounds.streams) : null;
+    return openAt(place) >= place.bounds.streams ? WORKSPACE_SAYS.tooMany(place.bounds.streams) : null;
   }
 
   /* One program at the door: its first line read, then its stream opened up, or one sentence and the door hangs up. */
@@ -280,16 +288,50 @@ export function workspaceAt({ token, folder, log = () => {}, closed = () => {}, 
       let answered = false;
       const answer = (line) => { if (!answered) { answered = true; over = setTimeout(signedIn, MACHINE_WORKSPACE_SIGNIN_MS); over.unref?.(); c.write(`${JSON.stringify(line)}\n`); } };
       const how = { first: () => answer({ ok: true }), refused: (said) => answer({ refused: outsideLine(said, SAID_HOST_CHARS) || unanswered(computer) }) };
-      const no = computer !== undefined ? (await guests.up(computer, c, how)).refused : places.get(ask.to).streams.up(c, { to: ask.to, ...how }) ? null : WORKSPACE_SAYS.tooMany(places.get(ask.to).bounds.streams);
+      const no = computer !== undefined ? (await guests.up(computer, c, how)).refused : up(places.get(ask.to), c, ask.to, how) ? null : WORKSPACE_SAYS.tooMany(places.get(ask.to).bounds.streams);
       if (no) { signedIn(); refuse(no); return; }
       c.resume();
     }
     c.on('data', first);
   }
 
+  /* A stream up to `to` for the program at `c`, a lane where its place has them; `how` as connect-streams.js `up` takes it. → whether it was opened. */
+  function up(place, c, to, how) {
+    if (openAt(place) >= place.bounds.streams) return false;
+    if (!place.lane) return !!place.streams.up(c, { to, ...how });
+    laneOf(place, c, how);
+    return true;
+  }
+  /* One lane for the program at `c`: her computer's one line read, then the bytes of both joined as they are until either ends. */
+  function laneOf(place, c, { first, refused }) {
+    const lane = place.lane();
+    place.lanes.add(lane);
+    let head = Buffer.alloc(0);
+    const opening = (chunk) => {
+      head = Buffer.concat([head, chunk]);
+      const nl = head.indexOf(10);
+      if (nl < 0) { if (head.length > MACHINE_SSH_SAID_BYTES) lane.kill(); return; }
+      lane.stdout.off('data', opening);
+      lane.stdout.pause();
+      let said = null;
+      try { said = JSON.parse(head.subarray(0, nl).toString('utf8')); } catch {}
+      if (said?.ok !== true) { if (typeof said?.refused === 'string') refused(said.refused); lane.kill(); return; }
+      if (head.length > nl + 1) lane.stdout.unshift(head.subarray(nl + 1));
+      lane.stdout.once('data', (b) => { first(); c.write(b); lane.stdout.pipe(c); });
+      lane.stdout.resume();
+    };
+    lane.stdout.on('data', opening);
+    lane.stdin.on('error', () => {});
+    lane.on('error', () => {});
+    c.pipe(lane.stdin);
+    // a program gone takes nothing more: what still comes is let go, so her computer's end of the lane closes
+    c.once('close', () => { lane.stdin.end(); lane.stdout.resume(); });
+    lane.once('close', () => { place.lanes.delete(lane); c.end(); closed(); });
+  }
+
   function apart(j) {
     if (j !== undefined && j !== joining) return;
-    for (const { streams } of places.values()) streams.end();
+    for (const { streams, lanes } of places.values()) { streams.end(); for (const lane of lanes) lane.kill(); }
     places.clear();
     left.clear();
     joining = null;
@@ -310,7 +352,8 @@ export function workspaceAt({ token, folder, log = () => {}, closed = () => {}, 
       if (!via) return;
       for (const to of STREAM_TO) {
         const bounds = BOUNDS_OF[to](first);
-        if (bounds) places.set(to, { bounds, open: false, streams: streamsOf({ send: (f) => { if (joining === via) via.send(f); }, connect: () => null, own: bounds, peer: bounds, may: () => null, log, closed }) });
+        const lane = via.lane && LANE_TO.includes(to) && Array.isArray(first?.lanes) && first.lanes.includes(to) ? () => via.lane(to) : null;
+        if (bounds) places.set(to, { bounds, open: false, lane, lanes: new Set(), streams: streamsOf({ send: (f) => { if (joining === via) via.send(f); }, connect: () => null, own: bounds, peer: bounds, may: () => null, log, closed }) });
       }
       older = !places.has(VERBS_CAN);
       if (places.has(WORKSPACE_CAN)) door = workspaceDoorOf(first?.workspace);
@@ -330,7 +373,7 @@ export function workspaceAt({ token, folder, log = () => {}, closed = () => {}, 
     door: () => (joining ? door : null),
     has: (id) => left.has(id) || holding(id) !== undefined,
     heard(f, via) { if (via === joining) holding(f?.stream)?.streams.heard(f); },
-    busy: () => !!waking || [...places.values()].some((p) => p.streams.size() > 0),
+    busy: () => !!waking || [...places.values()].some((p) => openAt(p) > 0),
     apart,
     end() { apart(); wakeOver(WORKSPACE_SAYS.notJoined); server?.close(); server = null; if (at) fs.rmSync(at, { force: true }); },
   };
