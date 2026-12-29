@@ -8,19 +8,20 @@ enum AppUpdate {
     /// The name of the list, in it and on a release.
     static let name = "atelier-app-update"
 
-    /// What a signed list says. It names no address: where a list and its files are is built into the app.
+    /// What a signed list says. It names no address to fetch from: where a list and its files are is built into the app. `host`
+    /// is the one its apps were built to connect to.
     struct List: Decodable {
         struct File: Decodable { let file: String, bytes: Int, sha256: String }
-        let what: String, identifier: String, version: String, leastMacOS: String, updatesFrom: String, apple: File, intel: File
+        let what: String, identifier: String, host: String, version: String, leastMacOS: String, updatesFrom: String, apple: File, intel: File
 
-        static let fields: Set = ["what", "identifier", "version", "leastMacOS", "updatesFrom", "apple", "intel"], fileFields: Set = ["file", "bytes", "sha256"]
+        static let fields: Set = ["what", "identifier", "host", "version", "leastMacOS", "updatesFrom", "apple", "intel"], fileFields: Set = ["file", "bytes", "sha256"]
 
         /// → nil for anything but these fields, all of them, each of its own form, and files of any name but the version's.
         init?(_ bytes: Data) {
             guard let o = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any], Set(o.keys) == List.fields,
                   ["apple", "intel"].allSatisfy({ (o[$0] as? [String: Any]).map { Set($0.keys) } == List.fileFields }),
                   let list = try? JSONDecoder().decode(List.self, from: bytes),
-                  list.what == AppUpdate.name, Programs.isVersion(list.version), Programs.isVersion(list.updatesFrom), AppUpdate.system(list.leastMacOS) != nil,
+                  list.what == AppUpdate.name, list.host.range(of: "^https://[^\\s\"]+$", options: .regularExpression) != nil, Programs.isVersion(list.version), Programs.isVersion(list.updatesFrom), AppUpdate.system(list.leastMacOS) != nil,
                   [("apple", list.apple), ("intel", list.intel)].allSatisfy({ kind, f in
                       f.file == "Atelier-\(list.version)-\(kind).zip" && f.bytes > 0 && f.sha256.range(of: "^[0-9a-f]{64}$", options: .regularExpression) != nil
                   }) else { return nil }
@@ -29,7 +30,7 @@ enum AppUpdate {
     }
 
     /// The app a list is held against.
-    struct App { var identifier: String, version: String, kind: String, macOS: [Int] }
+    struct App { var identifier: String, host: String, version: String, kind: String, macOS: [Int] }
 
     /// A macOS version's three numbers, from two or three.
     static func system(_ v: String) -> [Int]? {
@@ -43,12 +44,16 @@ enum AppUpdate {
         let signed = try SignedList.open(file, keys: keys)
         guard let list = List(signed.list), let least = system(list.leastMacOS) else { throw UpdateRefused.shape }
         guard list.identifier == app.identifier else { throw UpdateRefused.identifier }
+        guard list.host == app.host else { throw UpdateRefused.host }
         guard let mine = ["apple": list.apple, "intel": list.intel][app.kind] else { throw UpdateRefused.kind }
         guard Programs.olderThan(app.version, list.version) else { throw UpdateRefused.notNewer }
         guard !app.macOS.lexicographicallyPrecedes(least) else { throw UpdateRefused.macOS }
         guard !Programs.olderThan(app.version, list.updatesFrom) else { throw UpdateRefused.tooOld }
         return (list, mine, signed.by)
     }
+
+    /// The host this app was built to connect to, empty for one whose installer names it.
+    static var builtFor: String { Bundle.main.object(forInfoDictionaryKey: "AtelierHost") as? String ?? "" }
 
     /// Whether the list at `path`, with the files it names beside it, is one an installed Atelier would update to this very
     /// app by, and its file one that Atelier would put in its own place, unpacked and proved here by the very steps it takes
@@ -62,7 +67,7 @@ enum AppUpdate {
         do {
             // the oldest app the list says may update by it
             let from = try SignedList.open(file, keys: keys).list
-            let app = App(identifier: Bundle.main.bundleIdentifier ?? "", version: List(from)?.updatesFrom ?? "", kind: updateKindBuiltFor, macOS: [v.majorVersion, v.minorVersion, v.patchVersion])
+            let app = App(identifier: Bundle.main.bundleIdentifier ?? "", host: builtFor, version: List(from)?.updatesFrom ?? "", kind: updateKindBuiltFor, macOS: [v.majorVersion, v.minorVersion, v.patchVersion])
             let (list, mine, by) = try offered(file, keys: keys, to: app)
             guard list.version == Programs.shellVersion else { return no("it names \(list.version), and this app is \(Programs.shellVersion)") }
             let beside = URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent(mine.file).path
@@ -85,7 +90,7 @@ enum AppUpdate {
         defer { try? FileManager.default.removeItem(atPath: at) }
         guard let real = realpath(at, nil) else { throw Installer.Failed("a folder to look at the app in could not be made") }
         defer { free(real) }
-        var installer = Installer(app: "\(String(cString: real))/\(Installer.named)", version: version, host: Bundle.main.object(forInfoDictionaryKey: "AtelierHost") as? String ?? "", mark: "", proves: proves)
+        var installer = Installer(app: "\(String(cString: real))/\(Installer.named)", version: version, host: builtFor, mark: "", proves: proves)
         installer.fetch = { _, _, take in try take(zip) }
         _ = try installer.stage(list, file, from: URL(fileURLWithPath: at))
     }
@@ -98,10 +103,10 @@ func updateSelfCheck() -> (Int, [String]) {
     let release = P256.Signing.PrivateKey(), put = P256.Signing.PrivateKey(), other = P256.Signing.PrivateKey()
     guard let main = UpdateKey(.enclave, release.publicKey.rawRepresentation), let spare = UpdateKey(.spare, put.publicKey.rawRepresentation),
           let unknown = UpdateKey(.enclave, other.publicKey.rawRepresentation) else { check(false, "a key is made to check with"); return (checks, failed) }
-    let keys = [main, spare], app = AppUpdate.App(identifier: "cloud.atelier.connect", version: "1.2.3", kind: "apple", macOS: [14, 5, 0])
+    let keys = [main, spare], app = AppUpdate.App(identifier: "cloud.atelier.connect", host: "https://atelier.example.com", version: "1.2.3", kind: "apple", macOS: [14, 5, 0])
     func listed(_ change: (inout [String: Any]) -> Void = { _ in }) -> Data {
         func file(_ kind: String) -> [String: Any] { ["file": "Atelier-1.10.0-\(kind).zip", "bytes": 7, "sha256": Programs.sha256(Data(kind.utf8))] }
-        var o: [String: Any] = ["what": AppUpdate.name, "identifier": app.identifier, "version": "1.10.0", "leastMacOS": "13.0", "updatesFrom": "1.0.0", "apple": file("apple"), "intel": file("intel")]
+        var o: [String: Any] = ["what": AppUpdate.name, "identifier": app.identifier, "host": app.host, "version": "1.10.0", "leastMacOS": "13.0", "updatesFrom": "1.0.0", "apple": file("apple"), "intel": file("intel")]
         change(&o)
         return (try? JSONSerialization.data(withJSONObject: o)) ?? Data()
     }
@@ -132,7 +137,7 @@ func updateSelfCheck() -> (Int, [String]) {
     check(refusal(signed(listed { $0["more"] = String(repeating: "a", count: SignedList.most) })) == .notSigned, "one too large is not looked at")
 
     check(refusal(signed(Data("not a list".utf8))) == .shape, "signed bytes that are no list are refused")
-    check(refusal(signed(listed { $0["from"] = "https://atelier.example.com" })) == .shape, "a list with an address, or any field not known, is refused")
+    check(refusal(signed(listed { $0["from"] = "https://atelier.example.com" })) == .shape, "a list with an address to fetch from, or any field not known, is refused")
     check(refusal(signed(listed { o in var f = o["apple"] as? [String: Any] ?? [:]; f["from"] = "https://atelier.example.com"; o["apple"] = f })) == .shape, "and in what it says of a file")
     check(AppUpdate.List.fields.allSatisfy { field in refusal(signed(listed { $0[field] = nil })) == .shape }, "a list that lacks a field is refused")
     check(["Atelier-1.9.0-apple.zip", "Atelier-1.10.0-intel.zip", "../Atelier-1.10.0-apple.zip"].allSatisfy { named in
@@ -141,6 +146,7 @@ func updateSelfCheck() -> (Int, [String]) {
     check(["1.10", "v1.10.0", "1.10.0-beta", ""].allSatisfy { v in refusal(signed(listed { $0["version"] = v })) == .shape }, "a version that is not three numbers is refused")
 
     check(refusal(signed(listed { $0["identifier"] = "cloud.atelier.other" })) == .identifier, "a list for another app is refused")
+    check(refusal(good, nil, with { $0.host = "https://another.example.com" }) == .host && refusal(signed(listed { $0["host"] = "" })) == .shape, "and one for the apps of another host")
     check(refusal(good, nil, with { $0.version = "1.10.0" }) == .notNewer, "the version this app is, is no update")
     check(refusal(good, nil, with { $0.version = "1.10.1" }) == .notNewer && refusal(good, nil, with { $0.version = "2.0.0" }) == .notNewer, "an older version is refused, however well signed")
     check(refusal(good, nil, with { $0.version = "1.9.9" }) == nil, "versions are compared by their numbers")

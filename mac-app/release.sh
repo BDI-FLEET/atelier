@@ -35,7 +35,8 @@ HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(dirname "$HERE")"
 IDENTITY="${ATELIER_SIGN_IDENTITY:-}"; PROFILE="${ATELIER_NOTARY_PROFILE:-}"
 case "${ATELIER_RELEASE_TRIAL:-}" in '') TRIAL="" ;; 1) TRIAL=1 ;; *) refuse "ATELIER_RELEASE_TRIAL is 1 or unset, not $ATELIER_RELEASE_TRIAL" ;; esac
 
-case "$HOST" in https://*) ;; *) refuse "the host is not an https address: $HOST" ;; esac
+# Written one way alone: the apps out there take a newer one only where both name the very same host.
+printf '%s' "$HOST" | grep -Eq '^https://[a-z0-9.-]+(:[0-9]+)?$' || refuse "the host is not https:// and a name in small letters, with nothing after it: $HOST"
 [ -z "$TRIAL" ] || [ -z "$PUBLISH" ] || refuse "a trial is never published: leave out --publish"
 DEVELOPER_ID=""
 if printf '%s' "$IDENTITY" | grep -Eq '^Developer ID Application: .+ \([A-Z0-9]{10}\)$'; then DEVELOPER_ID=1; fi
@@ -206,6 +207,7 @@ if [ -n "$SIGNS" ]; then
 {
   "what": "$LIST",
   "identifier": "$(of_app CFBundleIdentifier)",
+  "host": "$(of_app AtelierHost)",
   "version": "$VERSION",
   "leastMacOS": "$(of_app LSMinimumSystemVersion)",
   "updatesFrom": "$UPDATES_FROM",

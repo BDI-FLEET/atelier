@@ -109,14 +109,14 @@ final class Updater: NSObject {
     /// by no team, which then asks, shows and keeps nothing of updates.
     static func own() -> Updater? {
         let v = ProcessInfo.processInfo.operatingSystemVersion
-        let app = AppUpdate.App(identifier: Bundle.main.bundleIdentifier ?? "", version: Programs.shellVersion, kind: updateKindBuiltFor, macOS: [v.majorVersion, v.minorVersion, v.patchVersion])
+        let app = AppUpdate.App(identifier: Bundle.main.bundleIdentifier ?? "", host: AppUpdate.builtFor, version: Programs.shellVersion, kind: updateKindBuiltFor, macOS: [v.majorVersion, v.minorVersion, v.patchVersion])
         return of(keys: updateKeysBuiltIn, repository: updateRepository, team: teamBuiltFor, app: app)
     }
     static func of(keys: String, repository: String, team: String, app: AppUpdate.App) -> Updater? {
         guard let keys = UpdateKey.read(keys), !keys.isEmpty, UpdateFeed.list(in: repository) != nil, !team.isEmpty, !app.kind.isEmpty else { return nil }
         struct NoStore: Error {}
         let installer = AppProof.running().map { mark in
-            Installer(app: Bundle.main.bundlePath, version: app.version, host: Bundle.main.object(forInfoDictionaryKey: "AtelierHost") as? String ?? "", mark: mark, proves: { try AppProof.released($0, team: team) })
+            Installer(app: Bundle.main.bundlePath, version: app.version, host: app.host, mark: mark, proves: { try AppProof.released($0, team: team) })
         }
         return Updater(World(keys: keys, repository: repository, app: app, vouched: { Run.vouched },
                              place: { UpdaterPlace.of(Bundle.main.bundlePath, folders: UpdaterPlace.folders(home: accountHome())) },

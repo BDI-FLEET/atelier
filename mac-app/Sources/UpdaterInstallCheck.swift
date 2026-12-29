@@ -78,14 +78,14 @@ final class UpdaterYard {
     }
     /// The list of `version` and its file as an updater takes them, for a stage of the check's own.
     func offered(_ version: String) -> (AppUpdate.List, AppUpdate.List.File, URL)? {
-        guard let o = try? AppUpdate.offered(locked { list }, keys: [key], to: .init(identifier: Signature.app, version: "0.0.1", kind: "apple", macOS: [14, 0, 0])), let url = UpdateFeed.file(o.file.file, of: version, in: "someone/atelier") else { return nil }
+        guard let o = try? AppUpdate.offered(locked { list }, keys: [key], to: .init(identifier: Signature.app, host: "https://atelier.example.com", version: "0.0.1", kind: "apple", macOS: [14, 0, 0])), let url = UpdateFeed.file(o.file.file, of: version, in: "someone/atelier") else { return nil }
         return (o.list, o.file, url)
     }
     /// The updater of the app that lies in place now, as it starts.
     func starts() -> Updater {
         struct Shut: Error {}
         let i = installer()
-        return Updater(Updater.World(keys: [key], repository: "someone/atelier", app: .init(identifier: Signature.app, version: i.version, kind: "apple", macOS: [14, 0, 0]),
+        return Updater(Updater.World(keys: [key], repository: "someone/atelier", app: .init(identifier: Signature.app, host: "https://atelier.example.com", version: i.version, kind: "apple", macOS: [14, 0, 0]),
             vouched: { true }, place: { [unowned self] in self.lies ?? UpdaterPlace.of(self.app, folders: [self.apps]) },
             load: { [unowned self] in self.locked { self.item } }, save: { [unowned self] d in try self.locked { guard self.writes else { throw Shut() }; self.item = d } },
             list: { [unowned self] _ in self.locked { self.list } }, day: 3600, ends: ends, joins: bound, answers: { [unowned self] in self.answers }, work: work, installs: installs, installer: i,
@@ -176,7 +176,7 @@ private func stageCheck(root: String) -> (Int, [String]) {
     check(refused(good) == nil && y.beside == nil && y.stands == "1.2.3", "after all of these a good one is taken, the app in place as it was")
 
     // what a release asks of the file it is about to publish
-    let host = Bundle.main.object(forInfoDictionaryKey: "AtelierHost") as? String ?? ""
+    let host = AppUpdate.builtFor
     func held(_ zip: Data) -> Bool { y.publishes("1.3.0", zip); return y.offered("1.3.0").map { o in (try? AppUpdate.installs(o.0, o.1, zip, over: "1.2.3", y.proof)) != nil } == true }
     check(held(y.packed("1.3.0", host: host)) && !held(y.packed("1.3.0", host: "\(host).other")) && !held(y.packed("1.3.0", host: host, node: "cloud.atelier.other")), "a release holds the file it publishes to the same")
 

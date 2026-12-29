@@ -60,7 +60,7 @@ func updaterSettles(_ seconds: TimeInterval = 0.1, until done: () -> Bool = { fa
 /// A list of `version` signed by `secret`, both its files said to be of `bytes` and `sha256`.
 func updaterList(_ version: String, by key: UpdateKey, with secret: P256.Signing.PrivateKey, bytes: Int = 7, sha256: String = String(repeating: "a", count: 64)) -> Data {
     func file(_ kind: String) -> [String: Any] { ["file": "Atelier-\(version)-\(kind).zip", "bytes": bytes, "sha256": sha256] }
-    let o: [String: Any] = ["what": AppUpdate.name, "identifier": Signature.app, "version": version, "leastMacOS": "13.0", "updatesFrom": "0.0.0", "apple": file("apple"), "intel": file("intel")]
+    let o: [String: Any] = ["what": AppUpdate.name, "identifier": Signature.app, "host": "https://atelier.example.com", "version": version, "leastMacOS": "13.0", "updatesFrom": "0.0.0", "apple": file("apple"), "intel": file("intel")]
     guard let list = try? JSONSerialization.data(withJSONObject: o), let s = try? secret.signature(for: SignedList.words(list)) else { return Data() }
     return SignedList.write(list, by: key, s.rawRepresentation)
 }
@@ -77,7 +77,7 @@ private final class Bench {
         key = UpdateKey(.spare, secret.publicKey.rawRepresentation)!
         item = kept
         struct Shut: Error {}
-        updater = Updater(Updater.World(keys: [key], repository: "someone/atelier", app: .init(identifier: Signature.app, version: version, kind: "apple", macOS: [14, 0, 0]),
+        updater = Updater(Updater.World(keys: [key], repository: "someone/atelier", app: .init(identifier: Signature.app, host: "https://atelier.example.com", version: version, kind: "apple", macOS: [14, 0, 0]),
             vouched: { [unowned self] in self.vouched }, place: { [unowned self] in self.place },
             load: { [unowned self] in self.locked { self.item } }, save: { [unowned self] d in try self.locked { guard self.writes else { throw Shut() }; self.item = d } },
             list: { [unowned self] url in try self.locked { self.from.append(url); return self.given }.get() }, day: day, late: late, work: work, installs: true))
@@ -99,7 +99,7 @@ func updaterSelfCheck(root: String) -> (Int, [String]) {
     for part in [fetchCheck(), placeCheck(root: root), noticeCheck(), updaterInstallCheck(root: root), updaterBackCheck(root: root)] { checks += part.0; failed += part.1.map { "updater: \($0)" } }
 
     // an app built with none of what an updater goes by
-    let key = UpdateKey(.enclave, P256.Signing.PrivateKey().publicKey.rawRepresentation)!.line, app = AppUpdate.App(identifier: Signature.app, version: "1.2.3", kind: "apple", macOS: [14, 0, 0])
+    let key = UpdateKey(.enclave, P256.Signing.PrivateKey().publicKey.rawRepresentation)!.line, app = AppUpdate.App(identifier: Signature.app, host: "https://atelier.example.com", version: "1.2.3", kind: "apple", macOS: [14, 0, 0])
     var none = app; none.kind = ""
     check(Updater.of(keys: key, repository: "someone/atelier", team: "ABCDE12345", app: app) != nil, "an app built with a key, a repository, a team and a kind of Mac updates itself")
     check(["", "# only a comment\n", "enclave AAAA"].allSatisfy { Updater.of(keys: $0, repository: "someone/atelier", team: "ABCDE12345", app: app) == nil }, "one with no key has no updater")

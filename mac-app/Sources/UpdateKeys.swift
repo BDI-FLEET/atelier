@@ -74,6 +74,7 @@ enum UpdateRefused: String, Error {
     case signature = "its signature does not hold for these bytes"
     case shape = "it is not the list of versions this app knows"
     case identifier = "it is for another app"
+    case host = "it is for the apps of another host"
     case kind = "this app was built for no one kind of Mac processor, so it does not update itself"
     case notNewer = "its version is not newer than this app"
     case macOS = "its version needs a newer macOS"
