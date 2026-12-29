@@ -10,9 +10,10 @@
 # versions too (atelier-app-update; mac-app/README.md). Each whole app's files are there a second time, byte for
 # byte, under names no version changes (Atelier-apple.dmg, Atelier-apple.zip and Intel's), so one address always gives the
 # latest release's: https://github.com/<owner>/<repository>/releases/latest/download/Atelier-apple.dmg. A release is made not
-# latest and marked so by the last line alone, once every file is on it, and never where the latest one is of a later
-# version: until then that address gives the release before. It ends by the `gh` lines that make the release where
-# there is none and add each file to it, and runs them only with --publish.
+# latest, and until it is marked so that address, and every installed app, has the release before. It ends by the `gh` lines
+# that make the release where there is none and add each file to it, and runs them only with --publish; and by the one that
+# marks it latest, which it never runs: that line sends the version to every Mac, and is hers to run once the core release that
+# pins the version is live. There is none where the latest one is of a later version.
 #
 # A file already on the release is never replaced: with the same bytes it is left there and said, with other bytes nothing
 # is published. Everything that can be refused is refused before the first app is built.
@@ -276,16 +277,18 @@ if may_be_latest; then MARK="$(line gh release edit "$TAG" -R "$REPO" --latest)"
 echo
 if [ -n "$PUBLISH" ]; then echo "publishing $TAG by these lines; where one fails, run it and those after it again (gh replaces no file):"
 else echo "Nothing is published. To publish $TAG, run these lines, in order (gh replaces no file):"; fi
-echo; { cat "$LINES"; [ -z "$MARK" ] || echo "$MARK"; } | sed 's/^/  /'
+echo; sed 's/^/  /' "$LINES"
 if [ -n "$PUBLISH" ]; then
-  echo; bash -euo pipefail "$LINES" || refuse "a line failed, so $TAG is not marked latest and the lasting addresses give the release before: run that line and those after it again"
-  if [ -n "$MARK" ] && may_be_latest; then bash -c "$MARK" || refuse "every file is on $TAG, but it was not marked latest, so the lasting addresses give the release before: run the last line again"; fi
-  echo "published: $TAG"
-elif [ -n "$MARK" ]; then
-  echo; echo "Run the last line only once every file is on the release: it marks $TAG latest, and until then https://github.com/$REPO/releases/latest/download/$(lasting apple dmg) and the others like it (${LASTING[*]:1}) give the release before."
+  echo; bash -euo pipefail "$LINES" || refuse "a line failed: run that line and those after it again"
+  echo "published, and not marked latest: $TAG"
 fi
 say_files
 echo
 echo "The core pins, at version $VERSION:"
 echo "  parts.portal.macApp.sha256                    $(sha "$ALONE")  $ALONE"
 echo "  parts.supervisor.machine.program.sha256       $(sha "$PROGRAM")  $PROGRAM"
+if [ -n "$MARK" ]; then
+  echo; echo "LAST, and only once the core release that pins $VERSION is live and every file is on $TAG:"
+  echo; echo "  $MARK"; echo
+  echo "It marks $TAG latest${SIGNS:+, which sends it to every Mac whose Atelier updates itself}. Until then https://github.com/$REPO/releases/latest/download/$(lasting apple dmg) and the others like it (${LASTING[*]:1}) give the release before."
+fi
