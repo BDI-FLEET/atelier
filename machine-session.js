@@ -19,7 +19,7 @@ export const STREAM_TO = Object.freeze(['workspace', 'verbs']);
  * frame names them (`lanes`): a stream of this machine's to that place, or `down`, a connection of the session road, opened
  * here only once that computer asked for it under an id. One line comes down first, { ok: true } or { refused }, then the
  * lane's bytes alone. */
-export const LANE_TO = Object.freeze(['workspace', 'down']);
+export const LANE_TO = Object.freeze(['workspace', 'down', 'verbs']);
 /* The word a lane's session asks for: its place, and for `down` the id asked, `stream`, after it. */
 export const laneWord = (to, stream) => (stream === undefined ? to : `${to} ${stream}`);
 /* The account an SSH server takes a session as, as a computer names it: one word of letters, digits, `_`, `.` and `-`, not starting with `-`, at most 64. */

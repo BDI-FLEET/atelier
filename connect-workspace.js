@@ -27,7 +27,7 @@
  * whose computer said its bounds for them and whose hello said so in `on`, within bounds of their own. It is answered
  * { ok: true, lineBytes } as its stream opens, and her computer's refusal to open it then comes as one JSON line of the
  * stream; { refused, none: true } says that this road is not there. Once she switches it off, or the program is gone, its
- * stream is closed at once.
+ * stream is closed at once. A verb is a lane too where that computer's first frame names `verbs` among its `lanes`.
  *
  * The run the app started answers at that door too what another process of this program may not read or write for itself,
  * { token, ask } (connect-state.js askRun): what it gives now, and her acts at a terminal here. A command of the session road asks its place
@@ -265,9 +265,8 @@ export function workspaceAt({ token, folder, log = () => {}, closed = () => {}, 
     }
     /* One verb of hers: its stream opened, and closed as soon as its program's connection is, whatever still waits on it. */
     function verb(to) {
-      const { streams, bounds } = places.get(to);
-      const id = streams.up(c, { to, refused: (said) => say({ refused: outsideLine(said, SAID_HOST_CHARS) || VERBS_SAYS.ended }) });
-      const gone = () => { if (streams.has(id)) { left.add(id); streams.drop(id); } };
+      const { bounds } = places.get(to);
+      const gone = up(places.get(to), c, to, { first: () => {}, refused: (said) => say({ refused: outsideLine(said, SAID_HOST_CHARS) || VERBS_SAYS.ended }) });
       c.once('end', gone);
       c.once('close', gone);
       say({ ok: true, lineBytes: bounds.lineBytes });
@@ -298,14 +297,14 @@ export function workspaceAt({ token, folder, log = () => {}, closed = () => {}, 
     c.on('data', first);
   }
 
-  /* A stream up to `to` for the program at `c`, a lane where its place has them; `how` as connect-streams.js `up` takes it. → whether it was opened. */
+  /* A stream up to `to` for the program at `c`, a lane where its place has them; `how` as connect-streams.js `up` takes it. → what ends it at once, or null where it was not opened. */
   function up(place, c, to, how) {
-    if (openAt(place) >= place.bounds.streams) return false;
-    if (!place.lane) return !!place.streams.up(c, { to, ...how });
-    laneOf(place, c, how);
-    return true;
+    if (openAt(place) >= place.bounds.streams) return null;
+    if (place.lane) return laneOf(place, c, how);
+    const { streams } = place, id = streams.up(c, { to, ...how });
+    return id && (() => { if (streams.has(id)) { left.add(id); streams.drop(id); } });
   }
-  /* One lane for the program at `c`: her computer's one line read, then the bytes of both joined as they are until either ends. */
+  /* One lane for the program at `c`: her computer's one line read, then the bytes of both joined as they are until either ends. → what ends it at once. */
   function laneOf(place, c, { first, refused }) {
     const lane = place.lane();
     place.lanes.add(lane);
@@ -320,6 +319,7 @@ export function workspaceAt({ token, folder, log = () => {}, closed = () => {}, 
     // a program gone takes nothing more: what still comes is let go, so her computer's end of the lane closes
     c.once('close', () => { lane.stdin.end(); lane.stdout.resume(); });
     lane.once('close', () => { place.lanes.delete(lane); c.end(); closed(); });
+    return () => { lane.kill(); };
   }
 
   function apart(j) {
@@ -353,7 +353,10 @@ export function workspaceAt({ token, folder, log = () => {}, closed = () => {}, 
     },
     takes: (to) => places.has(to),
     verbs: () => !older && verbs(),
-    watch() { if (!verbs()) places.get(VERBS_CAN)?.streams.closeAll(); },
+    watch() {
+      const place = verbs() ? null : places.get(VERBS_CAN);
+      if (place) { place.streams.closeAll(); for (const lane of place.lanes) lane.kill(); }
+    },
     awake: () => (joining ? Promise.resolve(null) : wakeAsked().done),
     said(via, { can = [], on = [] }) {
       if (!via || via !== joining) return;
