@@ -338,7 +338,8 @@ final class Updater: NSObject {
         return true
     }
     /// → whether the app that waits took this one's place: what is about to be done is kept first, counted as a try, and
-    /// where that cannot be kept nothing is done.
+    /// where that cannot be kept nothing is done. One that neither holds there nor could be taken out again is kept as one
+    /// to go back from.
     private static func install(_ world: World, _ installer: Installer) -> Bool {
         guard world.installs, world.place() == .good, let kept = try? UpdaterKept.read(world.load()), kept.automatic, var held = kept.held, held.stands == .waits || held.stands == .tried && held.before?.mark == installer.mark && kept.tried(held.version) < UpdaterKept.triesMost else { return false }
         do {
@@ -346,7 +347,10 @@ final class Updater: NSObject {
             held.before = .init(version: installer.version, mark: installer.mark)
             try changed(world) { $0.held = held; $0.counts(held.version) }
         } catch { return false }
-        do { try installer.install(held.folder, version: held.version, mark: held.mark); return true } catch {
+        do { try installer.install(held.folder, version: held.version, mark: held.mark); return true } catch is Installer.Stuck {
+            _ = try? changed(world) { $0.held?.stands = .back }
+            return true
+        } catch {
             let why = error as? AppProof.Refused
             _ = try? changed(world) { $0.held = nil; if why == .starts { $0.back = .init(version: held.version, before: installer.version, at: Date()); $0.givesUp(held.version) } }
             installer.drop(held.folder)
@@ -417,6 +421,7 @@ final class Updater: NSObject {
     }
     /// → whether the app before this one is in its place again. That it goes back is kept first; where it cannot be, it goes
     /// all the same, since what cannot be kept may be why this one did not join. One that does not hold is let go: this stays.
+    /// Where the exchange itself failed the one before is kept, and put back at the next start, or let go once this one joins.
     private static func back(_ world: World, _ installer: Installer) -> Bool {
         guard let held = (try? UpdaterKept.read(world.load()))?.held, let before = held.before else { return false }
         _ = try? changed(world) { $0.held?.stands = .back; $0.back = .init(version: held.version, before: before.version, at: Date()) }
@@ -424,7 +429,8 @@ final class Updater: NSObject {
             try installer.goBack(held.folder, to: before)
             world.note(Says.updatePutBack(held.version, before.version))
             return true
-        } catch {
+        } catch let why {
+            guard why is AppProof.Refused else { return why is Installer.Stuck }
             _ = try? changed(world) { $0.held = nil; $0.back = nil }
             installer.drop(held.folder)
             return false

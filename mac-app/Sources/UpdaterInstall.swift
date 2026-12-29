@@ -68,6 +68,8 @@ struct Installer {
     var fetch: (URL, Int, @escaping (Data) throws -> Void) throws -> Void = { try Fetch.run($0, most: $1, idle: 60, within: 3600, take: $2) }
 
     struct Failed: Error { let what: String, errno: Int32; init(_ what: String) { self.what = what; errno = Darwin.errno } }
+    /// An app put in place that is not to stay there could not be exchanged back: both apps are kept where they lie then.
+    struct Stuck: Error {}
     static let named = "Atelier.app", folderName = ".Atelier-update", inside = "app"
     private var apps: String { (app as NSString).deletingLastPathComponent }
     /// The folder beside the app, and an app in the folder `folder` of it.
@@ -145,8 +147,10 @@ struct Installer {
         do {
             guard try proves(app) == proof else { throw AppProof.Refused.changed }
             guard starts(app, version) else { throw AppProof.Refused.starts }
-        } catch { try exchange(folder); throw error }
+        } catch { throw undone(folder, error) }
     }
+    /// The two exchanged back for `why`: → what is thrown then.
+    private func undone(_ folder: String, _ why: Error) -> Error { do { try exchange(folder); return why } catch { return Stuck() } }
     /// The variable that has an app start for itself alone, connect to nothing and end, and the word it is asked by and says.
     static let startsVariable = "ATELIER_APP_STARTS", startsWord = "starts"
     /// Whether the app at `app` starts and says so of `version`, within `wait` seconds.
@@ -166,7 +170,7 @@ struct Installer {
     func goBack(_ folder: String, to before: UpdaterKept.Held.Before) throws {
         let proof = try self.before(folder, before)
         try exchange(folder)
-        do { guard try proves(app) == proof else { throw AppProof.Refused.changed } } catch { try exchange(folder); throw error }
+        do { guard try proves(app) == proof else { throw AppProof.Refused.changed } } catch { throw undone(folder, error) }
     }
     /// The app in its place and the one in `folder` exchanged in one step, each found through a folder opened with no link.
     func exchange(_ folder: String) throws {

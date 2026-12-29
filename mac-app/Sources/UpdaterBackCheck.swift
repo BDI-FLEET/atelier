@@ -166,6 +166,30 @@ func updaterBackCheck(root: String) -> (Int, [String]) {
         y.keeps { $0 = UpdaterKept() }
     }
 
+    // an exchange back that fails
+    let whole = node(y.app)
+    u = placed("1.9.1", y.packed("1.9.1"))
+    let newer = node(y.app)
+    chmod(y.apps, 0o500); reopened = y.reopened
+    y.keeps { $0.held?.open = true }; u = opened()
+    check(node(y.app) == newer && y.beside?.count == 1 && y.kept.held?.stands == .back && y.reopened == reopened && !u.busy, "where the two could not be exchanged back both are kept, and the newer one's run goes on")
+    chmod(y.apps, 0o700); u = opened()
+    check(node(y.app) == whole && y.reopened == reopened + 1, "and the one before is put back at the next start")
+    u = opened(); y.joins(u)
+    y.publishes("1.9.2", y.packed("1.9.2")); u = y.starts(); y.joins(u, waits: "1.9.2")
+    let folder = u.kept?.held?.folder ?? "", held = "\(y.apps)/\(Installer.folderName)/\(folder)/\(Installer.inside)", moved = held + "-moved"
+    y.says = { path in
+        guard path == y.app, node(y.app) != whole else { return nil }
+        rename(held, moved)
+        throw AppProof.Refused.signature
+    }
+    quits = 0; u.quits(nil) { quits += 1 }; y.quiet { quits > 0 }
+    check(y.kept.held?.stands == .back && y.kept.held?.folder == folder && node("\(moved)/\(Installer.named)") == whole, "one that does not hold and could not be taken out again leaves the working one whole beside it, as the way back")
+    y.says = nil; rename(moved, held); reopened = y.reopened
+    u = opened()
+    check(node(y.app) == whole && y.reopened == reopened + 1, "which is taken at the next start")
+    u = opened(); y.joins(u)
+
     // what the app does of it
     u = placed("2.0.0", y.packed("2.0.0"))
     let last = AppDelegate(o)
