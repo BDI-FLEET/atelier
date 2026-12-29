@@ -87,9 +87,9 @@ test("the system's ssh-add lists the one key, its socket and folder are this use
   await assert.rejects(agent.hold(), { message: AGENT_SAYS.notOpened }, 'ended it is never opened again')
 })
 
-test("the agent signs an ssh sign-in by its own key alone, and refuses another key, other bytes, a message it does not know and one longer than its bound", { skip: SKIP }, async () => {
+test("the agent signs an ssh sign-in by its own key alone, refuses another key, other bytes, a message it does not know and one longer than its bound, and is gone once each sign-in it was held for had its signature", { skip: SKIP }, async () => {
   const own = keyOfSeed(crypto.randomBytes(32), 'atelier'), another = keyOfSeed(crypto.randomBytes(32), 'atelier'), { link, agent } = agentOf(own)
-  await agent.hold()
+  for (let signIns = 0; signIns < 3; signIns++) await agent.hold()
   try {
     const list = sshReader((await asked(link, Buffer.from([11]))).subarray(1))
     assert.deepEqual([list.num(), list.string().equals(own.blob), list.string().toString(), list.over()], [1, true, 'atelier', true], 'one identity')
@@ -109,6 +109,9 @@ test("the agent signs an ssh sign-in by its own key alone, and refuses another k
     assert.equal(await asked(link, Buffer.from([11]), AGENT_MESSAGE_BYTES + 1), null, 'past its bound it hangs up')
     assert.equal(await asked(link, Buffer.from([11]), 0), null, 'and on an empty one')
     assert.ok(!isSignIn(Buffer.alloc(0), own.blob))
+    assert.equal((await asked(link, toSign(own.blob, signIn(own.blob))))[0], 14, 'the third sign-in, after every refusal')
+    for (const until = Date.now() + 5000; fs.existsSync(link) && Date.now() < until;) await new Promise((r) => setImmediate(r))
+    assert.ok(!fs.existsSync(link), 'gone with nobody letting go')
   } finally { await agent.end() }
 })
 
@@ -148,7 +151,7 @@ test("the system's ssh with the line's own config signs in through the agent to 
   const sshds = [], server = net.createServer({ pauseOnConnect: true }, (c) => { sshds.push(spawn('/usr/sbin/sshd', ['-i', '-f', conf], { stdio: [c, c, 'ignore'], env: { PATH: '/usr/bin:/bin' } })); c.destroy() })
   await new Promise((r) => server.listen(0, '127.0.0.1', r))
   const { link, agent } = agentOf(own)
-  const release = await agent.hold()
+  await agent.hold()
   // the line's own config, her account in place of the line's, and nc in place of its relay
   fs.writeFileSync(config, sshConfig({ identity: pub, agent: link, knownHosts: known, nowhere: '/dev/null', proxy: ['/usr/bin/nc', '127.0.0.1', String(server.address().port)] }).replace(`User ${LINE_USER}`, `User ${me}`))
   const ssh = () => new Promise((done) => {
@@ -161,6 +164,8 @@ test("the system's ssh with the line's own config signs in through the agent to 
     fs.writeFileSync(keys, `${own.key}\n`)
     const r = await ssh()
     assert.deepEqual([r.code, r.out], [0, 'reached\n'], r.err)
+    assert.ok(!fs.existsSync(link), 'gone once it signed')
+    const release = await agent.hold()
     fs.writeFileSync(keys, `${other.pub}\n`)
     const no = await ssh()
     assert.deepEqual([no.code, no.out], [255, ''], 'an sshd that takes another key')

@@ -293,8 +293,8 @@ export const MACHINE_WORKSPACE_ASK_BYTES = 1024;
 /* The longest a program has to write that first line once it connected: past it the door hangs up on it. */
 export const MACHINE_WORKSPACE_ASK_MS = 5_000;
 
-/* How long the run's agent stands for an ssh whose stream up her workspace's SSH server first spoke on, its sign-in coming
- * within MACHINE_SSH_CONNECT_S. */
+/* The longest the run's agent stands for an ssh whose stream up her workspace's SSH server first spoke on, its sign-in coming
+ * within MACHINE_SSH_CONNECT_S: it goes sooner once it signed. */
 export const MACHINE_WORKSPACE_SIGNIN_MS = MACHINE_SSH_CONNECT_S * 1000;
 
 /* The longest a stream up waits for a computer asked awake, whatever longer the machines' door says it may take: a door

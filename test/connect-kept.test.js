@@ -634,12 +634,22 @@ test("atelier ssh beside that run signs in with the system's ssh through the run
     }
   }
   const ssh = () => atelierRun(['ssh', '--host', door.url, '--', 'echo reached; exit 7'], { ...homeEnv(w), PATH: `${bin}:${process.env.PATH}` })
+  /* The connection the last session kept ended, as its time does, so the next one signs in. */
+  const keptOver = async () => {
+    const folder = path.join(w.config, 'atelier', 'kept'), sockets = fs.readdirSync(folder)
+    assert.equal(sockets.length, 1, 'one connection kept')
+    assert.equal(spawnSync('/usr/bin/ssh', ['-F', '/dev/null', '-S', path.join(folder, sockets[0]), '-O', 'exit', 'kept'], { stdio: 'ignore' }).status, 0)
+    for (const until = Date.now() + 10_000; fs.readdirSync(folder).length && Date.now() < until;) await new Promise((r) => setTimeout(r, 20))
+  }
   try {
     s.app.held = await s.app.heard('the line held', (o) => o.state === 'holds')
     await door.open()
     const first = await ssh()
     assert.deepEqual([first.code, first.out, first.err.includes(WORKSPACE_SAYS.waking), wakes], [7, 'reached\n', true, 1], first.err)
     assert.ok(!fs.existsSync(appPlace(door.url).agent), 'the agent gone with the session')
+    const again = await ssh()
+    assert.deepEqual([again.code, again.out, sshds.length, fs.existsSync(appPlace(door.url).agent)], [7, 'reached\n', 1, false], 'the next session goes on the connection kept, with no sign-in and no agent')
+    await keptOver()
     // paused, the line stands again at once with nothing given, and her own shell still works
     s.app.say({ pause: true })
     await s.app.heard('paused', (o) => o.state === 'holds' && o.paused === true)
@@ -647,7 +657,8 @@ test("atelier ssh beside that run signs in with the system's ssh through the run
     s.app.said.length = 0
     void carry(await s.join({ workspace }))
     const paused = await ssh()
-    assert.deepEqual([paused.code, paused.out], [7, 'reached\n'], paused.err)
+    assert.deepEqual([paused.code, paused.out, sshds.length], [7, 'reached\n', 2], paused.err)
+    await keptOver()
     fs.writeFileSync(keys, `${publicLine(crypto.randomBytes(32))}\n`)
     const no = await ssh()
     assert.deepEqual([no.code, no.out], [255, ''], 'an sshd that takes another key')

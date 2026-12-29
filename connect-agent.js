@@ -7,10 +7,11 @@
  * any other bytes. The protocol does not say which connection a sign-in is of, so it signs one asked by any program of this
  * user that reaches its socket.
  *
- * The socket stands only while an ssh of this line may sign in: `hold` opens it, the last release removes it with its
- * folder. It lies in a folder of its own, 0700, in the run's door folder (connect-state.js openDoor), itself 0600, and
- * `link`, one place that stays the same, points to it for as long, since the lines atelier ssh-config prints are written
- * once; a link too long for a program to reach a socket by (reaches) is not one a session is given.
+ * The socket stands only while an ssh of this line may sign in: `hold` opens it for one sign-in, and it is removed with its
+ * folder once as many signatures were given as sign-ins it was held for, each needing one, whatever becomes of their
+ * connections, or at the last release before that. It lies in a folder of its own, 0700, in the run's door folder
+ * (connect-state.js openDoor), itself 0600, and `link`, one place that stays the same, points to it for as long, since the
+ * lines atelier ssh-config prints are written once; a link too long for a program to reach a socket by (reaches) is not one a session is given.
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -91,12 +92,14 @@ function answerTo(message, own) {
 
 /**
  * The agent of `own()`, the key now (keyOfSeed), its socket `at` under `folder`, pointed to by `link`: → { at, hold(), end() }.
- * `hold()` resolves once the socket stands, with the release that lets it go, and fails with a sentence where it could not be
- * opened; `end()` removes it whoever holds it.
+ * `hold()`, one for each sign-in, resolves once the socket stands, with the release that lets it go sooner, and fails with a
+ * sentence where it could not be opened; `end()` removes it whoever holds it.
  */
 export function keyAgent({ own, folder, link }) {
   const dir = path.join(folder, FOLDER), at = path.join(dir, SOCKET), conns = new Set();
-  let holders = 0, server = null, ended = false, chain = Promise.resolve();
+  const holders = new Set();
+  /* `unsigned`: how many of the sign-ins it was held for since it opened no signature was given to. */
+  let unsigned = 0, server = null, ended = false, chain = Promise.resolve();
   const gone = () => { for (const p of [link, dir]) try { fs.rmSync(p, { recursive: true, force: true }); } catch {} };
 
   function served(c) {
@@ -112,7 +115,8 @@ export function keyAgent({ own, folder, link }) {
         if (held.length < 4 + n) return;
         const message = held.subarray(4, 4 + n);
         held = held.subarray(4 + n);
-        c.write(str(answerTo(message, own())));
+        const answer = answerTo(message, own());
+        c.write(str(answer), (e) => { if (!e && answer[0] === SIGNED) signed(); });
       }
     });
   }
@@ -138,19 +142,33 @@ export function keyAgent({ own, folder, link }) {
     for (const c of conns) c.destroy();
     gone();
   }
+  /* One signature given: the last one a sign-in here waited for lets every hold go. */
+  function signed() {
+    unsigned -= 1;
+    if (unsigned > 0) return;
+    unsigned = 0;
+    holders.clear();
+    void settled();
+  }
+  function release(holder) {
+    if (!holders.delete(holder)) return;
+    if (holders.size === 0) unsigned = 0;
+    void settled();
+  }
   /* The socket held to whether anyone holds it, one change at a time. */
   const settled = () => chain = chain.then(async () => {
-    if (holders > 0 && !ended && !server) await open().catch(() => gone());
-    else if ((holders === 0 || ended) && server) shut();
+    if (holders.size > 0 && !ended && !server) await open().catch(() => gone());
+    else if ((holders.size === 0 || ended) && server) shut();
   });
   return {
     at,
     async hold() {
-      holders += 1;
-      let let_ = () => { let_ = () => {}; holders -= 1; void settled(); };
+      const holder = {};
+      holders.add(holder);
+      unsigned += 1;
       await settled();
-      if (!server) { let_(); throw new Error(AGENT_SAYS.notOpened); }
-      return () => let_();
+      if (!server) { release(holder); throw new Error(AGENT_SAYS.notOpened); }
+      return () => release(holder);
     },
     async end() { ended = true; await settled(); },
   };

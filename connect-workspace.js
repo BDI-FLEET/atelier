@@ -272,8 +272,8 @@ export function workspaceAt({ token, folder, log = () => {}, closed = () => {}, 
       say({ ok: true, lineBytes: bounds.lineBytes });
       c.resume();
     }
-    /* The run's agent stands from before the stream opens, and MACHINE_WORKSPACE_SIGNIN_MS past the first word of the
-     * workspace's SSH server, however long that server took to start. */
+    /* The run's agent is held from before the stream opens, and at most MACHINE_WORKSPACE_SIGNIN_MS past the first word of the
+     * workspace's SSH server, however long that server took to start; it goes sooner once it signed (connect-agent.js). */
     async function opened(ask) {
       const { computer } = ask;
       if (computer !== undefined) {
