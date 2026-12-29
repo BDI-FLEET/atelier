@@ -1,8 +1,9 @@
 // How an installed Atelier comes to be the newest one, and what she decided about it. After the app has joined her computer,
-// or some minutes after a start that has not, and then once a day, it reads the signed list of versions (UpdaterFetch.swift), holds it to its rules (AppUpdate.swift),
-// and tells her of a newer version. Where it may, it has that one fetched and proved beside itself (UpdaterInstall.swift)
+// or some minutes after a start that has not, and then once a day, it reads the signed list of versions (UpdaterFetch.swift),
+// holds it to its rules (AppUpdate.swift), and tells her of a newer version. Where it may, it has that one fetched and proved beside itself (UpdaterInstall.swift)
 // and put in its place as she quits or next opens it, never while a run is on. The one before is kept until the newer one has
-// joined; one that does not is put back for it, and tried again another day. An app built with no update key has no updater at all (`own`).
+// joined; one that does not is put back for it, and tried again another day. An app built with no update key has no updater at
+// all (`own`).
 import AppKit
 
 extension Secrets {
@@ -345,8 +346,8 @@ final class Updater: NSObject {
         return true
     }
     /// → whether the app that waits took this one's place: what is about to be done is kept first, counted as a try, and
-    /// where that cannot be kept nothing is done. One macOS came to no word on goes on waiting, not counted. One that neither holds there nor could be taken out again is kept as one
-    /// to go back from.
+    /// where that cannot be kept nothing is done. One macOS came to no word on goes on waiting, not counted. One that neither
+    /// holds there nor could be taken out again is kept as one to go back from.
     private static func install(_ world: World, _ installer: Installer, replaces: () -> Void = {}) -> Bool {
         guard world.installs, world.place() == .good, let kept = try? UpdaterKept.read(world.load()), kept.automatic, var held = kept.held, held.stands == .waits || held.stands == .tried && held.before?.mark == installer.mark && kept.tried(held.version) < UpdaterKept.triesMost else { return false }
         replaces()

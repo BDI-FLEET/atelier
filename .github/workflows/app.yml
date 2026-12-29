@@ -9,7 +9,7 @@
 # come from mac-app/release.sh, run on a Mac that holds the Developer ID they are signed with: this job builds, uploads
 # and replaces none of them. Whichever of the two runs first makes the release and the other adds its files to it, this job
 # leaving the notes of a release already there as they are. A release made here holds the program alone, so it is not
-# marked latest, and the mark of one already there is left as it is: mac-app/release.sh sets it once the apps are on it, so
+# marked latest, and the mark of one already there is left as it is: the line mac-app/release.sh prints last sets it, so
 # the addresses under releases/latest/download always find them. No third-party action and no secret: the job's own token,
 # allowed to write releases and nothing else.
 name: app
