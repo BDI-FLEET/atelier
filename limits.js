@@ -553,7 +553,8 @@ export const APP_SHELL_VARIABLE = 'ATELIER_APP_SHELL';
 export const APP_WELCOME_VARIABLE = 'ATELIER_APP_WELCOME';
 
 /* The variable the Atelier app's atelier command names its own whole path in, which atelier ssh-config writes as the
- * ProxyCommand in place of this copy's own path. */
+ * ProxyCommand in place of this copy's own path, and whose folder a command run on this Mac has first on its PATH
+ * (connect-command.js). */
 export const APP_COMMAND_VARIABLE = 'ATELIER_APP_COMMAND';
 
 /* The line that file holds to be taken as the app's (main.swift Command.marker). */

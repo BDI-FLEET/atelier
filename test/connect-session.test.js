@@ -11,9 +11,11 @@ import { sessionRun } from '../connect-session.js'
 import { sessionWord } from '../machine-session.js'
 import { RUN_SAYS, RUN_REFUSED_SAYS } from '../machine.js'
 import { AS_HER } from '../login-shell.js'
+import { FIRST_ON_PATH } from '../connect-runner.js'
+import { keepAppCommand } from '../connect-command.js'
 import { changeAs, changeEntry, runSwitchedOn, openDoor, logPath } from '../connect-state.js'
 import { runGiving } from '../connect-run.js'
-import { RUN_COMMAND_MS, RUN_OUTPUT_CHARS, RUN_COMMAND_CHARS, SAID_WHY_CHARS } from '../limits.js'
+import { APP_COMMAND_MARKER, APP_COMMAND_VARIABLE, RUN_COMMAND_MS, RUN_OUTPUT_CHARS, RUN_COMMAND_CHARS, SAID_WHY_CHARS } from '../limits.js'
 import { world, PERSON, MACHINE, AT } from './connect-world.js'
 import { fakeSpawn } from './fake-spawn.js'
 import { within } from './connect-host.js'
@@ -80,6 +82,23 @@ test("given, a command runs as her through her login shell and is answered as th
     assert.equal(fake.calls.length, 1, 'nothing more started')
     assert.deepEqual(await ask(runFile, fake, w, { word: 'not-a-word' }).then((a) => typeof a.refused), 'string', 'a word that names no run runs nothing')
     assert.equal(fake.calls.length, 1)
+  } finally { door.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
+})
+
+test("the app's atelier command, once it ran and named itself, has its folder first on the PATH of a command, and no longer once it is removed", async () => {
+  const w = world(), fake = fakeSpawn(), bin = path.join(w.top, 'app-bin'), command = path.join(bin, 'atelier')
+  const { runFile, door } = await lineAt(w)
+  fs.mkdirSync(bin)
+  fs.writeFileSync(command, `#!/bin/sh\n${APP_COMMAND_MARKER}\n`, { mode: 0o755 })
+  try {
+    keepAppCommand({ env: { [APP_COMMAND_VARIABLE]: command } })
+    await ask(runFile, fake, w)
+    fs.rmSync(command)
+    await ask(runFile, fake, w)
+    assert.deepEqual(fake.calls.map((c) => c.args), [
+      ['-l', '-c', AS_HER, '/bin/sh', '-c', FIRST_ON_PATH, bin, '/bin/sh', '-c', 'ls'],
+      ['-l', '-c', AS_HER, '/bin/sh', '-c', 'ls'],
+    ])
   } finally { door.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 

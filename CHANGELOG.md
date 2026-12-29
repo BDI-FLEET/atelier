@@ -2,6 +2,10 @@
 
 Still pre-1.0 — anything in the shell surface (URLs, ctx shape, config schema) can move between minor versions until 1.0. The pace will slow as real users land, but for now: assume any 0.x bump may break a module that hardcoded an internal.
 
+## 0.35.1
+
+**A command your agent runs on this Mac finds the Atelier app's own `atelier` first.** With another `atelier` installed on the Mac, an `atelier tell` or `atelier ask` inside such a command could reach that other one, which answered that it does not know the verb. Now the folder of the command the app installed comes first on the `PATH` of what your agent runs, the rest of the `PATH` as it was. The Mac learns where that command is the first time it is used, so after this update run `atelier --version` once in the Terminal.
+
 ## 0.35.0
 
 **On a Mac connected to your atelier with the Atelier app, `atelier` in the Terminal works as you, with no `atelier login`.** What you can do on your atelier's pages you can ask here: your computers and your rooms', your apps (`push`, `clone`, `releases`, `logs`, `run`, `config`, `data`, `files`), the catalog and `install`, sharing an agent ([docs/CLI.md](./docs/CLI.md#your-account-through-this-macs-own-sign-in)). It is on only where you switched on "Use Atelier from the Terminal" in the Atelier app, which installs that command; Remove there ends it, and so does Disconnect. If you had installed it before this version, it is on from now on, with nothing to approve again: press Remove if you do not want it. On Linux, on a server and on a computer without the app, `atelier login` stays the way.

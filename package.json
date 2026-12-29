@@ -1,6 +1,6 @@
 {
   "name": "@pa1nd/atelier",
-  "version": "0.35.0",
+  "version": "0.35.1",
   "type": "module",
   "description": "The Atelier app shell \u2014 discovers, mounts, and serves feature modules around one shared chrome: a single runtime hosting many small, context-window-sized apps. Install as a dependency, run with `atelier`, install modules with `atelier add`.",
   "bin": {
@@ -60,6 +60,7 @@
     "connect-run.js",
     "connect-runner.js",
     "connect-home.js",
+    "connect-command.js",
     "machine.js",
     "machine-run.js",
     "machine-prompts.js",

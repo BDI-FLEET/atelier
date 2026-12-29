@@ -29,6 +29,7 @@ import {
   runDigest, runKindDigest, runRefusedSaid, checkRun, argsOf, folderPath, isRunKind, RUN_AS_HER,
 } from './machine.js';
 import { runCommand, RUNNER_SETTINGS, NEVER_STARTED } from './connect-runner.js';
+import { appCommandFolder } from './connect-command.js';
 import { reach, onDisk, diskPath, FOLDER_SAYS } from './connect-folders.js';
 import { runAt, runOf, runChanged, runSwitchedOn, runSwitchedOff, promptsSwitched, promptsPressed, runLine, logLine, changeAs, readState, OTHER_PERSON } from './connect-state.js';
 import { outsideLine } from './terminal-select.js';
@@ -181,7 +182,7 @@ export function commandsDoor(o) {
       return { ran: { ...NEVER_STARTED, by } };
     }
     if (p.refused) { left(id, mine); record({ did: 'run-refused', folder, command, why: p.refused }); return { refused: p.refused }; }
-    const run = runCommand({ command, cwd: p.cwd, env: o.env, shell: o.shell, spawn: o.spawn, killGroup: o.killGroup, settings: boundsNow(), now });
+    const run = runCommand({ command, cwd: p.cwd, env: o.env, shell: o.shell, first: appCommandFolder(), spawn: o.spawn, killGroup: o.killGroup, settings: boundsNow(), now });
     mine.running.stop = run.stop;
     const r = await run.done.catch((e) => ({ failed: e.message }));
     left(id, mine);

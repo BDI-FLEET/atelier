@@ -78,6 +78,7 @@ import { stayName } from './connect-stay.js';
 import { keyPlace } from './connect-key.js';
 import { AGENT_SAYS, controls, reaches } from './connect-agent.js';
 import { toolOn } from './connect-home.js';
+import { appCommandOf } from './connect-command.js';
 import { laneOpening, streamsOf, verbBoundsOf, workspaceBoundsOf } from './connect-streams.js';
 import { VERBS_CAN, VERBS_SAYS } from './connect-verbs.js';
 import { GUEST_COMPUTER, GUEST_SAYS } from './connect-guest.js';
@@ -87,7 +88,7 @@ import { failer, inSandbox } from './ops.js';
 import { NO_LOGIN_IN_SANDBOX } from './session.js';
 import { readArgs, HOST, OWN } from './args.js';
 import { outsideLine } from './terminal-select.js';
-import { MACHINE_WAKE_MAX_MS, MACHINE_WAKE_JOIN_MS, MACHINE_WORKSPACE_CONNECT_S, MACHINE_WORKSPACE_KEPT_S, MACHINE_WORKSPACE_LET_GO_MS, WORKSPACE_KEPT_CHARS, MACHINE_WORKSPACE_STREAMS, MACHINE_WORKSPACE_ASK_BYTES, MACHINE_WORKSPACE_ASK_MS, MACHINE_WORKSPACE_SIGNIN_MS, SAID_HOST_CHARS, APP_COMMAND_VARIABLE, APP_COMMAND_MARKER, SSH_SAID_VARIABLE } from './limits.js';
+import { MACHINE_WAKE_MAX_MS, MACHINE_WAKE_JOIN_MS, MACHINE_WORKSPACE_CONNECT_S, MACHINE_WORKSPACE_KEPT_S, MACHINE_WORKSPACE_LET_GO_MS, WORKSPACE_KEPT_CHARS, MACHINE_WORKSPACE_STREAMS, MACHINE_WORKSPACE_ASK_BYTES, MACHINE_WORKSPACE_ASK_MS, MACHINE_WORKSPACE_SIGNIN_MS, SAID_HOST_CHARS, SSH_SAID_VARIABLE } from './limits.js';
 
 /* The word of the hello that this machine opens streams up to her workspace. */
 export const WORKSPACE_CAN = 'workspace';
@@ -623,21 +624,6 @@ export function workspaceSshConfig({ name, user, known, identity, agent, proxy, 
     '  ServerAliveInterval 0',
     '',
   ].join('\n');
-}
-
-/**
- * The Atelier app's atelier command this run was started through, where it names itself in APP_COMMAND_VARIABLE: a whole
- * path to a plain file, never a link, owned by `uid`, which no one else may change, holding the app's marker line. It runs
- * the program the app picked, so a ProxyCommand naming it keeps working after an update; else null.
- */
-export function appCommandOf({ env, uid }) {
-  const at = env?.[APP_COMMAND_VARIABLE];
-  if (typeof at !== 'string' || !path.isAbsolute(at) || !Number.isInteger(uid)) return null;
-  try {
-    const st = fs.lstatSync(at);
-    if (!st.isFile() || st.uid !== uid || (st.mode & 0o022) !== 0) return null;
-    return fs.readFileSync(at, 'utf8').split('\n').includes(APP_COMMAND_MARKER) ? at : null;
-  } catch { return null; }
 }
 
 /**

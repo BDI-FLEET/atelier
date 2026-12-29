@@ -1,6 +1,6 @@
 // One command run on her Mac (connect-runner.js), as her. The program that starts a command and the end of its group are
 // stand-ins: what would run (its arguments, environment and folder) is read from what the stand-in was handed, and
-// nothing is run. Every folder is a fixture under the system's temporary folder.
+// nothing is run, but where a command finds the app's atelier, read from zsh itself in a fixture home. Every folder is a fixture under the system's temporary folder.
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -39,6 +39,25 @@ test('a command runs through her login shell with her environment, the shell wit
   assert.equal(call.options.detached, true, 'a process group of its own')
   assert.equal(call.options.shell, false)
   assert.deepEqual(call.options.stdio, ['ignore', 'pipe', 'pipe'])
+})
+
+test('a command finds the Atelier app\'s own atelier before every other one the startup of her login shell puts on its PATH, the rest of that PATH and of its environment as they were', { skip: !fs.existsSync(HER_SHELL) && 'no zsh here' }, async () => {
+  const f = fixture(), atelierIn = (name) => {
+    const dir = path.join(f.home, name)
+    fs.mkdirSync(dir)
+    fs.writeFileSync(path.join(dir, 'atelier'), `#!/bin/sh\necho ${name}\n`, { mode: 0o755 })
+    return dir
+  }
+  const app = atelierIn('app'), older = atelierIn('older')
+  fs.writeFileSync(path.join(f.home, '.zprofile'), `export PATH="${older}:$PATH"\n`)
+  const ran = async (first) => {
+    const r = await runCommand({ ...base(f), command: 'atelier; env | grep -v "^_="', env: { PATH: '/usr/bin:/bin', HOME: f.home }, first }).done
+    const [found, ...env] = r.output.trim().split('\n')
+    return { found, path: env.find((l) => l.startsWith('PATH=')).slice('PATH='.length), rest: env.filter((l) => !l.startsWith('PATH=')).sort() }
+  }
+  const unknown = await ran(null), known = await ran(app)
+  assert.equal(unknown.found, 'older')
+  assert.deepEqual(known, { found: 'app', path: `${app}:${unknown.path}`, rest: unknown.rest })
 })
 
 test('a command handed no environment of hers starts nothing and says it could not start', async () => {

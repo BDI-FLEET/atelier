@@ -10,6 +10,7 @@
  * runs no instance here, and any other word by one that it is no verb of this copy, with its usage.
  */
 import fs from 'node:fs';
+import { APP_COMMAND_VARIABLE } from './limits.js';
 const VERBS = new Map([
   ['add', './add.js'],
   ['update', './update.js'],
@@ -135,6 +136,7 @@ function fileOfLine(line) {
 const usageHere = () => USAGE.split('\n').filter((line, i) => { const file = fileOfLine(line); return i === 0 || file === null || here(file); }).join('\n');
 /* The verbs of this copy, each once: the first word of each line of its usage. */
 const verbsHere = () => [...new Set(usageHere().split('\n').slice(1).map(wordOfLine).filter(Boolean))];
+if (process.env[APP_COMMAND_VARIABLE]) (await import('./connect-command.js')).keepAppCommand();
 const word = process.argv[2];
 const verb = VERBS.get(word);
 const needs = word === undefined || word === 'start' ? SERVER : word === 'agent' ? AGENT.get(process.argv[3]) ?? './agent.js' : verb ?? SERVER;

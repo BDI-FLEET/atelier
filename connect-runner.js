@@ -2,8 +2,9 @@
  *
  * A command runs only where the contract's runGiven says it runs, at the level `unwalled`: through her own login shell
  * (login-shell.js asHer) with the environment the program holds, which that shell's startup adds to, the line as the last
- * word of the shell of RUN_SHELL, in the working folder given or, with none, the empty folder of a throwaway folder made
- * for it alone by its exact name and removed by that name once it ended; its standard input closed, in a process group of
+ * word of the shell of RUN_SHELL, the folder `first`, where one is handed in, put before every other on its PATH once that
+ * startup, which orders the PATH anew, ended; in the working folder given or, with none, the empty folder of a throwaway
+ * folder made for it alone by its exact name and removed by that name once it ended; its standard input closed, in a process group of
  * its own, ended by that group at its time and at a stop; once its shell ended, whatever it started that still holds its
  * streams has its grace, then the streams are closed and its result said, so no run stays busy; one that did not end when
  * it was killed is let go after a wait where the settings name one (`killWaitMs`), its answer saying that it may still
@@ -33,6 +34,9 @@ export const RUNNER_SAYS = Object.freeze({ mayStillRun: 'it did not end when it 
 /* The result of a command stopped before it started. */
 export const NEVER_STARTED = Object.freeze({ exit: null, ended: 'stopped', output: '', hidden: 0, cut: false, ms: 0 });
 
+/* What the shell of RUN_SHELL is told to run before a command: the folder given it first on PATH, itself then the command. */
+export const FIRST_ON_PATH = 'export PATH="$0${PATH:+:$PATH}"; exec "$@"';
+
 /* The start of a throwaway folder's name, the rest made at random. */
 const THROWAWAY = 'atelier-command-';
 
@@ -48,20 +52,20 @@ export function throwaway(base = os.tmpdir()) {
 /* The end of a process group by its leader's pid, as the system's own kill does it: a group already gone is no error. */
 export const killGroup = (pid, signal) => { try { process.kill(-pid, signal); } catch {} };
 
-/* How one command starts: through her login shell with `o.env`. → { file, args, env }; throws where no environment is
- * handed, so nothing starts. */
+/* How one command starts: through her login shell with `o.env`, the folder `o.first` first on its PATH where there is one.
+ * → { file, args, env }; throws where no environment is handed, so nothing starts. */
 export function commandStart(o) {
   if (!o.env || typeof o.env !== 'object') throw new Error('a command run as her is handed her environment');
-  const shell = [...RUN_SHELL.darwin, o.command];
+  const line = [...RUN_SHELL.darwin, o.command], shell = o.first ? [...RUN_SHELL.darwin, FIRST_ON_PATH, o.first, ...line] : line;
   const her = asHer({ shell: (o.shell ?? recordedShell)(), file: shell[0], args: shell.slice(1) });
   return { file: her.file, args: [...her.args], env: { ...o.env } };
 }
 
 /**
  * One command: `o` = { command, cwd (a whole path on the disk, or null for the throwaway folder's own empty one), env and
- * shell() (her environment and her recorded shell), spawn, killGroup, settings, now }. → { stop(), done }, `done` →
- * { exit, ended, output, hidden, cut, ms } once it ended and its throwaway folder is removed, or { failed } when it could
- * not start, nothing having run.
+ * shell() (her environment and her recorded shell), first (the folder first on its PATH, or null), spawn, killGroup,
+ * settings, now }. → { stop(), done }, `done` → { exit, ended, output, hidden, cut, ms } once it ended and its throwaway
+ * folder is removed, or { failed } when it could not start, nothing having run.
  */
 export function runCommand(o) {
   const S = { ...RUNNER_SETTINGS, ...o.settings }, now = o.now ?? Date.now, spawn = o.spawn ?? nodeSpawn, endGroup = o.killGroup ?? killGroup;

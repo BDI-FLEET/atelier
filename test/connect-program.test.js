@@ -25,7 +25,7 @@ import { programUpdates, programsDir, programsHost, placedAt, placeProgram, file
 import { APP_COMMAND_MARKER, APP_COMMAND_VARIABLE, APP_STORE_SINCE, PROGRAM_STORE_SINCE, PROGRAM_REFUSED_TRIES, PROGRAM_PACKAGE_BYTES, PROGRAM_UNPACKED_BYTES, PROGRAM_FILES, SAID_ROW_CHARS } from '../limits.js'
 import { KEPT_SAYS } from '../connect-kept.js'
 import { STORE_SAYS } from '../connect-store.js'
-import { appCommandOf } from '../connect-workspace.js'
+import { appCommandOf } from '../connect-command.js'
 import { SKIP, filesOf as keepsFiles, own, started } from './app-run.js'
 import { world, line, atelierSync, PERSON, MACHINE, OURS, OURS_PEM, FOLDER, ASK, AT } from './connect-world.js'
 import { within } from './connect-host.js'

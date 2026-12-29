@@ -23,6 +23,7 @@ import { askRun } from './connect-state.js';
 import { runPlace } from './connect-workspace.js';
 import { wholeFolder, ownPlaces, COMMAND_SAYS } from './connect-run.js';
 import { runCommand, NEVER_STARTED } from './connect-runner.js';
+import { appCommandFolder } from './connect-command.js';
 import { recordedShell } from './login-shell.js';
 import { credentialsDir } from './session.js';
 import { outsideLine } from './terminal-select.js';
@@ -77,7 +78,7 @@ export async function sessionRun({ runFile, word, env, input, shell = recordedSh
   if (place.refused) return { refused: place.refused };
   if (stopped) { place.over(); record({ did: 'run-stopped', folder, command: asked.command, by: 'level', exit: null, ended: 'stopped', ms: 0 }); return { ran: { ...NEVER_STARTED, by: 'level' } }; }
   const hers = Object.fromEntries(Object.entries(env).filter(([k]) => !k.startsWith(SSH_WORDS)));
-  run = runCommand({ command: asked.command, cwd: p.cwd, env: hers, shell, spawn, killGroup, settings: S, now });
+  run = runCommand({ command: asked.command, cwd: p.cwd, env: hers, shell, first: appCommandFolder(), spawn, killGroup, settings: S, now });
   input.once('end', stop);
   input.once('close', stop);
   input.resume();
