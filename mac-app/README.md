@@ -91,7 +91,8 @@ else the notice is all there is, and no administrator is ever asked for), it goe
    for and checked by Apple's notary; its node is Atelier's; macOS would open it; it is the version the list named, strictly
    newer than this one, and for this one's host.
 8. It waits there. "Atelier <version> will be installed when you quit" is in the menu and the window. The two are exchanged at
-   her Quit, once the run has ended, or at the next start, before its run; never while a run is on, and never as she logs out.
+   her Quit, once the run has ended, or at the next start, before its run; never while a run is on or this Mac is being signed
+   out, and never as she logs out.
 9. The app in place is still the one that runs, the newer one holds check 7 again and is the very one that was fetched; the
    two are then exchanged in one step (`renameatx_np`, both folders opened through no link); and it is held once more where it
    lies: where it does not hold there, they are exchanged back at once.

@@ -1282,9 +1282,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     /// This Mac signed out as `atelier connect logout` does, always by the program the app carries, since the one that held the
     /// line may know no word for it. Where that run says nothing in time the app forgets the sign-in itself
-    /// (`signedOut`). → whether it started.
+    /// (`signedOut`), as where the app is being replaced and no run may start. → whether it started.
     private func signOut() -> Bool {
         signing = .asked
+        guard updater?.busy != true else { return false }
         let r = Run()
         r.said = { [weak self] o in self?.heard(o) }
         r.over = { [weak self] in self?.over() }
@@ -1308,10 +1309,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         state = told.isEmpty ? "none" : "ended"
         if !told.isEmpty { outside.announce(told) }
     }
-    /// Quit by her: the walk ends with it. macOS ends the app by a way of its own as it reopens it.
+    /// Quit by her: the walk ends with it. macOS ends the app by a way of its own as it reopens it. While this Mac is being
+    /// signed out that is waited for, and a newer app that waits takes this one's place at the next start.
     @objc func quit() {
         forgetWalk()
-        guard let updater, updater.installsAtQuit else { return outside.quit() }
+        guard let updater, updater.installsAtQuit, signing == nil else { return outside.quit() }
         let running = run?.process
         endedByHer = true
         run?.end()
