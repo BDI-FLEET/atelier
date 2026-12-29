@@ -24,7 +24,8 @@ import { ROOT } from './ours.js'
 import { homeEnv, world, atelierRun, PERSON, MACHINE, AT } from './connect-world.js'
 import { publicLine } from './fake-ssh-keygen.js'
 import { sealed } from './sealed-line.js'
-import { APP_COMMAND_VARIABLE, APP_COMMAND_MARKER, MACHINE_WORKSPACE_SIGNIN_MS, MACHINE_WORKSPACE_WINDOW_BYTES } from '../limits.js'
+import { controls } from '../connect-agent.js'
+import { APP_COMMAND_VARIABLE, APP_COMMAND_MARKER, MACHINE_WORKSPACE_KEPT_S, MACHINE_WORKSPACE_SIGNIN_MS, MACHINE_WORKSPACE_WINDOW_BYTES, WORKSPACE_KEPT_CHARS } from '../limits.js'
 
 const REFUSED = 'the workspace is asleep in this test'
 const BOUNDS = { chunkBytes: 16 * 1024, windowBytes: 256 * 1024, streams: 2 }
@@ -151,7 +152,9 @@ test("atelier ssh-config from the packed package prints a session that takes the
     { Host: WORKSPACE_HOST, HostName: WORKSPACE_ALIAS, User: 'agent', HostKeyAlias: WORKSPACE_ALIAS, UserKnownHostsFile: `"${workspacePlace(s.url).known}"`, GlobalKnownHostsFile: '/dev/null',
       StrictHostKeyChecking: 'yes', UpdateHostKeys: 'no', IdentityFile: `"${keyPlace(s.url).file}"`, IdentitiesOnly: 'yes', IdentityAgent: 'none',
       ProxyCommand: [process.execPath, proxyFile, '--host', s.url].map((x) => `'${x}'`).join(' ') }, "the told key and account, this computer's own key, this program's own ssh-proxy by its path")
-    assert.deepEqual([set.ForwardAgent, set.ForwardX11, set.ClearAllForwardings, set.Tunnel, set.PermitLocalCommand, set.ControlMaster, set.RequestTTY], ['no', 'no', 'yes', 'no', 'no', 'no', 'auto'], 'nothing forwarded')
+    assert.deepEqual([set.ForwardAgent, set.ForwardX11, set.ClearAllForwardings, set.Tunnel, set.PermitLocalCommand, set.RequestTTY], ['no', 'no', 'yes', 'no', 'no', 'auto'], 'nothing forwarded')
+    const keeps = controls(path.join(w.config, 'atelier', 'kept', 'x'.repeat(WORKSPACE_KEPT_CHARS)))
+    assert.deepEqual([set.ControlMaster, set.ControlPersist], keeps ? ['auto', String(MACHINE_WORKSPACE_KEPT_S)] : ['no', undefined], 'its connection kept a short time, where a socket\'s path fits')
     assert.equal(set.ServerAliveInterval, '0', 'no keepalive, one of her own `Host *` neither: its bytes would hold her computer awake under a forgotten session')
     assert.deepEqual(fs.readdirSync(path.dirname(workspacePlace(s.url).known)), ['known_hosts'], 'it wrote nothing')
     // run through the Atelier app's atelier command, the block names that command, which runs whatever program the app picked

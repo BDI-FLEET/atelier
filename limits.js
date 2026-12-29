@@ -309,6 +309,13 @@ export const MACHINE_WAKE_JOIN_MS = 15_000;
  * (the door's wait and the joining's), then the session's own container started in its workspace, all before that server's first word. */
 export const MACHINE_WORKSPACE_CONNECT_S = 330;
 
+/* How long ssh keeps its connection into a workspace open once its last session there ended, in seconds, so the next atelier
+ * ssh, scp or sftp needs none of its own: short, since an open one keeps that computer awake and holds one of the few places its workspace has. */
+export const MACHINE_WORKSPACE_KEPT_S = 60;
+
+/* How many characters of a digest name the socket such a connection is kept at: a socket's path is short. */
+export const WORKSPACE_KEPT_CHARS = 16;
+
 /* How long a guest line (connect-guest.js) stays once no stream is open on it: long enough for ssh to start after its line was opened, and for the next command or copy to share it, short enough that a room's computer, which has few places for all its members, is left alone soon after. */
 export const MACHINE_GUEST_GRACE_MS = 30_000;
 
@@ -500,6 +507,9 @@ export const LANES_VARIABLE = 'ATELIER_LANES';
 
 /* The one word that variable is read for. */
 export const LANES_FRAMES = 'frames';
+
+/* The variable atelier ssh names a file in for the words of the ssh-proxy its ssh runs, which that ssh shuts up. */
+export const SSH_SAID_VARIABLE = 'ATELIER_SSH_SAID';
 
 /* The most bytes of one request the line's own ssh-agent reads (connect-agent.js): a longer one ends its connection. */
 export const AGENT_MESSAGE_BYTES = 16 * 1024;

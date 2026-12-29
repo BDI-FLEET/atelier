@@ -43,7 +43,10 @@
  * account told, that known-hosts file and no other (strict, nothing learned or written back), this computer's own line
  * key alone (no agent, no other way to sign in), no forwarding of any kind, no keepalive, whatever her own config says of others (the line has its
  * own, and her computer ends a session quiet past its time), a terminal where one is at hand; its words and
- * its exit code are ssh's. A computer asleep is waited for before ssh starts, which needs the door that computer tells.
+ * its exit code are ssh's. That ssh keeps its connection MACHINE_WORKSPACE_KEPT_S past its last session, at a socket in a
+ * folder of atelier's own (keptAt), for the next one there, scp's and sftp's among them, except on Windows and into a room's
+ * computer, which has few places for all its members; it ends sooner with the joining. An ssh that keeps one gives its ProxyCommand no stderr, so ssh-proxy then says its words another way
+ * (proxySays). A computer asleep is waited for before ssh starts, which needs the door that computer tells.
  * The wait is said once, on stderr whatever it is, so a command's output stays its own. Where the Atelier app keeps that key
  * (connect-kept.js) the config names its public half and the run's agent, which the door opens before it opens the stream
  * and lets go once ssh signed in (connect-agent.js), and its ssh-proxy says so (BY_AGENT); lines printed before the app kept
@@ -72,7 +75,7 @@ import { LANE_TO, STREAM_TO, SESSION_USER, workspaceDoorOf } from './machine-ses
 import { credentialsDir } from './session.js';
 import { stayName } from './connect-stay.js';
 import { keyPlace } from './connect-key.js';
-import { AGENT_SAYS, reaches } from './connect-agent.js';
+import { AGENT_SAYS, controls, reaches } from './connect-agent.js';
 import { toolOn } from './connect-home.js';
 import { streamsOf, verbBoundsOf, workspaceBoundsOf } from './connect-streams.js';
 import { VERBS_CAN, VERBS_SAYS } from './connect-verbs.js';
@@ -83,7 +86,7 @@ import { failer, inSandbox } from './ops.js';
 import { NO_LOGIN_IN_SANDBOX } from './session.js';
 import { readArgs, HOST, OWN } from './args.js';
 import { outsideLine } from './terminal-select.js';
-import { MACHINE_SSH_SAID_BYTES, MACHINE_WAKE_MAX_MS, MACHINE_WAKE_JOIN_MS, MACHINE_WORKSPACE_CONNECT_S, MACHINE_WORKSPACE_STREAMS, MACHINE_WORKSPACE_ASK_BYTES, MACHINE_WORKSPACE_ASK_MS, MACHINE_WORKSPACE_SIGNIN_MS, SAID_HOST_CHARS, APP_COMMAND_VARIABLE, APP_COMMAND_MARKER } from './limits.js';
+import { MACHINE_SSH_SAID_BYTES, MACHINE_WAKE_MAX_MS, MACHINE_WAKE_JOIN_MS, MACHINE_WORKSPACE_CONNECT_S, MACHINE_WORKSPACE_KEPT_S, WORKSPACE_KEPT_CHARS, MACHINE_WORKSPACE_STREAMS, MACHINE_WORKSPACE_ASK_BYTES, MACHINE_WORKSPACE_ASK_MS, MACHINE_WORKSPACE_SIGNIN_MS, SAID_HOST_CHARS, APP_COMMAND_VARIABLE, APP_COMMAND_MARKER, SSH_SAID_VARIABLE } from './limits.js';
 
 /* The word of the hello that this machine opens streams up to her workspace. */
 export const WORKSPACE_CAN = 'workspace';
@@ -380,9 +383,17 @@ export function workspaceAt({ token, folder, log = () => {}, closed = () => {}, 
 }
 
 /* One line said to whoever runs this, never on its output. */
-const sayAside = (line) => { process.stderr.write(`atelier: ${line}\n`); };
+const sayAside = (line, says = (text) => process.stderr.write(text)) => { says(`atelier: ${line}\n`); };
 /* That the computer labelled `computer`, her own where none is, is being woken. */
-const sayWaking = (computer) => sayAside(computer === undefined ? WORKSPACE_SAYS.waking : GUEST_SAYS.waking(computer));
+const sayWaking = (computer, says) => sayAside(computer === undefined ? WORKSPACE_SAYS.waking : GUEST_SAYS.waking(computer), says);
+/* What ssh-proxy says: on its stderr, or where the ssh that runs it gave it none (/dev/null), in the file atelier ssh reads
+ * back, else on her terminal where there is one. */
+function proxySays(text) {
+  let shut = false;
+  try { shut = fs.fstatSync(process.stderr.fd).rdev === fs.statSync('/dev/null').rdev; } catch {}
+  if (!shut) { process.stderr.write(text); return; }
+  try { fs.appendFileSync(process.env[SSH_SAID_VARIABLE] ?? '/dev/tty', text); } catch {}
+}
 
 /* The run that holds the sealed line at `host` for `person`, one that opens lines to rooms' computers where `computer` names
  * one: → { e, work } the host's entry and the run's door for streams up (null: none), or { err }. */
@@ -470,8 +481,8 @@ export async function sshProxyVerb() {
   const computer = roomNamed(word);
   if (inSandbox()) fail(NO_LOGIN_IN_SANDBOX, 1);
   const host = await lineHost(opts.host, fail, WORKSPACE_SAYS.notHeld);
-  const r = await sshProxy({ host, person: linePerson(host), input: process.stdin, output: process.stdout, agent: opts.agent === true, computer });
-  if (r.err) process.stderr.write(`atelier ssh-proxy: ${r.err}\n`);
+  const r = await sshProxy({ host, person: linePerson(host), input: process.stdin, output: process.stdout, agent: opts.agent === true, computer, waking: (named) => sayWaking(named, proxySays) });
+  if (r.err) proxySays(`atelier ssh-proxy: ${r.err}\n`);
   const exit = () => process.exit(r.code);
   if (process.stdout.writableLength) process.stdout.once('drain', exit); else exit();
 }
@@ -487,10 +498,25 @@ export function guestPlace(host, computer) {
   const dir = path.join(credentialsDir(), 'guest', stayName(host), GUEST_COMPUTER.exec(computer)[1]);
   return { dir, known: path.join(dir, 'known_hosts') };
 }
-/* `key` written as the one line of the known-hosts file at a place, whole, this user's alone. */
-function keyKept({ dir, known }, key) {
+const UNSAFE = /["'\r\n\0]/;
+/* The folder of the sockets connections into her workspace are kept at. */
+const keptFolder = () => path.join(credentialsDir(), 'kept');
+/* The socket the connection into the workspace whose door is `d` is kept at, `words` what else sets it apart, in keptFolder,
+ * named short, its path being bounded; null where ssh keeps none: Windows, a path too long, or no such folder, which would
+ * end that ssh. */
+function keptAt(d, words, system) {
+  const said = JSON.stringify([d.user, d.known, fs.readFileSync(d.known, 'utf8'), ...words]);
+  const at = path.join(keptFolder(), crypto.createHash('sha256').update(said).digest('hex').slice(0, WORKSPACE_KEPT_CHARS));
+  return system !== 'win32' && controls(at) && !UNSAFE.test(at) && fs.existsSync(keptFolder()) ? at : null;
+}
+/* `dir` made this user's alone. */
+function ownFolder(dir) {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   fs.chmodSync(dir, 0o700);
+}
+/* `key` written as the one line of the known-hosts file at a place, whole, this user's alone. */
+function keyKept({ dir, known }, key) {
+  ownFolder(dir);
   fs.writeFileSync(`${known}.next`, `${WORKSPACE_ALIAS} ${key}\n`, { mode: 0o600 });
   fs.renameSync(`${known}.next`, known);
 }
@@ -500,6 +526,7 @@ function keyKept({ dir, known }, key) {
 export function keepDoor(host, door) {
   const at = workspacePlace(host);
   keyKept(at, door.key);
+  ownFolder(keptFolder());
   return { user: door.user, known: at.known };
 }
 
@@ -524,7 +551,6 @@ export function guestEntered(host, name, computer) {
   });
 }
 
-const UNSAFE = /["'\r\n\0]/;
 /* A path as ssh's config reads one: quoted, each `%` doubled. */
 const configPath = (p) => `"${p.replaceAll('%', '%%')}"`;
 /* A word of the ProxyCommand as the shell ssh runs it with reads one: single-quoted, each `%` doubled. */
@@ -534,9 +560,9 @@ const shellWord = (w) => `'${String(w).replaceAll('%', '%%')}'`;
  * The config of a session into the workspace: `name` the Host it answers to, `user` the account the computer told,
  * `known` its known-hosts file, `identity` this computer's own line key, or its public half with `agent`, the socket of the
  * agent that signs with it, `proxy` the words of the stream up, `nowhere`
- * the system's empty file. → its text.
+ * the system's empty file, `kept` the socket its connection is kept at (none: not kept). → its text.
  */
-export function workspaceSshConfig({ name, user, known, identity, agent, proxy, nowhere = '/dev/null' }) {
+export function workspaceSshConfig({ name, user, known, identity, agent, proxy, nowhere = '/dev/null', kept = null }) {
   return [
     `Host ${name}`,
     `  HostName ${WORKSPACE_ALIAS}`,
@@ -567,8 +593,9 @@ export function workspaceSshConfig({ name, user, known, identity, agent, proxy, 
     '  Tunnel no',
     '  PermitLocalCommand no',
     '  RequestTTY auto',
-    '  ControlMaster no',
-    '  ControlPath none',
+    `  ControlMaster ${kept ? 'auto' : 'no'}`,
+    `  ControlPath ${kept ? configPath(kept) : 'none'}`,
+    ...(kept ? [`  ControlPersist ${MACHINE_WORKSPACE_KEPT_S}`] : []),
     `  ConnectTimeout ${MACHINE_WORKSPACE_CONNECT_S}`,
     '  ServerAliveInterval 0',
     '',
@@ -595,7 +622,7 @@ export function appCommandOf({ env, uid }) {
  * of the computer labelled `computer`, whose line then stands, her own where none is: → { config (its text for the Host
  * `name`) } or { err }, the sentence why none. `node` the node the stream up runs on.
  */
-export async function workspaceSession({ host, person, name, computer, node = process.execPath, env = process.env, uid = process.getuid?.() }) {
+export async function workspaceSession({ host, person, name, computer, node = process.execPath, env = process.env, uid = process.getuid?.(), system = process.platform }) {
   const { e, work, err } = await heldRun({ host, person, computer });
   if (err) return { err };
   const d = computer === undefined ? ownDoor(host, e, work) : await guestDoor({ host, person, computer, agent: e.byApp === true });
@@ -604,7 +631,7 @@ export async function workspaceSession({ host, person, name, computer, node = pr
   const proxy = [...(command ? [command, 'ssh-proxy'] : [node, SSH_PROXY]), ...(app ? [BY_AGENT.flag] : []), ...(computer === undefined ? [] : [computer]), '--host', host];
   for (const place of [identity, app?.agent ?? '', d.known, ...proxy]) if (UNSAFE.test(place)) return { err: WORKSPACE_SAYS.unsafe(place) };
   if (app && !reaches(app.agent)) return { err: WORKSPACE_SAYS.tooLong(app.agent) };
-  return { config: workspaceSshConfig({ name, user: d.user, known: d.known, identity, agent: app?.agent, proxy }) };
+  return { config: workspaceSshConfig({ name, user: d.user, known: d.known, identity, agent: app?.agent, proxy, kept: computer === undefined ? keptAt(d, [identity, ...proxy], system) : null }) };
 }
 
 /* Her own workspace's door as the run's record keeps it, read again, never taken as the record says it: an account of one
@@ -636,20 +663,22 @@ export async function sshIntoWorkspace({ host, person, command, computer, env = 
     const up = await sshProxy({ host, person, agent: e.byApp === true });
     if (up.err) return { code: 1, err: up.err };
   }
-  const s = await workspaceSession({ host, person, name: WORKSPACE_ALIAS, computer });
+  const s = await workspaceSession({ host, person, name: WORKSPACE_ALIAS, computer, system });
   if (s.err) return { code: 1, err: s.err };
   const ssh = toolOn(env, system, { win32: 'ssh.exe', other: 'ssh' });
   if (!ssh) return { code: 1, err: WORKSPACE_SAYS.noSsh };
   if (computer !== undefined) sayAside(GUEST_SAYS.entering(computer));
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-ssh-')), config = path.join(dir, 'config');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-ssh-')), config = path.join(dir, 'config'), said = path.join(dir, 'said');
   try {
     fs.writeFileSync(config, s.config, { mode: 0o600 });
-    return await new Promise((done) => {
+    const ended = await new Promise((done) => {
       // every word after `--` the far side's, never an option of ssh's, which reads options after the Host too
-      const child = spawn(ssh, ['-F', config, WORKSPACE_ALIAS, ...(command.length ? ['--', ...command] : [])], { env: sshEnv(env), stdio: 'inherit' });
+      const child = spawn(ssh, ['-F', config, WORKSPACE_ALIAS, ...(command.length ? ['--', ...command] : [])], { env: { ...sshEnv(env), [SSH_SAID_VARIABLE]: said }, stdio: 'inherit' });
       child.once('error', () => done({ code: 1, err: WORKSPACE_SAYS.noSsh }));
       child.once('exit', (code, signal) => done({ code: code ?? 128 + (os.constants.signals[signal] ?? 0) }));
     });
+    if (fs.existsSync(said)) process.stderr.write(fs.readFileSync(said, 'utf8'));
+    return ended;
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 
