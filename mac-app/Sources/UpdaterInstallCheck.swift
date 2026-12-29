@@ -175,6 +175,11 @@ private func stageCheck(root: String) -> (Int, [String]) {
     y.assesses = true
     check(refused(good) == nil && y.beside == nil && y.stands == "1.2.3", "after all of these a good one is taken, the app in place as it was")
 
+    // what a release asks of the file it is about to publish
+    let host = Bundle.main.object(forInfoDictionaryKey: "AtelierHost") as? String ?? ""
+    func held(_ zip: Data) -> Bool { y.publishes("1.3.0", zip); return y.offered("1.3.0").map { o in (try? AppUpdate.installs(o.0, o.1, zip, over: "1.2.3", y.proof)) != nil } == true }
+    check(held(y.packed("1.3.0", host: host)) && !held(y.packed("1.3.0", host: "\(host).other")) && !held(y.packed("1.3.0", host: host, node: "cloud.atelier.other")), "a release holds the file it publishes to the same")
+
     // the folder beside the app
     let elsewhere = "\(y.apps)/Elsewhere"
     try? fm.createDirectory(atPath: "\(elsewhere)/kept", withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -377,6 +382,17 @@ private func roadCheck(root: String) -> (Int, [String]) {
     u.quits(nil) { ended = true }; y.quiet { ended }
     check(y.stands == "1.8.0", "with none it is")
     u = y.starts(); y.joins(u)
+
+    // one macOS comes to no word on, and one that is not the file named
+    y.publishes("1.8.1", y.packed("1.8.1"))
+    u = y.starts(); y.joins(u, waits: "1.8.1")
+    y.says = { _ in throw AppProof.Unsure() }
+    ended = false; u.quits(nil) { ended = true }; y.quiet { ended }
+    check(y.stands == "1.8.0" && y.kept.held?.stands == .waits && y.kept.tried("1.8.1") == 0, "one macOS came to no word on waits on, and nothing is counted against it")
+    y.says = nil; y.keeps { $0.held = nil }; y.installer().sweep()
+    y.publishes("1.8.2", Data("another file".utf8), sha256: Programs.sha256(Data()))
+    u = y.starts(); y.joins(u)
+    check(y.kept.tried("1.8.2") == 0 && u.newer?.version == "1.8.2", "nor where the file is not the one the list names")
 
     // one that never holds
     y.publishes("1.9.0", y.packed("1.9.0", node: "cloud.atelier.other"))

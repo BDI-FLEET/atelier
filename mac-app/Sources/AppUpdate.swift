@@ -51,7 +51,9 @@ enum AppUpdate {
     }
 
     /// Whether the list at `path`, with the files it names beside it, is one an installed Atelier would update to this very
-    /// app by, said in one line: what a release asks of the app it is about to publish.
+    /// app by, and its file one that Atelier would put in its own place, unpacked and proved here by the very steps it takes
+    /// (Installer.stage), said in one line: what a release asks of the app it is about to publish. Only a trial's app may ask
+    /// for one that no notary checked (ATELIER_APP_CHECK_UNNOTARIZED).
     static func releaseHolds(_ path: String) -> Bool {
         func no(_ why: String) -> Bool { print("the list of versions is refused by the app: \(why)"); return false }
         guard let keys = UpdateKey.read(updateKeysBuiltIn), let file = FileManager.default.contents(atPath: path) else { return no("the list, or the app's own keys, could not be read") }
@@ -65,9 +67,27 @@ enum AppUpdate {
             guard list.version == Programs.shellVersion else { return no("it names \(list.version), and this app is \(Programs.shellVersion)") }
             let beside = URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent(mine.file).path
             guard let zip = FileManager.default.contents(atPath: beside), zip.count == mine.bytes, Programs.sha256(zip) == mine.sha256 else { return no("\(mine.file) beside it is not the file it names") }
+            let proves = updateTrialBuiltIn && ProcessInfo.processInfo.environment["ATELIER_APP_CHECK_UNNOTARIZED"] == "1"
+                ? { try AppProof.of($0, requirement: "identifier \"\(Signature.app)\"", node: "always") { _ in true } } : { try AppProof.released($0, team: teamBuiltFor) }
+            try installs(list, mine, zip, over: app.version, proves)
             print("the list of versions holds for \(mine.file): signed by the \(by.kept.rawValue) key \(by.id), looked for in \(updateRepository)")
             return true
-        } catch let refused as UpdateRefused { return no(refused.rawValue) } catch { return no("\(error)") }
+        } catch let refused as UpdateRefused { return no(refused.rawValue) }
+        catch let refused as AppProof.Refused { return no("the file it names is one no installed app would put in its place: \(refused.rawValue)") }
+        catch is AppProof.Unsure { return no("macOS did not say in time whether it takes the app of the file it names: run this again") }
+        catch { return no("\(error)") }
+    }
+    /// `zip`, the file `file` of `list`, taken by an installer of an app of version `version` and of this one's host, in a folder
+    /// of the system's temporary one that is gone then.
+    static func installs(_ list: List, _ file: List.File, _ zip: Data, over version: String, _ proves: @escaping (String) throws -> AppProof) throws {
+        let at = FileManager.default.temporaryDirectory.appendingPathComponent("atelier-\(UUID().uuidString)").path
+        try FileManager.default.createDirectory(atPath: at, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(atPath: at) }
+        guard let real = realpath(at, nil) else { throw Installer.Failed("a folder to look at the app in could not be made") }
+        defer { free(real) }
+        var installer = Installer(app: "\(String(cString: real))/\(Installer.named)", version: version, host: Bundle.main.object(forInfoDictionaryKey: "AtelierHost") as? String ?? "", mark: "", proves: proves)
+        installer.fetch = { _, _, take in try take(zip) }
+        _ = try installer.stage(list, file, from: URL(fileURLWithPath: at))
     }
 }
 

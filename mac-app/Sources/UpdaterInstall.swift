@@ -26,22 +26,33 @@ struct AppProof: Equatable {
         case changed = "it changed since it was fetched"
         case place = "the app in its place is not the one that runs"
         case starts = "it did not start on this Mac"
+        /// Whether it is the file fetched that is not the one named, which says nothing of the app.
+        var ofTheFetch: Bool { self == .size || self == .sha256 }
     }
+    /// macOS did not come to its word on an app.
+    struct Unsure: Error {}
 
     /// The app at `path`, where it is whole, every file and all code of every kind of processor in it as it was signed, it
     /// meets `requirement` and its node `node`, and macOS would open it (`assessed`).
-    static func of(_ path: String, requirement: String, node: String, assessed: (String) -> Bool) throws -> AppProof {
+    static func of(_ path: String, requirement: String, node: String, assessed: (String) throws -> Bool) throws -> AppProof {
         var code: SecStaticCode?, info: CFDictionary?
         guard SecStaticCodeCreateWithPath(URL(fileURLWithPath: path) as CFURL, [], &code) == errSecSuccess, let code, Signature.holds(requirement, code) else { throw Refused.signature }
         guard Signature.holds(node, file: "\(path)/Contents/Resources/node") else { throw Refused.node }
         guard SecCodeCopySigningInformation(code, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess, let all = info as? [CFString: Any], let plist = all[kSecCodeInfoPList] as? [String: Any],
               let identifier = all[kSecCodeInfoIdentifier] as? String, let unique = all[kSecCodeInfoUnique] as? Data, let version = plist["CFBundleShortVersionString"] as? String, plist["CFBundleIdentifier"] as? String == identifier else { throw Refused.unread }
-        guard assessed(path) else { throw Refused.assessed }
+        guard try assessed(path) else { throw Refused.assessed }
         return AppProof(identifier: identifier, version: version, host: plist["AtelierHost"] as? String ?? "", mark: unique.map { String(format: "%02x", $0) }.joined())
     }
     /// An app `team` released: signed by its Developer ID, checked by Apple, and taken by Gatekeeper.
     static func released(_ path: String, team: String) throws -> AppProof {
-        try of(path, requirement: Signature.notarized(team: team), node: Signature.node(team: team)) { Command.ran("/usr/sbin/spctl", ["--assess", "--type", "execute", $0], env: [:], wait: 60)?.status == 0 }
+        try of(path, requirement: Signature.notarized(team: team), node: Signature.node(team: team)) {
+            // spctl(8): 0 taken, 3 refused, anything else a fault of its own
+            switch Command.ran("/usr/sbin/spctl", ["--assess", "--type", "execute", $0], env: [:], wait: 60)?.status {
+            case 0?: return true
+            case 3?: return false
+            default: throw Unsure()
+            }
+        }
     }
     /// The digest the signature of the app this process runs gives it, looked at as it starts.
     static func running() -> String? {

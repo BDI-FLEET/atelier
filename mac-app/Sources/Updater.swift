@@ -246,8 +246,8 @@ final class Updater: NSObject {
     private var mayInstall: Bool { world.installs && kept?.automatic == true && world.place() == .good }
 
     /// The version the list named fetched and proved beside the app, once for each list and each switching on, where the app may
-    /// put it in its place, it does not wait there already and did not fail too often. A refusal is counted and noted; one
-    /// that could not be fetched is asked for again with the next list.
+    /// put it in its place, it does not wait there already and did not fail too often. A refusal of the app is counted and
+    /// noted; one that could not be fetched, or not as the file the list names, is asked for again with the next list.
     private func fetch() {
         guard wanted, !fetching, !busy, let offer, let installer = world.installer, let kept, mayInstall, kept.held.map({ $0.stands == .waits && $0.version != offer.list.version }) ?? true,
               kept.takes(offer.list.version, day: world.day) else { return }
@@ -271,7 +271,7 @@ final class Updater: NSObject {
                 gone = k.held?.folder
                 k.held = .init(version: version, folder: new.folder, mark: new.mark)
             }) { written in if let gone = written ? gone : new.folder { installer.drop(gone) } }
-        case .failure(let why as AppProof.Refused):
+        case .failure(let why as AppProof.Refused) where !why.ofTheFetch:
             let note = world.note
             change({ $0.counts(version) }) { _ in note(Says.updateRefused(why.rawValue)) }
         case .failure: break
@@ -338,7 +338,7 @@ final class Updater: NSObject {
         return true
     }
     /// → whether the app that waits took this one's place: what is about to be done is kept first, counted as a try, and
-    /// where that cannot be kept nothing is done. One that neither holds there nor could be taken out again is kept as one
+    /// where that cannot be kept nothing is done. One macOS came to no word on goes on waiting, not counted. One that neither holds there nor could be taken out again is kept as one
     /// to go back from.
     private static func install(_ world: World, _ installer: Installer) -> Bool {
         guard world.installs, world.place() == .good, let kept = try? UpdaterKept.read(world.load()), kept.automatic, var held = kept.held, held.stands == .waits || held.stands == .tried && held.before?.mark == installer.mark && kept.tried(held.version) < UpdaterKept.triesMost else { return false }
@@ -350,6 +350,10 @@ final class Updater: NSObject {
         do { try installer.install(held.folder, version: held.version, mark: held.mark); return true } catch is Installer.Stuck {
             _ = try? changed(world) { $0.held?.stands = .back }
             return true
+        } catch is AppProof.Unsure {
+            held.stands = .waits; held.before = nil
+            _ = try? changed(world) { $0.held = held; $0.tries = kept.tries }
+            return false
         } catch {
             let why = error as? AppProof.Refused
             _ = try? changed(world) { $0.held = nil; if why == .starts { $0.back = .init(version: held.version, before: installer.version, at: Date()); $0.givesUp(held.version) } }
