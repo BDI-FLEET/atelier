@@ -80,7 +80,7 @@ private final class Bench {
         updater = Updater(Updater.World(keys: [key], repository: "someone/atelier", app: .init(identifier: Signature.app, version: version, kind: "apple", macOS: [14, 0, 0]),
             vouched: { [unowned self] in self.vouched }, place: { [unowned self] in self.place },
             load: { [unowned self] in self.locked { self.item } }, save: { [unowned self] d in try self.locked { guard self.writes else { throw Shut() }; self.item = d } },
-            list: { [unowned self] url in try self.locked { self.from.append(url); return self.given }.get() }, day: day, late: late, work: work))
+            list: { [unowned self] url in try self.locked { self.from.append(url); return self.given }.get() }, day: day, late: late, work: work, installs: true))
     }
     func locked<T>(_ work: () throws -> T) rethrows -> T { lock.lock(); defer { lock.unlock() }; return try work() }
     var kept: UpdaterKept { UpdaterKept.read(locked { item }) }

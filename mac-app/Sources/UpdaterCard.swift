@@ -11,11 +11,10 @@ extension Says {
     static let restartToUpdate = "Restart Atelier to update"
     static func restartBusy(_ name: String) -> String { "Something runs on this Mac through Atelier now, like a command of \(agent(name)) or a copy. Restarting ends it. Press again to restart all the same." }
     static func restartUnsure(_ name: String) -> String { "Atelier could not tell whether \(agent(name)) is running something on this Mac now. Restarting would end it. Press again to restart all the same." }
-    static func updatesHow(_ on: Bool, _ place: UpdaterPlace, installs: Bool) -> String {
+    static func updatesHow(_ on: Bool, _ place: UpdaterPlace) -> String {
         guard on else { return "Off. Atelier still tells you here when a newer one is ready." }
         switch place {
-        case .good where installs: return "A newer Atelier is installed when you quit this one, or when you next open it. You are told here before and after."
-        case .good: return "Atelier tells you here when a newer one is ready. This version does not put it in place by itself yet."
+        case .good: return "A newer Atelier is installed when you quit this one, or when you next open it. You are told here before and after."
         case .elsewhere: return "Atelier updates itself only from your Applications folder: quit it, move it there and open it. Until then it tells you here when a newer one is ready."
         case .closed: return "Atelier may not be replaced from your account here, so it does not update itself. It tells you here when a newer one is ready."
         }
@@ -77,12 +76,12 @@ final class UpdaterCard: NSView {
 func updaterPictures(_ d: AppDelegate) -> [(String, NSWindow)] {
     var list = Setup()
     for step in list.steps { list.seen[step] = .given }
-    func says(_ on: Bool = true, _ place: UpdaterPlace = .good, installs: Bool = true, told: String? = nil) -> UpdaterSays { UpdaterSays(on: on, told: told, how: Says.updatesHow(on, place, installs: installs)) }
+    func says(_ on: Bool = true, _ place: UpdaterPlace = .good, told: String? = nil) -> UpdaterSays { UpdaterSays(on: on, told: told, how: Says.updatesHow(on, place)) }
     var waits = says(told: Says.updateWaits("0.34.0"))
     waits.restart = true
     var held = waits
     held.held = Says.restartBusy("Bayard")
-    let shows = [("updates-on", says()), ("updates-off", says(false)), ("updates-told-only", says(installs: false)), ("updates-elsewhere", says(true, .elsewhere)), ("updates-closed", says(true, .closed)),
+    let shows = [("updates-on", says()), ("updates-off", says(false)), ("updates-elsewhere", says(true, .elsewhere)), ("updates-closed", says(true, .closed)),
                  ("updates-waits", waits), ("updates-held", held), ("updates-updated", says(told: Says.updatedTo("0.34.0"))), ("updates-back", says(told: Says.updatePutBack("0.34.0", "0.33.0")))]
     return shows.map { name, says in
         let w = HomeWindow.make(most: NSSize(width: 1280, height: 860))

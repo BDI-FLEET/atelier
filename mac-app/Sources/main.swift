@@ -1783,7 +1783,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     // MARK: Atelier's own window
 
     /// The newer Atelier to tell her of, by the signed list where one was read; none in an app that was not built to be given out.
-    private var newer: Newer? { outside.official && newerAt != nil ? updater?.newer ?? published ?? (newerShell ? Newer(version: nil) : nil) : nil }
+    private var newer: Newer? {
+        guard outside.official, newerAt != nil else { return nil }
+        let told = published ?? (newerShell ? Newer(version: nil) : nil)
+        guard let updater else { return told }
+        return updater.toGet(told)
+    }
     /// Where she gets it: her atelier's own address, as the app was built with it.
     private var newerAt: URL? { outside.host().flatMap { $0.scheme == "https" ? $0 : nil } }
     @objc func getNewer() { if newer != nil { newerAt.map(outside.open) } }

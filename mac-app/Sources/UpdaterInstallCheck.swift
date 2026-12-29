@@ -316,9 +316,13 @@ private func roadCheck(root: String) -> (Int, [String]) {
     check(y.stands == "1.4.1" && d.homeDrawn?.updates?.held == Says.restartUnsure("Bayard"), "a run that says nothing of it is not taken for one at rest")
     d.homeWindow?.close()
     d = AppDelegate(o); d.updater = u; d.run = Run()
+    d.heard(["state": "app", "version": "1.4.3"])
+    check(!tells(d, Says.newer), "while one waits the one her atelier told of is no second notice")
     d.restartToUpdate(); d.heard(["state": "busy", "now": false]); y.quiet { y.reopened > opens + 1 }
     check(y.stands == "1.4.2" && y.reopened == opens + 2, "and one at rest is ended at her first press")
-    u = y.starts(); y.joins(u)
+    u = y.starts(); d = AppDelegate(o); d.updater = u; y.joins(u)
+    d.heard(["state": "app", "version": "1.4.3"])
+    check(tells(d, Says.updatedTo("1.4.2")) && !tells(d, Says.newer), "nor right after it was put in place")
     let since = y.reopened
 
     // refused where it lies
@@ -367,7 +371,7 @@ private func roadCheck(root: String) -> (Int, [String]) {
     y.publishes("1.8.0", y.packed("1.8.0"))
     y.installs = false
     u = y.starts(); y.joins(u)
-    check(y.beside == nil && y.kept.held == nil && u.newer?.version == "1.8.0" && !u.installsAtQuit && u.says?.how == Says.updatesHow(true, .good, installs: false), "an app that puts none in place fetches none, and tells of it")
+    check(y.beside == nil && y.kept.held == nil && u.newer?.version == "1.8.0" && !u.installsAtQuit && u.says == nil, "an app that puts none in place fetches none, tells of it, and shows no switch")
     y.installs = true; y.lies = .elsewhere
     let there = y.server.asks.count
     u = y.starts(); y.joins(u)
@@ -375,7 +379,7 @@ private func roadCheck(root: String) -> (Int, [String]) {
     y.lies = nil
     chmod(y.apps, 0o500)
     u = y.starts(); y.joins(u)
-    check(y.kept.held == nil && u.newer?.version == "1.8.0" && !u.installsAtQuit && u.says?.how == Says.updatesHow(true, .closed, installs: true), "nor where she may not write, and she is asked for no password")
+    check(y.kept.held == nil && u.newer?.version == "1.8.0" && !u.installsAtQuit && u.says?.how == Says.updatesHow(true, .closed), "nor where she may not write, and she is asked for no password")
     chmod(y.apps, 0o700)
     u = y.starts(); y.joins(u, waits: "1.8.0")
     let kept = y.kept

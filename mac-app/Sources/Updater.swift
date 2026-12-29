@@ -245,12 +245,17 @@ final class Updater: NSObject {
 
     private var mayInstall: Bool { world.installs && kept?.automatic == true && world.place() == .good }
 
+    /// What the list named, where `fetch` would fetch it now.
+    private var fetchable: (list: AppUpdate.List, file: AppUpdate.List.File, from: URL)? {
+        guard wanted, !fetching, !busy, let offer, world.installer != nil, let kept, mayInstall, kept.held.map({ $0.stands == .waits && $0.version != offer.list.version }) ?? true,
+              kept.takes(offer.list.version, day: world.day) else { return nil }
+        return offer
+    }
     /// The version the list named fetched and proved beside the app, once for each list and each switching on, where the app may
     /// put it in its place, it does not wait there already and did not fail too often. A refusal of the app is counted and
     /// noted; one that could not be fetched, or not as the file the list names, is asked for again with the next list.
     private func fetch() {
-        guard wanted, !fetching, !busy, let offer, let installer = world.installer, let kept, mayInstall, kept.held.map({ $0.stands == .waits && $0.version != offer.list.version }) ?? true,
-              kept.takes(offer.list.version, day: world.day) else { return }
+        guard let offer = fetchable, let installer = world.installer, let kept else { return }
         wanted = false
         fetching = true
         fetches.async { [weak self] in
@@ -467,6 +472,12 @@ final class Updater: NSObject {
 
     /// A newer Atelier for her to get: none while that very one waits to be put in place.
     var newer: Newer? { offer.flatMap { o in waiting?.version == o.list.version ? nil : Newer(version: o.list.version) } }
+    /// The newer Atelier she is told to get, `told` the one her run told of: none while this app is about to put one in its
+    /// place itself, nor, where the list names no newer one, once it just did.
+    func toGet(_ told: Newer?) -> Newer? {
+        if busy || fetching || fetchable != nil || waiting != nil { return nil }
+        return newer ?? (updated == nil ? told : nil)
+    }
     /// What the menu says of updating beside that, nil where there is nothing to say.
     var line: String? {
         if busy { return Says.updating }
@@ -474,9 +485,9 @@ final class Updater: NSObject {
         if let updated { return Says.updatedTo(updated) }
         return kept?.back.flatMap { Programs.olderThan(world.app.version, $0.version) ? Says.updatePutBack($0.version, $0.before) : nil }
     }
-    /// What the window shows of updating, nil until what is kept was read.
+    /// What the window shows of updating, nil until what is kept was read, and in an app that puts none in its place itself.
     var says: UpdaterSays? {
-        guard let kept else { return nil }
-        return UpdaterSays(on: kept.automatic, told: line, how: Says.updatesHow(kept.automatic, world.place(), installs: world.installs))
+        guard let kept, world.installs else { return nil }
+        return UpdaterSays(on: kept.automatic, told: line, how: Says.updatesHow(kept.automatic, world.place()))
     }
 }
