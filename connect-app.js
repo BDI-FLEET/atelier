@@ -22,13 +22,13 @@
  * { state: 'signedOut', told } or { state: 'signedOut', why } (her word to sign this computer out done: its sign-in is
  * forgotten here, `told` whether the host took it too, or why it is still kept; the line then ends),
  * { state: 'kept', said } (what became of files of this computer's secrets, for What your agent did), { state: 'store', … } (the run asks for one of its secrets, or gives one to keep, connect-store.js), { state: 'ended', why }.
- * In: { signin: true }, { connect: true | false }, { takeOver: true | false }, { pause: true }, { resume: true }, { prompts: true | false } (programs here may prompt her
- * agent as her, or no longer: the one act that turns it on, for connect-prompts.js; any other value is dropped), { verbs: true | false } (whether the
+ * In: { signin: true }, { connect: true | false }, { takeOver: true | false }, { pause: true }, { resume: true }, { prompts: true | false } (her own word on whether programs here may prompt her
+ * agent as her, for connect-prompts.js, kept until she says the other; any other value is dropped), { verbs: true | false } (whether the
  * atelier command is placed for her Terminal, "Use Atelier from the Terminal": said as the run starts and as she installs or
  * removes it, and with it that command goes through this computer's line as her, connect-verbs.js; any other value is
  * dropped, and an app that never says it leaves it off), { lately: true },
- * { logout: true } (her press on Disconnect in an app of 0.33.0: prompts ended, signed out as atelier connect logout does, then ended), { end: true } (the app quit, which ends prompts with the
- * line; the wire closed without it ends the line alone), { store: { id, … } } (the answer to one of those asks). A line that is no JSON object, or says none of these, is dropped.
+ * { logout: true } (her press on Disconnect in an app of 0.33.0: signed out as atelier connect logout does, then ended), { end: true } (the app quit, which ends the
+ * line as the wire closed without it does), { store: { id, … } } (the answer to one of those asks). A line that is no JSON object, or says none of these, is dropped.
  *
  * Since 0.34.0 the app ends the run at Disconnect, whatever version of the program that is, and then starts the program it
  * carries as `atelier connect app logout`, on the same wire: it asks the store, says `signedOut` as above and ends.

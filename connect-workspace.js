@@ -154,9 +154,9 @@ const NO_VERBS = Object.freeze([VERBS_SAYS.off, VERBS_SAYS.notTaken]);
  * room's computer), `verbs()` whether she switched the atelier command on here, `asked(ask)` the answer to an ask of another process (connect-state.js askRun), `placed(id, stop)` a command's place
  * (connect-run.js onSession; none: no place).
  * → { path, start(), joined(first frame's `joined`, joining), takes(to) whether that computer said its bounds for a place of
- * STREAM_TO, verbs() whether this door takes her verbs as far as it knows, watch() her switch read again, awake() her
- * computer asked awake where no joining stands, → null once one does or why none does, said(joining, hello) once that hello
- * went up, has(id), heard(frame, joining), busy(), apart(joining?), end() }.
+ * STREAM_TO, taken() the hello's `workspace` beside its word, verbs() whether this door takes her verbs as far as it knows,
+ * watch() her switch read again, awake() her computer asked awake where no joining stands, → null once one does or why none
+ * does, said(joining, hello) once that hello went up, has(id), heard(frame, joining), busy(), apart(joining?), end() }.
  */
 export function workspaceAt({ token, folder, log = () => {}, closed = () => {}, wake = null, wakeJoinMs = MACHINE_WAKE_JOIN_MS, signsIn = async () => () => {}, guests = null, verbs = () => false, asked = null, placed = null }) {
   const at = folder ? path.join(folder, WORK_SOCKET) : null;
@@ -324,6 +324,8 @@ export function workspaceAt({ token, folder, log = () => {}, closed = () => {}, 
       for (const [to, place] of places) place.open = to === VERBS_CAN ? on.includes(to) : can.includes(to);
       wakeOver(null);
     },
+    /* What the hello says of the window it takes for streams up to her workspace, where the joining's computer says it takes a wider one. */
+    taken: () => places.get(WORKSPACE_CAN)?.bounds.taken,
     /* The workspace's door the joining's computer told beside its bounds, or null. */
     door: () => (joining ? door : null),
     has: (id) => left.has(id) || holding(id) !== undefined,

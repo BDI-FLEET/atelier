@@ -30,7 +30,7 @@ import {
 } from './machine.js';
 import { runCommand, RUNNER_SETTINGS, NEVER_STARTED } from './connect-runner.js';
 import { reach, onDisk, diskPath, FOLDER_SAYS } from './connect-folders.js';
-import { runAt, runOf, runChanged, runSwitchedOn, runSwitchedOff, promptsSwitched, runLine, logLine, changeAs, readState, OTHER_PERSON } from './connect-state.js';
+import { runAt, runOf, runChanged, runSwitchedOn, runSwitchedOff, promptsSwitched, promptsPressed, runLine, logLine, changeAs, readState, OTHER_PERSON } from './connect-state.js';
 import { outsideLine } from './terminal-select.js';
 import { RUN_ASK_WAIT_MS, RUN_AT_ONCE, RUN_KILL_WAIT_MS, RUN_COMMAND_CHARS, RUN_EVERYTHING_MS, MACHINE_CLOCK_MARGIN_MS, SAID_WHY_CHARS, SAID_NAME_CHARS, SAID_PATH_CHARS } from './limits.js';
 
@@ -371,7 +371,7 @@ export function commandsDoor(o) {
     canWhole: () => wholeNow(),
     /* Whether the hello says `run-many`, beside `run-whole`. */
     canMany: () => manyNow(),
-    /* Whether a program here may prompt her agent as her on the joining now: switched on, beside her whole computer in force. */
+    /* Whether a program here may prompt her agent as her on the joining now: not switched off, beside her whole computer in force. */
     canPrompt: () => wholeNow() && state().prompts,
     boundsNow,
     on: () => state().on,
@@ -426,8 +426,8 @@ export function commandsDoor(o) {
  * on only through `switchOn`, which only that row calls once she typed the name; `setLevel` takes a level, or `whole` for
  * her whole computer as the Atelier app's Connect sets it, and the start forgets every kind she allowed always; `kinds()`
  * those kinds as her page is told them (keptKinds), none at the start, and `takeBack(kind)` one of them taken back, which
- * only closes; `switchPrompts(on)` whether a program here may prompt her agent as her (connect-prompts.js), which only the
- * Atelier app's word turns on and only where the app keeps this computer's key; `did(what)` a line of the log.
+ * only closes; `switchPrompts(on)` her own word on whether a program here may prompt her agent as her (connect-prompts.js),
+ * which only the Atelier app gives and only where the app keeps this computer's key; `did(what)` a line of the log.
  */
 export function runGiving({ host, person, name, token, now = Date.now, everythingMs = RUN_EVERYTHING_MS, did }) {
   const at = () => iso(now());
@@ -444,11 +444,14 @@ export function runGiving({ host, person, name, token, now = Date.now, everythin
     prompts: () => runAt(host, person).prompts,
     /* → whether prompts are as asked. */
     switchPrompts(on) {
-      const was = this.prompts();
-      if (was === on) return true;
-      if (changeAs(host, person, { gives: on }, (e) => promptsSwitched(e, person, on, at())) !== true) return false;
-      did(on ? 'prompts-on' : 'prompts-off');
+      const word = () => runAt(host, person).promptsWord, was = word();
+      if (changeAs(host, person, { gives: true }, (e) => promptsSwitched(e, person, on, at())) !== true) return false;
+      if (word() !== was) did(on ? 'prompts-on' : 'prompts-off');
       return true;
+    },
+    /* Prompts kept off where the log alone tells that she pressed their switch, as a version that kept no word of hers left it. */
+    keepEarlierPrompts() {
+      if (runAt(host, person).promptsWord === null && promptsPressed(host)) changeAs(host, person, { gives: true }, (e) => promptsSwitched(e, person, false, at()));
     },
     kinds() { return this.level() === RUN_LEVEL_START ? [] : keptKinds(runAt(host, person)); },
     takeBack: (kind) => kindTakenBack(host, person, runKindDigest(kind), at()) !== null,

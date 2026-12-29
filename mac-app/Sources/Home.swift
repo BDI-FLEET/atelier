@@ -248,7 +248,7 @@ final class HomeView {
             let title = HomeView.title(Says.prompts), state = now.on.map { Look.label($0 ? Says.promptsOn : Says.promptsOff, $0 ? Look.text : Look.quiet) }
             let top = NSStackView(views: [title, state].compactMap { $0 })
             top.spacing = 10
-            return [top] + [Says.promptsWhat(next.agent), now.on == true ? Says.promptsUntil : nil].compactMap { $0 }.map { Look.paragraph($0, Look.small, Look.body, width: width) }
+            return [top] + [Says.promptsWhat(next.agent), now.on == true ? Says.promptsSince(next.agent) : nil].compactMap { $0 }.map { Look.paragraph($0, Look.small, Look.body, width: width) }
                 + (now.refused.isEmpty ? [] : [Look.paragraph(now.refused, Look.small, Look.text, width: width)])
         })
     }

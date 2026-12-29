@@ -23,10 +23,10 @@
  * for an hour lasts until `until` and only while the run that held the line when she set it (`lasts`, its token) still
  * holds it; allow everything kept always (`always`, with no `until` and no `lasts`) lasts across runs until she changes
  * her level, turns commands off, or another person or another key of the system's takes this computer. `always` is
- * sealed by its name and only where held, so the seal of a record written before it still checks. So is `prompts`, that a
- * program here may prompt her agent as her (connect-prompts.js), since `promptsAt`: beside `whole` alone, and only in an
- * entry the app's run keeps (below), since any program of hers could seal one with seal.key; whatever changes her level or
- * turns commands off ends it.
+ * sealed by its name and only where held, so the seal of a record written before it still checks. `prompts`
+ * is her own word on whether a program here may prompt her agent as her (connect-prompts.js), 'on' or 'off' since
+ * `promptsAt`, kept whatever becomes of her commands; without one they may while she gives `whole`. It counts only in an
+ * entry the app's run keeps (below), under that entry's seal, since any program of hers could seal one with seal.key.
  * The fields that decide whom this computer trusts and what it obeys (SEALED: the kernel's key and whose sign-in it is
  * for, the door's path, her computer, the orders seen, her commands),
  * with the host, the person and the machine's id, are sealed together, with whether it is broken, with seal.key at
@@ -213,12 +213,13 @@ export function fileEntryForgotten(host) {
 }
 
 /* The entry of `host` moved out of machine.json into the app's run's own file, whatever was there, sealed with `key`, which
- * this process holds from then on, her commands' switch in it with it where its own seal checked, never prompts; machine.json and seal.key are removed with their last entry. */
+ * this process holds from then on, her commands' switch in it with it where its own seal checked, never her word on prompts; machine.json and seal.key are removed with their last entry. */
 export function movedToApp(host, key) {
   lock();
   try {
     const { [host]: entry = {}, ...rest } = readFileState(), on = sealKey();
-    if (on && entry.run?.seal && sealed(on, entry, entry.run)) entry.run = sealedRun(key, entry, withoutPrompts(entry.run));
+    if (on && entry.run?.seal && sealed(on, entry, entry.run)) entry.run = sealedRun(key, entry, entry.run);
+    if (entry.run) { delete entry.run.prompts; delete entry.run.promptsAt; }
     appHolds(host, key);
     fs.mkdirSync(appPlace(host).dir, { recursive: true, mode: 0o700 });
     writeState(appPlace(host).state, { [host]: entry }, key);
@@ -312,26 +313,27 @@ export function sealKey({ make = false } = {}) {
 const keyFor = (entry, how) => (entry.byApp ? app?.key ?? null : sealKey(how));
 const sealOf = (key, entry, r) => crypto.createHmac('sha256', key)
   .update(JSON.stringify([entry.person, entry.machine ?? null, r.on, r.level, r.kinds, r.until, r.lasts, r.at, ...(r.always === true ? [['always', true]] : []),
-    ...(r.whole === true ? [['whole', true]] : []), ...(r.prompts === true ? [['prompts', r.promptsAt]] : [])])).digest('hex');
+    ...(r.whole === true ? [['whole', true]] : [])])).digest('hex');
 const sealedRun = (key, entry, r) => ({ ...r, seal: sealOf(key, entry, r) });
-const withoutPrompts = ({ prompts, promptsAt, ...r }) => r;
+/* Her own word on prompts in the record `r`, as every change of it keeps it: { prompts: 'on' | 'off', promptsAt }, {} where she never said one. */
+const promptsWord = (r) => (['on', 'off'].includes(r?.prompts) ? { prompts: r.prompts, promptsAt: r.promptsAt } : {});
 const sealed = (key, entry, r) => typeof r.seal === 'string' && r.seal.length === 64 && crypto.timingSafeEqual(Buffer.from(sealOf(key, entry, r)), Buffer.from(r.seal));
 const isRecord = (r) => r.on === true && RUN_LEVELS.includes(r.level) && Array.isArray(r.kinds) && r.kinds.every((k) => typeof k === 'string')
   && (r.until === null || Number.isFinite(r.until)) && (r.lasts === null || typeof r.lasts === 'string') && typeof r.at === 'string'
   && (r.always === undefined || (r.always === true && r.level === 'everything' && r.until === null && r.lasts === null))
-  && (r.whole === undefined || (r.whole === true && r.level === 'unwalled'))
-  && (r.prompts === undefined || (r.prompts === true && r.whole === true && typeof r.promptsAt === 'string'));
+  && (r.whole === undefined || (r.whole === true && r.level === 'unwalled'));
 
 /* Her commands at a host for `person` as kept in `entry`: { on, level, kinds, until, lasts, always, whole, prompts,
- * promptsAt, at } (`whole`, beside the level `unwalled` alone: the whole computer, nothing asked, as the Atelier app's
- * Connect sets it; `prompts` beside it, only in an entry the app's run keeps), read as off for anyone else, where nothing is kept, and wherever the record does not check against seal.key. */
+ * promptsAt, promptsWord, at } (`whole`, beside the level `unwalled` alone: the whole computer, nothing asked, as the Atelier app's
+ * Connect sets it; `prompts` beside it unless her own word, `promptsWord`, is 'off', only in an entry the app's run keeps), read as off for anyone else, where nothing is kept, and wherever the record does not check against seal.key. */
 export function runOf(entry, person) {
-  const r = entry?.run, off = { on: false, level: RUN_LEVEL_START, kinds: [], until: null, lasts: null, always: false, whole: false, prompts: false, promptsAt: null, at: typeof r?.at === 'string' ? r.at : null };
+  const r = entry?.run, { prompts: word = null, promptsAt: wordAt } = entry?.byApp === true && entry.person === person ? promptsWord(r) : {};
+  const off = { on: false, level: RUN_LEVEL_START, kinds: [], until: null, lasts: null, always: false, whole: false, prompts: false, promptsAt: null, promptsWord: word, at: typeof r?.at === 'string' ? r.at : null };
   if (!entry || entry.person !== person || !r || typeof r !== 'object' || !isRecord(r)) return off;
   const key = keyFor(entry);
   if (!key || !sealed(key, entry, r)) return off;
-  const prompts = entry.byApp === true && r.prompts === true;
-  return { on: true, level: r.level, kinds: [...r.kinds], until: r.until, lasts: r.lasts, always: r.always === true, whole: r.whole === true, prompts, promptsAt: prompts ? r.promptsAt : null, at: r.at };
+  const prompts = entry.byApp === true && r.whole === true && word !== 'off';
+  return { on: true, level: r.level, kinds: [...r.kinds], until: r.until, lasts: r.lasts, always: r.always === true, whole: r.whole === true, prompts, promptsAt: prompts ? wordAt ?? r.at : null, promptsWord: word, at: r.at };
 }
 export const runAt = (host, person) => runOf(readState()[host], person);
 
@@ -341,32 +343,38 @@ export const runAt = (host, person) => runOf(readState()[host], person);
  * sealed. Only on her own entry (changeAs gives). */
 export function runSwitchedOn(entry, at) {
   entry.machine ??= newMachineId();
-  entry.run = sealedRun(keyFor(entry, { make: true }), entry, { on: true, level: RUN_LEVEL_START, kinds: [], until: null, lasts: null, at });
+  entry.run = sealedRun(keyFor(entry, { make: true }), entry, { on: true, level: RUN_LEVEL_START, kinds: [], until: null, lasts: null, at, ...promptsWord(entry.run) });
 }
 /* Her commands, still on, given `change` ({ level?, until?, lasts?, kinds?, always? }) at `at`, sealed again; nothing
  * changed where they are off. A change that names a level keeps allow everything always only where it says `always`
- * itself; one that names none keeps it as it was, and prompts too, which one that names a level ends. → whether they were
- * changed. */
+ * itself; one that names none keeps it as it was. → whether they were changed. */
 export function runChanged(entry, person, change, at) {
   const now = runOf(entry, person), key = keyFor(entry);
   if (!now.on || !key) return false;
   const { always: kept, whole: wide, ...rest } = change, always = 'level' in change ? kept === true : now.always, whole = 'level' in change ? wide === true : now.whole;
   entry.run = sealedRun(key, entry, { on: true, level: now.level, kinds: now.kinds, until: now.until, lasts: now.lasts, ...rest, at, ...(always ? { always: true } : {}), ...(whole ? { whole: true } : {}),
-    ...(now.prompts && !('level' in change) ? { prompts: true, promptsAt: now.promptsAt } : {}) });
+    ...promptsWord(entry.run) });
   return true;
 }
-/* Prompts switched `on` or off in `entry` at `at`, the rest of her commands as they were, sealed again: on only in an entry
- * the app's run keeps, beside her whole computer. → whether they are as asked. */
+/* Her own word that prompts are `on` or off kept in `entry` at `at`, the rest of her commands as they were, only in an entry
+ * the app's run keeps: on only beside her whole computer. → whether they are as asked. */
 export function promptsSwitched(entry, person, on, at) {
   const now = runOf(entry, person);
-  if (on && !(entry.byApp && now.whole)) return false;
-  if (now.prompts !== on) entry.run = sealedRun(keyFor(entry), entry, { ...withoutPrompts(entry.run), ...(on ? { prompts: true, promptsAt: at } : {}) });
+  if (!entry.byApp || (on && !now.whole)) return !on;
+  const word = on ? 'on' : 'off';
+  if (now.promptsWord !== word) entry.run = { ...(entry.run ?? { on: false, at: null }), prompts: word, promptsAt: at };
   return true;
+}
+/* Her commands in `entry` forgotten, but for her own word on prompts. */
+export function runForgotten(entry) {
+  const word = promptsWord(entry.run);
+  delete entry.run;
+  if (word.prompts) entry.run = { on: false, at: null, ...word };
 }
 /* Her commands switched off in `entry` at `at`, kept plain: → whether they were on for `person`. */
 export function runSwitchedOff(entry, person, at) {
   const was = runOf(entry, person).on;
-  if (was || entry.run?.on !== false) entry.run = { on: false, at: was ? at : null };
+  if (was || entry.run?.on !== false) entry.run = { on: false, at: was ? at : null, ...promptsWord(entry.run) };
   return was;
 }
 
@@ -437,6 +445,8 @@ export function runLine(host, { did, folder, command, by, exit, ended, ms, why }
 const PROMPTED = 'agent-prompted';
 export const promptLine = (host, { did, words, chars, why }, at) =>
   logged({ at, host, did: PROMPTED, folder: null, prompt: did, ...(words ? { words } : {}), chars, ...(why ? { why: outsideLine(why, SAID_HOST_CHARS) } : {}) });
+/* Whether the log tells of a press of hers on the switch of prompts at a host. */
+export const promptsPressed = (host) => lastLogged(host, 1, (x) => ['prompts-on', 'prompts-off'].includes(x.did)).length > 0;
 /* What became of prompts lately at a host, newest first, at most `most`, as the machine's report says each: { at, did, words }. */
 export const promptsLately = (host, most) => lastLogged(host, most, (x) => (x.did === PROMPTED && PROMPT_DIDS.includes(x.prompt) && typeof x.words === 'string' ? { at: x.at, did: x.prompt, words: x.words } : null));
 

@@ -24,7 +24,7 @@ import { ROOT } from './ours.js'
 import { homeEnv, world, atelierRun, PERSON, MACHINE, AT } from './connect-world.js'
 import { publicLine } from './fake-ssh-keygen.js'
 import { sealed } from './sealed-line.js'
-import { APP_COMMAND_VARIABLE, APP_COMMAND_MARKER, MACHINE_WORKSPACE_SIGNIN_MS } from '../limits.js'
+import { APP_COMMAND_VARIABLE, APP_COMMAND_MARKER, MACHINE_WORKSPACE_SIGNIN_MS, MACHINE_WORKSPACE_WINDOW_BYTES } from '../limits.js'
 
 const REFUSED = 'the workspace is asleep in this test'
 const BOUNDS = { chunkBytes: 16 * 1024, windowBytes: 256 * 1024, streams: 2 }
@@ -56,6 +56,28 @@ test("the run's door for streams up is this user's alone, refuses a program with
     t.end.send({ n: 2, given: {} })
     assert.deepEqual(Object.keys(await t.end.next()), ['n', 'gives'], 'nothing went up for any of them')
   } finally { await t.stop(); fs.rmSync(w2.top, { recursive: true, force: true }) }
+})
+
+test('this machine takes a wider window only from a computer that says it does, the lower of both, says so in its hello, and has no more in flight than that', async () => {
+  const windowMostBytes = 512 * 1024
+  for (const [more, taken, most] of [[{}, undefined, BOUNDS.windowBytes], [{ windowMostBytes }, { windowBytes: windowMostBytes }, windowMostBytes],
+    [{ windowMostBytes: MACHINE_WORKSPACE_WINDOW_BYTES * 2 }, { windowBytes: MACHINE_WORKSPACE_WINDOW_BYTES }, MACHINE_WORKSPACE_WINDOW_BYTES], [{ windowMostBytes: 1 }, undefined, BOUNDS.windowBytes]]) {
+    const w = world(), s = await sealed(w, { workspace: { ...BOUNDS, ...more } })
+    let c = null
+    try {
+      assert.deepEqual(s.hello.workspace, taken)
+      const { work, token } = s.running()
+      c = net.connect(work)
+      c.on('error', () => {})
+      c.write(`${JSON.stringify({ token, to: 'workspace' })}\n`)
+      c.write(Buffer.alloc(MACHINE_WORKSPACE_WINDOW_BYTES + 1024 * 1024))
+      let sent = 0
+      while (sent < most) { const f = await s.end.next(); if (typeof f.data === 'string') sent += Buffer.from(f.data, 'base64').length }
+      assert.equal(sent, most)
+      const later = await Promise.race([s.end.next().catch(() => null), new Promise((r) => setTimeout(() => r('nothing'), 200))])
+      assert.equal(later, 'nothing', 'nothing more before an ack')
+    } finally { c?.destroy(); await s.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
+  }
 })
 
 /* The package a person's own computer runs atelier from, packed and unpacked, its cli.js. */

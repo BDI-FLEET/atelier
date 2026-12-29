@@ -193,7 +193,7 @@ export function guestLines(o) {
       line.computer = vouched.computer;
       line.user = door.user;
       line.streams = bounds.streams;
-      joining.send({ n: f.n, hello: { can: [STREAM_TO[0]], on: [] } });
+      joining.send({ n: f.n, hello: { can: [STREAM_TO[0]], on: [], ...(bounds.taken ? { workspace: bounds.taken } : {}) } });
       o.log('guest-opened', name);
       rest();
       settle(line);

@@ -407,14 +407,12 @@ for (const [where, options] of [['in the app\'s store', {}], ['in files, as the 
   }))
 }
 
-test('prompts that cannot be switched off do not keep her press on Disconnect from signing this computer out', { skip: SKIP }, own(async (w) => {
+test('what this computer keeps for the host, where it cannot be changed, does not keep her press on Disconnect from signing this computer out', { skip: SKIP }, own(async (w) => {
   const door = await machinesDoor({ key: OURS_PEM })
   filesOf(door.url)
   const s = await started(w, door), folder = appPlace(door.url).dir
   try {
     await s.join()
-    s.app.say({ prompts: true })
-    await s.app.heard('prompts on', (o) => o.state === 'holds' && o.prompts === true)
     fs.chmodSync(folder, 0o500)
     s.app.say({ logout: true })
     const { told, why } = await s.app.heard('the word that it is signed out', (o) => o.state === 'signedOut')
