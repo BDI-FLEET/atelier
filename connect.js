@@ -427,7 +427,7 @@ async function appLogout() {
 async function app() {
   const ended_ = (why) => { wire.emit({ state: 'ended', ...(why ? { why } : {}) }); process.exit(0); };
   let run = null, terminal = false, verbsTold = () => {}, inHand = null;
-  wire.on('busy', () => wire.emit({ state: 'busy', now: inHand?.() === true }));
+  wire.on('busy', async () => { const now = (await inHand?.()) === true; wire.emit({ state: 'busy', now }); });
   wire.on('verbs', (on) => { if (typeof on === 'boolean') { terminal = on; verbsTold(); } });
   wire.on('end', () => ac.abort());
   wire.closed.then(() => ac.abort());

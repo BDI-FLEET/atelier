@@ -182,12 +182,14 @@ export async function machinesDoor({ door = '/machines', status = null, key = nu
 
 /* The fake ssh written into `bin`: each run's arguments, its config's text and its environment's names are a JSON line
  * of `record`; it ends 255 with ssh's own words when the key the computer end shows is not the one its known-hosts file
- * holds for the host's alias. → the PATH it is found by. */
+ * holds for the host's alias. A word to a connection another ssh keeps (-O) is the system's ssh's. → the PATH it is found by. */
 export function fakeSsh({ bin, record }) {
   fs.mkdirSync(bin, { recursive: true })
   fs.writeFileSync(path.join(bin, 'ssh'), `#!${process.execPath}
 const fs = require('fs'), { spawn } = require('child_process')
-const args = process.argv.slice(2), config = fs.readFileSync(args[args.indexOf('-F') + 1], 'utf8')
+const args = process.argv.slice(2)
+if (args.includes('-O')) process.exit(require('child_process').spawnSync('/usr/bin/ssh', args, { stdio: 'inherit' }).status ?? 255)
+const config = fs.readFileSync(args[args.indexOf('-F') + 1], 'utf8')
 const option = (name) => { const m = new RegExp('^\\\\s*' + name + '\\\\s+(.*)$', 'mi').exec(config); return m ? m[1].trim() : null }
 const unquote = (v) => v.replace(/^"(.*)"$/, '$1').replace(/%%/g, '%')
 fs.appendFileSync(${JSON.stringify(record)}, JSON.stringify({ args, config, env: Object.keys(process.env).sort() }) + '\\n')

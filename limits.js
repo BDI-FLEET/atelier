@@ -313,7 +313,10 @@ export const MACHINE_WORKSPACE_CONNECT_S = 330;
  * ssh, scp or sftp needs none of its own: short, since an open one keeps that computer awake and holds one of the few places its workspace has. */
 export const MACHINE_WORKSPACE_KEPT_S = 60;
 
-/* How many characters of a digest name the socket such a connection is kept at: a socket's path is short. */
+/* How long the run waits, once ssh was told to keep such a connection no longer, for one with no session to be gone: within what the app waits for an answer (mac-app busyWithin). */
+export const MACHINE_WORKSPACE_LET_GO_MS = 1_000;
+
+/* How many characters of two digests, half of each, name the socket such a connection is kept at: a socket's path is short. */
 export const WORKSPACE_KEPT_CHARS = 16;
 
 /* How long a guest line (connect-guest.js) stays once no stream is open on it: long enough for ssh to start after its line was opened, and for the next command or copy to share it, short enough that a room's computer, which has few places for all its members, is left alone soon after. */

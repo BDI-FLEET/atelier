@@ -45,7 +45,8 @@
  * own, and her computer ends a session quiet past its time), a terminal where one is at hand; its words and
  * its exit code are ssh's. That ssh keeps its connection MACHINE_WORKSPACE_KEPT_S past its last session, at a socket in a
  * folder of atelier's own (keptAt), for the next one there, scp's and sftp's among them, except on Windows and into a room's
- * computer, which has few places for all its members; it ends sooner with the joining. An ssh that keeps one gives its ProxyCommand no stderr, so ssh-proxy then says its words another way
+ * computer, which has few places for all its members; it ends sooner with the joining, and at once where the run lets those
+ * with no session go (keptLetGo): only ssh knows the sessions on one, all of them one stream or lane here. An ssh that keeps one gives its ProxyCommand no stderr, so ssh-proxy then says its words another way
  * (proxySays). A computer asleep is waited for before ssh starts, which needs the door that computer tells.
  * The wait is said once, on stderr whatever it is, so a command's output stays its own. Where the Atelier app keeps that key
  * (connect-kept.js) the config names its public half and the run's agent, which the door opens before it opens the stream
@@ -86,7 +87,7 @@ import { failer, inSandbox } from './ops.js';
 import { NO_LOGIN_IN_SANDBOX } from './session.js';
 import { readArgs, HOST, OWN } from './args.js';
 import { outsideLine } from './terminal-select.js';
-import { MACHINE_WAKE_MAX_MS, MACHINE_WAKE_JOIN_MS, MACHINE_WORKSPACE_CONNECT_S, MACHINE_WORKSPACE_KEPT_S, WORKSPACE_KEPT_CHARS, MACHINE_WORKSPACE_STREAMS, MACHINE_WORKSPACE_ASK_BYTES, MACHINE_WORKSPACE_ASK_MS, MACHINE_WORKSPACE_SIGNIN_MS, SAID_HOST_CHARS, APP_COMMAND_VARIABLE, APP_COMMAND_MARKER, SSH_SAID_VARIABLE } from './limits.js';
+import { MACHINE_WAKE_MAX_MS, MACHINE_WAKE_JOIN_MS, MACHINE_WORKSPACE_CONNECT_S, MACHINE_WORKSPACE_KEPT_S, MACHINE_WORKSPACE_LET_GO_MS, WORKSPACE_KEPT_CHARS, MACHINE_WORKSPACE_STREAMS, MACHINE_WORKSPACE_ASK_BYTES, MACHINE_WORKSPACE_ASK_MS, MACHINE_WORKSPACE_SIGNIN_MS, SAID_HOST_CHARS, APP_COMMAND_VARIABLE, APP_COMMAND_MARKER, SSH_SAID_VARIABLE } from './limits.js';
 
 /* The word of the hello that this machine opens streams up to her workspace. */
 export const WORKSPACE_CAN = 'workspace';
@@ -110,6 +111,7 @@ export const ROOM_CONFIG_NOTE = Object.freeze([
 const roomNamed = (word) => (word === OWN ? undefined : word);
 /* The name ssh-config prints for the computer labelled `computer`, her own where none is. */
 const hostOfBlock = (computer) => (computer === undefined ? WORKSPACE_HOST : `${computer}.atelier`);
+const SSH = Object.freeze({ win32: 'ssh.exe', other: 'ssh' });
 /* This program's own ssh-proxy, by its path. */
 export const SSH_PROXY = fileURLToPath(new URL('./ssh-proxy.js', import.meta.url));
 /* What an ssh-proxy says whose ssh signs in through the run's agent. */
@@ -162,13 +164,14 @@ const NO_VERBS = Object.freeze([VERBS_SAYS.off, VERBS_SAYS.notTaken]);
  * (none: no wake), `wakeJoinMs` what the wait has past the door's own, `signsIn()` the run's agent held open for an ssh to
  * sign in, → its release, where the app keeps the key, `guests` the run's guest lines (connect-guest.js guestLines; none: no
  * room's computer), `verbs()` whether she switched the atelier command on here, `asked(ask)` the answer to an ask of another process (connect-state.js askRun), `placed(id, stop)` a command's place
- * (connect-run.js onSession; none: no place).
+ * (connect-run.js onSession; none: no place), `unkept()` the connections kept into her workspace told to keep no more, → how many (keptLetGo).
  * → { path, start(), joined(first frame's `joined`, joining), takes(to) whether that computer said its bounds for a place of
  * STREAM_TO, taken() the hello's `workspace` beside its word, verbs() whether this door takes her verbs as far as it knows,
  * watch() her switch read again, awake() her computer asked awake where no joining stands, → null once one does or why none
- * does, said(joining, hello) once that hello went up, has(id), heard(frame, joining), busy(), apart(joining?), end() }.
+ * does, said(joining, hello) once that hello went up, has(id), heard(frame, joining), busy(), letGo() every connection only being
+ * kept closed, → once none is up or only what is in use, apart(joining?), end() }.
  */
-export function workspaceAt({ token, folder, log = () => {}, closed = () => {}, wake = null, wakeJoinMs = MACHINE_WAKE_JOIN_MS, signsIn = async () => () => {}, guests = null, verbs = () => false, asked = null, placed = null }) {
+export function workspaceAt({ token, folder, log = () => {}, closed = () => {}, wake = null, wakeJoinMs = MACHINE_WAKE_JOIN_MS, signsIn = async () => () => {}, guests = null, verbs = () => false, asked = null, placed = null, unkept = async () => 0 }) {
   const at = folder ? path.join(folder, WORK_SOCKET) : null;
   let joining = null, server = null, door = null, older = false;
   /* The places of the joining now, each { bounds, streams, lane, lanes, open }, `lane` what starts one there (none: streams alone),
@@ -178,6 +181,9 @@ export function workspaceAt({ token, folder, log = () => {}, closed = () => {}, 
   /* The wake asked now, for every program that waits for it: whether the door took it, when it is over (its why, or null
    * once a joining stands), how many wait. */
   let waking = null;
+  /* Told after each stream or lane ended: who waits for the last one, then the run. */
+  const waits = new Set(), over = () => { for (const look of [...waits]) look(); closed(); };
+  const busy = () => !!waking || [...places.values()].some((p) => openAt(p) > 0);
 
   function wakeOver(why) {
     const w = waking;
@@ -318,7 +324,7 @@ export function workspaceAt({ token, folder, log = () => {}, closed = () => {}, 
     c.pipe(lane.stdin);
     // a program gone takes nothing more: what still comes is let go, so her computer's end of the lane closes
     c.once('close', () => { lane.stdin.end(); lane.stdout.resume(); });
-    lane.once('close', () => { place.lanes.delete(lane); c.end(); closed(); });
+    lane.once('close', () => { place.lanes.delete(lane); c.end(); over(); });
     return () => { lane.kill(); };
   }
 
@@ -346,7 +352,7 @@ export function workspaceAt({ token, folder, log = () => {}, closed = () => {}, 
       for (const to of STREAM_TO) {
         const bounds = BOUNDS_OF[to](first);
         const lane = via.lane && LANE_TO.includes(to) && Array.isArray(first?.lanes) && first.lanes.includes(to) ? () => via.lane(to) : null;
-        if (bounds) places.set(to, { bounds, open: false, lane, lanes: new Set(), streams: streamsOf({ send: (f) => { if (joining === via) via.send(f); }, connect: () => null, own: bounds, peer: bounds, may: () => null, log, closed }) });
+        if (bounds) places.set(to, { bounds, open: false, lane, lanes: new Set(), streams: streamsOf({ send: (f) => { if (joining === via) via.send(f); }, connect: () => null, own: bounds, peer: bounds, may: () => null, log, closed: over }) });
       }
       older = !places.has(VERBS_CAN);
       if (places.has(WORKSPACE_CAN)) door = workspaceDoorOf(first?.workspace);
@@ -369,7 +375,15 @@ export function workspaceAt({ token, folder, log = () => {}, closed = () => {}, 
     door: () => (joining ? door : null),
     has: (id) => left.has(id) || holding(id) !== undefined,
     heard(f, via) { if (via === joining) holding(f?.stream)?.streams.heard(f); },
-    busy: () => !!waking || [...places.values()].some((p) => openAt(p) > 0),
+    busy,
+    async letGo() {
+      if (!busy() || !(await unkept()) || !busy()) return;
+      await new Promise((done) => {
+        const look = () => { if (!busy()) gone(); }, gone = () => { clearTimeout(timer); waits.delete(look); done(); };
+        const timer = setTimeout(gone, MACHINE_WORKSPACE_LET_GO_MS);
+        waits.add(look);
+      });
+    },
     apart,
     end() { apart(); wakeOver(WORKSPACE_SAYS.notJoined); server?.close(); server = null; if (at) fs.rmSync(at, { force: true }); },
   };
@@ -494,13 +508,29 @@ export function guestPlace(host, computer) {
 const UNSAFE = /["'\r\n\0]/;
 /* The folder of the sockets connections into her workspace are kept at. */
 const keptFolder = () => path.join(credentialsDir(), 'kept');
-/* The socket the connection into the workspace whose door is `d` is kept at, `words` what else sets it apart, in keptFolder,
- * named short, its path being bounded; null where ssh keeps none: Windows, a path too long, or no such folder, which would
+/* Half the name of a socket there. */
+const keptHalf = (said) => crypto.createHash('sha256').update(said).digest('hex').slice(0, WORKSPACE_KEPT_CHARS / 2);
+/* The socket the connection into the workspace at `host` whose door is `d` is kept at, `words` what else sets it apart, in
+ * keptFolder, named by the host and then by the rest, short, its path being bounded; null where ssh keeps none: Windows, a path too long, or no such folder, which would
  * end that ssh. */
-function keptAt(d, words, system) {
+function keptAt(host, d, words, system) {
   const said = JSON.stringify([d.user, d.known, fs.readFileSync(d.known, 'utf8'), ...words]);
-  const at = path.join(keptFolder(), crypto.createHash('sha256').update(said).digest('hex').slice(0, WORKSPACE_KEPT_CHARS));
+  const at = path.join(keptFolder(), `${keptHalf(host)}${keptHalf(said)}`);
   return system !== 'win32' && controls(at) && !UNSAFE.test(at) && fs.existsSync(keptFolder()) ? at : null;
+}
+/* Each connection kept into her own workspace at `host` told to take no more sessions (`ssh -O stop`): ssh closes one that
+ * carries none at once, and one in use with its last session. → how many were told. */
+export async function keptLetGo({ host, env, system }) {
+  let names = [];
+  try { names = fs.readdirSync(keptFolder()); } catch {}
+  const sockets = names.filter((n) => n.length === WORKSPACE_KEPT_CHARS && n.startsWith(keptHalf(host))), ssh = sockets.length ? toolOn(env, system, SSH) : null;
+  if (!ssh) return 0;
+  const told = await Promise.all(sockets.map((n) => new Promise((done) => {
+    const child = spawn(ssh, ['-F', '/dev/null', '-S', path.join(keptFolder(), n).replaceAll('%', '%%'), '-O', 'stop', WORKSPACE_ALIAS], { env: {}, stdio: 'ignore', timeout: MACHINE_WORKSPACE_LET_GO_MS });
+    child.once('error', () => done(false));
+    child.once('exit', (code) => done(code === 0));
+  })));
+  return told.filter(Boolean).length;
 }
 /* `dir` made this user's alone. */
 function ownFolder(dir) {
@@ -624,7 +654,7 @@ export async function workspaceSession({ host, person, name, computer, node = pr
   const proxy = [...(command ? [command, 'ssh-proxy'] : [node, SSH_PROXY]), ...(app ? [BY_AGENT.flag] : []), ...(computer === undefined ? [] : [computer]), '--host', host];
   for (const place of [identity, app?.agent ?? '', d.known, ...proxy]) if (UNSAFE.test(place)) return { err: WORKSPACE_SAYS.unsafe(place) };
   if (app && !reaches(app.agent)) return { err: WORKSPACE_SAYS.tooLong(app.agent) };
-  return { config: workspaceSshConfig({ name, user: d.user, known: d.known, identity, agent: app?.agent, proxy, kept: computer === undefined ? keptAt(d, [identity, ...proxy], system) : null }) };
+  return { config: workspaceSshConfig({ name, user: d.user, known: d.known, identity, agent: app?.agent, proxy, kept: computer === undefined ? keptAt(host, d, [identity, ...proxy], system) : null }) };
 }
 
 /* Her own workspace's door as the run's record keeps it, read again, never taken as the record says it: an account of one
@@ -658,7 +688,7 @@ export async function sshIntoWorkspace({ host, person, command, computer, env = 
   }
   const s = await workspaceSession({ host, person, name: WORKSPACE_ALIAS, computer, system });
   if (s.err) return { code: 1, err: s.err };
-  const ssh = toolOn(env, system, { win32: 'ssh.exe', other: 'ssh' });
+  const ssh = toolOn(env, system, SSH);
   if (!ssh) return { code: 1, err: WORKSPACE_SAYS.noSsh };
   if (computer !== undefined) sayAside(GUEST_SAYS.entering(computer));
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-ssh-')), config = path.join(dir, 'config'), said = path.join(dir, 'said');

@@ -46,7 +46,7 @@ import { credentialsDir } from './session.js';
 import { machinesPathOf, doorPathOf, checkVouch, isDoorRefusal, kernelKeyFingerprint, JOINING_ID, SEALED_ONLY, NOT_SEALED } from './machine-line.js';
 import { sealedJoining, SSH_SAYS } from './connect-ssh.js';
 import { DOWN_CAN, sessionRoad } from './connect-sshd.js';
-import { workspaceAt, keepDoor, keepGuest, guestEntered, WORKSPACE_CAN, WORKSPACE_SAYS } from './connect-workspace.js';
+import { workspaceAt, keepDoor, keptLetGo, keepGuest, guestEntered, WORKSPACE_CAN, WORKSPACE_SAYS } from './connect-workspace.js';
 import { VERBS_CAN } from './connect-verbs.js';
 import { guestLines } from './connect-guest.js';
 import { keptKey, KEY_SAYS } from './connect-key.js';
@@ -339,7 +339,7 @@ export async function holdLine(o) {
     keep: (computer, g) => { if (keepGuest(host, computer, g)) did('guest-key', null, g.name); },
     moved: (name, computer) => { const other = guestEntered(host, name, computer); if (other) did('guest-other', null, name); return other; } }) : null;
   /* Streams a program here opens up to her workspace, or a room's (connect-workspace.js), and her verbs, through a door of this run's own, on a sealed line alone. */
-  const work = sealedAt ? workspaceAt({ token: runDoor.token, folder: runDoor.folder, guests, verbs: () => verbsAt(host, person), log: (why) => did('refused', null, why), closed: () => void report(), wake: wakeAsked, wakeJoinMs: S.wakeJoinMs, placed: runs?.onSession,
+  const work = sealedAt ? workspaceAt({ token: runDoor.token, folder: runDoor.folder, guests, verbs: () => verbsAt(host, person), log: (why) => did('refused', null, why), closed: () => { void report(); sayAgain(); }, unkept: () => keptLetGo({ host, env: o.env ?? process.env, system }), wake: wakeAsked, wakeJoinMs: S.wakeJoinMs, placed: runs?.onSession,
     ...(agentHere ? { signsIn: () => agentHere.hold(), asked: o.asked } : {}) }) : null;
   const workDoor = work && (await work.start()) ? work.path : null;
   const claimed = await claim(host, 'running', { token: runDoor.token, door: runDoor.door, pid: process.pid, since: iso(now()), connected: false, agent: null,
@@ -871,17 +871,20 @@ export async function holdLine(o) {
   /* The joining whose hello said what this machine gives, and what it said (givesOn); the bell of the line open now, and
    * whether it was ended to be rung again at once. */
   let told = null, bell = null, ringAgain = false, lookingAgain = false;
-  /* Nothing in hand on the joining now: no command asked or running, no session, no program's words or prompt, no stream up, no copy. */
-  const joiningQuiet = () => !runs?.busy() && !road?.busy() && !says?.busy() && !prompts?.busy() && !work?.busy() && copies.size === 0;
+  /* Nothing in hand on the joining now: no command asked or running, no session, no program's words or prompt, no copy, and
+   * no stream up, a connection only kept into her workspace among those until it is let go (connect-workspace.js letGo). */
+  const quietButUp = () => !runs?.busy() && !road?.busy() && !says?.busy() && !prompts?.busy() && copies.size === 0;
+  const joiningQuiet = () => quietButUp() && !work?.busy();
   /* What this machine gives said again to her computer, which reads it from a joining's hello alone: looked at once the
    * frame in hand is answered, and where it differs from what the joining's hello said, that joining ended as `apart`
    * ends one and the bell rung again at once, so the next joining's hello says it. While something is in hand on the
-   * joining it waits, looked at again every watchMs: what closes has been done already (commandsDoor, the session road),
+   * joining it waits, what is only kept there let go, looked at again as a stream up ends and every watchMs: what closes has been done already (commandsDoor, the session road),
    * so her computer only learns it once the joining is quiet. A change that alters nothing rings nothing. */
   function sayAgain() { later(0, () => saidAgain()); }
   function saidAgain() {
     if (!told || told.via !== joining || stop.signal.aborted || told.gave === JSON.stringify(givesOn(joining))) return;
     if (!joiningQuiet()) {
+      void work?.letGo();
       if (!lookingAgain) { lookingAgain = true; later(S.watchMs, () => { lookingAgain = false; saidAgain(); }); }
       return;
     }
@@ -957,17 +960,26 @@ export async function holdLine(o) {
   };
   fs.watchFile(statePath(host), { interval: S.watchMs }, watched);
   o.looks?.(watched);
-  o.inHand?.(() => !joiningQuiet() || !!guests?.busy());
+  o.inHand?.(async () => {
+    if (!quietButUp() || guests?.busy()) return true;
+    await work?.letGo();
+    return !joiningQuiet() || !!guests?.busy();
+  });
 
-  /* Whether nothing is in hand: her setup over, no ask waiting for her or asked where she is, no command, session, prompt, stream up, guest line or copy running. */
-  const quiet = () => setupDone && asks.size === 0 && queued.length === 0 && !asking && !runs?.busy() && !road?.busy() && !says?.busy() && !prompts?.busy() && !work?.busy() && !guests?.busy() && copies.size === 0;
+  /* Whether nothing is in hand: her setup over, no ask waiting for her or asked where she is, no command, session, prompt, guest line or copy running; streams up apart. */
+  const quiet = () => setupDone && asks.size === 0 && queued.length === 0 && !asking && quietButUp() && !guests?.busy();
   /* `yieldsWhen()`, looked at every yieldLookMs while the line is quiet, ends the run { code: 0, yielded: true } once it
-   * says yes and the line is still quiet. */
+   * says yes, what is only kept into her workspace is let go, and the line is still quiet with no stream up. */
   if (o.yieldsWhen) {
     const look = async () => {
       if (stop.signal.aborted) return;
       let yes = false;
-      try { yes = quiet() && (await o.yieldsWhen()) === true && quiet(); } catch {}
+      try {
+        if (quiet() && (await o.yieldsWhen()) === true) {
+          await work?.letGo();
+          yes = quiet() && !work?.busy();
+        }
+      } catch {}
       if (yes) end({ code: 0, yielded: true });
       else later(S.yieldLookMs, look);
     };

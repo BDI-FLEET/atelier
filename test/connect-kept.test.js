@@ -633,14 +633,11 @@ test("atelier ssh beside that run signs in with the system's ssh through the run
       } else if (f.close === true) { const c = conns.get(f.stream); conns.delete(f.stream); c?.end() }
     }
   }
-  const ssh = () => atelierRun(['ssh', '--host', door.url, '--', 'echo reached; exit 7'], { ...homeEnv(w), PATH: `${bin}:${process.env.PATH}` })
-  /* The connection the last session kept ended, as its time does, so the next one signs in. */
-  const keptOver = async () => {
-    const folder = path.join(w.config, 'atelier', 'kept'), sockets = fs.readdirSync(folder)
-    assert.equal(sockets.length, 1, 'one connection kept')
-    assert.equal(spawnSync('/usr/bin/ssh', ['-F', '/dev/null', '-S', path.join(folder, sockets[0]), '-O', 'exit', 'kept'], { stdio: 'ignore' }).status, 0)
-    for (const until = Date.now() + 10_000; fs.readdirSync(folder).length && Date.now() < until;) await new Promise((r) => setTimeout(r, 20))
-  }
+  const ssh = (words = 'echo reached; exit 7') => atelierRun(['ssh', '--host', door.url, '--', words], { ...homeEnv(w), PATH: `${bin}:${process.env.PATH}` })
+  const kept = () => fs.readdirSync(path.join(w.config, 'atelier', 'kept')).length
+  const until = async (what, yes) => { for (const end = Date.now() + 10_000; !yes(); await new Promise((r) => setTimeout(r, 20))) assert.ok(Date.now() < end, what) }
+  /* What the run answers the app that asks whether anything is in hand. */
+  const inHand = async () => { s.app.said.length = 0; s.app.say({ busy: true }); return (await s.app.heard('what is in hand', (o) => o.state === 'busy')).now }
   try {
     s.app.held = await s.app.heard('the line held', (o) => o.state === 'holds')
     await door.open()
@@ -649,16 +646,32 @@ test("atelier ssh beside that run signs in with the system's ssh through the run
     assert.ok(!fs.existsSync(appPlace(door.url).agent), 'the agent gone with the session')
     const again = await ssh()
     assert.deepEqual([again.code, again.out, sshds.length, fs.existsSync(appPlace(door.url).agent)], [7, 'reached\n', 1, false], 'the next session goes on the connection kept, with no sign-in and no agent')
-    await keptOver()
-    // paused, the line stands again at once with nothing given, and her own shell still works
+    // paused with that one only kept, it is closed and the line stands again at once with nothing given, and her own shell still works
+    assert.equal(kept(), 1)
     s.app.say({ pause: true })
     await s.app.heard('paused', (o) => o.state === 'holds' && o.paused === true)
-    for (const until = Date.now() + 10_000; door.bells.length < 2 && Date.now() < until;) await new Promise((r) => setTimeout(r, 20))
+    const pressed = Date.now()
+    await until('her computer told of the Pause', () => door.bells.length === 2)
+    assert.ok(Date.now() - pressed < 5_000 && kept() === 0, 'told without waiting for the connection kept')
     s.app.said.length = 0
     void carry(await s.join({ workspace }))
     const paused = await ssh()
-    assert.deepEqual([paused.code, paused.out, sshds.length], [7, 'reached\n', 2], paused.err)
-    await keptOver()
+    assert.deepEqual([paused.code, paused.out, sshds.length, kept()], [7, 'reached\n', 2, 1], paused.err)
+    assert.deepEqual([await inHand(), kept()], [false, 0], 'one only kept is nothing in hand, and is closed')
+    // a session open is in hand, and goes on through a change of what this computer gives, which her computer is told once it ended
+    const at = path.join(w.top, 'open'), open = ssh(`touch '${at}'; while [ -e '${at}' ]; do sleep 0.05; done; echo reached; exit 7`)
+    await until('the session open', () => fs.existsSync(at))
+    assert.equal(await inHand(), true)
+    s.app.say({ resume: true })
+    await s.app.heard('resumed', (o) => o.state === 'holds' && o.paused === false)
+    await new Promise((r) => setTimeout(r, 300))
+    assert.equal(door.bells.length, 2, 'the line as it was while she is in it')
+    fs.rmSync(at)
+    const ended = await open
+    assert.deepEqual([ended.code, ended.out], [7, 'reached\n'], ended.err)
+    await until('her computer told once it ended', () => door.bells.length === 3)
+    s.app.said.length = 0
+    void carry(await s.join({ workspace }))
     fs.writeFileSync(keys, `${publicLine(crypto.randomBytes(32))}\n`)
     const no = await ssh()
     assert.deepEqual([no.code, no.out], [255, ''], 'an sshd that takes another key')
