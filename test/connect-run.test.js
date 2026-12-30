@@ -749,21 +749,23 @@ test('a connection only kept holds back neither the word that something is in ha
   } finally { await cleanup(s, w) }
 })
 
-test("once this Mac slept past what her computer waits for a sign of life, the session road's connections are closed and the line is joined again at once", { skip: SKIP_SSHD }, async () => {
-  const w = world()
-  let slept = 0
-  const { s, kept } = await keptLine(w, { clock: () => Date.now() + slept, settings: { retryFirstMs: 600_000, retryMaxMs: 600_000, watchMs: 20, wokeLookMs: 20 } })
-  try {
-    slept = MACHINE_WOKE_MS - 5_000
-    assert.ok(await waits(waitFor('a bell', () => s.door.bells.length > 1).catch(() => {})), 'a short sleep changes nothing')
-    slept += MACHINE_WOKE_MS + 5_000
-    const again = await rejoined(s, 2, { ...KNOWS_WHOLE, ssh: computerEnd() })
-    assert.deepEqual(again.hello.can, ['run', 'run-unwalled', 'run-whole', 'run-ssh'], 'joined afresh, with no word to a computer that does not know it')
-    assert.ok(logLines().some((l) => l.did === 'session' && l.why.startsWith('woke: ')))
-    s.end = again.s.end
-    await kept()
-  } finally { await cleanup(s, w) }
-})
+for (const [way, wokeLookMs] of [['its own clock tells', 20], ['the app tells, its clock not looking', 600_000]])
+  test(`once this Mac slept past what her computer waits for a sign of life, as ${way}, the session road's connections are closed and the line is joined again at once, while a shorter sleep leaves both`, { skip: SKIP_SSHD }, async () => {
+    const w = world()
+    let asleep = 0, app = null
+    const { s, kept } = await keptLine(w, { clock: () => Date.now() + asleep, sleeps: (words) => { app = words }, settings: { retryFirstMs: 600_000, retryMaxMs: 600_000, watchMs: 20, wokeLookMs } })
+    const sleeps = (ms) => { const told = wokeLookMs > 20; if (told) app.willSleep(); asleep += ms; if (told) app.didWake() }
+    try {
+      sleeps(MACHINE_WOKE_MS - 5_000)
+      assert.ok(await waits(waitFor('a bell', () => s.door.bells.length > 1).catch(() => {})), 'a short sleep changes nothing')
+      sleeps(MACHINE_WOKE_MS + 5_000)
+      const again = await rejoined(s, 2, { ...KNOWS_WHOLE, ssh: computerEnd() })
+      assert.deepEqual(again.hello.can, ['run', 'run-unwalled', 'run-whole', 'run-ssh'], 'joined afresh, with no word to a computer that does not know it')
+      assert.equal(logLines().filter((l) => l.did === 'session' && l.why.endsWith('the line is opened again')).length, 1)
+      s.end = again.s.end
+      await kept()
+    } finally { await cleanup(s, w) }
+  })
 
 /* Her computer on the joining now says how many commands it runs at once, her whole computer given. */
 const manyAt = (atOnce) => ({ run: { unwalled: true, whole: true, atOnce } })

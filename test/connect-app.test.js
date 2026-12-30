@@ -128,20 +128,18 @@ test('an app that has no welcome of its own is asked for no press: its run asks 
     assert.deepEqual([await link(), app.said.some((o) => o.state === 'welcome')], [[said.link], false])
   }))
 
-test("the app's word that this Mac woke ends the joining and rings the door again at once, while its word of a sleep to come is a line of the log alone and a word nobody knows, or another value, is dropped", { skip: SKIP }, own(async (w) => {
+test("the app's words of a sleep and of the wake soon after leave the joining as it is, each a line of the log, and a word nobody knows, or another value, is dropped", { skip: SKIP }, own(async (w) => {
   const door = await machinesDoor({ key: OURS_PEM })
   filesOf(door.url)
   const s = await started(w, door), log = () => (fs.existsSync(logPath()) ? fs.readFileSync(logPath(), 'utf8') : '').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((l) => l.did === 'session').map((l) => l.why)
   try {
-    await s.join()
+    const end = await s.join()
     for (const o of [{ napped: true }, { didWake: 'true' }, { willSleep: true }]) s.app.say(o)
-    await within((async () => { while (!log().length) await new Promise((r) => setTimeout(r, 20)) })(), 'the sleep in the log')
-    await new Promise((r) => setTimeout(r, 300))
-    assert.deepEqual([door.bells.length, log()], [1, ['sleep: the app says that this computer is about to sleep']], 'the joining stands')
     s.app.say({ didWake: true })
-    await within((async () => { while (door.bells.length < 2) await new Promise((r) => setTimeout(r, 20)) })(), 'the door rung again')
-    assert.match(log().at(-1), /^woke: the app says so/)
-    s.app.said.length = 0
-    await s.join()
+    await within((async () => { while (log().length < 2) await new Promise((r) => setTimeout(r, 20)) })(), 'both in the log')
+    await new Promise((r) => setTimeout(r, 300))
+    assert.deepEqual(log().map((l) => l.replace(/\d+ ms/, 'N ms')), ['sleep: the app says that this computer is about to sleep', 'woke: slept about N ms, the line is left as it is'])
+    end.send({ n: 2, given: {} })
+    assert.deepEqual([(await end.next()).n, door.bells.length], [2, 1], 'the joining stands')
   } finally { await s.stop().catch(() => {}); s.child.kill('SIGKILL'); await door.close() }
 }))

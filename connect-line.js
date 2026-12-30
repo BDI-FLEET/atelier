@@ -156,7 +156,8 @@ export const LINE_SAYS = Object.freeze({
   noAnswerWhy: 'an ask says why in one line',
   signedOut: (host) => `your sign-in at ${host} ended: atelier login --host ${host}, then atelier connect`,
   sleeps: 'sleep: the app says that this computer is about to sleep',
-  woke: (ms) => `woke: ${ms === null ? 'the app says so' : `this computer slept about ${ms} ms`}, so its joining was ended and the line is opened again`,
+  woke: (ms) => `woke: slept about ${ms} ms, so its joining was ended and the line is opened again`,
+  wokeSoon: (ms) => `woke: slept about ${ms} ms, the line is left as it is`,
   disconnected: 'Disconnected: nothing of this machine can be read now.',
   system: 'atelier connect runs on macOS and Windows: no other system has its list of the places no press allows',
 });
@@ -877,8 +878,9 @@ export async function holdLine(o) {
   /* The joining whose hello said what this machine gives, and what it said (givesOn); the bell of the line open now, and
    * whether it was ended to be rung again at once. */
   let told = null, bell = null, ringAgain = false, lookingAgain = false;
-  /* The wait before the next bell ended at once, where one is under way; when the next look for a wake is due, and the last wake seen. */
-  let ringNow = null, lookDue = 0, wokeAt = -Infinity;
+  /* The wait before the next bell ended at once, where one is under way; when the next look for a wake is due and how late the last one came,
+   * when the app last said that this machine is about to sleep, and the last wake after which the line was opened again. */
+  let ringNow = null, lookDue = 0, lastLate = 0, sleepAt = null, wokeAt = -Infinity;
   /* Nothing in hand on the joining now: no command asked or running, no program's words or prompt, no copy, and no
    * connection up either way, one only kept into her workspace or for her agent's commands among those until it is let go. */
   const quietButUp = () => !runs?.busy() && !says?.busy() && !prompts?.busy() && copies.size === 0;
@@ -911,24 +913,33 @@ export async function holdLine(o) {
     endJoining();
     bell?.abort();
   }
-  /* This machine woke: whatever this end still holds of the joining, her computer may have given it up meanwhile, so it is
-   * ended here and the bell, silent since, rung again at once. One wake told twice, by the clock (`late`) and by the app,
-   * is one. */
-  function woke(late = null) {
-    if (clock() - wokeAt < S.wokeLookMs) return;
+  /* This machine woke after `ms` of sleep, at least wokeMs: her computer gave the joining up meanwhile, whatever this end
+   * still holds of it, so it is ended here and the bell, silent since, rung again at once. */
+  function woke(ms) {
     wokeAt = clock();
     lookDue = wokeAt + S.wokeLookMs;
-    logLine(host, 'session', null, iso(wokeAt), LINE_SAYS.woke(late));
+    lastLate = 0;
+    sleepAt = null;
+    logLine(host, 'session', null, iso(wokeAt), LINE_SAYS.woke(ms));
     if (ringNow) { wait = S.retryFirstMs; ringNow(); } else joinAgain();
   }
-  /* A wake nothing told of: a look every wokeLookMs that comes wokeMs later than it was due. */
+  /* A look every wokeLookMs: one that comes late was held up by a sleep that long. */
   function wokeLook() {
     lookDue = clock() + S.wokeLookMs;
     later(S.wokeLookMs, () => {
-      const late = clock() - lookDue;
-      if (late >= S.wokeMs) woke(late);
+      lastLate = Math.max(clock() - lookDue, 0);
+      if (lastLate >= S.wokeMs) woke(lastLate);
       wokeLook();
     });
+  }
+  /* The app's word that this machine woke, how long it slept being the longer of what the looks and the app's word of the
+   * sleep tell. After a sleep shorter than wokeMs the line may still stand, a command on it, and its own signs of life
+   * judge it. A wake a look saw already is passed over. */
+  function wokeSaid() {
+    const at = clock(), ms = Math.max(at - lookDue, lastLate, sleepAt === null ? 0 : at - sleepAt);
+    sleepAt = null;
+    if (at - wokeAt < S.wokeLookMs) return;
+    if (ms >= S.wokeMs) woke(ms); else logLine(host, 'session', null, iso(at), LINE_SAYS.wokeSoon(ms));
   }
 
   /* One line, open until it drops: → 'dropped', or the end it met. Her setup at a terminal comes first, once. */
@@ -1024,7 +1035,7 @@ export async function holdLine(o) {
 
   if (sealedAt) {
     wokeLook();
-    o.sleeps?.({ willSleep: () => logLine(host, 'session', null, iso(clock()), LINE_SAYS.sleeps), didWake: () => woke() });
+    o.sleeps?.({ willSleep: () => { sleepAt = clock(); logLine(host, 'session', null, iso(sleepAt), LINE_SAYS.sleeps); }, didWake: wokeSaid });
   }
   while (!stop.signal.aborted) {
     await oneLine();
