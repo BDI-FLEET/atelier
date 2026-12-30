@@ -16,7 +16,7 @@ import { machineKey } from '../connect-key.js'
 import { lineKeyOf, MACHINES_DOOR_PATH } from '../machine-line.js'
 import { runDigest, RUN_SAYS, RUN_REFUSED_SAYS, RUN_AS_HER, WORD_SAYS, RUN_LEVELS, runGiven, runClass } from '../machine.js'
 import { AS_HER } from '../login-shell.js'
-import { runAt, runChanged, runSwitchedOn, runSwitchedOff, changeAs, changeEntry, readState, logPath, sealKeyPath } from '../connect-state.js'
+import { runAt, runChanged, runSwitchedOn, runSwitchedOff, verbsSwitched, changeAs, changeEntry, readState, logPath, sealKeyPath } from '../connect-state.js'
 import { runGiving, COMMAND_SAYS, RUN_OFF_SAYS } from '../connect-run.js'
 import { RUNNER_SAYS } from '../connect-runner.js'
 import { sessionRun } from '../connect-session.js'
@@ -36,7 +36,7 @@ import { PassThrough } from 'node:stream'
 import os from 'node:os'
 import { spawnSync } from 'node:child_process'
 import { sessionPlace, SSHD } from '../connect-sshd.js'
-import { MACHINE_STREAM_CHUNK_BYTES, MACHINE_STREAM_WINDOW_BYTES, MACHINE_STREAMS } from '../limits.js'
+import { MACHINE_STREAM_CHUNK_BYTES, MACHINE_STREAM_WINDOW_BYTES, MACHINE_STREAMS, MACHINE_WOKE_MS } from '../limits.js'
 
 const COMPUTER = 'computer:1a2b3c4d5e6f7a8b', EXPIRES = '2027-01-11T10:00:00.000Z', NAME = 'Ana\'s MacBook'
 const hostKey = lineKeyOf(publicLine(crypto.randomBytes(32), 'root@computer'))
@@ -697,6 +697,72 @@ test("Turn off ends this Mac's sshd of the session road at once, its port closed
     await cleanup(s, w)
     if (port) assert.equal(await portOpen(port), false, 'its port closed once the line ended')
   }
+})
+
+const KEPT = `st-${'0a'.repeat(16)}`
+/* A line at which her computer opened one connection of the session road, `KEPT`, and asks no command on it: `said()` the next line up that is no byte of it. */
+async function keptLine(w, held, more = {}) {
+  const s = await sealed(w, { before: wholeGiven, held: { ...asHerHeld(), ...held } })
+  fs.symlinkSync('/usr/bin/ssh-keygen', path.join(w.top, 'ssh-bin', 'ssh-keygen'))
+  const hello = (await joined(s, { ...KNOWS_WHOLE, letGo: true, ssh: computerEnd(), ...more })).hello
+  const said = async () => { for (;;) { const f = await s.end.next(); if (!('stream' in f)) return f } }
+  /* That connection opened on the joining now, its sshd's first words come. */
+  const kept = async () => { s.end.send({ stream: KEPT, open: true }); while (typeof (await s.end.next()).data !== 'string'); }
+  await kept()
+  return { s, hello, said, kept }
+}
+const waits = (promise, ms = 300) => Promise.race([promise.then(() => false), new Promise((r) => setTimeout(() => r(true), ms))])
+
+test('a connection only kept holds back neither the word that something is in hand, nor a change of what this Mac gives, nor a newer program: her computer is asked to let go, and the line goes on once it holds none', { skip: SKIP_SSHD }, async () => {
+  const w = world()
+  let newer = false, inHand = null
+  const line = { yieldsWhen: async () => newer, inHand: (f) => { inHand = f }, settings: { retryFirstMs: 10, retryMaxMs: 40, watchMs: 20, yieldLookMs: 20 } }
+  const verbs = { verbs: { chunkBytes: MACHINE_STREAM_CHUNK_BYTES, windowBytes: MACHINE_STREAM_WINDOW_BYTES, streams: 1, lineBytes: 1024 } }
+  const { s, hello, said, kept } = await keptLine(w, line, verbs)
+  let n = 1
+  const answered = async (f, held) => { assert.match(f.letGo?.ref ?? '', /^[0-9a-f]{32}$/, JSON.stringify(f)); s.end.send({ n: ++n, letGone: { ref: f.letGo.ref, held } }); assert.deepEqual(await said(), { n, ok: true }) }
+  try {
+    assert.equal(hello.can.at(-1), 'let-go')
+    const now = inHand()
+    await answered(await said(), 0)
+    assert.equal(await now, false, 'nothing in hand')
+    await kept()
+    verbsSwitched(s.url, PERSON, true, new Date(s.clock.at).toISOString())
+    await answered(await said(), 0)
+    const again = await rejoined(s, 2, { ...KNOWS_WHOLE, ...verbs, letGo: true, ssh: computerEnd() })
+    assert.deepEqual(again.hello.on, ['run', 'verbs'], 'the change said in the next hello')
+    s.end = again.s.end
+    n = 1
+    await kept()
+    newer = true
+    const first = await said()
+    s.end.send({ n: ++n, letGone: { ref: first.letGo.ref, held: 1 } })
+    let next = await said()
+    if (!next.letGo) next = await said()
+    assert.notEqual(next.letGo.ref, first.letGo.ref, 'a command on it there: the line stays, and asks again')
+    assert.ok(readState()[s.url].running, 'still held')
+    s.end.send({ n: ++n, letGone: { ref: next.letGo.ref, held: 0 } })
+    await waitFor('the line goes to the newer program', () => readState()[s.url].running === undefined)
+    assert.deepEqual(await s.stop(), { code: 0, yielded: true })
+    const log = logLines().filter((l) => l.did === 'session').map((l) => l.why)
+    assert.deepEqual(log.filter((l) => l.includes(next.letGo.ref)).map((l) => l.replace(/\d+ ms/, 'N ms')), [`let-go ${next.letGo.ref}: asked, 1 open`, `let-go ${next.letGo.ref}: answered after N ms, held 0`, `let-go ${next.letGo.ref}: 1 closed`])
+  } finally { await cleanup(s, w) }
+})
+
+test("once this Mac slept past what her computer waits for a sign of life, the session road's connections are closed and the line is joined again at once", { skip: SKIP_SSHD }, async () => {
+  const w = world()
+  let slept = 0
+  const { s, kept } = await keptLine(w, { clock: () => Date.now() + slept, settings: { retryFirstMs: 600_000, retryMaxMs: 600_000, watchMs: 20, wokeLookMs: 20 } })
+  try {
+    slept = MACHINE_WOKE_MS - 5_000
+    assert.ok(await waits(waitFor('a bell', () => s.door.bells.length > 1).catch(() => {})), 'a short sleep changes nothing')
+    slept += MACHINE_WOKE_MS + 5_000
+    const again = await rejoined(s, 2, { ...KNOWS_WHOLE, ssh: computerEnd() })
+    assert.deepEqual(again.hello.can, ['run', 'run-unwalled', 'run-whole', 'run-ssh'], 'joined afresh, with no word to a computer that does not know it')
+    assert.ok(logLines().some((l) => l.did === 'session' && l.why.startsWith('woke: ')))
+    s.end = again.s.end
+    await kept()
+  } finally { await cleanup(s, w) }
 })
 
 /* Her computer on the joining now says how many commands it runs at once, her whole computer given. */

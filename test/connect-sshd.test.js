@@ -11,9 +11,11 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
+import { EventEmitter } from 'node:events'
+import { PassThrough } from 'node:stream'
 import { startSshd, sessionRoad, sessionPlace, isOurSshd, SSHD } from '../connect-sshd.js'
 import { lineKeyOf } from '../machine-line.js'
-import { RUN_COMMAND_MS, RUN_OUTPUT_CHARS, RUN_COMMAND_CHARS, SAID_WHY_CHARS, MACHINE_STREAM_CHUNK_BYTES, MACHINE_STREAM_WINDOW_BYTES, MACHINE_STREAMS } from '../limits.js'
+import { RUN_COMMAND_MS, RUN_OUTPUT_CHARS, RUN_COMMAND_CHARS, SAID_WHY_CHARS, MACHINE_STREAM_CHUNK_BYTES, MACHINE_STREAM_WINDOW_BYTES, MACHINE_STREAMS, MACHINE_SESSION_STILL_MS } from '../limits.js'
 import { within } from './connect-host.js'
 import { sessionWord } from '../machine-session.js'
 import { RUN_SAYS, RUN_REFUSED_SAYS } from '../machine.js'
@@ -235,6 +237,79 @@ test("under this Mac's own sshd the program's own wrapper answers in the run fra
     await sshd?.stop()
     door.close()
     if (port) assert.equal(await portOpen(port), false)
+    fs.rmSync(top, { recursive: true, force: true })
+  }
+})
+
+/* A connection of the computer's (`c`) as a lane of this Mac's: the line its opening begins with, then its bytes as they are. */
+function laneOver(c) {
+  const lane = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), kill: () => c.destroy() })
+  lane.stdout.write('{"ok":true}\n')
+  c.on('error', () => {})
+  c.pipe(lane.stdout)
+  lane.stdin.pipe(c)
+  c.once('close', () => lane.emit('close'))
+  return lane
+}
+
+test("a connection the computer's ssh keeps with no command on it leaves the road not busy, a command makes it busy from its wrapper's start, before it has its place and where none is asked, and an older computer's is closed here only once no command runs", { skip: SKIP }, async () => {
+  const top = tempTop(), config = path.join(top, 'config'), home = path.join(top, 'home'), at = path.join(top, 'running'), id = `st-${'0f'.repeat(16)}`
+  fs.mkdirSync(home)
+  process.env.XDG_CONFIG_HOME = config
+  changeEntry(HOST, (e) => { e.machine = `mc-${'ab'.repeat(16)}`; e.person = PERSON })
+  changeAs(HOST, PERSON, { gives: true }, (e) => runSwitchedOn(e, new Date().toISOString()))
+  assert.ok(runGiving({ host: HOST, person: PERSON, name: 'Studio laptop', token: () => 'tok', did: () => {} }).setLevel('whole'))
+  /* The run's door, which the wrapper asks before anything runs: it answers only once `answering`. */
+  let answering = false
+  const asking = [], door = net.createServer((c) => { c.on('error', () => {}); if (answering) c.end('tok'); else asking.push(c) })
+  await new Promise((r) => door.listen(path.join(top, 'door'), r))
+  changeEntry(HOST, (e) => { e.running = { token: 'tok', door: path.join(top, 'door'), pid: process.pid, joined: true } })
+  const log = [], conns = [], ssh = []
+  const road = sessionRoad({ host: HOST, person: PERSON, token: () => 'tok', system: 'darwin', home, env: { PATH: '/usr/bin:/bin' }, runs: { canWhole: () => true, boundsNow: () => BOUNDS }, log: (line) => log.push(line) })
+  const j = { send: () => {}, lane: () => laneOver(conns.at(-1)) }
+  const computer = net.createServer((c) => { conns.push(c); road.heard({ stream: id, open: true, lane: 'down' }, j) })
+  await new Promise((r) => computer.listen(0, '127.0.0.1', r))
+  /* The system's ssh in the test's folder, the connection it shares at `c` there. */
+  const sshIn = (args) => { const c = spawn('/usr/bin/ssh', args, { cwd: top, env: { PATH: '/usr/bin:/bin' }, stdio: ['pipe', 'pipe', 'inherit'] }); ssh.push(c); return c }
+  const settled = () => new Promise((r) => setTimeout(r, MACHINE_SESSION_STILL_MS + 200))
+  try {
+    const key = keyPair(top, 'computer'), own = await road.joined(j, computerEnd(key.pub), { byLanes: true })
+    const args = sshArgs({ port: road.port(), key: key.file, hostKey: own.key, dir: top, word: null, more: ['-N', '-o', 'ControlMaster=yes', '-o', 'ControlPath=c', '-o', `ProxyCommand=/usr/bin/nc 127.0.0.1 ${computer.address().port}`] })
+    sshIn(args.slice(0, -1))
+    await waitFor('the connection kept', () => fs.existsSync(path.join(top, 'c')))
+    assert.equal(road.open(), true)
+    await settled()
+    assert.equal(await road.busy(), false, 'one only kept is no command')
+    assert.deepEqual(log, [`lane ${id}: its ssh started`, log[1], log[2]])
+    assert.match(log[1], new RegExp(`^lane ${id}: opening answered after \\d+ ms$`))
+    assert.match(log[2], new RegExp(`^lane ${id}: connected to sshd after \\d+ ms$`))
+
+    const c = sshIn(['-F', '/dev/null', '-o', 'ControlMaster=no', '-o', 'ControlPath=c', `${os.userInfo().username}@127.0.0.1`,
+      sessionWord({ id: `ra-${'cd'.repeat(16)}`, command: `touch '${at}'; while [ -e '${at}' ]; do sleep 0.05; done; echo done`, folder: null, why: 'to see' })])
+    let out = ''
+    c.stdout.on('data', (d) => { out += d })
+    const ended = new Promise((r) => c.once('close', r))
+    await waitFor('the wrapper at its checks', () => asking.length > 0)
+    await settled()
+    assert.deepEqual([fs.existsSync(at), await road.busy(), await road.letGo(), road.open()], [false, true, true, true], 'its wrapper started and its command not yet: busy, and nothing closed')
+    answering = true
+    for (const a of asking) a.end('tok')
+    await waitFor('the command runs', () => fs.existsSync(at))
+    await settled()
+    assert.deepEqual([await road.busy(), await road.letGo(), road.open()], [true, true, true], 'a silent command with no place asked: busy, and nothing closed')
+    fs.rmSync(at)
+    await within(ended, 'its answer')
+    assert.equal(JSON.parse(out).ran?.output, 'done\n', out)
+    await settled()
+    assert.deepEqual([await road.letGo(), road.open()], [false, false], 'none runs: the idle one closed here')
+    assert.equal(log.at(-1), 'let-go: 1 idle closed here, her computer lets go of none by itself')
+    await within(new Promise((r) => { if (ssh[0].exitCode !== null) r(); else ssh[0].once('close', r) }), "the computer's ssh ended")
+  } finally {
+    for (const c of ssh) c.kill('SIGKILL')
+    for (const c of [...asking, ...conns]) c.destroy()
+    await road.end()
+    await new Promise((r) => computer.close(r))
+    await new Promise((r) => door.close(r))
     fs.rmSync(top, { recursive: true, force: true })
   }
 })

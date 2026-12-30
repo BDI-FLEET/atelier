@@ -59,10 +59,11 @@ import { opDone } from './ops.js';
 import { saysAt, SAYS_CAN } from './connect-says.js';
 import { promptsAt } from './connect-prompts.js';
 import { PROMPTS_CAN } from './machine-prompts.js';
+import { LET_GO_CAN } from './machine-session.js';
 import { outsideLine, wholeLine } from './terminal-select.js';
 import {
   PIECE, MACHINE_PRESS_MS, MACHINE_ONCE_MS, MACHINE_ASKS_PER_HOUR, MACHINE_ASKS_WINDOW_MS, MACHINE_ASK_WAIT_MS, MACHINE_CLOCK_MARGIN_MS, MACHINE_PAGE_ENTRIES,
-  MACHINE_FOLDER_ENTRIES, MACHINE_COPY_FILES, MACHINE_RETRY_FIRST_MS, MACHINE_RETRY_MAX_MS, MACHINE_REPLACED_TRIES, MACHINE_NOTICE_EVERY_MS, MACHINE_LATELY, MACHINE_WATCH_MS, MACHINE_YIELD_LOOK_MS, MACHINE_WAKE_JOIN_MS,
+  MACHINE_FOLDER_ENTRIES, MACHINE_COPY_FILES, MACHINE_RETRY_FIRST_MS, MACHINE_RETRY_MAX_MS, MACHINE_REPLACED_TRIES, MACHINE_NOTICE_EVERY_MS, MACHINE_LATELY, MACHINE_WATCH_MS, MACHINE_YIELD_LOOK_MS, MACHINE_WAKE_JOIN_MS, MACHINE_WOKE_LOOK_MS, MACHINE_WOKE_MS,
   SAID_NAME_CHARS, SAID_WHY_CHARS, SAID_HOST_CHARS, SAID_PATH_CHARS, MACHINE_GUEST_FRAME_BYTES, REMOTE_WORD_CHARS, LANES_FRAMES, LANES_VARIABLE,
 } from './limits.js';
 
@@ -71,7 +72,7 @@ export const LINE_SETTINGS = Object.freeze({
   onceMs: MACHINE_ONCE_MS, asksPerHour: MACHINE_ASKS_PER_HOUR, asksWindowMs: MACHINE_ASKS_WINDOW_MS, askWaitMs: MACHINE_ASK_WAIT_MS,
   clockMarginMs: MACHINE_CLOCK_MARGIN_MS, pageEntries: MACHINE_PAGE_ENTRIES, folderEntries: MACHINE_FOLDER_ENTRIES, copyFiles: MACHINE_COPY_FILES,
   retryFirstMs: MACHINE_RETRY_FIRST_MS, retryMaxMs: MACHINE_RETRY_MAX_MS, replacedTries: MACHINE_REPLACED_TRIES, noticeEveryMs: MACHINE_NOTICE_EVERY_MS, lately: MACHINE_LATELY,
-  watchMs: MACHINE_WATCH_MS, yieldLookMs: MACHINE_YIELD_LOOK_MS, pressMs: MACHINE_PRESS_MS, piece: PIECE, wakeJoinMs: MACHINE_WAKE_JOIN_MS,
+  watchMs: MACHINE_WATCH_MS, yieldLookMs: MACHINE_YIELD_LOOK_MS, pressMs: MACHINE_PRESS_MS, piece: PIECE, wakeJoinMs: MACHINE_WAKE_JOIN_MS, wokeLookMs: MACHINE_WOKE_LOOK_MS, wokeMs: MACHINE_WOKE_MS,
 });
 
 /* The host's word, in its { closed }, when another line of the same sign-in opened in place of this one. */
@@ -154,6 +155,7 @@ export const LINE_SAYS = Object.freeze({
   noHere: 'your computer does not take an answer given on this computer yet',
   noAnswerWhy: 'an ask says why in one line',
   signedOut: (host) => `your sign-in at ${host} ended: atelier login --host ${host}, then atelier connect`,
+  woke: (ms) => `woke: this computer slept about ${ms} ms, so its joining was ended and the line is opened again`,
   disconnected: 'Disconnected: nothing of this machine can be read now.',
   system: 'atelier connect runs on macOS and Windows: no other system has its list of the places no press allows',
 });
@@ -275,7 +277,7 @@ export function givingAt({ host, person, ctx, now = Date.now, run = null }) {
 
 /**
  * Hold the line until it is ended: `o` = { host, session, expires, person, name, system, home, say(text), signal?,
- * settings?, now?, confirmKey?, run? }. `run` = { env, shell?, spawn?, killGroup?, settings? }: the environment and
+ * settings?, now?, clock?, confirmKey?, run? }. `clock` is what tells that this machine slept (wokeLook). `run` = { env, shell?, spawn?, killGroup?, settings? }: the environment and
  * login shell a command run as her starts with (`shell()` her login shell, the system's record of it otherwise); without it no command is served.
  * `confirmKey(host, signal)`, given by atelier connect again, asks the host for its key whatever is kept and is her act
  * on a key other than the one kept (keyConfirmedAt): { taken: true } takes it, { why } ends the run with nothing changed. `home` is the real home folder, `person` the id the host signed this machine in as,
@@ -309,7 +311,7 @@ export function givingAt({ host, person, ctx, now = Date.now, run = null }) {
  * (computerTypedAt), at a terminal alone, is her act on another computer of hers than the one this computer joined first.
  */
 export async function holdLine(o) {
-  const S = { ...LINE_SETTINGS, ...o.settings }, now = o.now ?? Date.now, { host, session, person, system, home } = o;
+  const S = { ...LINE_SETTINGS, ...o.settings }, now = o.now ?? Date.now, clock = o.clock ?? Date.now, { host, session, person, system, home } = o;
   const sealedAt = o.sealedAt ?? null;
   /* The door's path as the system named it with its kernel's key, kept with that key. */
   let doorPath = sealedAt;
@@ -329,7 +331,7 @@ export async function holdLine(o) {
   /* A program's prompt up the line to her agent as her (connect-prompts.js), only where the app keeps this computer's key. */
   const prompts = runs && o.kept ? promptsAt({ host, settings: o.settings?.prompts, now, agent: () => agent ?? '?', kept: () => runAt(host, person), given: () => here && !!joining && runs.canPrompt(),
     send: (f) => { if (!here || !joining) return false; joining.send(f); return true; }, wake: () => work.awake(), report: () => report() }) : null;
-  const road = runs ? sessionRoad({ host, person, token: () => runDoor.token, system, home, env: o.env ?? process.env, runs, report: () => report() }) : null;
+  const road = runs ? sessionRoad({ host, person, token: () => runDoor.token, system, home, env: o.env ?? process.env, runs, report: () => { void report(); sayAgain(); } }) : null;
   /* The agent of this computer's key, where the app keeps it: it stands while an ssh of the line signs in, never longer. */
   const agentHere = o.kept ? keyAgent({ own: () => o.kept.own(), folder: runDoor.folder, link: appPlace(host).agent }) : null;
   /* The lines to rooms' computers (connect-guest.js), each opened only as a program here asks for it, on bells of their own:
@@ -699,8 +701,8 @@ export async function holdLine(o) {
         runs?.bounds(f.joined.run);
         running({ agent });
         if (!saidConnected) { saidConnected = true; o.say(LINE_SAYS.connected(agent, allowed().map((a) => ({ ...a, folder: named(a.folder) })))); }
-        const byLanes = !!via?.lane && Array.isArray(f.joined.lanes) && f.joined.lanes.includes(DOWN_CAN);
-        const ssh = via ? await road?.joined(via, f.joined.ssh, byLanes) : null;
+        const byLanes = !!via?.lane && Array.isArray(f.joined.lanes) && f.joined.lanes.includes(DOWN_CAN), byLetGo = f.joined.letGo === true;
+        const ssh = via ? await road?.joined(via, f.joined.ssh, { byLanes, byLetGo }) : null;
         prompts?.joined(f.joined, !!via);
         work?.joined(f.joined, via);
         verbsKept();
@@ -717,6 +719,7 @@ export async function holdLine(o) {
         if (gave.many) can.push('run-many');
         if (work?.takes(VERBS_CAN)) can.push(VERBS_CAN);
         if (ssh && byLanes) can.push(DOWN_CAN);
+        if (ssh && byLetGo) can.push(LET_GO_CAN);
         const on = gave.on, taken = work?.taken();
         answer = { hello: { name: o.name, system, ...(can.length ? { can, on } : {}), ...(ssh ? { ssh } : {}), ...(taken ? { workspace: taken } : {}) } };
       } else if ('given' in f) {
@@ -732,6 +735,7 @@ export async function holdLine(o) {
       else if ('look' in f) answer = onLook(f, via);
       else if ('copy' in f) answer = await onCopy(f, via);
       else if ('heard' in f) answer = says && via ? says.onHeard(f.heard) : { refused: LINE_SAYS.unknown };
+      else if ('letGone' in f) answer = road && via ? road.onLetGone(f, via) : { refused: LINE_SAYS.unknown };
       else answer = (via && prompts?.heard(f)) ?? { refused: LINE_SAYS.unknown };
     } catch (e) {
       const which = folderPath(f.look ?? f.copy ?? f.ask?.folder ?? '') ?? 'that folder';
@@ -871,10 +875,16 @@ export async function holdLine(o) {
   /* The joining whose hello said what this machine gives, and what it said (givesOn); the bell of the line open now, and
    * whether it was ended to be rung again at once. */
   let told = null, bell = null, ringAgain = false, lookingAgain = false;
-  /* Nothing in hand on the joining now: no command asked or running, no session, no program's words or prompt, no copy, and
-   * no stream up, a connection only kept into her workspace among those until it is let go (connect-workspace.js letGo). */
-  const quietButUp = () => !runs?.busy() && !road?.busy() && !says?.busy() && !prompts?.busy() && copies.size === 0;
-  const joiningQuiet = () => quietButUp() && !work?.busy();
+  /* Nothing in hand on the joining now: no command asked or running, no program's words or prompt, no copy, and no
+   * connection up either way, one only kept into her workspace or for her agent's commands among those until it is let go. */
+  const quietButUp = () => !runs?.busy() && !says?.busy() && !prompts?.busy() && copies.size === 0;
+  const joiningQuiet = () => quietButUp() && !work?.busy() && !road?.open();
+  /* What is only kept let go (connect-workspace.js, connect-sshd.js letGo), her agent's connections only while nothing
+   * else is in hand: → whether a command of her agent's may still be on one of those. */
+  async function letGo() {
+    const [held] = await Promise.all([quietButUp() && road?.letGo(), work?.letGo()]);
+    return held === true;
+  }
   /* What this machine gives said again to her computer, which reads it from a joining's hello alone: looked at once the
    * frame in hand is answered, and where it differs from what the joining's hello said, that joining ended as `apart`
    * ends one and the bell rung again at once, so the next joining's hello says it. While something is in hand on the
@@ -884,14 +894,28 @@ export async function holdLine(o) {
   function saidAgain() {
     if (!told || told.via !== joining || stop.signal.aborted || told.gave === JSON.stringify(givesOn(joining))) return;
     if (!joiningQuiet()) {
-      void work?.letGo();
+      void letGo();
       if (!lookingAgain) { lookingAgain = true; later(S.watchMs, () => { lookingAgain = false; saidAgain(); }); }
       return;
     }
+    joinAgain();
+  }
+  /* The joining now ended as `apart` ends one and the bell rung again at once. */
+  function joinAgain() {
     told = null;
     ringAgain = true;
     endJoining();
     bell?.abort();
+  }
+  /* This machine slept: a look every wokeLookMs that comes wokeMs later than it was due. Her computer gave the joining up
+   * meanwhile, whatever this end still holds of it, so it is ended here and the bell, silent since, rung again. */
+  function wokeLook() {
+    const due = clock() + S.wokeLookMs;
+    later(S.wokeLookMs, () => {
+      const late = clock() - due;
+      if (late >= S.wokeMs && bell) { logLine(host, 'session', null, iso(clock()), LINE_SAYS.woke(late)); joinAgain(); }
+      wokeLook();
+    });
   }
 
   /* One line, open until it drops: → 'dropped', or the end it met. Her setup at a terminal comes first, once. */
@@ -962,22 +986,21 @@ export async function holdLine(o) {
   o.looks?.(watched);
   o.inHand?.(async () => {
     if (!quietButUp() || guests?.busy()) return true;
-    await work?.letGo();
-    return !joiningQuiet() || !!guests?.busy();
+    return await letGo() || !quietButUp() || !!work?.busy() || !!guests?.busy();
   });
 
   /* Whether nothing is in hand: her setup over, no ask waiting for her or asked where she is, no command, session, prompt, guest line or copy running; streams up apart. */
   const quiet = () => setupDone && asks.size === 0 && queued.length === 0 && !asking && quietButUp() && !guests?.busy();
   /* `yieldsWhen()`, looked at every yieldLookMs while the line is quiet, ends the run { code: 0, yielded: true } once it
-   * says yes, what is only kept into her workspace is let go, and the line is still quiet with no stream up. */
+   * says yes, what is only kept is let go, and the line is still quiet with no connection up. */
   if (o.yieldsWhen) {
     const look = async () => {
       if (stop.signal.aborted) return;
       let yes = false;
       try {
         if (quiet() && (await o.yieldsWhen()) === true) {
-          await work?.letGo();
-          yes = quiet() && !work?.busy();
+          await letGo();
+          yes = quiet() && joiningQuiet();
         }
       } catch {}
       if (yes) end({ code: 0, yielded: true });
@@ -986,6 +1009,7 @@ export async function holdLine(o) {
     later(S.yieldLookMs, look);
   }
 
+  if (sealedAt) wokeLook();
   while (!stop.signal.aborted) {
     await oneLine();
     if (stop.signal.aborted) break;

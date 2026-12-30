@@ -74,7 +74,7 @@ export function laneOpening(lane) {
 /**
  * The streams of one joining: `send(frame)` up the joining, `connect()` a new connection to the loopback port or null
  * where none is to be had, `own` and `peer` the two ends' { chunkBytes, windowBytes, streams }, `may()` a sentence that
- * refuses an open or null, `log(line)`, `closed()` told after each stream ended. → { heard(frame), size(), has(id), up(socket,
+ * refuses an open or null, `log(line)`, `closed()` told after each stream ended. → { heard(frame), size(), ids(), has(id), up(socket,
  * o), drop(id), closeAll(), end() }.
  */
 export function streamsOf({ send, connect, own, peer, may, log, closed = () => {} }) {
@@ -156,6 +156,7 @@ export function streamsOf({ send, connect, own, peer, may, log, closed = () => {
       } else close(id, { why: STREAMS_SAYS.notAFrame });
     },
     size: () => open.size,
+    ids: () => [...open.keys()],
     has: (id) => open.has(id),
     /* A stream this machine opens up for `socket`, to `to`, under an id made here at random: its open said; `first` and
      * `refused` as `track` takes them. → its id, or null past the streams her computer takes. */

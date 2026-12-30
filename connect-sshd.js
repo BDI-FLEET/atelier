@@ -22,8 +22,13 @@
  * computer's first frame named `down` among its lanes and the joining's ssh shares its connection (connect-ssh.js `lane`),
  * each such connection is joined to a lane of its own, an ssh session this program opens once that computer asked for it
  * under an id, their bytes as they are.
+ *
+ * That computer's ssh keeps a connection between two commands of its agent, so one that is open is no work in hand: a
+ * command runs where the wrapper sshd started for it does (`busy`). Where the run needs the road quiet it asks that
+ * computer, which alone knows what it is about to send, to let go of those it only keeps (`letGo`).
  */
-import { spawn, spawnSync } from 'node:child_process';
+import { execFile, spawn, spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
@@ -37,9 +42,10 @@ import { lineKeyOf, LINE_KEY_TYPE, MACHINE_SSH } from './machine-line.js';
 import { RUN_SAYS } from './machine.js';
 import { runAt, logLine } from './connect-state.js';
 import { laneOpening, streamsOf, STREAMS_SAYS } from './connect-streams.js';
-import { laneWord, STREAM_ID } from './machine-session.js';
+import { laneWord, letGoFrame, letGoneOf, STREAM_ID } from './machine-session.js';
 import {
   MACHINE_KEYGEN_MS, MACHINE_SSHD_START_MS, MACHINE_SSHD_PORT_TRIES, MACHINE_SSHD_STOP_MS, MACHINE_SSHD_LOOK_MS, MACHINE_STREAM_CHUNK_BYTES, MACHINE_STREAM_WINDOW_BYTES, MACHINE_STREAMS,
+  MACHINE_SESSION_LET_GO_MS, MACHINE_SESSION_STILL_MS, MACHINE_PS_BYTES,
 } from './limits.js';
 
 /* macOS's own sshd. */
@@ -61,6 +67,14 @@ export const SSHD_SAYS = Object.freeze({
   notStarted: 'sshd did not start listening on this computer, so the session road was not opened',
   stopped: 'the session road ended: sshd stopped by itself',
   noLane: 'a command\'s connection ended before it opened: no session on the line for it',
+  laneStarted: (id) => `lane ${id}: its ssh started`,
+  laneAnswered: (id, ms) => `lane ${id}: opening answered after ${ms} ms`,
+  laneConnected: (id, ms) => `lane ${id}: connected to sshd after ${ms} ms`,
+  letGoAsked: (ref, open) => `let-go ${ref}: asked, ${open} open`,
+  letGoAnswered: (ref, ms, held) => `let-go ${ref}: answered after ${ms} ms, held ${held}`,
+  letGoUnanswered: (ref, ms) => `let-go ${ref}: no answer within ${ms} ms`,
+  letGoClosed: (ref, closed) => `let-go ${ref}: ${closed} closed`,
+  letGoHere: (closed) => `let-go: ${closed} idle closed here, her computer lets go of none by itself`,
 });
 
 /* A character sshd's settings, an authorized key's forced command or her shell reading it would take for more than itself. */
@@ -95,6 +109,16 @@ export function isOurSshd(command, { sshd, conf }) {
 function commandOf(pid) {
   const ps = spawnSync('/bin/ps', ['-ww', '-o', 'command=', '-p', String(pid)], { encoding: 'utf8', env: {}, timeout: MACHINE_SSHD_STOP_MS });
   return ps.status === 0 ? ps.stdout : '';
+}
+
+/* Whether a wrapper started for `host` runs now, as ps lists this user's processes: from sshd starting it until the command
+ * it ran ended. Where ps does not say, one is taken to run. */
+function wrapperRuns(host) {
+  const words = [path.basename(WRAPPER), path.join('session', stayName(host), 'run.json')];
+  return new Promise((done) => {
+    execFile('/bin/ps', ['-xww', '-o', 'command='], { env: {}, encoding: 'latin1', timeout: MACHINE_SSHD_STOP_MS, maxBuffer: MACHINE_PS_BYTES },
+      (e, listed) => done(!!e || listed.split('\n').some((line) => words.every((w) => line.includes(w)))));
+  });
 }
 
 /* sshd's pid kept in `file`, its owner's alone. */
@@ -289,17 +313,21 @@ const isEnd = (end) => !!end && typeof end === 'object' && typeof end.key === 's
 /**
  * The session road of one run of the line: `runs` its commands (connect-run.js commandsDoor: canWhole, boundsNow), `token()`
  * the run's own, `env` where ssh-keygen is found, `report()` asked after each stream ended, `log(why)` the machine's log
- * (its own by default). → { joined(joining, theirs, byLanes) → this machine's end (its sshd's host key, the account it takes the
+ * (its own by default). → { joined(joining, theirs, { byLanes, byLetGo }) → this machine's end (its sshd's host key, the account it takes the
  * session as, its bounds) or null, heard(frame, joining), watch(), apart(joining?),
- * end(), port() }. `byLanes` says that computer may ask its connections as lanes, held with the streams to one bound. `joined` opens the road on a joining whose computer carried a whole end of its own, her whole computer
+ * end(), port(), open(), busy(), letGo(), onLetGone(frame, joining) }. `byLanes` says that computer may ask its connections as lanes, held with the streams to one bound,
+ * `byLetGo` that it lets go of those it only keeps when asked. `joined` opens the road on a joining whose computer carried a whole end of its own, her whole computer
  * given, once its sshd listens; nothing else opens it. `watch` and `apart` hold sshd to that: running while the joining
  * stands and her whole computer is given, ended otherwise, every stream closed with it; one that ended by itself is started
- * again, at most MACHINE_SSHD_PORT_TRIES times a joining. `busy()` says whether a session is open on it now.
+ * again, at most MACHINE_SSHD_PORT_TRIES times a joining. `open()` says whether a connection is open on it now, `busy()` whether
+ * a command runs on one or one is being opened for it.
  */
 export function sessionRoad({ host, person, token, system, home, env, runs, report = () => {}, log, sshd: sshdPath }) {
   const say = log ?? ((why) => logLine(host, 'session', null, new Date().toISOString(), why));
   /* The lanes open, by the id asked, each { lane, socket }, its ssh and its connection to sshd once it has one. */
   const lanes = new Map();
+  /* Whether that computer lets go when asked, when bytes last came down a connection, the ask to let go not answered yet and the letting go under way. */
+  let letsGo = false, heardAt = 0, asked = null, letting = null;
   let joining = null, peer = null, streams = null, laned = false, server = null, ended = false, chain = Promise.resolve(), restarts = 0;
   const wanted = () => !ended && joining !== null && peer !== null && runs.canWhole();
   const refusal = () => (!runAt(host, person).on ? RUN_SAYS.off : wanted() && server ? null : RUN_SAYS.notGiven);
@@ -325,19 +353,61 @@ export function sessionRoad({ host, person, token, system, home, env, runs, repo
     if (size() >= OWN_END.streams) { say(STREAMS_SAYS.tooMany); notOpened(id); return; }
     const refused = refusal();
     if (refused) { notOpened(id, refused); return; }
-    const lane = joining.lane(laneWord(DOWN_CAN, id)), l = { lane, socket: null };
+    const startedAt = Date.now(), lane = joining.lane(laneWord(DOWN_CAN, id)), l = { lane, socket: null };
     lanes.set(id, l);
+    say(SSHD_SAYS.laneStarted(id));
     lane.on('error', () => {});
     lane.stdin.on('error', () => {});
     lane.once('close', () => { if (lanes.get(id) === l) laneEnded(id); });
     const said = await laneOpening(lane);
     if (lanes.get(id) !== l) return;
     if (said?.ok !== true || !server) { lane.kill(); return; }
+    const answeredAt = Date.now();
+    say(SSHD_SAYS.laneAnswered(id, answeredAt - startedAt));
     const socket = l.socket = net.connect(server.port, '127.0.0.1');
+    heardAt = answeredAt;
+    socket.once('connect', () => say(SSHD_SAYS.laneConnected(id, Date.now() - answeredAt)));
     socket.on('error', () => {});
+    lane.stdout.on('data', () => { heardAt = Date.now(); });
     lane.stdout.pipe(socket);
     socket.pipe(lane.stdin);
     socket.once('close', () => lane.stdin.end());
+  }
+
+  const open = () => [...lanes.keys(), ...(streams?.ids() ?? [])];
+  /* The connections of `ids` still open closed, → how many. */
+  function closed(ids) {
+    const left = open().filter((id) => ids.includes(id));
+    for (const id of left) if (lanes.has(id)) laneEnded(id); else streams.drop(id);
+    return left.length;
+  }
+  /* Whether a command runs on a connection, from its wrapper's start on, or a lane is still opening for one. */
+  const working = async () => size() > 0 && ([...lanes.values()].some((l) => !l.socket) || await wrapperRuns(host));
+  /* The same, or something came down a connection just now: the command it asks may not have a wrapper yet. */
+  const busy = async () => await working() || (size() > 0 && Date.now() - heardAt < MACHINE_SESSION_STILL_MS);
+  /* That computer asked to let go: → how many connections it still holds a command on, or null where it did not say in time. */
+  function heldThere() {
+    const ref = crypto.randomBytes(16).toString('hex'), at = Date.now();
+    return new Promise((done) => {
+      const over = (held) => { clearTimeout(timer); asked = null; done({ ref, held }); };
+      const timer = setTimeout(() => { say(SSHD_SAYS.letGoUnanswered(ref, MACHINE_SESSION_LET_GO_MS)); over(null); }, MACHINE_SESSION_LET_GO_MS);
+      asked = { ref, over, answered: (held) => { say(SSHD_SAYS.letGoAnswered(ref, Date.now() - at, held)); over(held); } };
+      say(SSHD_SAYS.letGoAsked(ref, size()));
+      joining.send(letGoFrame(ref));
+    });
+  }
+  async function letGoNow() {
+    if (await (letsGo ? working() : busy())) return true;
+    const ids = open();
+    if (!ids.length) return false;
+    if (!letsGo) { say(SSHD_SAYS.letGoHere(closed(ids))); return false; }
+    const { ref, held } = await heldThere();
+    if (held === null) return busy();
+    /* A command whose kept connection failed goes on over one of its own, which that computer does not count. */
+    if (held > 0 || await working()) return true;
+    closed(ids);
+    say(SSHD_SAYS.letGoClosed(ref, ids.length));
+    return false;
   }
 
   /* sshd held to whether it is wanted now, one change at a time. */
@@ -368,6 +438,7 @@ export function sessionRoad({ host, person, token, system, home, env, runs, repo
   }
   function apart(j) {
     if (j !== undefined && j !== joining) return chain;
+    asked?.over(null);
     streams?.end();
     lanesEnded();
     streams = null;
@@ -377,9 +448,18 @@ export function sessionRoad({ host, person, token, system, home, env, runs, repo
   }
   return {
     port: () => server?.port ?? null,
-    /* Whether a session is open on it now. */
-    busy: () => size() > 0,
-    async joined(j, theirs, byLanes = false) {
+    open: () => size() > 0,
+    busy,
+    /* The connections only kept closed, none a command is on: that computer asked, or, where it lets go of none by itself,
+     * closed here once nothing came down them for a while. → whether a command may still be on one. */
+    letGo: () => (letting ??= letGoNow().finally(() => { letting = null; })),
+    /* That computer's answer to the ask to let go, itself answered. */
+    onLetGone(f, j) {
+      const said = letGoneOf(f);
+      if (j === joining && asked && said?.ref === asked.ref) asked.answered(said.held);
+      return { ok: true };
+    },
+    async joined(j, theirs, { byLanes = false, byLetGo = false } = {}) {
       const before = apart();
       if (ended || system !== 'darwin' || !isEnd(theirs) || !runs.canWhole()) { await before; return null; }
       /* The joining stands from here, with no computer's key yet: nothing starts for it until its checks passed, and an apart meanwhile ends it. */
@@ -391,6 +471,7 @@ export function sessionRoad({ host, person, token, system, home, env, runs, repo
       if (made.why) { say(made.why); joining = null; return null; }
       peer = theirs;
       laned = byLanes;
+      letsGo = byLetGo;
       restarts = 0;
       streams = streamsOf({ send: (f) => { if (joining === j) j.send(f); }, connect: () => (server ? net.connect(server.port, '127.0.0.1') : null),
         own: OWN_END, peer: theirs, may: refusal, log: say, closed: () => void report() });
@@ -401,6 +482,7 @@ export function sessionRoad({ host, person, token, system, home, env, runs, repo
     },
     heard(f, j) {
       if (j !== joining || !streams) return;
+      heardAt = Date.now();
       if (laned && f.open === true && f.lane === DOWN_CAN && STREAM_ID.test(f.stream)) void laneDown(f.stream); else streams.heard(f);
     },
     watch() { void hold(); },

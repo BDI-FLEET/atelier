@@ -316,6 +316,21 @@ export const MACHINE_WORKSPACE_KEPT_S = 60;
 /* How long the run waits, once ssh was told to keep such a connection no longer, for one with no session to be gone: within what the app waits for an answer (mac-app busyWithin). */
 export const MACHINE_WORKSPACE_LET_GO_MS = 1_000;
 
+/* How long this machine waits, once it asked her computer to let go of the connections of the session road it keeps, for the answer: a round trip and that computer's own ssh closing, within what the app waits for an answer (mac-app busyWithin). */
+export const MACHINE_SESSION_LET_GO_MS = 1_000;
+
+/* How long nothing may have come down a connection of the session road before a computer that lets go of none by itself has it closed here: past the longest silence between two messages of ssh signing in or asking its command. */
+export const MACHINE_SESSION_STILL_MS = 2_000;
+
+/* The most of what ps lists of this user's processes that is read when the run looks whether a command of the session road runs. */
+export const MACHINE_PS_BYTES = 16 * 1024 * 1024;
+
+/* How often the run looks whether this machine slept meanwhile, by how much later than that the look comes. */
+export const MACHINE_WOKE_LOOK_MS = 5_000;
+
+/* How much later than it was due such a look comes where this machine slept: past the signs of life her computer lets go unanswered before it ends the joining, so nothing of that joining still stands there. */
+export const MACHINE_WOKE_MS = (MACHINE_SSH_ALIVE_COUNT + 1) * MACHINE_SSH_ALIVE_S * 1000;
+
 /* How many characters of two digests, half of each, name the socket such a connection is kept at: a socket's path is short. */
 export const WORKSPACE_KEPT_CHARS = 16;
 
