@@ -1,6 +1,6 @@
 {
   "name": "@pa1nd/atelier",
-  "version": "0.37.0",
+  "version": "0.38.0",
   "type": "module",
   "description": "The Atelier app shell \u2014 discovers, mounts, and serves feature modules around one shared chrome: a single runtime hosting many small, context-window-sized apps. Install as a dependency, run with `atelier`, install modules with `atelier add`.",
   "bin": {
@@ -84,6 +84,8 @@
     "ssh.js",
     "ssh-config.js",
     "connect-workspace.js",
+    "connect-tunnel.js",
+    "connect-tunnel-guard.js",
     "connect-verbs.js",
     "connect-account.js",
     "connect-pipe.js",

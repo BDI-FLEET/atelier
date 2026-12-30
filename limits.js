@@ -373,6 +373,12 @@ export const MACHINE_SSHD_STOP_MS = 5000;
 /* How often a leftover sshd of an earlier start, sent SIGTERM, is looked at again until it ended or MACHINE_SSHD_STOP_MS passed. */
 export const MACHINE_SSHD_LOOK_MS = 50;
 
+/* How long an ssh of hers through a private network she shares with her computer has to be answered there (connect-tunnel.js): past it, she is told so. */
+export const MACHINE_TUNNEL_TRY_MS = 5000;
+
+/* The pause before that ssh dials there again where its connection was ended before a first byte. */
+export const MACHINE_TUNNEL_AGAIN_MS = 200;
+
 /* The largest message the relay of a sealed line sends on its pipe: the door's parts.machines.sizes.messageBytes (256 KiB), which ends a pipe sent a larger one. */
 export const PIPE_MESSAGE_BYTES = 256 * 1024;
 

@@ -13,7 +13,7 @@ import { build } from 'esbuild'
 import { ROOT, read } from './ours.js'
 import { CONNECT_VERBS, CLIENT_VERBS, SUB_FILES, verbFiles, connectFiles, packConnect } from '../connect-package.js'
 import { CLI_CONNECT_FILE } from '../cli-package.js'
-import { WRAPPER } from '../connect-sshd.js'
+import { GUARD, WRAPPER } from '../connect-sshd.js'
 import { FIXTURE_HOME } from '../connect-home.js'
 import { atelierSync } from './connect-world.js'
 
@@ -27,7 +27,7 @@ const INSTANCE_VERBS = ['add', 'update', 'package', 'publish', 'list']
 const INSTANCE_FILES = ['server.js', 'discovery.js', ...INSTANCE_VERBS.map((verb) => `${verb}.js`)]
 const NOT_CARRIED = ['esbuild', 'react', 'react-dom', 'tailwindcss', '@tailwindcss/node', '@tailwindcss/oxide']
 
-test("the package holds exactly the files esbuild reaches from every verb it carries and from the session road's wrapper sshd starts, and cli.js, and none of them imports a package", async () => {
+test("the package holds exactly the files esbuild reaches from every verb it carries and from what the session road starts by itself, the wrapper and the guard of its sshd, and cli.js, and none of them imports a package", async () => {
   const cli = read('cli.js')
   const verbs = [...cli.matchAll(/\['([a-z][a-z-]*)', '\.\/([a-z-]+\.js)'\]/g)].filter(([, verb]) => CARRIED_VERBS.includes(verb))
   assert.deepEqual(verbs.map(([, verb, file]) => `${verb} ${file}`).sort(), CARRIED_VERBS.filter((verb) => !SUB_FILES[verb]).map((verb) => `${verb} ${verb}.js`).sort(), 'each verb is its own file in cli.js')
@@ -35,7 +35,7 @@ test("the package holds exactly the files esbuild reaches from every verb it car
   const named = [...new Set([...cli.matchAll(/'\.\/([a-z-]+\.js)'/g)].map(([, f]) => f))]
   assert.deepEqual(named.filter((f) => !connectFiles(ROOT).includes(f)).sort(), [...INSTANCE_FILES].sort(), 'every file cli.js hands a word to is carried, but those that run or build an instance')
   const { metafile } = await build({
-    entryPoints: [...verbFiles(), path.basename(WRAPPER)], absWorkingDir: ROOT, bundle: true, platform: 'node', format: 'esm', packages: 'external',
+    entryPoints: [...verbFiles(), ...[WRAPPER, GUARD].map((f) => path.basename(f))], absWorkingDir: ROOT, bundle: true, platform: 'node', format: 'esm', packages: 'external',
     write: false, outdir: SCRATCH, metafile: true, logLevel: 'silent',
   })
   assert.deepEqual(connectFiles(ROOT), ['cli.js', ...Object.keys(metafile.inputs).filter((f) => f !== 'package.json')].sort(), 'the package.json they import is one of the package\'s own')

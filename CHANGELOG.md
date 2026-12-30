@@ -2,6 +2,10 @@
 
 Still pre-1.0 — anything in the shell surface (URLs, ctx shape, config schema) can move between minor versions until 1.0. The pace will slow as real users land, but for now: assume any 0.x bump may break a module that hardcoded an internal.
 
+## 0.38.0
+
+**Private network (test).** Where your Mac and your own computer share a private network you switched on yourself, `ssh` between them may go through it in place of the line, once you type `atelier connect tunnel on` at a terminal: `atelier ssh-config --tunnel` for your own shell, and your agent's commands to an `sshd` that listens at this Mac's own address in that network, for your computer alone, only while your agent is given this whole Mac. Pause, Disconnect, quitting, `atelier connect tunnel off`, the network going and the end of the line itself each end it with every connection it took; a command that ran on one goes on only where 0.37.0 says it does, and Pause, Turn off, Disconnect and quitting end it at once. Nothing is left listening where the program was killed. It is off unless your computer names such a network, and never leads to a room ([docs/CLI.md](./docs/CLI.md#ssh-through-a-private-network)).
+
 ## 0.37.0
 
 **A command your agent runs on this Mac survives a short break of the line.** Until now it ended the moment the connection did, as when your Wi-Fi dropped for ten seconds. Now it goes on here for at most two minutes without a line, and once your computer is back it is told what came of it, once. What a command printed waits meanwhile in this program's memory alone, never on the disk. Pause, Turn off, Disconnect and quitting end every command at once, also while the line is gone, and drop what waits; a Mac that slept longer ends them as it wakes; and only the very computer that asked a command can have what came of it. It needs a computer that knows this too; with any other a command ends with its line, as before.

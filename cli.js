@@ -65,6 +65,7 @@ const USAGE = `usage: atelier <verb> [args]
   atelier connect forget <folder>   a folder allowed here is allowed no more
   atelier connect run off       commands here switched off at once, a command running ended
   atelier connect verbs on      atelier here goes through this computer's line to your own computer, as you (off: no longer)
+  atelier connect tunnel on     ssh between this computer and your own may go through a private network the two share (off: no longer)
   atelier connect stay on|off|status   this computer connected without a window each time you log in (macOS, Windows), no longer, or whether it is
   atelier connect key [again]  this computer's own key and the system's key it took, by their fingerprints · again: a new one, typed by you at a terminal, and your computer asks you to approve this computer again
   atelier connect logout        this computer's own sign-in signed out and its line closed; atelier login's is untouched
@@ -73,7 +74,7 @@ const USAGE = `usage: atelier <verb> [args]
   atelier prompt "<words>"      a program here prompts your agent as you, to work on this computer among other things, and prints its final text; the words on its input where none are given; only while your agent is given this whole computer in the Atelier app, unless you turned prompts off there
   atelier ssh-proxy [room]      a stream to your own 1:1's computer, or to the computer of a room you are in by its label (atelier computers), its input and output this program's, while atelier connect holds this computer's line: what ssh -o ProxyCommand="atelier ssh-proxy" runs
   atelier ssh [room] [-- command…]   a shell in your own 1:1's computer, or in a room's, or a command run there, its exit code kept: the system's ssh through that stream, while atelier connect holds this computer's line
-  atelier ssh-config [room]     the block for ~/.ssh/config that lets ssh my.atelier, or ssh <room>.atelier, do the same; prints it, writes nothing
+  atelier ssh-config [room]     the block for ~/.ssh/config that lets ssh my.atelier, or ssh <room>.atelier, do the same; prints it, writes nothing (--tunnel: ssh my.atelier-vpn, through that private network)
   atelier computers             the computers you hold a grant on, which take atelier ssh, and each one's apps by the label clone takes (--own: your own one's name alone; --json: for a program); a verb given no computer takes your own, and own names it anywhere
   atelier create [name]         an app folder with its repository; the remote atelier to your own computer, in a sandbox to its computer (the push makes the app)
   atelier remote <computer>     point this module at a computer (--name <remote>: a second environment)

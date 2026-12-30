@@ -2,7 +2,7 @@
  * (contract/machine-session.ts).
  *
  * The CLI cannot import the core, so this file carries its copy of what the streams read: a stream's id, the places a
- * stream this machine opens goes, what a computer may take as lanes, the ask to let go of idle connections of the session road, the workspace's door her computer tells, and the one word her computer's ssh asks this machine's own sshd to run, the run as its
+ * stream this machine opens goes, what a computer may take as lanes, the ask to let go of idle connections of the session road, the workspace's door and the private network her computer tells, and the one word her computer's ssh asks this machine's own sshd to run, the run as its
  * frame would carry it. The core's contract/machine-atelier.test.ts holds each copy to the contract itself.
  *
  * Kept free of packages (node builtins and machine.js).
@@ -43,6 +43,27 @@ export function workspaceDoorOf(w) {
   if (!w || typeof w !== 'object' || Array.isArray(w)) return null;
   const k = lineKeyOf(w.key);
   return k !== null && k === w.key && typeof w.user === 'string' && SESSION_USER.test(w.user) ? Object.freeze({ key: k, user: w.user }) : null;
+}
+
+const OCTET = '(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)', IPV4 = new RegExp(`^${OCTET}(?:\\.${OCTET}){3}$`), HOST = /^[A-Za-z0-9](?:[A-Za-z0-9.-]{0,252})$/;
+/* The widest network taken as one the two share, by its length: one no wider than this. */
+export const TUNNEL_LENGTH_LEAST = 24;
+const ipv4Number = (a) => a.split('.').reduce((n, x) => n * 256 + Number(x), 0);
+/* A host and its port as `host:port` names them, or null. */
+export function hostPortOf(v, least = 1) {
+  const [, host, port] = typeof v === 'string' ? /^(.+):([1-9]\d{0,4})$/.exec(v) ?? [] : [];
+  return host !== undefined && HOST.test(host) && Number(port) >= least && Number(port) <= 65535 ? { host, port: Number(port) } : null;
+}
+/* The private network her computer's first frame names (TunnelRoad), taken only whole: `up`, an address and its port inside
+ * `range`, that no wider than TUNNEL_LENGTH_LEAST, and `macPort`, a port an ordinary user may listen on; else null. */
+export function tunnelRoadOf(t) {
+  if (!t || typeof t !== 'object' || Array.isArray(t)) return null;
+  const { up, range, macPort } = t, at = hostPortOf(up);
+  const [, address, said] = typeof range === 'string' ? /^([\d.]+)\/(\d{1,2})$/.exec(range) ?? [] : [], length = Number(said);
+  if (!at || !IPV4.test(at.host) || address === undefined || !IPV4.test(address) || length < TUNNEL_LENGTH_LEAST || length > 32) return null;
+  const size = 2 ** (32 - length);
+  if (Math.floor(ipv4Number(at.host) / size) !== Math.floor(ipv4Number(address) / size)) return null;
+  return Number.isInteger(macPort) && macPort >= 1024 && macPort <= 65535 ? { up: at, range: { address, length }, macPort } : null;
 }
 
 /* The keys of a run as its frame carries it (MachineRun `run`), in the order the word writes them. */

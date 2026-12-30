@@ -16,7 +16,7 @@ import { machineKey } from '../connect-key.js'
 import { lineKeyOf, MACHINES_DOOR_PATH } from '../machine-line.js'
 import { runDigest, RUN_SAYS, RUN_REFUSED_SAYS, RUN_AS_HER, WORD_SAYS, RUN_LEVELS, runGiven, runClass } from '../machine.js'
 import { AS_HER } from '../login-shell.js'
-import { runAt, runChanged, runSwitchedOn, runSwitchedOff, verbsSwitched, changeAs, changeEntry, readState, logPath, sealKeyPath } from '../connect-state.js'
+import { runAt, runChanged, runSwitchedOn, runSwitchedOff, verbsSwitched, tunnelSwitched, tunnelAt, changeAs, changeEntry, readState, logPath, sealKeyPath } from '../connect-state.js'
 import { runGiving, COMMAND_SAYS, RUN_OFF_SAYS } from '../connect-run.js'
 import { RUNNER_SAYS } from '../connect-runner.js'
 import { sessionRun } from '../connect-session.js'
@@ -746,6 +746,32 @@ test('a connection only kept holds back neither the word that something is in ha
     assert.deepEqual(await s.stop(), { code: 0, yielded: true })
     const log = logLines().filter((l) => l.did === 'session').map((l) => l.why)
     assert.deepEqual(log.filter((l) => l.includes(next.letGo.ref)).map((l) => l.replace(/\d+ ms/, 'N ms')), [`let-go ${next.letGo.ref}: asked, 1 open`, `let-go ${next.letGo.ref}: answered after N ms, held 0`, `let-go ${next.letGo.ref}: 1 closed`])
+  } finally { await cleanup(s, w) }
+})
+
+test('her switch for the private network, on, has the next hello say tunnel while its sshd listens at the address found there, an idle connection let go first; off, the hello says it no more and nothing listens there', { skip: SKIP_SSHD }, async () => {
+  const w = world(), probe = net.createServer()
+  const macPort = await new Promise((done) => probe.listen(0, '127.0.0.1', () => { const { port } = probe.address(); probe.close(() => done(port)) }))
+  const named = { tunnel: { up: '127.0.0.1:2201', range: '127.0.0.0/30', macPort } }, knows = { ...KNOWS_WHOLE, letGo: true, ssh: computerEnd(), ...named }
+  const { s, hello, said } = await keptLine(w, { interfaces: () => ({ utun9: [{ family: 'IPv4', address: '127.0.0.1' }] }), settings: { retryFirstMs: 10, retryMaxMs: 40, watchMs: 20 } }, named)
+  const switched = (on) => assert.ok(tunnelSwitched(s.url, PERSON, on, new Date(s.clock.at).toISOString()))
+  try {
+    assert.equal(hello.can.at(-1), 'let-go', 'off until she switches it on')
+    assert.equal(await portOpen(macPort), false)
+    switched(true)
+    const f = await said()
+    s.end.send({ n: 2, letGone: { ref: f.letGo.ref, held: 0 } })
+    const on = await rejoined(s, 2, knows)
+    assert.deepEqual(on.hello.can.slice(-2), ['let-go', 'tunnel'])
+    assert.equal(readState()[s.url].running.tunnel, `127.0.0.1:${macPort}`)
+    assert.ok(await portOpen(macPort))
+    await waitFor('that look at its port over', () => logLines().some((l) => /^tunnel \d+: over/.test(l.why ?? '')))
+    switched(false)
+    const off = await rejoined(s, 3, knows)
+    assert.equal(off.hello.can.at(-1), 'let-go')
+    assert.equal(await portOpen(macPort), false)
+    changeEntry(s.url, (e) => { e.tunnel = { on: true, at: e.tunnel.at } })
+    assert.equal(tunnelAt(s.url, PERSON), false, 'a switch nobody sealed reads as off')
   } finally { await cleanup(s, w) }
 })
 

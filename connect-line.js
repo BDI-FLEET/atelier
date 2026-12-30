@@ -33,7 +33,8 @@
  * a press she did not make.
  *
  * Her computer reads what this machine gives (the hello's `can` and `on`) once a joining, so a change of it while a
- * joining stands ends that joining once nothing is in hand on it and rings the bell again at once (sayAgain).
+ * joining stands ends that joining once nothing is in hand on it and rings the bell again at once (sayAgain). Whether this
+ * machine's sshd listens on a private network the two share (connect-tunnel.js) is said and changed the same way.
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -48,13 +49,14 @@ import { sealedJoining, SSH_SAYS } from './connect-ssh.js';
 import { DOWN_CAN, sessionRoad } from './connect-sshd.js';
 import { workspaceAt, keepDoor, keptLetGo, keepGuest, guestEntered, WORKSPACE_CAN, WORKSPACE_SAYS } from './connect-workspace.js';
 import { VERBS_CAN } from './connect-verbs.js';
+import { TUNNEL_CAN } from './connect-tunnel.js';
 import { guestLines } from './connect-guest.js';
 import { keptKey, KEY_SAYS } from './connect-key.js';
 import { controls, keyAgent } from './connect-agent.js';
 import { relayHere } from './connect-pipe.js';
 import { SIGNIN_SAYS } from './connect-signin.js';
 import { askedFolder, givenFolder, reach, wholeWalls, look, copyList, pieceOf, privacyRefused, FOLDER_SAYS } from './connect-folders.js';
-import { changeEntry, changeAs, OTHER_PERSON, openDoor, claim, machineAt, allowedNow, allowIn, allowedOut, logLine, lately, readState, runAt, runForgotten, verbsAt, statePath, appPlace } from './connect-state.js';
+import { changeEntry, changeAs, OTHER_PERSON, openDoor, claim, machineAt, allowedNow, allowIn, allowedOut, logLine, lately, readState, runAt, runForgotten, tunnelAt, verbsAt, statePath, appPlace } from './connect-state.js';
 import { opDone } from './ops.js';
 import { saysAt, SAYS_CAN } from './connect-says.js';
 import { promptsAt } from './connect-prompts.js';
@@ -165,8 +167,8 @@ export const LINE_SAYS = Object.freeze({
 const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const iso = (ms) => new Date(ms).toISOString();
 /* Everything kept for whoever this computer served, in `entry`, closed where another person, another system's key or
- * another computer of hers takes it: her computer, the rooms' computers, her commands and the atelier command. */
-const servedForgotten = (entry) => { delete entry.computer; delete entry.guests; delete entry.guestLabels; runForgotten(entry); delete entry.verbs; delete entry.own; };
+ * another computer of hers takes it: her computer, the rooms' computers, her commands, the atelier command and the private network. */
+const servedForgotten = (entry) => { delete entry.computer; delete entry.guests; delete entry.guestLabels; runForgotten(entry); delete entry.verbs; delete entry.tunnel; delete entry.own; };
 /* The lower of the machine's own bound and its computer's, when the computer's is a whole number above 0. */
 const lower = (own, theirs) => Math.min(own, Number.isInteger(theirs) && theirs > 0 ? theirs : own);
 
@@ -300,7 +302,8 @@ export function givingAt({ host, person, ctx, now = Date.now, run = null }) {
  * the app's program in it). `standing(joined)`, where given, is told true once that first frame was answered and false once
  * the joining ended, however it did. `kept`, where the app keeps this computer's secrets (connect-kept.js), is the run's own hold of
  * them: each joining's ssh then signs in through the run's agent and the pipe is dialled here, and `asked(ask)` answers
- * another process of this program at the run's door (connect-state.js askRun). The line is claimed first, in one step (claim): when another
+ * another process of this program at the run's door (connect-state.js askRun). `interfaces()`, a test's, are this computer's
+ * network interfaces in place of the system's own (connect-tunnel.js tunnelAddress). The line is claimed first, in one step (claim): when another
  * run holds it, nothing else is done; as it ends, what it opened is closed only while no other run holds the line, so a
  * run that lost it never touches the state of the one that took it. Answers { code, why?, held?, lineEnded? } once the
  * line ends for good: 0 ended here (off, or `signal`), 1 the host cannot hold one or another run holds it here (`held`),
@@ -334,7 +337,8 @@ export async function holdLine(o) {
   /* A program's prompt up the line to her agent as her (connect-prompts.js), only where the app keeps this computer's key. */
   const prompts = runs && o.kept ? promptsAt({ host, settings: o.settings?.prompts, now, agent: () => agent ?? '?', kept: () => runAt(host, person), given: () => here && !!joining && runs.canPrompt(),
     send: (f) => { if (!here || !joining) return false; joining.send(f); return true; }, wake: () => work.awake(), report: () => report() }) : null;
-  const road = runs ? sessionRoad({ host, person, token: () => runDoor.token, system, home, env: o.env ?? process.env, runs, report: () => { void report(); sayAgain(); } }) : null;
+  const road = runs ? sessionRoad({ host, person, token: () => runDoor.token, system, home, env: o.env ?? process.env, runs, report: () => { void report(); sayAgain(); },
+    tunnel: { on: () => tunnelAt(host, person), interfaces: o.interfaces, watchMs: S.watchMs, changed: () => { tunnelKept(); work?.watch(); sayAgain(); } } }) : null;
   /* The agent of this computer's key, where the app keeps it: it stands while an ssh of the line signs in, never longer. */
   const agentHere = o.kept ? keyAgent({ own: () => o.kept.own(), folder: runDoor.folder, link: appPlace(host).agent }) : null;
   /* The lines to rooms' computers (connect-guest.js), each opened only as a program here asks for it, on bells of their own:
@@ -344,7 +348,7 @@ export async function holdLine(o) {
     keep: (computer, g) => { if (keepGuest(host, computer, g)) did('guest-key', null, g.name); },
     moved: (name, computer) => { const other = guestEntered(host, name, computer); if (other) did('guest-other', null, name); return other; } }) : null;
   /* Streams a program here opens up to her workspace, or a room's (connect-workspace.js), and her verbs, through a door of this run's own, on a sealed line alone. */
-  const work = sealedAt ? workspaceAt({ token: runDoor.token, folder: runDoor.folder, guests, verbs: () => verbsAt(host, person), log: (why) => did('refused', null, why), closed: () => { void report(); sayAgain(); }, unkept: () => keptLetGo({ host, env: o.env ?? process.env, system }), wake: wakeAsked, wakeJoinMs: S.wakeJoinMs, placed: runs?.onSession,
+  const work = sealedAt ? workspaceAt({ token: runDoor.token, folder: runDoor.folder, guests, verbs: () => verbsAt(host, person), log: (why) => did('refused', null, why), closed: () => { void report(); sayAgain(); }, unkept: () => keptLetGo({ host, env: o.env ?? process.env, system }), wake: wakeAsked, wakeJoinMs: S.wakeJoinMs, placed: runs?.onSession, tunnel: () => road?.tunnelUp() ?? null,
     ...(agentHere ? { signsIn: () => agentHere.hold(), asked: o.asked } : {}) }) : null;
   const workDoor = work && (await work.start()) ? work.path : null;
   const claimed = await claim(host, 'running', { token: runDoor.token, door: runDoor.door, pid: process.pid, since: iso(now()), connected: false, agent: null,
@@ -384,6 +388,8 @@ export async function holdLine(o) {
   };
   /* Whether this run takes her verbs, in its record as it is now. */
   const verbsKept = () => { const now = work?.verbs() === true; if (workDoor && readState()[host]?.running?.verbs !== now) running({ verbs: now }); };
+  /* Where this run's sshd listens on a private network, in its record as it is now. */
+  const tunnelKept = () => { const at = road.listens(); if ((readState()[host]?.running?.tunnel ?? null) !== at) running({ tunnel: at }); };
   /* Her acts on the entry as this line obeys them (connect-state.js changeAs). */
   const gives = (change) => changeAs(host, person, { gives: true }, change), closes = (change) => changeAs(host, person, { gives: false }, change);
 
@@ -464,9 +470,9 @@ export async function holdLine(o) {
   const wholeBy = (via) => !!via && via === joining && runs?.canWhole() === true;
   /* What the hello says this machine gives on the joining `via`, from what gives it alone: the commands offered, what she
    * switched on (commands, and the atelier command where that computer takes it), whether a program here may prompt her
-   * agent as her, and whether commands run at once here. */
+   * agent as her, whether commands run at once here, and whether this machine's sshd listens on a private network the two share. */
   const givesOn = (via) => ({ can: runs ? [...runs.can(), ...(via && runs.canUnwalled() ? ['run-unwalled'] : []), ...(via && runs.canWhole() ? ['run-whole'] : [])] : [],
-    on: [...(runs?.on() ? ['run'] : []), ...(via && work?.takes(VERBS_CAN) && work.verbs() ? [VERBS_CAN] : [])], prompts: !!via && prompts?.offered() === true, many: !!via && runs?.canMany() === true });
+    on: [...(runs?.on() ? ['run'] : []), ...(via && work?.takes(VERBS_CAN) && work.verbs() ? [VERBS_CAN] : [])], prompts: !!via && prompts?.offered() === true, many: !!via && runs?.canMany() === true, tunnel: !!via && !!road?.listens() });
 
   /* An ask taken off the terminal: out of the queue, and its question withdrawn where it is asked now. → whether it was. */
   function unasked(id) {
@@ -710,7 +716,7 @@ export async function holdLine(o) {
         running({ agent });
         if (!saidConnected) { saidConnected = true; o.say(LINE_SAYS.connected(agent, allowed().map((a) => ({ ...a, folder: named(a.folder) })))); }
         const byLanes = !!via?.lane && Array.isArray(f.joined.lanes) && f.joined.lanes.includes(DOWN_CAN), byLetGo = f.joined.letGo === true;
-        const ssh = via ? await road?.joined(via, f.joined.ssh, { byLanes, byLetGo }) : null;
+        const ssh = via ? await road?.joined(via, f.joined.ssh, { byLanes, byLetGo, through: f.joined.tunnel }) : null;
         prompts?.joined(f.joined, !!via);
         work?.joined(f.joined, via);
         verbsKept();
@@ -729,6 +735,7 @@ export async function holdLine(o) {
         if (ssh && byLanes) can.push(DOWN_CAN);
         if (ssh && byLetGo) can.push(LET_GO_CAN);
         if (ssh && runs.canHold()) can.push('run-held');
+        if (ssh && gave.tunnel) can.push(TUNNEL_CAN);
         const on = gave.on, taken = work?.taken();
         answer = { hello: { name: o.name, system, ...(can.length ? { can, on } : {}), ...(ssh ? { ssh } : {}), ...(taken ? { workspace: taken } : {}) } };
       } else if ('given' in f) {
