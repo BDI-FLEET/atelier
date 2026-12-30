@@ -101,7 +101,8 @@ administrator is ever asked for), it goes on from the list:
    press on Restart, which does the same and opens the app again; or at the next start, before its run, while the menu bar says
    "Replacing Atelier…". Never while a run is on or this Mac is being signed out, and never as she logs out. Before a restart
    the run is asked whether a command, a session or a copy is under way on this Mac: where one is, or the run cannot say, the
-   window tells her and nothing is ended before she presses again. Nothing opens Atelier as she logs in.
+   window tells her and nothing is ended before she presses again. Where "Open at Login" is on
+   ([docs/CLI.md](../docs/CLI.md)), her next login to the Mac is such a next start.
 9. The app in place is still the one that runs, the newer one holds check 7 again and is the very one that was fetched; the
    two are then exchanged in one step (`renameatx_np`, both folders opened through no link); and it is held once more where it
    lies: where it does not hold there, they are exchanged back at once.
