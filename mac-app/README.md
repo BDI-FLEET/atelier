@@ -149,7 +149,8 @@ the app (`connect-app.js`):
 | `{"didWake":true}` | macOS says that it woke (`NSWorkspace.didWakeNotification`) |
 
 The app does not hold the sleep back for the program, so the first may be read only once the Mac woke, just before the second.
-A run started after the Mac woke is told neither. A program that does not know a word drops it.
+A run started after the Mac woke is told neither. A program that does not know a word drops it; since 0.36.0 the program
+writes the first in its log and, at the second, ends its joining and opens its line again at once.
 
 ## Signing with a Developer ID
 

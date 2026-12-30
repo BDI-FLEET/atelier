@@ -30,7 +30,9 @@
  * dropped, and an app that never says it leaves it off), { lately: true },
  * { busy: true } (asked before the app restarts itself; a program from before 0.35.0 says nothing to it),
  * { logout: true } (her press on Disconnect in an app of 0.33.0: signed out as atelier connect logout does, then ended), { end: true } (the app quit, which ends the
- * line as the wire closed without it does), { store: { id, … } } (the answer to one of those asks). A line that is no JSON object, or says none of these, is dropped.
+ * line as the wire closed without it does), { store: { id, … } } (the answer to one of those asks), { willSleep: true } and
+ * { didWake: true } (macOS says that this Mac is about to sleep, which may be read only once it woke, and that it woke; an app
+ * from before 0.36.0 says neither, and the line then tells it by the clock, connect-line.js; any other value is dropped). A line that is no JSON object, or says none of these, is dropped.
  *
  * Since 0.34.0 the app ends the run at Disconnect, whatever version of the program that is, and then starts the program it
  * carries as `atelier connect app logout`, on the same wire: it asks the store, says `signedOut` as above and ends.
@@ -38,7 +40,7 @@
 import readline from 'node:readline';
 import { APP_LINE_BYTES, APP_LATELY_MOST } from './limits.js';
 
-export const APP_IN = Object.freeze(['signin', 'connect', 'takeOver', 'pause', 'resume', 'prompts', 'verbs', 'lately', 'busy', 'logout', 'end', 'store']);
+export const APP_IN = Object.freeze(['signin', 'connect', 'takeOver', 'pause', 'resume', 'prompts', 'verbs', 'lately', 'busy', 'logout', 'end', 'store', 'willSleep', 'didWake']);
 export const APP_SAYS = Object.freeze({
   noDoor: (host) => `${host} has no door for a computer's own sign-in: the app connects only where it has one`,
   declined: 'not connected: you did not press Connect',
