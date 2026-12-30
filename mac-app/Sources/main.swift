@@ -2221,7 +2221,7 @@ func snapshots(into folder: String) {
         ("held", AppDelegate.window(AppDelegate.heldPage().view(target: d), title: Says.name)),
         ("ended", AppDelegate.window(AppDelegate.endedPage("not connected: you did not press Connect").view(target: d), title: Says.name)),
         ("lately", AppDelegate.latelyWindow(rows)),
-    ] + commandPictures(d) + homePictures(d) + homePictures(d, whole: true) + [("menu", menuPicture()), ("menu-newer", menuPicture(newer: true)), ("marks", marksPicture())]
+    ] + commandPictures(d) + homePictures(d) + homePictures(d, whole: true) + [("menu", menuPicture()), ("menu-newer", menuPicture(newer: true)), ("menu-waits", menuPicture(waits: "1.0.0")), ("marks", marksPicture())]
     draw(pages, "", into: folder)
     Look.asked = (nil, 1.3)
     draw(first() + commandPictures(d) + homePictures(d) + homePictures(d, whole: true), "-larger", into: folder)
@@ -2635,16 +2635,29 @@ func homePictures(_ d: AppDelegate, whole: Bool = false, most: CGFloat = 860) ->
     }
 }
 
-private let newerSample: [String: Any] = ["state": "app", "version": "0.34.0"]
+private let newerSample: [String: Any] = ["state": "app", "version": "1.0.0"]
+
+/// An updater for which `version` waits to be put in place, that fetches, keeps and replaces nothing.
+private func updaterSample(waits version: String) -> Updater {
+    let kept = UpdaterKept(held: .init(version: version, folder: "", mark: ""))
+    let app = AppUpdate.App(identifier: "", host: "", version: Programs.shellVersion, kind: "", macOS: [])
+    return Updater(.init(keys: [], repository: "", app: app, vouched: { true }, place: { .good }, load: { try JSONEncoder().encode(kept) }, save: { _ in }, installs: true))
+}
 
 /// The menu's own items, written one under another: macOS draws the menu itself, and only on the screen.
-func menuPicture(newer: Bool = false) -> NSWindow {
+func menuPicture(newer: Bool = false, waits: String? = nil) -> NSWindow {
     var o = Outside()
-    o.seen = { _ in .unknown }; o.kept = { _ in nil }; o.keep = { _, _ in }; o.announce = { _ in }; o.front = { _, _ in }; o.official = true; o.login.stands = { .on }; o.noteLogin = { _ in }
+    o.seen = { _ in .unknown }; o.kept = { _ in nil }; o.keep = { _, _ in }; o.announce = { _ in }; o.front = { _, _ in }; o.official = true; o.host = { URL(string: "https://atelier.example.com") }; o.login.stands = { .on }; o.noteLogin = { _ in }
     let d = AppDelegate(o)
     d.heard(["state": "approved", "person": "ana"])
     d.heard(["state": "holds", "paused": false, "agent": "Bayard", "joined": true])
     if newer { d.heard(newerSample) }
+    if let waits {
+        let updater = updaterSample(waits: waits), until = Date().addingTimeInterval(5)
+        d.updater = updater
+        updater.heard("welcome", agent: nil, by: nil)
+        while updater.kept == nil, Date() < until { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+    }
     let menu = d.items()
     d.menuNeedsUpdate(menu)
     let rows = menu.items.map { i -> NSView in
