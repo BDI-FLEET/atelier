@@ -2,6 +2,14 @@
 
 Still pre-1.0 — anything in the shell surface (URLs, ctx shape, config schema) can move between minor versions until 1.0. The pace will slow as real users land, but for now: assume any 0.x bump may break a module that hardcoded an internal.
 
+## 0.36.0
+
+**A connection your computer keeps for your agent's commands is no longer taken for a command at work.** Your computer can keep the connection of one command for the next one, so the next starts sooner. Until now the Mac counted it as something running: a new version of its program, a change of what you gave your agent and "Restart Atelier to update" waited for it. Now only a command that runs makes them wait. For the rest the Mac asks your computer to let go of the connections no command is on, and goes on once they ended; with a computer that does not know that ask it closes them itself, never while a command runs. Pause, Turn off, Disconnect and quitting end everything at once, as before.
+
+**After a sleep of a minute or more the Mac connects again at once** instead of waiting to find out that its connection is gone. A command that was running when the Mac went to sleep for that long is ended, as it was before.
+
+**`connect.log` says the parts of each such connection**, under `session`: a `lane` started, answered and connected, and a `let-go` asked, answered and closed, by id and in milliseconds.
+
 ## 0.35.1
 
 **A command your agent runs on this Mac finds the Atelier app's own `atelier` first.** With another `atelier` installed on the Mac, an `atelier tell` or `atelier ask` inside such a command could reach that other one, which answered that it does not know the verb. Now the folder of the command the app installed comes first on the `PATH` of what your agent runs, the rest of the `PATH` as it was.
