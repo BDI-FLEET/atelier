@@ -2,6 +2,10 @@
 
 Still pre-1.0 — anything in the shell surface (URLs, ctx shape, config schema) can move between minor versions until 1.0. The pace will slow as real users land, but for now: assume any 0.x bump may break a module that hardcoded an internal.
 
+## 0.36.1
+
+**Commands your agent runs at once on this Mac start together, over one connection.** Your computer keeps a connection for your agent's commands, and until now it carried one at a time: each further command at the same moment first opened a connection of its own, a few seconds on a slow road. Now one connection carries as many commands as may run here at once, three. Each is still checked by itself on this Mac before it runs, one that fails or is stopped ends no other, and Pause, Turn off, Disconnect and quitting end them all at once. It needs a computer that knows this too; with any other everything goes on as before.
+
 ## 0.36.0
 
 **A connection your computer keeps for your agent's commands is no longer taken for a command at work.** Your computer can keep the connection of one command for the next one, so the next starts sooner. Until now the Mac counted it as something running: a new version of its program, a change of what you gave your agent and "Restart Atelier to update" waited for it. Now only a command that runs makes them wait. For the rest the Mac asks your computer to let go of the connections no command is on, and goes on once they ended; with a computer that does not know that ask it closes them itself, never while a command runs. Pause, Turn off, Disconnect and quitting end everything at once, as before.

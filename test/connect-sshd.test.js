@@ -19,7 +19,7 @@ import { RUN_COMMAND_MS, RUN_OUTPUT_CHARS, RUN_COMMAND_CHARS, SAID_WHY_CHARS, MA
 import { within } from './connect-host.js'
 import { sessionWord } from '../machine-session.js'
 import { RUN_SAYS, RUN_REFUSED_SAYS } from '../machine.js'
-import { changeAs, changeEntry, runSwitchedOn, openDoor } from '../connect-state.js'
+import { changeAs, changeEntry, runSwitchedOn, openDoor, WORK_SOCKET } from '../connect-state.js'
 import { runGiving } from '../connect-run.js'
 
 const READY = process.platform === 'darwin' && [SSHD, '/usr/bin/ssh', '/usr/bin/ssh-keygen'].every((p) => fs.existsSync(p))
@@ -310,6 +310,58 @@ test("a connection the computer's ssh keeps with no command on it leaves the roa
     await road.end()
     await new Promise((r) => computer.close(r))
     await new Promise((r) => door.close(r))
+    fs.rmSync(top, { recursive: true, force: true })
+  }
+})
+
+test("this Mac's sshd takes as many commands at once on one connection as its end says, each checked by a wrapper of its own, refuses one more there, and her pause ends them all at once", { skip: SKIP }, async () => {
+  const top = tempTop(), config = path.join(top, 'config'), home = path.join(top, 'home'), id = `st-${'0f'.repeat(16)}`
+  fs.mkdirSync(home)
+  process.env.XDG_CONFIG_HOME = config
+  changeEntry(HOST, (e) => { e.machine = `mc-${'ab'.repeat(16)}`; e.person = PERSON })
+  changeAs(HOST, PERSON, { gives: true }, (e) => runSwitchedOn(e, new Date().toISOString()))
+  assert.ok(runGiving({ host: HOST, person: PERSON, name: 'Studio laptop', token: () => 'tok', did: () => {} }).setLevel('whole'))
+  /* The run's two doors as a wrapper asks them: whether it holds the line, and a place for its command, held until either end closes. */
+  const places = [], conns = [], ssh = []
+  const door = net.createServer((c) => { c.on('error', () => {}); c.end('tok') })
+  const work = net.createServer((c) => { c.on('error', () => {}); c.once('data', (d) => { places.push(JSON.parse(d)); c.write('{"ok":true}\n') }); conns.push(c) })
+  await Promise.all([[door, 'door'], [work, WORK_SOCKET]].map(([s, name]) => new Promise((r) => s.listen(path.join(top, name), r))))
+  changeEntry(HOST, (e) => { e.running = { token: 'tok', door: path.join(top, 'door'), work: path.join(top, WORK_SOCKET), pid: process.pid, joined: true } })
+  let given = true
+  const road = sessionRoad({ host: HOST, person: PERSON, token: () => 'tok', system: 'darwin', home, env: { PATH: '/usr/bin:/bin' }, runs: { canWhole: () => given, boundsNow: () => ({ ...BOUNDS, atOnce: 2 }) }, log: () => {} })
+  const computer = net.createServer((c) => { conns.push(c); road.heard({ stream: id, open: true, lane: 'down' }, j) }), j = { send: () => {}, lane: () => laneOver(conns.at(-1)) }
+  await new Promise((r) => computer.listen(0, '127.0.0.1', r))
+  /* The system's ssh in the test's folder, the connection it shares at `c` there: → what it wrote, once it ended. */
+  const sshIn = (args) => { const c = spawn('/usr/bin/ssh', args, { cwd: top, env: { PATH: '/usr/bin:/bin' }, stdio: ['pipe', 'pipe', 'ignore'] }); ssh.push(c); let out = ''; c.stdout.on('data', (d) => { out += d }); return new Promise((r) => c.once('close', () => r(out))) }
+  /* A command over that connection alone, never one of its own, which writes its shell's pid as it starts and then waits. */
+  const command = (n) => { const at = path.join(top, `pid-${n}`); return { ended: sshIn(['-F', '/dev/null', '-o', 'ControlMaster=no', '-o', 'ControlPath=c', '-o', 'ProxyCommand=/usr/bin/false', `${os.userInfo().username}@127.0.0.1`,
+    sessionWord({ id: `ra-${String(n).repeat(32)}`, command: `echo $$ > '${at}.part'; mv '${at}.part' '${at}'; sleep 300`, folder: null, why: 'to see' })]), at } }
+  const runs = (pid) => { try { process.kill(pid, 0); return true } catch { return false } }
+  const pids = []
+  try {
+    const key = keyPair(top, 'computer'), own = await road.joined(j, computerEnd(key.pub), { byLanes: true })
+    assert.equal(own.sessions, 2, 'as many as may run at once on that joining')
+    const args = sshArgs({ port: road.port(), key: key.file, hostKey: own.key, dir: top, word: null, more: ['-N', '-o', 'ControlMaster=yes', '-o', 'ControlPath=c', '-o', `ProxyCommand=/usr/bin/nc 127.0.0.1 ${computer.address().port}`] })
+    const connection = sshIn(args.slice(0, -1))
+    await waitFor('the connection', () => fs.existsSync(path.join(top, 'c')))
+    const both = [command(1), command(2)]
+    await waitFor('both run', () => both.every(({ at }) => fs.existsSync(at)))
+    pids.push(...both.map(({ at }) => Number(fs.readFileSync(at, 'utf8'))))
+    assert.deepEqual(places.map((p) => p.place).sort(), [1, 2].map((n) => `ra-${String(n).repeat(32)}`), 'a place asked for each')
+    const past = command(3)
+    assert.deepEqual([await within(past.ended, 'the one past them'), fs.existsSync(past.at), places.length, pids.map(runs)], ['', false, 2, [true, true]], 'sshd itself takes no more, and the two go on')
+    given = false
+    road.watch()
+    await within(Promise.all([connection, ...both.map((c) => c.ended)]), 'the connection and both ended')
+    const log = path.join(config, 'atelier', 'connect.log'), stopped = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('"run-stopped"').length - 1 : 0)
+    await waitFor('both commands ended, each said in the log', () => !pids.some(runs) && stopped() === 2)
+    assert.deepEqual([road.open(), road.port()], [false, null])
+  } finally {
+    for (const c of ssh) c.kill('SIGKILL')
+    for (const pid of pids.filter(runs)) process.kill(pid, 'SIGKILL')
+    for (const c of conns) c.destroy()
+    await road.end()
+    for (const s of [computer, door, work]) await new Promise((r) => s.close(r))
     fs.rmSync(top, { recursive: true, force: true })
   }
 })

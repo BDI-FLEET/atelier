@@ -23,6 +23,10 @@
  * each such connection is joined to a lane of its own, an ssh session this program opens once that computer asked for it
  * under an id, their bytes as they are.
  *
+ * One such connection carries as many commands as may run here at once on that joining (its bounds' `atOnce`), each a
+ * session of its own with a wrapper of its own that checks it: sshd is started to take that many, and the hello says so
+ * (`sessions`), so that computer opens another only where each it has is full.
+ *
  * That computer's ssh keeps a connection between two commands of its agent, so one that is open is no work in hand: a
  * command runs where the wrapper sshd started for it does (`busy`). Where the run needs the road quiet it asks that
  * computer, which alone knows what it is about to send, to let go of those it only keeps (`letGo`).
@@ -160,9 +164,9 @@ export function notStrict(dir) {
 }
 
 /* sshd's settings, a setting a line, the only ones it runs with: 127.0.0.1 alone on `port`, its own host key, her user
- * alone by the one key in `authorized`, nothing but `command`, forced here as on that key, at most MACHINE_STREAMS
- * connections not yet signed in, its log on its error output, which nobody keeps. */
-export function sshdConfig({ hostKey, authorized, port, user, command }) {
+ * alone by the one key in `authorized`, nothing but `command`, forced here as on that key, `sessions` at once on one
+ * connection, at most MACHINE_STREAMS connections not yet signed in, its log on its error output, which nobody keeps. */
+export function sshdConfig({ hostKey, authorized, port, user, command, sessions }) {
   return ([
     ['ListenAddress', `127.0.0.1:${port}`],
     ['HostKey', `"${hostKey}"`],
@@ -191,7 +195,7 @@ export function sshdConfig({ hostKey, authorized, port, user, command }) {
     ['PermitListen', 'none'],
     ['PermitUserRC', 'no'],
     ['PermitUserEnvironment', 'no'],
-    ['MaxSessions', '1'],
+    ['MaxSessions', String(sessions)],
     ['MaxStartups', String(MACHINE_STREAMS)],
     ['PerSourceMaxStartups', String(MACHINE_STREAMS)],
     ['ForceCommand', command],
@@ -260,14 +264,15 @@ function listening(sshd, conf, port, ms, pidFile) {
 /**
  * sshd started for one joining: `key` the computer's key, the one authorized; `run` what the wrapper holds to ({ host,
  * person, token, home, system, bounds }); `command` the words of its forced command (the wrapper and its record, run by
- * this node, unless named). → { port, pid, ended, stop() } once it listens, or { why } with nothing of it left.
+ * this node, unless named). → { port, pid, sessions, ended, stop() } once it listens, `sessions` how many it takes at once on
+ * one connection, one for each command that may run at once, or { why } with nothing of it left.
  */
 export async function startSshd({ key, run, command, env = process.env, system = process.platform, sshd = SSHD, user = os.userInfo().username,
   startMs = MACHINE_SSHD_START_MS, tries = MACHINE_SSHD_PORT_TRIES }) {
   if (!fs.existsSync(sshd)) return { why: SSHD_SAYS.noSshd };
   if (typeof key !== 'string' || lineKeyOf(key) !== key) return { why: SSHD_SAYS.notAKey };
   if (!stayName(run?.host)) return { why: SSHD_SAYS.noHost };
-  const at = sessionPlace(run.host);
+  const at = sessionPlace(run.host), sessions = run.bounds?.atOnce ?? 1;
   const words = command ?? [process.execPath, WRAPPER, at.run];
   for (const w of [...words, at.hostFolder]) if (UNSAFE.test(w)) return { why: SSHD_SAYS.unsafe(w) };
   if (UNSAFE.test(user) || /\s/.test(user)) return { why: SSHD_SAYS.unsafe(user) };
@@ -284,7 +289,7 @@ export async function startSshd({ key, run, command, env = process.env, system =
   write(at.authorized, authorizedLine({ key, command: forced }));
   for (let i = 0; i < tries; i++) {
     const port = await freePort();
-    write(at.conf, sshdConfig({ hostKey: at.hostKey, authorized: at.authorized, port, user, command: forced }));
+    write(at.conf, sshdConfig({ hostKey: at.hostKey, authorized: at.authorized, port, user, command: forced, sessions }));
     const child = await listening(sshd, at.conf, port, startMs, at.pid);
     if (!child) continue;
     const ended = new Promise((done) => { if (child.exitCode !== null || child.signalCode !== null) done(); else child.once('exit', () => done()); });
@@ -300,7 +305,7 @@ export async function startSshd({ key, run, command, env = process.env, system =
       if (child.exitCode === null && child.signalCode === null) { child.kill('SIGKILL'); await ended; }
       gone();
     })();
-    return { port, pid: child.pid, ended, stop };
+    return { port, pid: child.pid, sessions, ended, stop };
   }
   gone();
   return { why: SSHD_SAYS.notStarted };
@@ -314,7 +319,7 @@ const isEnd = (end) => !!end && typeof end === 'object' && typeof end.key === 's
  * The session road of one run of the line: `runs` its commands (connect-run.js commandsDoor: canWhole, boundsNow), `token()`
  * the run's own, `env` where ssh-keygen is found, `report()` asked after each stream ended, `log(why)` the machine's log
  * (its own by default). → { joined(joining, theirs, { byLanes, byLetGo }) → this machine's end (its sshd's host key, the account it takes the
- * session as, its bounds) or null, heard(frame, joining), watch(), apart(joining?),
+ * session as, its bounds, the sessions its sshd takes on one connection) or null, heard(frame, joining), watch(), apart(joining?),
  * end(), port(), open(), busy(), letGo(), onLetGone(frame, joining) }. `byLanes` says that computer may ask its connections as lanes, held with the streams to one bound,
  * `byLetGo` that it lets go of those it only keeps when asked. `joined` opens the road on a joining whose computer carried a whole end of its own, her whole computer
  * given, once its sshd listens; nothing else opens it. `watch` and `apart` hold sshd to that: running while the joining
@@ -476,7 +481,7 @@ export function sessionRoad({ host, person, token, system, home, env, runs, repo
       streams = streamsOf({ send: (f) => { if (joining === j) j.send(f); }, connect: () => (server ? net.connect(server.port, '127.0.0.1') : null),
         own: OWN_END, peer: theirs, may: refusal, log: say, closed: () => void report() });
       await hold();
-      if (joining === j && server) return { key: made.key, user: os.userInfo().username, ...OWN_END };
+      if (joining === j && server) return { key: made.key, user: os.userInfo().username, ...OWN_END, sessions: server.sessions };
       await apart(j);
       return null;
     },
