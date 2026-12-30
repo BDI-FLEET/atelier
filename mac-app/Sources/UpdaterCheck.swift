@@ -176,6 +176,8 @@ private func placeCheck(root: String) -> (Int, [String]) {
     let moved = "\(real)/AppTranslocation/x/d"
     try? fm.createDirectory(atPath: "\(moved)/Atelier.app", withIntermediateDirectories: true)
     check(of("\(moved)/Atelier.app", [moved]) == .elsewhere, "nor one macOS runs from its temporary place")
+    let logs = { (at: String, identifier: String) in LoginItem.installed(at, identifier: identifier, folders: [apps]) }
+    check(logs(app, Signature.app) && !logs(app, "\(Signature.app).trial") && !logs("\(moved)/Atelier.app", Signature.app) && !logs("\(apps)/Atelier 2.app", Signature.app), "only Atelier itself, by its identifier and in an Applications folder, is opened at login")
     let linked = "\(real)/Linked"
     try? fm.createSymbolicLink(atPath: linked, withDestinationPath: apps)
     check(of("\(linked)/Atelier.app", [linked]) == .elsewhere, "nor one reached through a link")
@@ -260,7 +262,7 @@ private func noticeCheck() -> (Int, [String]) {
 
     // in the menu and the window
     var o = Outside()
-    o.seen = { _ in .unknown }; o.kept = { $0 == Setup.endedKey ? true : nil }; o.keep = { _, _ in }; o.announce = { _ in }; o.front = { _, _ in }; o.needed = { [:] }; o.placed = { false }; o.version = "1.2.3"; o.official = true; o.host = { URL(string: "https://atelier.example.com") }
+    o.seen = { _ in .unknown }; o.kept = { $0 == Setup.endedKey ? true : nil }; o.keep = { _, _ in }; o.announce = { _ in }; o.front = { _, _ in }; o.needed = { [:] }; o.placed = { false }; o.login.stands = { .elsewhere }; o.version = "1.2.3"; o.official = true; o.host = { URL(string: "https://atelier.example.com") }
     var opened: [URL] = []
     o.open = { opened.append($0) }
     func tells(_ d: AppDelegate) -> Bool { d.items().items.contains { $0.title == Says.newer } }

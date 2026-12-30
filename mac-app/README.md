@@ -2,7 +2,7 @@
 
 | file | what it is |
 |---|---|
-| `Sources/` | the app's own program (Swift): the menu, its pages, the run of the connect program it starts; `Setup.swift` the checklist of what macOS must allow, `Finish.swift` the page it ends with, `Home.swift` the window she opens from the menu, `Needed.swift` what macOS asks about when a command needs it, `Look.swift` how its pages are drawn: colours, letters, sizes, buttons; `FlowCheck.swift` the checks that run its pages and checklist with a stand-in for macOS; `UpdateKeys.swift` and `AppUpdate.swift` whom a list of versions is believed from and the rules it is held to; `Updater.swift` when it is asked for and what follows, `UpdaterFetch.swift` where it may be fetched from, `UpdaterInstall.swift` how a newer app is fetched, proved, put in place and put back, `UpdaterStarts.swift` the app started for itself alone to see that it does, `UpdaterCard.swift` what she sees of it, `UpdaterCheck.swift`, `UpdaterInstallCheck.swift` and `UpdaterBackCheck.swift` the checks of these |
+| `Sources/` | the app's own program (Swift): the menu, its pages, the run of the connect program it starts; `Setup.swift` the checklist of what macOS must allow, `Finish.swift` the page it ends with, `Home.swift` the window she opens from the menu, `Needed.swift` what macOS asks about when a command needs it, `Login.swift` whether macOS opens the app at her login, `Look.swift` how its pages are drawn: colours, letters, sizes, buttons; `FlowCheck.swift` the checks that run its pages and checklist with a stand-in for macOS; `UpdateKeys.swift` and `AppUpdate.swift` whom a list of versions is believed from and the rules it is held to; `Updater.swift` when it is asked for and what follows, `UpdaterFetch.swift` where it may be fetched from, `UpdaterInstall.swift` how a newer app is fetched, proved, put in place and put back, `UpdaterStarts.swift` the app started for itself alone to see that it does, `UpdaterCard.swift` what she sees of it, `UpdaterCheck.swift`, `UpdaterInstallCheck.swift` and `UpdaterBackCheck.swift` the checks of these |
 | `KEYCHAIN.md` | what a signed app keeps in her Keychain for its program (`Sources/Store.swift`), and what that does not stop |
 | `build.sh` | builds `Atelier.app`: signed ad hoc, or by the identity `ATELIER_SIGN_IDENTITY` names |
 | `sign.sh` | signs a built app with a named identity, from the inside out, under the hardened runtime, and checks it |
@@ -101,7 +101,8 @@ administrator is ever asked for), it goes on from the list:
    press on Restart, which does the same and opens the app again; or at the next start, before its run, while the menu bar says
    "Replacing Atelier…". Never while a run is on or this Mac is being signed out, and never as she logs out. Before a restart
    the run is asked whether a command, a session or a copy is under way on this Mac: where one is, or the run cannot say, the
-   window tells her and nothing is ended before she presses again. Nothing opens Atelier as she logs in.
+   window tells her and nothing is ended before she presses again. Where "Open at Login" is on
+   ([docs/CLI.md](../docs/CLI.md)), her next login to the Mac is such a next start.
 9. The app in place is still the one that runs, the newer one holds check 7 again and is the very one that was fetched; the
    two are then exchanged in one step (`renameatx_np`, both folders opened through no link); and it is held once more where it
    lies: where it does not hold there, they are exchanged back at once.
@@ -136,6 +137,19 @@ To see it on a Mac, make two trials that know each other, `ATELIER_TRIAL_KEY=<a 
 release `app-<its version>` of that repository, marked latest. Never in this one: a trial's apps believe a key of no worth, and
 whoever has that key's file can name them a newer one. So a trial's app and that file go to no one else's Mac, and both are
 removed after it.
+
+## What the program is told of this Mac's sleep
+
+The app says two words to the run it started, each on a line of its own on the run's standard input, as every other word of
+the app (`connect-app.js`):
+
+| line | when |
+|---|---|
+| `{"willSleep":true}` | macOS says that this Mac is about to sleep (`NSWorkspace.willSleepNotification`) |
+| `{"didWake":true}` | macOS says that it woke (`NSWorkspace.didWakeNotification`) |
+
+The app does not hold the sleep back for the program, so the first may be read only once the Mac woke, just before the second.
+A run started after the Mac woke is told neither. A program that does not know a word drops it.
 
 ## Signing with a Developer ID
 

@@ -10,7 +10,7 @@ private final class Bench {
     var answer: Step.Access = .missing
     var defaults: [String: Any] = [:], now = Date(timeIntervalSince1970: 1_000_000)
     var opened: [URL] = [], said: [String] = [], fronts: [Bool] = [], reopened = 0, quits = 0, copied: [String] = []
-    var signature = "one", needed: [Needed: Needed.State] = [:], placed = false, prompted: [Bool] = [], terminal = false, terminals: [Bool] = [], host = URL(string: "https://atelier.example.com"), box: NSWindow?, latelies = 0, starts = 0, signOuts = 0, forgets = 0, left = 0, forgotten: () throws -> Bool = { true }, signsOut: () throws -> Void = {}
+    var signature = "one", needed: [Needed: Needed.State] = [:], placed = false, prompted: [Bool] = [], terminal = false, terminals: [Bool] = [], host = URL(string: "https://atelier.example.com"), login = LoginItem.Stands.elsewhere, logins: [Bool] = [], noted: [String] = [], slept: [String] = [], box: NSWindow?, latelies = 0, starts = 0, signOuts = 0, forgets = 0, left = 0, forgotten: () throws -> Bool = { true }, signsOut: () throws -> Void = {}
     private(set) var d: AppDelegate!
     /// Each one made, since a read of it may still run after its check.
     private static var made: [Bench] = []
@@ -50,6 +50,9 @@ private final class Bench {
         o.placed = { [unowned self] in self.placed }
         o.terminal = { [unowned self] in self.terminal }
         o.tellTerminal = { [unowned self] in self.terminals.append($1) }
+        o.login = LoginItem(stands: { [unowned self] in self.login }, set: { [unowned self] in self.logins.append($0); self.login = $0 ? .on : .off })
+        o.noteLogin = { [unowned self] in self.noted.append($0) }
+        o.sleeps = { [unowned self] in self.slept.append($1) }
         o.version = "0.33.0"; o.official = official; o.forgets = forgets; o.host = { [unowned self] in self.host }
         o.fresh = 0.03; o.reads = 0.3
         d = AppDelegate(o)
@@ -668,6 +671,28 @@ func flowSelfCheck() -> (Int, [String]) {
     b.d.heard(["state": "update", "version": "0.40.0", "newerShell": true])
     b.d.getNewer()
     check(tells(b) && b.d.homeDrawn?.newer?.version == nil && b.opened.map(\.absoluteString) == ["https://atelier.example.com"], "a program that needs a newer app says that one is ready, and never the program's version as the app's: her press opens her atelier")
+    b.over()
+
+    // opened at login
+    b = Bench(rest)
+    b.opens()
+    let beside = b.logins.isEmpty && b.defaults[LoginItem.onceKey] == nil
+    b.login = .off
+    b.opens(); b.opens()
+    let once = b.logins == [true] && b.noted == [Says.loginNow], chosen = b.defaults
+    b.over()
+    b = Bench(rest, defaults: chosen)
+    b.login = .off
+    b.opens()
+    check(beside && once && b.logins.isEmpty && b.noted.isEmpty, "the installed app alone switches opening at login on by itself, once and saying so, and never again after she switched it off")
+    b.over()
+
+    // this Mac's sleep
+    b = Bench()
+    b.d.hearsSleep()
+    [NSWorkspace.willSleepNotification, NSWorkspace.didWakeNotification].forEach { NSWorkspace.shared.notificationCenter.post(name: $0, object: nil) }
+    check(b.slept == ["willSleep", "didWake"], "the run is told that this Mac is about to sleep, and that it woke")
+    NSWorkspace.shared.notificationCenter.removeObserver(b.d!)
     b.over()
 
     // what macOS wants declared before it asks for a command

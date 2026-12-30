@@ -10,6 +10,12 @@ Still pre-1.0 — anything in the shell surface (URLs, ctx shape, config schema)
 
 **`connect.log` says the parts of each such connection**, under `session`: a `lane` started, answered and connected, and a `let-go` asked, answered and closed, by id and in milliseconds.
 
+**The Atelier app opens when you log in to your Mac, and connects by itself.** It switches this on once, the first time this version is connected, and says so in "What your agent did". "Open at Login" in its menu shows what macOS says and switches it off or on again; once you switched it off, there or in System Settings, it stays off. Only the Atelier in an Applications folder does this.
+
+**A newer Atelier that waits is there after a restart of the Mac too.** In an app that updates itself, "Restart Atelier to update" in the menu and the window puts it in place at once, as 0.35.0 says; quitting does so as well, and so does the next start, which logging in to the Mac now is.
+
+**The app tells its program when the Mac is about to sleep and when it woke**, so a program that knows the two words need not guess it from the clock.
+
 ## 0.35.1
 
 **A command your agent runs on this Mac finds the Atelier app's own `atelier` first.** With another `atelier` installed on the Mac, an `atelier tell` or `atelier ask` inside such a command could reach that other one, which answered that it does not know the verb. Now the folder of the command the app installed comes first on the `PATH` of what your agent runs, the rest of the `PATH` as it was.

@@ -31,6 +31,11 @@ enum Says {
     static let signedOutUntold = "This Mac is disconnected and signed out here, but your atelier was not reached: sign this Mac out on your Profile page too."
     static func notSignedOut(_ why: String) -> String { "This Mac is disconnected, but still signed in\(why.isEmpty ? "" : ": \(why)"). Sign it out on your Profile page." }
     static let connectAgain = "Connect"
+    static let login = "Open at Login"
+    static let loginNow = "Atelier now opens when you log in to this Mac. To switch that off, choose \(login) in the Atelier menu."
+    static let loginSettings = "Not allowed in System Settings. Choose this to change it there."
+    static let loginElsewhere = "Only for the Atelier in your Applications folder."
+    static func loginFailed(_ why: String) -> String { "Choose this to open System Settings. macOS did not change it: \(why)" }
     static let quit = "Quit Atelier"
     static let signinTitle = "Sign in to connect this Mac"
     static let signinBody = "Your browser opened the sign-in page. Sign in there. Check that it shows this code and these two keys, then approve this Mac."
@@ -830,7 +835,7 @@ final class Lately: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         "declined": "You said no", "refused": "Refused",
     ]
     /// What this app says of itself, each a sentence.
-    private static let told = ["update": Says.update, "program": Says.program, "kept": Says.kept]
+    private static let told = ["update": Says.update, "program": Says.program, "kept": Says.kept, "login": Says.login]
     private static let off: Set<String> = ["run-refused", "refused", "run-declined", "declined", "run-unanswered", "run-stopped"]
     private static let stamp: ISO8601DateFormatter = { let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]; return f }()
     private static let shown: DateFormatter = { let f = DateFormatter(); f.dateFormat = "d MMM  HH:mm"; return f }()
@@ -956,6 +961,8 @@ struct Outside {
     /// The run asked whether anything runs on this Mac through it now, and how long its answer is waited for, in seconds.
     var busy: (Run?) -> Void = { $0?.say("busy") }
     var busyWithin: TimeInterval = 2
+    /// The run told that this Mac is about to sleep, or that it woke (`AppDelegate.hearsSleep`).
+    var sleeps: (Run?, _ word: String) -> Void = { $0?.say($1) }
     /// What quitting waited for is done.
     var left: () -> Void = { NSApp.reply(toApplicationShouldTerminate: true) }
     /// What macOS says of the things it asks about when needed, read off the main thread; and whether the atelier command is there.
@@ -970,6 +977,9 @@ struct Outside {
     var version = Programs.shellVersion, official = !teamBuiltFor.isEmpty
     var host: () -> URL? = { Run.places().flatMap { URL(string: $0.host) } }
     var copy: (String) -> Void = { NSPasteboard.general.clearContents(); NSPasteboard.general.setString($0, forType: .string) }
+    /// Atelier opened as she logs in to this Mac; and a line of What your agent did that says it is so, said once.
+    var login = LoginItem()
+    var noteLogin: (String) -> Void = { said in if let host = Run.places()?.host { Programs.note(home: Command.home(), host: host, said, once: said, did: "login") } }
     /// The app's own defaults.
     var kept: (String) -> Any? = { UserDefaults.standard.object(forKey: $0) }
     var keep: (Any?, String) -> Void = { UserDefaults.standard.set($0, forKey: $1) }
@@ -983,7 +993,7 @@ struct Outside {
     var fresh: TimeInterval = 1.5, reads = Reads.limit, asks: TimeInterval = 180
 }
 
-final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate {
     private let outside: Outside
     init(_ outside: Outside = Outside()) { self.outside = outside }
     private var item: NSStatusItem?
@@ -1054,6 +1064,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// Whether her press on Restart Atelier to update waits for the run to say what runs here; and what she was told of it, so
     /// that her next press is her word on that.
     private var restartAsked = false, restartHeld = ""
+    /// Why macOS did not switch opening at login, and how it stood then: said no longer than it stands so.
+    private var loginFailed: (at: LoginItem.Stands, why: String)?
     /// What updates the app itself, nil for one built with no update key (Updater.swift).
     var updater: Updater? {
         didSet {
@@ -1099,7 +1111,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         askShell()
         homeBack()
         NotificationCenter.default.addObserver(self, selector: #selector(cameBack), name: NSApplication.didBecomeActiveNotification, object: nil)
+        hearsSleep()
     }
+    /// macOS's word that this Mac is about to sleep, and that it woke, said on to the run.
+    func hearsSleep() {
+        let macOS = NSWorkspace.shared.notificationCenter
+        macOS.addObserver(self, selector: #selector(willSleep), name: NSWorkspace.willSleepNotification, object: nil)
+        macOS.addObserver(self, selector: #selector(didWake), name: NSWorkspace.didWakeNotification, object: nil)
+    }
+    @objc private func willSleep() { outside.sleeps(run, "willSleep") }
+    @objc private func didWake() { outside.sleeps(run, "didWake") }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool { if updater?.busy != true { openHome() }; return false }
 
@@ -1211,6 +1232,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             // a program older than the word says no more than the name it once joined by
             joined = o["joined"] as? Bool ?? !named.isEmpty
             if paused { forgetWalk() }
+            opensAtLogin()
             let opened = window
             window = nil
             waiting = false
@@ -1251,6 +1273,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     func items() -> NSMenu {
         let m = NSMenu(), (under, mark) = sign
+        m.delegate = self
         add(m, Says.open, #selector(openHome), "macwindow")
         if newer != nil { add(m, Says.newer, #selector(openHome), "arrow.down.circle") }
         if let line = updater?.line { add(m, line, #selector(openHome), "arrow.down.circle") }
@@ -1258,9 +1281,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         m.addItem(.separator())
         let top = m.addItem(withTitle: head, action: nil, keyEquivalent: "")
         top.image = Look.mark(mark, 15)
-        if !under.isEmpty {
-            if #available(macOS 14.4, *) { top.subtitle = under } else { top.attributedTitle = Look.twoLines(head, under) }
-        }
+        say(under, below: top)
         m.addItem(.separator())
         if state == "holds" {
             add(m, Says.lately(agent), #selector(lately), "list.bullet")
@@ -1270,9 +1291,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             add(m, Says.connectAgain, #selector(connect), "link")
         }
         m.addItem(.separator())
+        add(m, Says.login, #selector(pressLogin), "power").tag = AppDelegate.loginTag
         m.addItem(withTitle: Says.versions(Programs.shellVersion, programNow), action: nil, keyEquivalent: "")
         m.addItem(withTitle: Says.quit, action: #selector(quit), keyEquivalent: "q").target = self
         return m
+    }
+
+    private static let loginTag = 1
+    /// The menu opens: whether Atelier opens at login is asked of macOS then.
+    func menuNeedsUpdate(_ m: NSMenu) {
+        guard let i = m.item(withTag: AppDelegate.loginTag) else { return }
+        let stands = outside.login.stands()
+        i.state = stands == .on ? .on : .off
+        i.action = stands == .elsewhere ? nil : #selector(pressLogin)
+        switch stands {
+        case .elsewhere: say(Says.loginElsewhere, below: i)
+        case .refused: say(Says.loginSettings, below: i)
+        case .on, .off: say(loginFailed.map { $0.at == stands ? Says.loginFailed($0.why) : "" } ?? "", below: i)
+        }
+    }
+    private func say(_ under: String, below i: NSMenuItem) {
+        if #available(macOS 14.4, *) { i.subtitle = under.isEmpty ? nil : under } else { i.attributedTitle = under.isEmpty ? nil : Look.twoLines(i.title, under) }
     }
 
     private func menu() {
@@ -1285,10 +1324,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         item.button?.toolTip = under.isEmpty ? head : "\(head)\n\(under)"
     }
 
-    private func add(_ m: NSMenu, _ title: String, _ action: Selector, _ mark: String) {
+    @discardableResult private func add(_ m: NSMenu, _ title: String, _ action: Selector, _ mark: String) -> NSMenuItem {
         let i = m.addItem(withTitle: title, action: action, keyEquivalent: "")
         i.target = self
         i.image = Look.mark(mark, 13)
+        return i
+    }
+
+    /// Opening at login switched on by the app itself, once ever, as this Mac is connected; never where she chose already.
+    private func opensAtLogin() {
+        guard standing == .connected, loginFailed == nil, outside.kept(LoginItem.onceKey) == nil else { return }
+        let stood = outside.login.stands()
+        guard stood != .elsewhere else { return }
+        if stood == .off { setLogin(true) }
+        guard loginFailed == nil else { return }
+        outside.keep(true, LoginItem.onceKey)
+        if stood == .off, outside.login.stands() == .on { outside.noteLogin(Says.loginNow) }
+    }
+    private func setLogin(_ on: Bool) {
+        loginFailed = nil
+        do { try outside.login.set(on) } catch { loginFailed = (outside.login.stands(), error.localizedDescription) }
+    }
+    /// Her press on Open at Login: switched, or System Settings opened where only she can change it there.
+    @objc func pressLogin() {
+        outside.keep(true, LoginItem.onceKey)
+        let stands = outside.login.stands()
+        if stands == .refused || loginFailed?.at == stands {
+            loginFailed = nil
+            LoginItem.settings.map(outside.open)
+            return
+        }
+        setLogin(stands != .on)
+        if let failed = loginFailed { outside.announce(Says.loginFailed(failed.why)) }
     }
 
     @objc func lately() { latelyWanted = true; outside.lately(run) }
@@ -2154,7 +2221,7 @@ func snapshots(into folder: String) {
         ("held", AppDelegate.window(AppDelegate.heldPage().view(target: d), title: Says.name)),
         ("ended", AppDelegate.window(AppDelegate.endedPage("not connected: you did not press Connect").view(target: d), title: Says.name)),
         ("lately", AppDelegate.latelyWindow(rows)),
-    ] + commandPictures(d) + homePictures(d) + homePictures(d, whole: true) + [("menu", menuPicture()), ("menu-newer", menuPicture(newer: true)), ("marks", marksPicture())]
+    ] + commandPictures(d) + homePictures(d) + homePictures(d, whole: true) + [("menu", menuPicture()), ("menu-newer", menuPicture(newer: true)), ("menu-waits", menuPicture(waits: "1.0.0")), ("marks", marksPicture())]
     draw(pages, "", into: folder)
     Look.asked = (nil, 1.3)
     draw(first() + commandPictures(d) + homePictures(d) + homePictures(d, whole: true), "-larger", into: folder)
@@ -2568,17 +2635,32 @@ func homePictures(_ d: AppDelegate, whole: Bool = false, most: CGFloat = 860) ->
     }
 }
 
-private let newerSample: [String: Any] = ["state": "app", "version": "0.34.0"]
+private let newerSample: [String: Any] = ["state": "app", "version": "1.0.0"]
+
+/// An updater for which `version` waits to be put in place, that fetches, keeps and replaces nothing.
+private func updaterSample(waits version: String) -> Updater {
+    let kept = UpdaterKept(held: .init(version: version, folder: "", mark: ""))
+    let app = AppUpdate.App(identifier: "", host: "", version: Programs.shellVersion, kind: "", macOS: [])
+    return Updater(.init(keys: [], repository: "", app: app, vouched: { true }, place: { .good }, load: { try JSONEncoder().encode(kept) }, save: { _ in }, installs: true))
+}
 
 /// The menu's own items, written one under another: macOS draws the menu itself, and only on the screen.
-func menuPicture(newer: Bool = false) -> NSWindow {
+func menuPicture(newer: Bool = false, waits: String? = nil) -> NSWindow {
     var o = Outside()
-    o.seen = { _ in .unknown }; o.kept = { _ in nil }; o.keep = { _, _ in }; o.announce = { _ in }; o.front = { _, _ in }; o.official = true
+    o.seen = { _ in .unknown }; o.kept = { _ in nil }; o.keep = { _, _ in }; o.announce = { _ in }; o.front = { _, _ in }; o.official = true; o.host = { URL(string: "https://atelier.example.com") }; o.login.stands = { .on }; o.noteLogin = { _ in }
     let d = AppDelegate(o)
     d.heard(["state": "approved", "person": "ana"])
     d.heard(["state": "holds", "paused": false, "agent": "Bayard", "joined": true])
     if newer { d.heard(newerSample) }
-    let rows = d.items().items.map { i -> NSView in
+    if let waits {
+        let updater = updaterSample(waits: waits), until = Date().addingTimeInterval(5)
+        d.updater = updater
+        updater.heard("welcome", agent: nil, by: nil)
+        while updater.kept == nil, Date() < until { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+    }
+    let menu = d.items()
+    d.menuNeedsUpdate(menu)
+    let rows = menu.items.map { i -> NSView in
         if i.isSeparatorItem { return Rule(270) }
         let mark = NSImageView()
         mark.image = i.image
@@ -2586,7 +2668,7 @@ func menuPicture(newer: Bool = false) -> NSWindow {
         mark.widthAnchor.constraint(equalToConstant: 18).isActive = true
         var under = ""
         if #available(macOS 14.4, *) { under = i.subtitle ?? "" }
-        let words = Page.column([Look.line(i.title, .menuFont(ofSize: 0), i.action == nil ? .secondaryLabelColor : .labelColor)] + (under.isEmpty ? [] : [Look.line(under, .menuFont(ofSize: NSFont.smallSystemFontSize), .secondaryLabelColor)]), spacing: 1)
+        let words = Page.column([Look.line((i.state == .on ? "✓ " : "") + i.title, .menuFont(ofSize: 0), i.action == nil ? .secondaryLabelColor : .labelColor)] + (under.isEmpty ? [] : [Look.line(under, .menuFont(ofSize: NSFont.smallSystemFontSize), .secondaryLabelColor)]), spacing: 1)
         let row = NSStackView(views: [mark, words])
         row.spacing = 8
         return row
