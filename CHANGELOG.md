@@ -2,6 +2,10 @@
 
 Still pre-1.0 — anything in the shell surface (URLs, ctx shape, config schema) can move between minor versions until 1.0. The pace will slow as real users land, but for now: assume any 0.x bump may break a module that hardcoded an internal.
 
+## 0.37.0
+
+**A command your agent runs on this Mac survives a short break of the line.** Until now it ended the moment the connection did, as when your Wi-Fi dropped for ten seconds. Now it goes on here for at most two minutes without a line, and once your computer is back it is told what came of it, once. What a command printed waits meanwhile in this program's memory alone, never on the disk. Pause, Turn off, Disconnect and quitting end every command at once, also while the line is gone, and drop what waits; a Mac that slept longer ends them as it wakes; and only the very computer that asked a command can have what came of it. It needs a computer that knows this too; with any other a command ends with its line, as before.
+
 ## 0.36.1
 
 **Commands your agent runs at once on this Mac start together, over one connection.** Your computer keeps a connection for your agent's commands, and until now it carried one at a time: each further command at the same moment first opened a connection of its own, a few seconds on a slow road. Now one connection carries as many commands as may run here at once, three. Each is still checked by itself on this Mac before it runs, one that fails or is stopped ends no other, and Pause, Turn off, Disconnect and quitting end them all at once. It needs a computer that knows this too; with any other everything goes on as before.

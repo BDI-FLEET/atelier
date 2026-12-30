@@ -4,8 +4,9 @@ import os from 'node:os'
 import { spawn } from 'node:child_process'
 
 /* The computer's ssh to the loopback port: its own options, the port in place of its relay, its input a pipe held open
- * until ssh ended, the test's process left free meanwhile so the run's door answers. → { code, stdout, stderr }. */
-export function sessionSsh({ port, key, known, word }) {
+ * until ssh ended, the test's process left free meanwhile so the run's door answers; `signal` cuts it off as a line that
+ * is gone does. → { code, stdout, stderr }. */
+export function sessionSsh({ port, key, known, word, signal }) {
   const options = [
     'IdentitiesOnly=yes', 'IdentityAgent=none', 'AddKeysToAgent=no', 'BatchMode=yes', 'PubkeyAuthentication=yes', 'PreferredAuthentications=publickey',
     'PasswordAuthentication=no', 'KbdInteractiveAuthentication=no', 'HostbasedAuthentication=no', 'GSSAPIAuthentication=no',
@@ -21,6 +22,7 @@ export function sessionSsh({ port, key, known, word }) {
     c.stderr.on('data', (d) => { stderr += d })
     c.stdin.on('error', () => {})
     const t = setTimeout(() => c.kill(), 60_000)
+    signal?.addEventListener('abort', () => c.kill('SIGKILL'), { once: true })
     c.once('close', (code) => { clearTimeout(t); done({ code, stdout, stderr }) })
   })
 }

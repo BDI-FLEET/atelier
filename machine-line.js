@@ -111,7 +111,7 @@ export const MACHINE_SSH = Object.freeze({ aliveS: MACHINE_SSH_ALIVE_S, aliveCou
 /* The frames taken on a sealed joining alone, by their key: her own word on the machine, every frame that runs
  * anything here (the agent's run ask, her press, level and off on a run, and a run's stop), and the session road's
  * streams (machine-session.js). */
-export const SEALED_ONLY = Object.freeze(['here', 'run', 'runWord', 'runStop', 'stream']);
+export const SEALED_ONLY = Object.freeze(['here', 'run', 'runWord', 'runStop', 'runHeld', 'stream']);
 /* What the agent is told where it asks a machine connected the older way to run anything: one sentence it passes on to her. */
 export const NOT_SEALED = (name) => `${name} is connected the older way and cannot run commands: ask her to update atelier there (Profile, Connect this computer, step 1 again)`;
 /* Whether an answer's body is the door's own refusal, its mark beside its sentence and nothing else ({ refused, door: true }):

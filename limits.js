@@ -189,6 +189,9 @@ export const MACHINE_RETRY_FIRST_MS = 1000;
 /* The longest wait before a connected machine tries its line again. */
 export const MACHINE_RETRY_MAX_MS = 60_000;
 
+/* The longest wait before a connected machine tries its line again while it holds a command whose line ended (RUN_HELD_MS). */
+export const MACHINE_HELD_RETRY_MS = 5_000;
+
 /* How many times a connected machine opens its line again after another line of the same sign-in took its place, each after a wait twice the one before, before it ends: a second run of hers settles, one of a sign-in taken from her does not end hers at once. */
 export const MACHINE_REPLACED_TRIES = 5;
 
@@ -468,6 +471,15 @@ export const RUN_KILL_WAIT_MS = 5000;
 
 /* The most commands run at once on a connected machine where nothing is asked of her, whatever her computer asks for. */
 export const RUN_AT_ONCE = 3;
+
+/* How long a command of the session road goes on once the connection it was asked on is gone, whatever her computer asks for, counted from the last this machine knew its line up; and how long what came of it is kept, in memory alone. */
+export const RUN_HELD_MS = 120_000;
+
+/* The most commands of the session road whose end is kept at once for her computer to ask for: more than RUN_AT_ONCE, the oldest dropped past it. */
+export const RUN_HELD_KEPT = 6;
+
+/* The most bytes of a command's answer as the program that ran it hands it to the run over its place: RUN_OUTPUT_CHARS characters, each as long as JSON writes one, and the words beside them. */
+export const RUN_HELD_ANSWER_BYTES = 256 * 1024;
 
 /* The most characters of what a command printed that leave the machine, secrets hidden first, then cut, whatever her computer asks for: her computer asks for fewer. */
 export const RUN_OUTPUT_CHARS = 20_000;

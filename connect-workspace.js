@@ -32,7 +32,9 @@
  * The run the app started answers at that door too what another process of this program may not read or write for itself,
  * { token, ask } (connect-state.js askRun): what it gives now, and her acts at a terminal here. A command of the session road asks its place
  * among those run at once there, { token, place }, by its ask's id, and holds it as long as its connection stands
- * (runPlace): the run ends its side to stop that command, the program closes it once the command ended.
+ * (runPlace): the run ends its side to stop that command, the program closes it once the command ended, having written on it
+ * what the command came to where the command may outlive its connection. That is taken on the very connection that holds the
+ * place, so for that command alone.
  *
  * Where her computer tells the workspace's door beside its bounds (machine-session.js workspaceDoorOf: an SSH server of the
  * workspace's own, its host key and its account), the run keeps it for the verbs below: the key in a known-hosts file of
@@ -88,7 +90,7 @@ import { failer, inSandbox } from './ops.js';
 import { NO_LOGIN_IN_SANDBOX } from './session.js';
 import { readArgs, HOST, OWN } from './args.js';
 import { outsideLine } from './terminal-select.js';
-import { MACHINE_WAKE_MAX_MS, MACHINE_WAKE_JOIN_MS, MACHINE_WORKSPACE_CONNECT_S, MACHINE_WORKSPACE_KEPT_S, MACHINE_WORKSPACE_LET_GO_MS, WORKSPACE_KEPT_CHARS, MACHINE_WORKSPACE_STREAMS, MACHINE_WORKSPACE_ASK_BYTES, MACHINE_WORKSPACE_ASK_MS, MACHINE_WORKSPACE_SIGNIN_MS, SAID_HOST_CHARS, SSH_SAID_VARIABLE } from './limits.js';
+import { MACHINE_WAKE_MAX_MS, MACHINE_WAKE_JOIN_MS, MACHINE_WORKSPACE_CONNECT_S, MACHINE_WORKSPACE_KEPT_S, MACHINE_WORKSPACE_LET_GO_MS, WORKSPACE_KEPT_CHARS, MACHINE_WORKSPACE_STREAMS, MACHINE_WORKSPACE_ASK_BYTES, MACHINE_WORKSPACE_ASK_MS, MACHINE_WORKSPACE_SIGNIN_MS, RUN_HELD_ANSWER_BYTES, SAID_HOST_CHARS, SSH_SAID_VARIABLE } from './limits.js';
 
 /* The word of the hello that this machine opens streams up to her workspace. */
 export const WORKSPACE_CAN = 'workspace';
@@ -154,6 +156,12 @@ const sameToken = (said, token) => {
 
 /* The bounds her computer said in its first frame for each place a stream goes (STREAM_TO), or null. */
 const BOUNDS_OF = Object.freeze({ [WORKSPACE_CAN]: (first) => workspaceBoundsOf(first?.workspace), [VERBS_CAN]: (first) => verbBoundsOf(first?.verbs) });
+/* What a command came to as the program that ran it wrote it on its place: { ran } or { refused }, or null where it wrote nothing whole. */
+function answerIn(bytes) {
+  let said = null;
+  try { said = JSON.parse(bytes.toString('utf8')); } catch {}
+  return isObject(said) && (isObject(said.ran) || typeof said.refused === 'string') ? said : null;
+}
 /* How many of a place's streams and lanes are open. */
 const openAt = (place) => place.streams.size() + place.lanes.size;
 /* The refusals that say there is no road for her verbs here, so the verb goes to the host. */
@@ -250,12 +258,15 @@ export function workspaceAt({ token, folder, log = () => {}, closed = () => {}, 
       else await reached(ask);
     }
     const reached = (ask) => (ask.to === VERBS_CAN ? verb(ask.to) : opened(ask));
-    /* A command's place, held until its program's connection is gone. */
+    /* A command's place, held until its program's connection is gone, what the command came to handed on before. */
     function held(id) {
       const p = placed(id, () => c.end());
       if (p.refused) { c.end(`${JSON.stringify({ refused: p.refused })}\n`); return; }
+      const said = [];
+      let bytes = 0;
+      c.on('data', (d) => { bytes += d.length; if (bytes <= RUN_HELD_ANSWER_BYTES) said.push(d); });
       c.once('close', p.over);
-      c.once('end', () => c.end());
+      c.once('end', () => { p.answered(bytes <= RUN_HELD_ANSWER_BYTES ? answerIn(Buffer.concat(said)) : null); c.end(); });
       c.unref();
       c.write(`${JSON.stringify({ ok: true })}\n`);
       c.resume();
@@ -414,8 +425,9 @@ export async function heldRun({ host, person, computer }) {
 
 /**
  * The place of the command `id` of the session road among those run at once here, asked of the run that holds the line at
- * `host`, at its door: → { over() }, which gives it back once the command ended, `stop()` told where that run ends the
- * command or is gone; { refused }; or null where no run answers.
+ * `host`, at its door: → { over(answer?) }, which gives it back once the command ended, `answer` first written to that run
+ * where one is given, → once it is written or that run is gone, `stop()` told where that run ends the command or is gone;
+ * { refused }; or null where no run answers.
  */
 export async function runPlace(host, id, stop) {
   const running = readState()[host]?.running, work = workOf(running);
@@ -424,6 +436,12 @@ export async function runPlace(host, id, stop) {
     const c = net.connect({ path: work, allowHalfOpen: true });
     let got = '', holds = false;
     const ended = () => { if (holds) { holds = false; stop(); } };
+    const over = (answer) => new Promise((written) => {
+      holds = false;
+      if (answer === undefined || c.destroyed) { c.destroy(); written(); return; }
+      c.once('close', written);
+      c.end(`${JSON.stringify(answer)}\n`, written);
+    });
     c.setEncoding('utf8');
     c.on('connect', () => c.write(`${JSON.stringify({ token: running.token, place: id })}\n`));
     c.on('data', (d) => {
@@ -431,7 +449,7 @@ export async function runPlace(host, id, stop) {
       got += d;
       let said = null;
       try { said = JSON.parse(got); } catch { return; }
-      if (said?.ok === true) { holds = true; done({ over: () => { holds = false; c.destroy(); } }); } else { c.destroy(); done(isObject(said) ? said : null); }
+      if (said?.ok === true) { holds = true; done({ over }); } else { c.destroy(); done(isObject(said) ? said : null); }
     });
     c.on('error', () => {});
     c.on('end', ended);

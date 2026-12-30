@@ -63,7 +63,7 @@ import { LET_GO_CAN } from './machine-session.js';
 import { outsideLine, wholeLine } from './terminal-select.js';
 import {
   PIECE, MACHINE_PRESS_MS, MACHINE_ONCE_MS, MACHINE_ASKS_PER_HOUR, MACHINE_ASKS_WINDOW_MS, MACHINE_ASK_WAIT_MS, MACHINE_CLOCK_MARGIN_MS, MACHINE_PAGE_ENTRIES,
-  MACHINE_FOLDER_ENTRIES, MACHINE_COPY_FILES, MACHINE_RETRY_FIRST_MS, MACHINE_RETRY_MAX_MS, MACHINE_REPLACED_TRIES, MACHINE_NOTICE_EVERY_MS, MACHINE_LATELY, MACHINE_WATCH_MS, MACHINE_YIELD_LOOK_MS, MACHINE_WAKE_JOIN_MS, MACHINE_WOKE_LOOK_MS, MACHINE_WOKE_MS,
+  MACHINE_FOLDER_ENTRIES, MACHINE_COPY_FILES, MACHINE_RETRY_FIRST_MS, MACHINE_RETRY_MAX_MS, MACHINE_HELD_RETRY_MS, MACHINE_REPLACED_TRIES, MACHINE_NOTICE_EVERY_MS, MACHINE_LATELY, MACHINE_WATCH_MS, MACHINE_YIELD_LOOK_MS, MACHINE_WAKE_JOIN_MS, MACHINE_WOKE_LOOK_MS, MACHINE_WOKE_MS,
   SAID_NAME_CHARS, SAID_WHY_CHARS, SAID_HOST_CHARS, SAID_PATH_CHARS, MACHINE_GUEST_FRAME_BYTES, REMOTE_WORD_CHARS, LANES_FRAMES, LANES_VARIABLE,
 } from './limits.js';
 
@@ -71,7 +71,7 @@ import {
 export const LINE_SETTINGS = Object.freeze({
   onceMs: MACHINE_ONCE_MS, asksPerHour: MACHINE_ASKS_PER_HOUR, asksWindowMs: MACHINE_ASKS_WINDOW_MS, askWaitMs: MACHINE_ASK_WAIT_MS,
   clockMarginMs: MACHINE_CLOCK_MARGIN_MS, pageEntries: MACHINE_PAGE_ENTRIES, folderEntries: MACHINE_FOLDER_ENTRIES, copyFiles: MACHINE_COPY_FILES,
-  retryFirstMs: MACHINE_RETRY_FIRST_MS, retryMaxMs: MACHINE_RETRY_MAX_MS, replacedTries: MACHINE_REPLACED_TRIES, noticeEveryMs: MACHINE_NOTICE_EVERY_MS, lately: MACHINE_LATELY,
+  retryFirstMs: MACHINE_RETRY_FIRST_MS, retryMaxMs: MACHINE_RETRY_MAX_MS, heldRetryMs: MACHINE_HELD_RETRY_MS, replacedTries: MACHINE_REPLACED_TRIES, noticeEveryMs: MACHINE_NOTICE_EVERY_MS, lately: MACHINE_LATELY,
   watchMs: MACHINE_WATCH_MS, yieldLookMs: MACHINE_YIELD_LOOK_MS, pressMs: MACHINE_PRESS_MS, piece: PIECE, wakeJoinMs: MACHINE_WAKE_JOIN_MS, wokeLookMs: MACHINE_WOKE_LOOK_MS, wokeMs: MACHINE_WOKE_MS,
 });
 
@@ -324,7 +324,7 @@ export async function holdLine(o) {
   const runs = o.run && sealedAt && RUN_SYSTEMS.includes(system) ? commandsDoor({ host, person, machine, ctx, token: runDoor.token,
     here: () => here && !!joining,
     env: o.run.env ?? process.env, shell: o.run.shell, allowed: () => allowed().map((a) => a.folder), own: ownPlaces(credentialsDir()), spawn: o.run.spawn, killGroup: o.run.killGroup,
-    settings: o.run.settings, now, agent: () => agent ?? '?', key: () => key, notice: (text) => notice(null, text), report: () => report(),
+    settings: o.run.settings, now, clock, joinedTo: () => joinedTo, prompting: () => prompts?.busy() === true, agent: () => agent ?? '?', key: () => key, notice: (text) => notice(null, text), report: () => report(),
     queue: (id) => { if (o.asker) { queued.push(id); void askNext(); } else { const v = runs.askOf(id); if (v) notice(null, COMMAND_SAYS.asked(v.agent, v.command)); } },
     unqueue: (id) => unasked(id), sendHere: (run, via) => { if (here && joining && joining === via) joining.send({ here: { run } }); }, joining: () => joining,
     changed: () => { road?.watch(); prompts?.watch(); sayAgain(); } }) : null;
@@ -445,6 +445,8 @@ export async function holdLine(o) {
 
   /* The joining whose ssh runs now on the sealed line, and whether her computer said it takes her own word on it. */
   let joining = null, here = false, joinings = 0;
+  /* The computer and the key that joining was vouched for with, and when the clock last found a joining up. */
+  let joinedTo = null, upAt = 0;
   /* An answer up the joining it was asked on, or the older road's: → whether it went. */
   const up = async (n, body, via) => {
     if (sealedAt) { if (!via || via !== joining) return false; via.send({ n, ...body }); return true; }
@@ -688,9 +690,10 @@ export async function holdLine(o) {
    * system with no commands, or by a run that holds none. */
   async function onRunFrame(f) {
     if (agent === null) return { refused: LINE_SAYS.notJoined };
-    if (!runs) return 'runStop' in f ? { ok: true } : { refused: RUN_REFUSED_SAYS.system(), ...('run' in f ? { why: 'system' } : {}) };
+    if (!runs) return 'runStop' in f ? { ok: true } : 'runHeld' in f ? { notHeld: true } : { refused: RUN_REFUSED_SAYS.system(), ...('run' in f ? { why: 'system' } : {}) };
     if ('run' in f) return runs.onRun(f.run);
     if ('runWord' in f) return runs.onWord(f.runWord);
+    if ('runHeld' in f) return runs.onHeld(f.runHeld);
     return runs.onStop(f.runStop);
   }
 
@@ -723,6 +726,7 @@ export async function holdLine(o) {
         if (work?.takes(VERBS_CAN)) can.push(VERBS_CAN);
         if (ssh && byLanes) can.push(DOWN_CAN);
         if (ssh && byLetGo) can.push(LET_GO_CAN);
+        if (ssh && runs.canHold()) can.push('run-held');
         const on = gave.on, taken = work?.taken();
         answer = { hello: { name: o.name, system, ...(can.length ? { can, on } : {}), ...(ssh ? { ssh } : {}), ...(taken ? { workspace: taken } : {}) } };
       } else if ('given' in f) {
@@ -747,6 +751,7 @@ export async function holdLine(o) {
       answer = { refused: closed ? FOLDER_SAYS.privacy(which) : LINE_SAYS.unreadable(which) };
     }
     const went = await up(f.n, answer, via);
+    if (went && first && via && answer?.hello) { upAt = clock(); runs?.adopted(f.joined.run?.held); }
     if (went && answer?.hello) prompts?.said(answer.hello.can?.includes(PROMPTS_CAN) === true);
     if (went && isObject(f.joined) && answer?.hello) work?.said(via, answer.hello);
     if (first && isObject(f.joined) && sealedAt && via) {
@@ -763,12 +768,14 @@ export async function holdLine(o) {
     if (standing === 'apart' && !saidConnected && !saidWaiting) { saidWaiting = true; o.say(LINE_SAYS.waiting); }
   }
 
-  /* The joining of the sealed line ended: its ssh stopped and its files removed, and what it asked of commands closed. */
+  /* What the joining that ended asked of commands, held or closed (connect-run.js apart); closed at once where this run ends. */
+  const runsApart = () => { if (stop.signal.aborted) runs?.close(); else runs?.apart(upAt); };
+  /* The joining of the sealed line ended: its ssh stopped and its files removed. */
   function endJoining() {
     const j = joining;
     joining = null;
     here = false;
-    if (j) { j.end(); running({ joined: false }); o.standing?.(false); runs?.apart(); void road?.apart(j); work?.apart(j); }
+    if (j) { j.end(); running({ joined: false }); o.standing?.(false); runsApart(); void road?.apart(j); work?.apart(j); }
     says?.apart();
     prompts?.apart();
   }
@@ -847,6 +854,7 @@ export async function holdLine(o) {
     const j = sshOf(id, v.key, way, { control: laneSocket(mine) });
     if (j.why) { notice('ssh', j.why); return; }
     joining = j;
+    joinedTo = { computer: v.computer, key: v.key };
     running({ joined: true });
     void (async () => {
       let first = true;
@@ -866,7 +874,7 @@ export async function holdLine(o) {
       here = false;
       running({ joined: false });
       o.standing?.(false);
-      runs?.apart();
+      runsApart();
       says?.apart();
       prompts?.apart();
       void road?.apart(j);
@@ -916,6 +924,7 @@ export async function holdLine(o) {
   /* This machine woke after `ms` of sleep, at least wokeMs: her computer gave the joining up meanwhile, whatever this end
    * still holds of it, so it is ended here and the bell, silent since, rung again at once. */
   function woke(ms) {
+    runs?.heldLook();
     wokeAt = clock();
     lookDue = wokeAt + S.wokeLookMs;
     lastLate = 0;
@@ -929,6 +938,7 @@ export async function holdLine(o) {
     later(S.wokeLookMs, () => {
       lastLate = Math.max(clock() - lookDue, 0);
       if (lastLate >= S.wokeMs) woke(lastLate);
+      else { runs?.heldLook(); if (joining && lastLate < S.wokeLookMs) upAt = clock(); }
       wokeLook();
     });
   }
@@ -1043,7 +1053,7 @@ export async function holdLine(o) {
     if (ringAgain) { ringAgain = false; continue; }
     await new Promise((done) => {
       ringNow = () => { clearTimeout(t); done(); };
-      const t = setTimeout(done, wait);
+      const t = setTimeout(done, runs?.holding() ? Math.min(wait, S.heldRetryMs) : wait);
       stop.signal.addEventListener('abort', () => ringNow?.(), { once: true });
     });
     ringNow = null;
@@ -1051,6 +1061,7 @@ export async function holdLine(o) {
   }
   const last = joining;
   endJoining();
+  runs?.close();
   await guests?.end();
   await last?.ended;
   await road?.end();

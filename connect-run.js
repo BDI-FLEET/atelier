@@ -21,6 +21,17 @@
  * the press or answer that would keep another is refused before anything runs. Each command is one line of the log
  * (runLine): when, its folder, its words, who let it run, its exit, how it ended and how long it ran; never what it
  * printed. The run itself is connect-runner.js.
+ *
+ * A command of the session road goes on once the connection it was asked on is gone, where that joining's computer said how
+ * long (RunBounds `heldMs`, the hello's `run-held`): it is held here, by its ask's id and by the computer and the key the
+ * joining that asked it was vouched for with, at most the lower of that and RUN_HELD_MS past the last this machine knew the
+ * line up, by the clock and by the time that passed, whichever ends first. The next joining takes it in one step, as its
+ * first frame is answered (adopted): only of that same computer and key, only an id that frame lists as still wanted, only
+ * where her whole computer is given then; every other one is ended there. What a command came to is kept as long, in this
+ * memory alone, until her computer asked for it (onHeld) and said it is over. Whatever closes a command here ends each one
+ * held and drops what is kept: commands off, a lower level, her whole computer taken back, a stop or an end her computer
+ * says of that id, the run's own end: of one ended so only that it was stopped is kept, nothing it printed. And a program killed hard leaves none, each ended by its place (connect-session.js).
+ * Nothing is held of a command asked by the run frame, of an ask that waits for her, nor while a program's prompt is in hand.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -28,12 +39,12 @@ import {
   RUN_ASK_ID, RUN_SAYS, RUN_ASKS_SAID, PAGE_RUN_LEVELS, RUN_LEVELS, RUN_LEVEL_START, RUN_LEVEL_SAID, RUN_KINDS_MOST, RUN_KIND_CHARS, WORD_SAYS, runClass, runGiven,
   runDigest, runKindDigest, runRefusedSaid, checkRun, argsOf, folderPath, isRunKind, RUN_AS_HER,
 } from './machine.js';
-import { runCommand, RUNNER_SETTINGS, NEVER_STARTED } from './connect-runner.js';
+import { runCommand, RUNNER_SAYS, RUNNER_SETTINGS, NEVER_STARTED } from './connect-runner.js';
 import { appCommandFolder } from './connect-command.js';
 import { reach, onDisk, diskPath, FOLDER_SAYS } from './connect-folders.js';
 import { runAt, runOf, runChanged, runSwitchedOn, runSwitchedOff, promptsSwitched, promptsPressed, runLine, logLine, changeAs, readState, OTHER_PERSON } from './connect-state.js';
 import { outsideLine } from './terminal-select.js';
-import { RUN_ASK_WAIT_MS, RUN_AT_ONCE, RUN_KILL_WAIT_MS, RUN_COMMAND_CHARS, RUN_EVERYTHING_MS, MACHINE_CLOCK_MARGIN_MS, SAID_WHY_CHARS, SAID_NAME_CHARS, SAID_PATH_CHARS } from './limits.js';
+import { RUN_ASK_WAIT_MS, RUN_AT_ONCE, RUN_HELD_KEPT, RUN_HELD_MS, RUN_KILL_WAIT_MS, RUN_COMMAND_CHARS, RUN_EVERYTHING_MS, MACHINE_CLOCK_MARGIN_MS, SAID_WHY_CHARS, SAID_NAME_CHARS, SAID_PATH_CHARS } from './limits.js';
 
 /* A command's working folder where her whole computer is given: any folder of this computer, read where it really is →
  * { cwd }, or { refused } where there is none. */
@@ -53,10 +64,10 @@ export const RUN_OFF_SAYS = Object.freeze({
 /* The settings the commands hold to, each named in limits.js; the bounds the lower of these and her computer's. */
 export const RUN_SETTINGS = Object.freeze({
   ...RUNNER_SETTINGS, askWaitMs: RUN_ASK_WAIT_MS, commandChars: RUN_COMMAND_CHARS, whyChars: SAID_WHY_CHARS, everythingMs: RUN_EVERYTHING_MS,
-  atOnce: RUN_AT_ONCE, killWaitMs: RUN_KILL_WAIT_MS, clockMarginMs: MACHINE_CLOCK_MARGIN_MS,
+  atOnce: RUN_AT_ONCE, heldMs: RUN_HELD_MS, heldKept: RUN_HELD_KEPT, killWaitMs: RUN_KILL_WAIT_MS, clockMarginMs: MACHINE_CLOCK_MARGIN_MS,
 });
 /* The bounds her computer hands in its first frame (the contract's RunBounds). */
-const BOUNDS = Object.freeze(['askWaitMs', 'runMs', 'outputChars', 'commandChars', 'whyChars', 'everythingMs', 'atOnce']);
+const BOUNDS = Object.freeze(['askWaitMs', 'runMs', 'outputChars', 'commandChars', 'whyChars', 'everythingMs', 'atOnce', 'heldMs']);
 /* The systems whose shell and lists this program knows. */
 export const RUN_SYSTEMS = Object.freeze(['darwin']);
 
@@ -76,6 +87,18 @@ export const COMMAND_SAYS = Object.freeze({
   kindNotKept: `this computer keeps at most ${RUN_KINDS_MOST} kinds allowed always, each at most ${RUN_KIND_CHARS} characters, so this one was not kept and nothing ran: remove one, or run it once`,
   kindTakenBack: (kind) => `Your Profile page took back ${kind}: a command of that kind is asked again.`,
 });
+
+/* What the log says of the commands held here past their connection. */
+export const HELD_SAYS = Object.freeze({
+  held: (n, ms) => `held: the line ended, ${n} of the agent's commands go on here or wait to be asked for, for at most ${ms} ms`,
+  over: (n) => `held: her computer did not come back in time, ${n} of the agent's commands ended here and what they printed dropped`,
+  adopted: (n, ended) => `held: her computer is back and still wants ${n} of the agent's commands, ${ended} it does not want ended or dropped`,
+});
+/* The answer to an ask after a command this machine holds nothing of. */
+const NOT_HELD = Object.freeze({ notHeld: true });
+/* What is kept of a command closed here: that it was stopped, and whether it may still run, nothing it printed; null where it came to its own end. */
+const stoppedAlone = ({ ran }) => (ran?.ended === 'stopped' ? { ran: { ...ran, output: ran.output.startsWith(RUNNER_SAYS.mayStillRun) ? `${RUNNER_SAYS.mayStillRun}\n` : '', hidden: 0, cut: false } } : null);
+const sameEnd = (a, b) => !!a && !!b && a.computer === b.computer && a.key === b.key;
 
 const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const iso = (ms) => new Date(ms).toISOString();
@@ -105,15 +128,18 @@ export const kindTakenBack = (host, person, digest, at) => changeAs(host, person
  * recorded shell, for a command run as her), notice(text), report(), queue(id) and unqueue(id) (the terminal's asks),
  * sendHere(run) (her answer here up the line as the machine's own word, on the joining it was asked on alone), joining()
  * (the joining now, so a result made after it ended is said here and kept in the log alone), changed() (told the moment
- * her commands closed here, so what holds to them, the session road and the hello, looks again at once) }. → { can, on,
- * reportOf, busy, bounds, onRun, onSession, onWord, onStop, onOver, askOf, answeredHere, watch, end }.
+ * her commands closed here, so what holds to them, the session road and the hello, looks again at once), joinedTo() (the
+ * computer and the key the joining now was vouched for with, { computer, key }), prompting() (a program's prompt is in hand),
+ * clock (what tells that this machine slept) }. → { can, on, reportOf, busy, holding, bounds, onRun, onSession, onHeld,
+ * adopted, onWord, onStop, onOver, askOf, answeredHere, apart, heldLook, close, watch, end }.
  */
 export function commandsDoor(o) {
   let S = { ...RUN_SETTINGS, ...o.settings };
-  const { host, person, machine, ctx } = o, now = o.now ?? Date.now;
+  const { host, person, machine, ctx } = o, now = o.now ?? Date.now, clock = o.clock ?? now;
   const home = folderPath(ctx.home) ?? undefined, own = o.own.map((p) => folderPath(p)).filter(Boolean);
   /* The acts by their ask's id: { ask } one held for her answer, or { running, beside } a command running, `beside`
-   * whether others may run with it. */
+   * whether others may run with it; of the session road beside them `road`, `who` the computer that asked it, `closed`, told
+   * to end for good, and `waits`, who waits for what it comes to. */
   const acts = new Map();
   /* The ask held for her answer now, or null; a second is never taken beside it (placeFor). */
   const askHeld = () => { for (const a of acts.values()) if (a.ask) return a.ask; return null; };
@@ -121,9 +147,23 @@ export function commandsDoor(o) {
   const left = (id, act) => { if (acts.get(id) === act) acts.delete(id); };
   const timers = new Set();
   const later = (ms, fn) => { const t = setTimeout(() => { timers.delete(t); fn(); }, ms); timers.add(t); return t; };
+  const never = (t) => { clearTimeout(t); timers.delete(t); };
+  /* What came of the commands of the session road, by their ask's id: { said, who, timer }, each for heldMs at most. */
+  const kept = new Map();
+  let over = false;
+  const forget = (id) => { const k = kept.get(id); if (k) { never(k.timer); kept.delete(id); } };
+  function keep(id, said, who) {
+    forget(id);
+    if (over || said === null) return;
+    while (kept.size >= S.heldKept) forget(kept.keys().next().value);
+    kept.set(id, { said, who, timer: later(S.heldMs, () => forget(id)) });
+  }
+  /* While no joining took what the last one left here: { until, timer }, until when by the clock it may stay, and the timer that ends it whatever the clock says. */
+  let away = null;
+  const awayOver = () => { if (away) never(away.timer); away = null; };
   const state = () => runAt(host, person);
   /* Whether her computer said on the joining now that it knows the level `unwalled` (RunBounds `unwalled`). */
-  let saidUnwalled = false, saidWhole = false, saidMany = false;
+  let saidUnwalled = false, saidWhole = false, saidMany = false, saidHeld = false;
   /* Whether the level `unwalled` may be in force on the joining now: her computer takes this machine's own word there and knows the level. */
   const unwalledOffered = () => saidUnwalled && o.here() === true;
   /* Whether a command runs here now, as her, and this machine's own word counts for a run: at the level `unwalled` in force. */
@@ -132,12 +172,15 @@ export function commandsDoor(o) {
   const wholeNow = () => saidWhole && levelNow() === 'unwalled' && state().whole === true;
   /* Whether commands run here at once now: her whole computer given, so nothing is asked of her, and her computer said how many. */
   const manyNow = () => saidMany && wholeNow();
+  /* Whether her whole computer is given as she keeps it here, whatever stands of a line: short of it no command of the session road goes on. */
+  const wholeKept = () => { const r = state(); return r.on && r.level === 'unwalled' && r.whole === true; };
   /* Whether the act `id` may start now: nothing else is here, or commands run at once, each here let beside others, and fewer than the bound. */
   const placeFor = (id) => acts.size === 0 || (manyNow() && !acts.has(id) && acts.size < S.atOnce && [...acts.values()].every((a) => a.beside === true));
   /* The bounds a command runs within on the joining now, the lower of this machine's and her computer's; how many run at
-   * once, and the wait for one that was killed, only where her computer said the first. */
+   * once, and the wait for one that was killed, only where her computer said the first, and how long one outlives its connection
+   * only where it said that. */
   const boundsNow = () => ({ runMs: S.runMs, outputChars: S.outputChars, outputBytes: S.outputBytes, secretBytes: S.secretBytes, stopGraceMs: S.stopGraceMs, commandChars: S.commandChars, whyChars: S.whyChars,
-    ...(saidMany ? { atOnce: S.atOnce, killWaitMs: S.killWaitMs } : {}) });
+    ...(saidMany ? { atOnce: S.atOnce, killWaitMs: S.killWaitMs, ...(saidHeld ? { heldMs: S.heldMs } : {}) } : {}) });
   /* Whether a classed command runs here now (runGiven): `pressed` on her press for that very command. */
   const givenOf = (c, pressed) => runGiven(c, { pressed, level: levelNow(), whole: wholeNow() });
   /* Her level in force: `unwalled` where it is kept and offered on the joining now; else the start, at which nothing runs. */
@@ -248,24 +291,56 @@ export function commandsDoor(o) {
 
   /**
    * A command of the session road (connect-session.js), run by the program its sshd started, takes its place among those
-   * that run here on a joining where commands run at once, `stop()` ending it: → { over() } its place given back, or
-   * { refused } as the run frame's ask is.
+   * that run here on a joining where commands run at once, `stop()` ending it: → { answered(said) } what it came to, null
+   * where it said nothing, and { over() } its place given back, or { refused } as the run frame's ask is.
    */
   function onSession(id, stop) {
     if (!state().on) return { refused: RUN_SAYS.off };
     if (!manyNow()) return NOT_GIVEN;
     if (typeof id !== 'string' || !RUN_ASK_ID.test(id)) return { refused: COMMAND_SAYS.notAnAsk };
     if (!placeFor(id)) return { refused: RUN_SAYS.busy };
-    const mine = { running: { stop }, beside: true };
+    const mine = { running: { stop }, beside: true, road: true, who: o.joinedTo?.() ?? null, closed: false, waits: new Set() };
+    const tell = (said) => { for (const w of mine.waits) w(said); mine.waits.clear(); };
     acts.set(id, mine);
-    return { over: () => left(id, mine) };
+    return {
+      answered(said) { if (said === null) return; keep(id, mine.closed ? stoppedAlone(said) : said, mine.who); tell(said); },
+      over() { left(id, mine); tell(NOT_HELD); },
+    };
   }
 
-  /* Every act closed, as it comes: each command running ended by its group, an ask waiting dropped. */
+  /* Her computer's ask after a command of the session road whose connection is gone: what it came to, once it ended. */
+  function onHeld(id) {
+    const k = kept.get(id), act = acts.get(id), who = o.joinedTo?.() ?? null;
+    if (k && sameEnd(k.who, who)) return k.said;
+    return act?.road && sameEnd(act.who, who) ? new Promise((said) => act.waits.add(said)) : NOT_HELD;
+  }
+
+  /* The commands of the session road that run here or left something kept, by their ask's id. */
+  const onRoad = () => new Map([...[...acts].filter(([, a]) => a.road && !a.closed), ...kept]);
+  /* Each of them `which` names, every one unless it is said, ended for good and what is kept of it dropped: → how many. */
+  function closeRoad(which = () => true) {
+    const ended = [...onRoad()].filter(([id, x]) => which(id, x));
+    for (const [id] of ended) {
+      const act = acts.get(id);
+      forget(id);
+      if (act) { act.closed = true; act.running.stop(); }
+    }
+    return ended.length;
+  }
+  /* Every act closed, as it comes: each command running ended by its group, an ask waiting dropped, nothing held or kept. */
   function closeActs() {
-    for (const act of acts.values()) act.running?.stop();
+    closeRoad();
+    awayOver();
+    for (const act of acts.values()) if (!act.road) act.running?.stop();
     drop(null);
   }
+  /* What runs here held to what she gives now, as she keeps it. */
+  function heldToGiven() {
+    if (!state().on) closeActs();
+    else if (!wholeKept()) { closeRoad(); awayOver(); }
+  }
+  const heldSaid = (text) => logLine(host, 'session', null, iso(now()), text);
+  const awayEnded = () => { awayOver(); heldSaid(HELD_SAYS.over(closeRoad())); };
   function off() {
     const was = changeAs(host, person, { gives: false }, (e) => runSwitchedOff(e, person, iso(now())));
     closeActs();
@@ -294,6 +369,7 @@ export function commandsDoor(o) {
       const forgets = args.level === RUN_LEVEL_START && state().kinds.length > 0;
       if ((rank(args.level) < rank(state().level) || forgets) && changeAs(host, person, { gives: false }, (e) => runChanged(e, person, levelSet(args.level), iso(now()))))
         o.notice(COMMAND_SAYS.lowered(args.level));
+      heldToGiven();
       o.changed?.();
       void o.report();
       return { ok: true };
@@ -372,17 +448,22 @@ export function commandsDoor(o) {
     canWhole: () => wholeNow(),
     /* Whether the hello says `run-many`, beside `run-whole`. */
     canMany: () => manyNow(),
+    /* Whether the hello says `run-held`, beside `run-ssh` and `run-many`. */
+    canHold: () => manyNow() && saidHeld,
     /* Whether a program here may prompt her agent as her on the joining now: not switched off, beside her whole computer in force. */
     canPrompt: () => wholeNow() && state().prompts,
     boundsNow,
     on: () => state().on,
-    /* Whether an ask is held or a command runs now. */
-    busy: () => acts.size > 0,
+    /* Whether an ask is held or a command runs now, or what one came to waits here for a line. */
+    busy: () => acts.size > 0 || (away !== null && kept.size > 0),
+    /* Whether something is held here past its line. */
+    holding: () => away !== null,
     bounds(theirs) {
       S = { ...S, ...Object.fromEntries(BOUNDS.map((k) => [k, lower({ ...RUN_SETTINGS, ...o.settings }[k], isObject(theirs) ? theirs[k] : undefined)])) };
       saidUnwalled = isObject(theirs) && theirs.unwalled === true;
       saidWhole = saidUnwalled && theirs.whole === true;
       saidMany = saidWhole && Number.isInteger(theirs.atOnce) && theirs.atOnce > 0;
+      saidHeld = saidMany && Number.isInteger(theirs.heldMs) && theirs.heldMs > 0;
     },
     reportOf() {
       const r = state(), level = levelKept(), ask = askHeld();
@@ -393,26 +474,53 @@ export function commandsDoor(o) {
     },
     onRun,
     onSession,
+    onHeld,
     onWord,
     /* The act of that id closed, and no other. */
     onStop(id) {
       const act = acts.get(id);
-      if (act?.running) act.running.stop();
-      else if (act) drop(null);
+      closeRoad((x) => x === id);
+      if (act?.ask) drop(null);
+      else if (!act?.road) act?.running.stop();
       return { ok: true };
     },
-    onOver(id) { if (askHeld()?.id === id) { const ask = drop('run-unanswered'); o.notice(COMMAND_SAYS.unanswered(ask.command)); } },
+    onOver(id) { closeRoad((x) => x === id); if (askHeld()?.id === id) { const ask = drop('run-unanswered'); o.notice(COMMAND_SAYS.unanswered(ask.command)); } },
     askOf(id) {
       const ask = askHeld();
       return ask?.id === id ? { agent: ask.agent, command: ask.command, folder: ask.folder, why: ask.why, kind: ask.kind, asks: ask.asks,
         asksSaid: ask.asks ? RUN_ASKS_SAID[ask.asks] : null, here: runsNow(), notes: [RUN_AS_HER] } : null;
     },
     answeredHere,
-    /* The joining the acts were asked on ended: each command running ended by its group, an ask held dropped. */
-    apart: () => closeActs(),
-    /* Her commands read again from the file another terminal may have written: off there closes the acts here. */
-    watch() { if (acts.size && !state().on) closeActs(); },
+    /* The joining the acts were asked on ended, its line last known up at `upAt`: the commands of the session road go on,
+     * held, where its computer said how long and no program's prompt is in hand; every other act is closed. A joining that
+     * ended before it took what an earlier one left changes nothing of how long that stays. */
+    apart(upAt = clock()) {
+      if (!saidHeld || !wholeKept() || o.prompting?.() === true) { closeActs(); return; }
+      for (const act of acts.values()) if (!act.road) act.running?.stop();
+      drop(null);
+      const at = clock(), until = Math.min(at, upAt) + S.heldMs, n = onRoad().size;
+      if (!n || (away && away.until <= until)) return;
+      awayOver();
+      away = { until, timer: later(Math.max(until - at, 0), awayEnded) };
+      if (until > at) heldSaid(HELD_SAYS.held(n, until - at)); else awayEnded();
+    },
+    /* The clock looked at: what is held past its time is ended, as after a sleep. */
+    heldLook() { if (away && clock() >= away.until) awayEnded(); },
+    /* The first frame of the joining now answered, `wants` the ids it lists as still wanted: of what earlier joinings left
+     * here only those go on, as this joining's own; each other one is ended and dropped. */
+    adopted(wants, who = o.joinedTo?.() ?? null) {
+      const inTime = !away || clock() < away.until;
+      const goesOn = (id, x) => inTime && saidHeld && manyNow() && Array.isArray(wants) && wants.includes(id) && sameEnd(x.who, who);
+      const left = onRoad().size, ended = closeRoad((id, x) => !goesOn(id, x));
+      awayOver();
+      if (left) heldSaid(HELD_SAYS.adopted(left - ended, ended));
+    },
+    /* Every act closed at once: the run ends. */
+    close: () => closeActs(),
+    /* Her commands read again from the file another terminal may have written: what she gives no more there closes what rests on it here. */
+    watch() { if (acts.size || kept.size) heldToGiven(); },
     end() {
+      over = true;
       for (const t of timers) clearTimeout(t);
       timers.clear();
       closeActs();
