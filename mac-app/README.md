@@ -137,6 +137,19 @@ release `app-<its version>` of that repository, marked latest. Never in this one
 whoever has that key's file can name them a newer one. So a trial's app and that file go to no one else's Mac, and both are
 removed after it.
 
+## What the program is told of this Mac's sleep
+
+The app says two words to the run it started, each on a line of its own on the run's standard input, as every other word of
+the app (`connect-app.js`):
+
+| line | when |
+|---|---|
+| `{"willSleep":true}` | macOS says that this Mac is about to sleep (`NSWorkspace.willSleepNotification`) |
+| `{"didWake":true}` | macOS says that it woke (`NSWorkspace.didWakeNotification`) |
+
+The app does not hold the sleep back for the program, so the first may be read only once the Mac woke, just before the second.
+A run started after the Mac woke is told neither. A program that does not know a word drops it.
+
 ## Signing with a Developer ID
 
 `ATELIER_SIGN_IDENTITY="Developer ID Application: <name> (<TEAMID>)" mac-app/build.sh <host> <folder>` signs through

@@ -961,6 +961,8 @@ struct Outside {
     /// The run asked whether anything runs on this Mac through it now, and how long its answer is waited for, in seconds.
     var busy: (Run?) -> Void = { $0?.say("busy") }
     var busyWithin: TimeInterval = 2
+    /// The run told that this Mac is about to sleep, or that it woke (`AppDelegate.hearsSleep`).
+    var sleeps: (Run?, _ word: String) -> Void = { $0?.say($1) }
     /// What quitting waited for is done.
     var left: () -> Void = { NSApp.reply(toApplicationShouldTerminate: true) }
     /// What macOS says of the things it asks about when needed, read off the main thread; and whether the atelier command is there.
@@ -1109,7 +1111,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         askShell()
         homeBack()
         NotificationCenter.default.addObserver(self, selector: #selector(cameBack), name: NSApplication.didBecomeActiveNotification, object: nil)
+        hearsSleep()
     }
+    /// macOS's word that this Mac is about to sleep, and that it woke, said on to the run.
+    func hearsSleep() {
+        let macOS = NSWorkspace.shared.notificationCenter
+        macOS.addObserver(self, selector: #selector(willSleep), name: NSWorkspace.willSleepNotification, object: nil)
+        macOS.addObserver(self, selector: #selector(didWake), name: NSWorkspace.didWakeNotification, object: nil)
+    }
+    @objc private func willSleep() { outside.sleeps(run, "willSleep") }
+    @objc private func didWake() { outside.sleeps(run, "didWake") }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool { if updater?.busy != true { openHome() }; return false }
 
