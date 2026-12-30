@@ -44,7 +44,7 @@ import { appCommandFolder } from './connect-command.js';
 import { reach, onDisk, diskPath, FOLDER_SAYS } from './connect-folders.js';
 import { runAt, runOf, runChanged, runSwitchedOn, runSwitchedOff, promptsSwitched, promptsPressed, runLine, logLine, changeAs, readState, OTHER_PERSON } from './connect-state.js';
 import { outsideLine } from './terminal-select.js';
-import { RUN_ASK_WAIT_MS, RUN_AT_ONCE, RUN_HELD_KEPT, RUN_HELD_MS, RUN_KILL_WAIT_MS, RUN_COMMAND_CHARS, RUN_EVERYTHING_MS, MACHINE_CLOCK_MARGIN_MS, SAID_WHY_CHARS, SAID_NAME_CHARS, SAID_PATH_CHARS } from './limits.js';
+import { RUN_ASK_WAIT_MS, RUN_AT_ONCE, RUN_HELD_KEPT, RUN_HELD_MS, RUN_OVER_KEPT, RUN_KILL_WAIT_MS, RUN_COMMAND_CHARS, RUN_EVERYTHING_MS, MACHINE_CLOCK_MARGIN_MS, SAID_WHY_CHARS, SAID_NAME_CHARS, SAID_PATH_CHARS } from './limits.js';
 
 /* A command's working folder where her whole computer is given: any folder of this computer, read where it really is →
  * { cwd }, or { refused } where there is none. */
@@ -96,7 +96,7 @@ export const HELD_SAYS = Object.freeze({
 });
 /* The answer to an ask after a command this machine holds nothing of. */
 const NOT_HELD = Object.freeze({ notHeld: true });
-/* What is kept of a command closed here: that it was stopped, and whether it may still run, nothing it printed; null where it came to its own end. */
+/* What is said and kept of a command closed here: that it was stopped, and whether it may still run, nothing it printed; null where it came to its own end. */
 const stoppedAlone = ({ ran }) => (ran?.ended === 'stopped' ? { ran: { ...ran, output: ran.output.startsWith(RUNNER_SAYS.mayStillRun) ? `${RUNNER_SAYS.mayStillRun}\n` : '', hidden: 0, cut: false } } : null);
 const sameEnd = (a, b) => !!a && !!b && a.computer === b.computer && a.key === b.key;
 
@@ -157,6 +157,13 @@ export function commandsDoor(o) {
     if (over || said === null) return;
     while (kept.size >= S.heldKept) forget(kept.keys().next().value);
     kept.set(id, { said, who, timer: later(S.heldMs, () => forget(id)) });
+  }
+  /* The asks her computer was told nothing is held of, or said are over, each with its timer: none is given a place any more, as one whose connection was gone before it started here. */
+  const overs = new Map();
+  function neverNow(id) {
+    if (over || overs.has(id)) return;
+    if (overs.size >= RUN_OVER_KEPT) { const [oldest, t] = overs.entries().next().value; never(t); overs.delete(oldest); }
+    overs.set(id, later(S.heldMs, () => overs.delete(id)));
   }
   /* While no joining took what the last one left here: { until, timer }, until when by the clock it may stay, and the timer that ends it whatever the clock says. */
   let away = null;
@@ -298,12 +305,18 @@ export function commandsDoor(o) {
     if (!state().on) return { refused: RUN_SAYS.off };
     if (!manyNow()) return NOT_GIVEN;
     if (typeof id !== 'string' || !RUN_ASK_ID.test(id)) return { refused: COMMAND_SAYS.notAnAsk };
+    if (overs.has(id)) return { refused: RUN_SAYS.stopped };
     if (!placeFor(id)) return { refused: RUN_SAYS.busy };
     const mine = { running: { stop }, beside: true, road: true, who: o.joinedTo?.() ?? null, closed: false, waits: new Set() };
     const tell = (said) => { for (const w of mine.waits) w(said); mine.waits.clear(); };
     acts.set(id, mine);
     return {
-      answered(said) { if (said === null) return; keep(id, mine.closed ? stoppedAlone(said) : said, mine.who); tell(said); },
+      answered(said) {
+        if (said === null) return;
+        const out = mine.closed ? stoppedAlone(said) : said;
+        keep(id, out, mine.who);
+        tell(out ?? NOT_HELD);
+      },
       over() { left(id, mine); tell(NOT_HELD); },
     };
   }
@@ -312,7 +325,9 @@ export function commandsDoor(o) {
   function onHeld(id) {
     const k = kept.get(id), act = acts.get(id), who = o.joinedTo?.() ?? null;
     if (k && sameEnd(k.who, who)) return k.said;
-    return act?.road && sameEnd(act.who, who) ? new Promise((said) => act.waits.add(said)) : NOT_HELD;
+    if (act?.road && sameEnd(act.who, who)) return new Promise((said) => act.waits.add(said));
+    if (RUN_ASK_ID.test(id)) neverNow(id);
+    return NOT_HELD;
   }
 
   /* The commands of the session road that run here or left something kept, by their ask's id. */
@@ -484,7 +499,7 @@ export function commandsDoor(o) {
       else if (!act?.road) act?.running.stop();
       return { ok: true };
     },
-    onOver(id) { closeRoad((x) => x === id); if (askHeld()?.id === id) { const ask = drop('run-unanswered'); o.notice(COMMAND_SAYS.unanswered(ask.command)); } },
+    onOver(id) { closeRoad((x) => x === id); neverNow(id); if (askHeld()?.id === id) { const ask = drop('run-unanswered'); o.notice(COMMAND_SAYS.unanswered(ask.command)); } },
     askOf(id) {
       const ask = askHeld();
       return ask?.id === id ? { agent: ask.agent, command: ask.command, folder: ask.folder, why: ask.why, kind: ask.kind, asks: ask.asks,

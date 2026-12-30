@@ -27,13 +27,16 @@ process.env.XDG_CONFIG_HOME = path.join(top, 'config')
 process.on('exit', () => fs.rmSync(top, { recursive: true, force: true }))
 const { startSshd, sessionPlace } = await import('../connect-sshd.js')
 const { holdLine } = await import('../connect-line.js')
-const { runGiving } = await import('../connect-run.js')
+const { commandsDoor, runGiving } = await import('../connect-run.js')
+const { runPlace } = await import('../connect-workspace.js')
 const { sessionRun } = await import('../connect-session.js')
 const { keepLineSignin } = await import('../connect-signin.js')
 const { machineKey } = await import('../connect-key.js')
 const { FIXTURE_HOME } = await import('../connect-home.js')
 const { lineKeyOf, MACHINES_DOOR_PATH } = await import('../machine-line.js')
 const { sessionWord } = await import('../machine-session.js')
+const { RUN_SAYS } = await import('../machine.js')
+const { RUN_OVER_KEPT } = await import('../limits.js')
 const { changeAs, changeEntry, logPath, openDoor, readState, runSwitchedOn, WORK_SOCKET } = await import('../connect-state.js')
 
 const alive = (pid) => { try { process.kill(pid, 0); return true } catch { return false } }
@@ -107,7 +110,8 @@ const given = (url) => { changeAs(url, PERSON, { gives: true }, (e) => runSwitch
  * next joining, `held` the ids its first frame lists, → the hello; `command(n, sh)` a real one over this Mac's own sshd as
  * the system's ssh asks it, → { pid() of its shell once it began, out(), gone() }; `cut()` the line and every ssh of hers gone at once;
  * `frame(f)` one asked of the Mac, → its answer; `ended(n)` once that command's end is in the log; `skew` what is added to
- * the clock that tells a sleep.
+ * the clock that tells a sleep; `knock(v)` a joining said with a vouch of `v`, which this Mac dials nothing for; `abort()` the run
+ * ended, → once it is over.
  */
 async function heldLine() {
   const w = world(), door = await machinesDoor({ key: OURS_PEM }), url = door.url, skew = { ms: 0 }
@@ -128,7 +132,7 @@ async function heldLine() {
   const frame = (f) => { end.send({ n: ++n, ...f }); return end.next() }
   const log = () => read(logPath()).split('\n').filter(Boolean).map((l) => JSON.parse(l))
   const s = {
-    url, w, log, skew, frame,
+    url, w, log, skew, frame, bells: () => door.bells.length,
     async join({ held, hostKey = first, heldMs = 60_000 } = {}) {
       await door.open()
       end = await door.joined(vouchOf({ privateKey: OURS, person: PERSON, computer: COMPUTER, hostKey })).dialled()
@@ -142,6 +146,8 @@ async function heldLine() {
       ssh.add(gone)
       return { over, pid: async () => { const pid = Number(await until(`command ${n} began`, () => read(at).trim())); pids.push(pid); return pid } }
     },
+    knock: (v) => { door.joined(vouchOf({ privateKey: OURS, person: PERSON, computer: COMPUTER, hostKey: first, ...v })) },
+    abort() { ac.abort(); return line },
     async cut() {
       const bells = door.bells.length
       end.close()
@@ -180,6 +186,9 @@ test("a real command goes on while its line is gone, and once the same computer 
     assert.equal((await s.frame({ over: idOf(1) })).ok, true)
     assert.deepEqual(await s.asked(1), NOT_HELD, 'and kept no more')
     assert.equal(s.log().filter((l) => l.command?.includes('survived')).length, 1, 'it ran once')
+    const place = await runPlace(s.url, idOf(4), () => {})
+    await place.over({ ran: { ended: 'stopped' } })
+    assert.deepEqual(await s.asked(4), NOT_HELD, 'an answer that is not whole is none')
   } finally { await s.stop() }
 })
 
@@ -195,7 +204,7 @@ test("a computer that does not say how long a command goes on without its line i
   } finally { await s.stop() }
 })
 
-/* What ends a command held here and drops what is kept of another: `act` done in the gap, `back` before the next joining, `rejoins` how that joins; its line's end where it names none. */
+/* What ends a command held here and drops what is kept of another: `act` done in the gap, `back` before the next joining, `rejoins` how that joins, `rings` where the act rings the bell anew. */
 const HOUR = 3_600_000
 const CONTROLS = {
   'commands switched off, as Pause does': { act: (s) => giving(s.url).off(), back: (s) => given(s.url) },
@@ -203,11 +212,11 @@ const CONTROLS = {
   'her whole computer taken back': { act: (s) => giving(s.url).setLevel('unwalled'), back: (s) => given(s.url) },
   'its time passed': { heldMs: 1500 },
   'its time passed on a clock set back': { heldMs: 1500, act: (s) => { s.skew.ms = -HOUR } },
-  'a sleep longer than its time': { act: (s) => { s.skew.ms = HOUR } },
+  'a sleep longer than its time': { act: (s) => { s.skew.ms = HOUR }, rings: true },
   'a first frame that does not list it': { rejoins: { held: [idOf(3)] } },
   "another computer's key": { rejoins: { hostKey: hostKeyOf() } },
 }
-for (const [what, { heldMs, act, back, rejoins }] of Object.entries(CONTROLS))
+for (const [what, { heldMs, act, back, rejoins, rings }] of Object.entries(CONTROLS))
   test(`held past its line, a command is ended and what is kept of another dropped by ${what}`, { skip: SKIP }, async () => {
     const s = await heldLine(), held = [idOf(1), idOf(2)]
     try {
@@ -216,8 +225,10 @@ for (const [what, { heldMs, act, back, rejoins }] of Object.entries(CONTROLS))
       await s.cut()
       assert.ok(alive(pid) && alive(other), 'both go on with no line')
       await s.ended(2)
+      const rung = s.bells()
       act?.(s)
       if (!rejoins) await until('ended before any line came back', () => !alive(pid))
+      if (rings) await until('the bell rung again', () => s.bells() > rung)
       back?.(s)
       await s.join({ held, ...rejoins })
       if (rejoins) await until('ended as the next joining began', () => !alive(pid))
@@ -227,6 +238,84 @@ for (const [what, { heldMs, act, back, rejoins }] of Object.entries(CONTROLS))
       assert.deepEqual(await s.asked(2), NOT_HELD)
     } finally { await s.stop() }
   })
+
+for (const [what, vouch] of [['of another computer', { computer: 'computer:9f8e7d6c5b4a3f2e' }], ['whose vouch does not count', { lifeMs: -HOUR }]])
+  test(`a joining ${what} ends what is held at once and drops what is kept, before the right computer is back`, { skip: SKIP }, async () => {
+    const s = await heldLine()
+    try {
+      await s.join()
+      const pid = await s.command(1, 'sleep 60').pid()
+      await s.command(2, 'echo kept').pid()
+      await s.ended(2)
+      await s.cut()
+      s.knock(vouch)
+      await until('ended', () => !alive(pid))
+      await s.join({ held: [idOf(1), idOf(2)] })
+      assert.deepEqual(await s.asked(2), NOT_HELD)
+    } finally { await s.stop() }
+  })
+
+test("the run ended with its line gone, as by Disconnect, ends a held command at once, though the run itself still waits for its host", { skip: SKIP }, async () => {
+  const s = await heldLine(), fetched = globalThis.fetch
+  let release, over = false
+  const answers = new Promise((r) => { release = r }), waiting = []
+  try {
+    await s.join()
+    const pid = await s.command(1, 'sleep 60').pid()
+    globalThis.fetch = async (at, ...more) => { if (String(at).endsWith('/report')) { waiting.push(at); await answers } return fetched(at, ...more) }
+    await s.cut()
+    await until('the run waits for its host', () => waiting.length > 0)
+    assert.ok(alive(pid))
+    void s.abort().then(() => { over = true })
+    await until('ended', () => !alive(pid))
+    assert.equal(over, false, 'before the run is over')
+  } finally { globalThis.fetch = fetched; release(); await s.stop() }
+})
+
+/* The commands of one run (commandsDoor) on a joining whose computer holds them, no command started: `stopped` the ids told to end. */
+function heldDoor() {
+  const w = world(), stopped = []
+  process.env.XDG_CONFIG_HOME = w.config
+  changeEntry(HOST, (e) => { e.machine = MACHINE; e.person = PERSON })
+  given(HOST)
+  const runs = commandsDoor({ host: HOST, person: PERSON, machine: MACHINE, ctx: { system: 'darwin', home: w.home }, here: () => true, allowed: () => [], own: [], agent: () => 'Bayard', notice: () => {}, report: () => {},
+    joinedTo: () => ({ computer: COMPUTER, key: 'k' }) })
+  runs.bounds({ unwalled: true, whole: true, atOnce: 3, heldMs: 60_000 })
+  return { runs, stopped, place: (n) => runs.onSession(idOf(n), () => stopped.push(n)), end: () => { runs.end(); fs.rmSync(w.top, { recursive: true, force: true }) } }
+}
+const ranAs = (ended, output) => ({ ran: { exit: ended === 'exit' ? 0 : null, ended, output, hidden: 0, cut: false, ms: 5, by: 'level' } })
+
+test("a computer already waiting for a held command as she pauses, lowers the level or ends the run is answered that it was stopped, nothing it printed, and what was kept of another is dropped", async () => {
+  for (const act of [() => giving(HOST).off(), () => giving(HOST).setLevel('ask'), null]) {
+    const d = heldDoor()
+    try {
+      const [first, second, third] = [1, 2, 3].map(d.place)
+      const waits = [1, 2].map((n) => d.runs.onHeld(idOf(n)))
+      third.answered(ranAs('exit', 'kept\n'))
+      third.over()
+      assert.deepEqual(d.runs.onHeld(idOf(3)), ranAs('exit', 'kept\n'))
+      if (act) { act(); d.runs.watch() } else d.runs.close()
+      assert.deepEqual(d.stopped, [1, 2])
+      first.answered(ranAs('stopped', 'printed before\n'))
+      second.answered(ranAs('exit', 'printed too\n'))
+      for (const p of [first, second]) p.over()
+      assert.deepEqual(await Promise.all(waits), [ranAs('stopped', ''), NOT_HELD])
+      assert.deepEqual([1, 2, 3].map((n) => d.runs.onHeld(idOf(n))), [ranAs('stopped', ''), NOT_HELD, NOT_HELD])
+    } finally { d.end() }
+  }
+})
+
+test("a command this Mac said it does not hold, or heard is over, is given no place after, whatever came between, and the ids so remembered are bounded", () => {
+  const d = heldDoor()
+  try {
+    assert.deepEqual(d.runs.onHeld(idOf(1)), NOT_HELD)
+    d.runs.onOver(idOf(2))
+    for (const n of [1, 2]) assert.deepEqual(d.place(n), { refused: RUN_SAYS.stopped })
+    assert.equal(d.place(3).refused, undefined, 'another takes its place')
+    for (let i = 0; i < RUN_OVER_KEPT; i++) d.runs.onOver(`ra-${i.toString(16).padStart(32, '0')}`)
+    assert.equal(d.place(1).refused, undefined, 'the oldest forgotten')
+  } finally { d.end() }
+})
 
 test("a command ends where the program that holds its place is gone, as one killed hard, and never goes on without it", { skip: SKIP }, async () => {
   const w = world(), runFile = path.join(w.top, 'run.json'), at = path.join(w.top, 'pid')

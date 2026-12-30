@@ -160,7 +160,7 @@ const BOUNDS_OF = Object.freeze({ [WORKSPACE_CAN]: (first) => workspaceBoundsOf(
 function answerIn(bytes) {
   let said = null;
   try { said = JSON.parse(bytes.toString('utf8')); } catch {}
-  return isObject(said) && (isObject(said.ran) || typeof said.refused === 'string') ? said : null;
+  return isObject(said) && ((isObject(said.ran) && typeof said.ran.output === 'string') || typeof said.refused === 'string') ? said : null;
 }
 /* How many of a place's streams and lanes are open. */
 const openAt = (place) => place.streams.size() + place.lanes.size;

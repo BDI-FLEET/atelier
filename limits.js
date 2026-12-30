@@ -478,6 +478,9 @@ export const RUN_HELD_MS = 120_000;
 /* The most commands of the session road whose end is kept at once for her computer to ask for: more than RUN_AT_ONCE, the oldest dropped past it. */
 export const RUN_HELD_KEPT = 6;
 
+/* The most asks remembered, each for RUN_HELD_MS, that this machine said it holds nothing of or heard are over, so a command of one that comes late is not started. */
+export const RUN_OVER_KEPT = 64;
+
 /* The most bytes of a command's answer as the program that ran it hands it to the run over its place: RUN_OUTPUT_CHARS characters, each as long as JSON writes one, and the words beside them. */
 export const RUN_HELD_ANSWER_BYTES = 256 * 1024;
 

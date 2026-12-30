@@ -359,6 +359,8 @@ export async function holdLine(o) {
   o.signal?.addEventListener('abort', () => stop.abort(), { once: true });
   let ended = null, watched = null, wait = S.retryFirstMs, replaced = 0;
   const end = (result) => { ended ??= result; stop.abort(); };
+  /* However this run ends, its commands end at once, a line there or not, whatever it still waits for. */
+  stop.signal.addEventListener('abort', () => runs?.close(), { once: true });
   const signedOut = () => end(sealedAt ? { code: 3, why: SIGNIN_SAYS.ended(hostName(host)), lineEnded: true } : { code: 3, why: LINE_SAYS.signedOut(host) });
 
   let key = null, agent = null, sizes = { pageEntries: S.pageEntries, folderEntries: S.folderEntries }, saidConnected = false;
@@ -821,13 +823,14 @@ export async function holdLine(o) {
   /* Computers of hers this run said it would not join without her act, so each is said once; her act on each, asked once. */
   const toldOther = new Set(), actOn = new Map();
   /* A joining the bell said: its vouch checked, her computer pinned or its new key taken, then its ssh started against
-   * the key vouched for alone, its frames read from it. */
+   * the key vouched for alone, its frames read from it. One of another computer, or whose vouch does not count, ends every command held. */
   async function onJoined({ joining: id, vouch }) {
     endJoining();
     const mine = ++joinings;
     if (typeof id !== 'string' || !JOINING_ID.test(id)) return;
     const pin = readState()[host]?.computer ?? null;
     const v = checkVouch(vouch, { key, person, pinned: pin?.id ?? null, now: now(), marginMs: S.clockMarginMs });
+    if (v.why || v.other) runs?.close();
     if (v.why) { did('refused', null, v.why); notice(`vouch ${v.why}`, LINE_SAYS.notJoinedWhy(v.why)); return; }
     if (v.other) {
       if (toldOther.has(v.computer)) return;
@@ -1061,7 +1064,6 @@ export async function holdLine(o) {
   }
   const last = joining;
   endJoining();
-  runs?.close();
   await guests?.end();
   await last?.ended;
   await road?.end();
