@@ -8,7 +8,7 @@ func updaterBackCheck(root: String) -> (Int, [String]) {
     let fm = FileManager.default
     func node(_ path: String) -> UInt64 { var s = stat(); return lstat(path, &s) == 0 ? UInt64(s.st_ino) : 0 }
     var o = Outside(), quits = 0
-    o.seen = { _ in .unknown }; o.kept = { $0 == Setup.endedKey ? true : nil }; o.keep = { _, _ in }; o.announce = { _ in }; o.front = { _, _ in }; o.needed = { [:] }; o.placed = { false }; o.open = { _ in }; o.version = "1.2.3"; o.official = true
+    o.seen = { _ in .unknown }; o.kept = { $0 == Setup.endedKey ? true : nil }; o.keep = { _, _ in }; o.announce = { _ in }; o.front = { _, _ in }; o.needed = { [:] }; o.placed = { false }; o.login.stands = { .elsewhere }; o.open = { _ in }; o.version = "1.2.3"; o.official = true
     o.quit = { quits += 1 }
     func tells(_ d: AppDelegate, _ line: String) -> Bool { d.items().items.contains { $0.title == line } }
     guard let y = UpdaterYard(root) else { check(false, "a throwaway app is made"); return (checks, failed) }
