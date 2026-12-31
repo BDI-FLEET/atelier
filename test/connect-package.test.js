@@ -16,6 +16,7 @@ import { CLI_CONNECT_FILE } from '../cli-package.js'
 import { WRAPPER } from '../connect-sshd.js'
 import { FIXTURE_HOME } from '../connect-home.js'
 import { atelierSync } from './connect-world.js'
+import { MAC_STAYS } from './on-windows.js'
 
 const SCRATCH = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-connect-package-'))
 after(() => fs.rmSync(SCRATCH, { recursive: true, force: true }))
@@ -43,6 +44,9 @@ test("the package holds exactly the files esbuild reaches from every verb it car
   assert.deepEqual(imported, [], 'no file the package carries imports a package')
 })
 
+/* The names the package at `file` holds, as tar lists them: a line each, ended on Windows as Windows ends one. */
+const namesIn = (file) => execFileSync('tar', ['-tzf', file], { encoding: 'utf8' }).trim().split(/\r?\n/)
+
 /* A tree of its own to pack, beside the real one: ours copied, and ws's folder copied so a test may change it. */
 function treeOf(name) {
   const root = path.join(SCRATCH, name)
@@ -54,7 +58,7 @@ function treeOf(name) {
 
 test('the ws files the package carries are its own list: a file of ws\'s folder on no list, an entry that is not a file, or a listed file missing stops the pack, naming it', () => {
   const whole = treeOf('whole')
-  const listed = execFileSync('tar', ['-tzf', packConnect(whole, path.join(whole, 'out'))], { encoding: 'utf8' }).trim().split('\n').filter((f) => f.startsWith('package/node_modules/ws/'))
+  const listed = namesIn(packConnect(whole, path.join(whole, 'out'))).filter((f) => f.startsWith('package/node_modules/ws/'))
   assert.ok(listed.includes('package/node_modules/ws/lib/websocket.js') && !listed.includes('package/node_modules/ws/README.md'), listed.join('\n'))
   const extra = treeOf('extra')
   fs.writeFileSync(path.join(extra, 'node_modules', 'ws', 'lib', 'planted.js'), 'export {}\n')
@@ -112,7 +116,7 @@ const run = (...args) => atelierSync(args, ENV, { cli: path.join(UNPACKED, 'cli.
 
 test('the package is a gzip tarball under package/, with ws inside it and none of the app\'s build tools, its package.json naming ws alone, carried', () => {
   assert.equal(path.basename(made), CLI_CONNECT_FILE)
-  const listed = execFileSync('tar', ['-tzf', made], { encoding: 'utf8' }).trim().split('\n')
+  const listed = namesIn(made)
   assert.ok(listed.every((f) => f.startsWith('package/')), listed.join('\n'))
   for (const f of connectFiles(ROOT)) assert.ok(listed.includes(`package/${f}`), f)
   assert.ok(listed.includes('package/node_modules/ws/package.json') && listed.includes('package/node_modules/ws/wrapper.mjs') && listed.includes('package/LICENSE'))
@@ -133,7 +137,7 @@ test('unpacked into a folder with nothing around it, its cli.js lists every verb
   const status = run('connect', 'status', '--host', 'https://portal.example')
   assert.equal(status.status, 0, status.stderr)
   assert.match(status.stdout, /Not connected: atelier connect is not running here/)
-  const line = spawnSync(process.execPath, ['--input-type=module', '-e', `await import(${JSON.stringify(path.join(UNPACKED, 'connect-line.js'))}); await import('ws').catch(() => process.exit(9))`], { cwd: UNPACKED, encoding: 'utf8', env: { PATH: process.env.PATH, HOME } })
+  const line = spawnSync(process.execPath, ['--input-type=module', '-e', `await import(${JSON.stringify(pathToFileURL(path.join(UNPACKED, 'connect-line.js')).href)}); await import('ws').catch(() => process.exit(9))`], { cwd: UNPACKED, encoding: 'utf8', env: { PATH: process.env.PATH, HOME } })
   assert.equal(line.status, 0, line.stderr)
 })
 
@@ -173,7 +177,7 @@ const CONNECT_REACHES = ['connect.js', 'connect-line.js', 'connect-state.js', 'c
   'connect-dialog.js', 'connect-stay.js', 'connect-window.js', 'machine.js', 'limits.js', 'session.js', 'ops.js']
 
 test('the package carries every file atelier connect reaches, among them the setup at a terminal, the system\'s dialog and staying connected', () => {
-  const listed = execFileSync('tar', ['-tzf', made], { encoding: 'utf8' }).trim().split('\n')
+  const listed = namesIn(made)
   for (const f of CONNECT_REACHES) {
     assert.ok(connectFiles(ROOT).includes(f), `${f} is reached by the import walk`)
     assert.ok(listed.includes(`package/${f}`), `${f} is in the package`)
@@ -184,6 +188,7 @@ test('unpacked, its atelier connect off runs in a home of its own, and its stayi
   const off = run('connect', 'off', '--host', 'https://portal.example')
   assert.equal(off.status, 0, off.stderr)
   assert.match(off.stdout, /atelier connect is not running here/)
+  if (MAC_STAYS) return
   const { stayOff, STAY_SAYS } = await import(pathToFileURL(path.join(UNPACKED, 'connect-stay.js')).href)
   const home = path.join(SCRATCH, 'stay-home'), calls = []
   const plist = path.join(home, 'Library', 'LaunchAgents', 'atelier.connect.portal.example.plist')

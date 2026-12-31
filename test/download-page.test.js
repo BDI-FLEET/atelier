@@ -6,6 +6,7 @@ import assert from 'node:assert/strict'
 import vm from 'node:vm'
 import { execFileSync } from 'node:child_process'
 import { read } from './ours.js'
+import { MAC_TOOLS } from './on-windows.js'
 
 const PAGE = read('docs/download/index.html')
 const choice = /<script id="choice">([\s\S]*?)<\/script>/.exec(PAGE)[1]
@@ -45,7 +46,7 @@ test('where there is no app for the system no download is offered as hers, an iP
   assert.deepEqual(offered({ userAgent: 'a browser of no known system' }), { main: ['apple', 'intel'], others: [] })
 })
 
-test('each download is the file mac-app/release.sh puts on every release, in the latest one of the page\'s repository', () => {
+test('each download is the file mac-app/release.sh puts on every release, in the latest one of the page\'s repository', { skip: MAC_TOOLS }, () => {
   const lasting = /^lasting\(\) \{.*\}$/m.exec(read('mac-app/release.sh'))[0]
   for (const kind of ['apple', 'intel']) {
     const file = execFileSync('/bin/bash', ['-c', `${lasting}\nlasting ${kind} dmg`], { encoding: 'utf8' }).trim()

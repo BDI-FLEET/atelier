@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url'
 import { startServer } from './helpers.js'
 import { Readable } from 'node:stream'
 import { CALLER_HEADER, CALL_HEADER, createRouter } from '../router.js'
+import { SANDBOX } from './on-windows.js'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const MODULE_SERVE = path.resolve(HERE, '..', 'module-serve.js')
@@ -74,13 +75,13 @@ export default {
 test('req.json() reads a body only when it says content-type application/json, else 415, in all three routers; a serving sandbox alone reads one its own page sent as text/plain', async () => {
   const shell = await startServer(path.join(HERE, 'fixtures', 'ws-basic'))
   const gated = await startServer(path.join(HERE, 'fixtures', 'http-acl'), { ATELIER_AUTH: 'gate' })
-  const sandbox = await moduleServe()
+  const sandbox = SANDBOX ? null : await moduleServe()
   try {
     const admin = { 'x-test-user': 'admin' }
     const routers = {
       'a backend in its own process': (h, b) => viaFetch(`${shell.base}/api/global/beta/echo`, h, b),
       'the shell, for the gate\'s own routes': (h, b) => viaFetch(`${gated.base}/api/global/gate/echo`, { ...admin, ...h }, b),
-      'a computer\'s serving sandbox': (h, b) => sandbox.post(h, b),
+      ...(sandbox && { 'a computer\'s serving sandbox': (h, b) => sandbox.post(h, b) }),
     }
     for (const [where, post] of Object.entries(routers)) {
       const refused = await post(csv, '{"a":1}')
@@ -94,13 +95,13 @@ test('req.json() reads a body only when it says content-type application/json, e
       assert.deepEqual(read.body.echoed, { a: 1 }, where)
     }
   } finally {
-    sandbox.stop()
+    sandbox?.stop()
     await gated.stop()
     await shell.stop()
   }
 })
 
-test("in a computer's serving sandbox a tool's run reads the call's id in ctx.call and a route reads null, both headers taken off the request", async () => {
+test("in a computer's serving sandbox a tool's run reads the call's id in ctx.call and a route reads null, both headers taken off the request", { skip: SANDBOX }, async () => {
   const sandbox = await moduleServe()
   try {
     const caller = { persona: 'persona:b1', name: 'Bayard', sandbox: 'sandbox:5d', chat: 'chat:c2' }
@@ -114,7 +115,7 @@ test("in a computer's serving sandbox a tool's run reads the call's id in ctx.ca
   }
 })
 
-test("what a serving sandbox offers names its tools, its teaching and the config keys module.json declares", async () => {
+test("what a serving sandbox offers names its tools, its teaching and the config keys module.json declares", { skip: SANDBOX }, async () => {
   const sandbox = await moduleServe()
   try {
     const offered = await sandbox.get('/api/global/echo/tools')

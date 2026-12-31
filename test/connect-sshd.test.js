@@ -16,16 +16,17 @@ import { PassThrough } from 'node:stream'
 import { startSshd, sessionRoad, sessionPlace, isOurSshd, SSHD } from '../connect-sshd.js'
 import { lineKeyOf } from '../machine-line.js'
 import { RUN_COMMAND_MS, RUN_OUTPUT_CHARS, RUN_COMMAND_CHARS, SAID_WHY_CHARS, MACHINE_STREAM_CHUNK_BYTES, MACHINE_STREAM_WINDOW_BYTES, MACHINE_STREAMS, MACHINE_SESSION_STILL_MS } from '../limits.js'
-import { within } from './connect-host.js'
+import { within, untilSeen } from './connect-host.js'
 import { sessionWord } from '../machine-session.js'
 import { RUN_SAYS, RUN_REFUSED_SAYS } from '../machine.js'
 import { changeAs, changeEntry, runSwitchedOn, openDoor, WORK_SOCKET } from '../connect-state.js'
 import { runGiving } from '../connect-run.js'
+import { MAC_TOOLS } from './on-windows.js'
 
 const READY = process.platform === 'darwin' && [SSHD, '/usr/bin/ssh', '/usr/bin/ssh-keygen'].every((p) => fs.existsSync(p))
 const SKIP = READY ? false : "macOS's own sshd, ssh and ssh-keygen alone"
 const PERSON = 'person:7f3a2c9d1e4b6a80', HOST = 'http://127.0.0.1:9'
-const waitFor = (what, holds) => within((async () => { while (!(await holds())) await new Promise((r) => setTimeout(r, 20)) })(), what)
+const waitFor = (what, holds) => untilSeen(holds, what)
 
 /* A folder of the system's temporary folder, every folder above it as sshd's StrictModes asks: the user's own temporary folder. */
 const tempTop = () => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-sshd-')))
@@ -127,7 +128,7 @@ test("two lines held at once, to two hosts, each keep their own authorized key, 
   }
 })
 
-test('a pid file is taken as a leftover sshd of ours only where its command line is sshd started on that host\'s own settings file, never another program, another host\'s file or a longer name', () => {
+test('a pid file is taken as a leftover sshd of ours only where its command line is sshd started on that host\'s own settings file, never another program, another host\'s file or a longer name', { skip: MAC_TOOLS }, () => {
   const sshd = '/usr/sbin/sshd', conf = '/Users/ana/.config/atelier/session/example.com/sshd.conf'
   assert.equal(isOurSshd(`sshd: ${sshd} -D -e -f ${conf} [listener] 0 of 2-2 startups`, { sshd, conf }), true)
   assert.equal(isOurSshd(`sshd: ${sshd} -D -e -f ${path.dirname(conf)}/s f   `, { sshd, conf }), true, 'its name cut short in the room of its arguments, as ps shows it')

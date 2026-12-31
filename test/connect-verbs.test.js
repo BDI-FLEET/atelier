@@ -16,7 +16,8 @@ import { VERBS_CAN, VERBS_SAYS } from '../connect-verbs.js'
 import { WORKSPACE_SAYS } from '../connect-workspace.js'
 import { sealed } from './sealed-line.js'
 import { homeEnv, world, atelierRun, PERSON } from './connect-world.js'
-import { within } from './connect-host.js'
+import { untilSeen } from './connect-host.js'
+import { SCRIPT_TOOLS } from './on-windows.js'
 
 const BOUNDS = Object.freeze({ chunkBytes: 16 * 1024, windowBytes: 256 * 1024, streams: 2, lineBytes: 512 * 1024 })
 const LOGIN = 'a-session-of-atelier-login', OWN_LABEL = 'alex', OP = 'op-9a8b7c6d'
@@ -29,7 +30,7 @@ const SNAPSHOT = (() => {
   fs.writeFileSync(path.join(top, 'data', 'notes.db'), 'live')
   try { return execFileSync('tar', ['-cf', '-', '-C', top, 'data']) } finally { fs.rmSync(top, { recursive: true, force: true }) }
 })()
-const until = (what, is) => within((async () => { while (!is()) await new Promise((r) => setTimeout(r, 5)) })(), what)
+const until = (what, is) => untilSeen(is, what)
 
 /* What her computer does with a verb: `io` = { line(text), out(text), next() → { body, answer(reply) } } → its code, or { refused, status }. */
 const PLAYS = {
@@ -191,7 +192,7 @@ async function paired({ joined = { verbs: BOUNDS }, on = true, named = true } = 
     async stop() { await s.stop(); fs.rmSync(w.top, { recursive: true, force: true }) } }
 }
 
-test('a verb for her own computer goes up the line with nobody signed in here and prints, exits and carries what goes into it exactly as through the host', async () => {
+test('a verb for her own computer goes up the line with nobody signed in here and prints, exits and carries what goes into it exactly as through the host', { skip: SCRIPT_TOOLS }, async () => {
   const roads = []
   for (const on of [true, false]) {
     const p = await paired({ on }), folder = path.join(p.w.home, 'research'), down = path.join(p.w.home, 'down')
@@ -220,7 +221,7 @@ test('a verb for her own computer goes up the line with nobody signed in here an
   assert.deepEqual(line.asks[0], { module: 'notes', op: { verb: 'logs', since: '1h' } })
 })
 
-test('an app verb on a paired Mac nobody ever signed in on goes up the line where the remote names the label the door said, and one naming another label takes the host\'s road', async () => {
+test('an app verb on a paired Mac nobody ever signed in on goes up the line where the remote names the label the door said, and one naming another label takes the host\'s road', { skip: SCRIPT_TOOLS }, async () => {
   const p = await paired()
   try {
     assert.ok(!fs.existsSync(path.join(p.w.config, 'atelier', 'credentials')), 'never signed in with atelier login')
@@ -233,7 +234,7 @@ test('an app verb on a paired Mac nobody ever signed in on goes up the line wher
   } finally { await p.stop() }
 })
 
-test('with the switch off, an older computer, a verb on her agents, another computer or a door that says no label, a verb goes to the host as before, or says how to sign in: exit 3, no stream opened', async () => {
+test('with the switch off, an older computer, a verb on her agents, another computer or a door that says no label, a verb goes to the host as before, or says how to sign in: exit 3, no stream opened', { skip: SCRIPT_TOOLS }, async () => {
   for (const [what, how, args, computer = OWN_LABEL] of [
     ['the switch off', { on: false }, ['logs']],
     ['an older computer', { joined: {} }, ['logs']],
@@ -257,7 +258,7 @@ test('with the switch off, an older computer, a verb on her agents, another comp
   }
 })
 
-test('the run\'s door opens a stream for her verbs on her own line alone: one that names a room\'s computer is refused, as is one while she has them off, and nothing goes up', async () => {
+test('the run\'s door opens a stream for her verbs on her own line alone: one that names a room\'s computer is refused, as is one while she has them off, and nothing goes up', { skip: SCRIPT_TOOLS }, async () => {
   const p = await paired()
   try {
     const { token } = p.s.running(), ask = (more) => p.s.asked(`${JSON.stringify({ token, to: VERBS_CAN, wakes: true, ...more })}\n`)

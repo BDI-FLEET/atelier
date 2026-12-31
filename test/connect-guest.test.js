@@ -32,7 +32,8 @@ import { fakeKeygen, publicLine } from './fake-ssh-keygen.js'
 import { fakeSsh, sshRuns, vouchOf, LINE_SESSION } from './machine-door.js'
 import { guestDoor, roomComputer as roomOf, keygen, pubOf, TOOLS } from './guest-door.js'
 import { standInApp } from './stand-in-app.js'
-import { within } from './connect-host.js'
+import { within, untilSeen } from './connect-host.js'
+import { SCRIPT_TOOLS } from './on-windows.js'
 
 const EXPIRES = '2027-01-11T10:00:00.000Z', OWN = 'computer:1a2b3c4d5e6f7a8b', ROOM = 'computer:9f8e7d6c5b4a3f2e', OTHER = 'computer:0011223344556677'
 const ownKey = lineKeyOf(publicLine(crypto.randomBytes(32), 'own')), roomKey = lineKeyOf(publicLine(crypto.randomBytes(32), 'room')), otherKey = lineKeyOf(publicLine(crypto.randomBytes(32), 'other'))
@@ -104,7 +105,7 @@ async function keptByApp(host) {
 }
 
 const logged = () => (fs.existsSync(logPath()) ? fs.readFileSync(logPath(), 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [])
-const eventually = (is, what) => within((async () => { while (!is()) await new Promise((r) => { setTimeout(r, 5) }) })(), what)
+const eventually = untilSeen
 
 function knock(at, ask) {
   return within(new Promise((done, fail) => {
@@ -230,7 +231,7 @@ test("where the Atelier app keeps this computer's key, a room's computer asleep 
   } finally { await s.stop(); await room.stop() }
 })
 
-test("a room's computer that may not be woken now, or was not up in time, is said so in one line; one awake is never asked awake; and a door that says to try again is rung again", async () => {
+test("a room's computer that may not be woken now, or was not up in time, is said so in one line; one awake is never asked awake; and a door that says to try again is rung again", { skip: SCRIPT_TOOLS }, async () => {
   const wake = (code, body) => ({ wake: () => ({ code, body }) }), no = (code, refused) => wake(code, { refused, door: true }), took = wake(200, { ok: true, withinMs: 30 })
   const s = await running({ settings: { wakeJoinMs: 30, guest: { wakeAfterMs: 40, againMs: 20 } }, guests: {
     notnow: no(503, MACHINES_DOOR_SAYS.notWoken), left: no(403, MACHINES_DOOR_SAYS.noRoom), late: took,
@@ -246,7 +247,7 @@ test("a room's computer that may not be woken now, or was not up in time, is sai
   } finally { await s.stop() }
 })
 
-test("a computer the door will not wake once more this hour, but that is only slow to join, still gives its shell; one that never joins is said so only once the line's time is over; and one she may not enter is said at once", async () => {
+test("a computer the door will not wake once more this hour, but that is only slow to join, still gives its shell; one that never joins is said so only once the line's time is over; and one she may not enter is said at once", { skip: SCRIPT_TOOLS }, async () => {
   const no = (code, refused) => () => ({ code, body: { refused, door: true } })
   const s = await running({ settings: { guest: { wakeAfterMs: 40, joinMs: 3_000, lines: 5 } }, guests: {
     slow: { ...HOLIDAYS, slow: true, wake: no(429, MACHINES_DOOR_SAYS.roomWokenOften) }, slowhere: { ...KITCHEN, slow: true, wake: no(429, MACHINES_DOOR_SAYS.wokenOften) },
@@ -264,7 +265,7 @@ test("a computer the door will not wake once more this hour, but that is only sl
   } finally { await s.stop() }
 })
 
-test("a room's label that leads to another computer than the one entered by it before opens nothing once, said in one sentence with no connection made to that computer, and is taken on the next try; a stream of a printed block neither says nor changes which computer that is", async () => {
+test("a room's label that leads to another computer than the one entered by it before opens nothing once, said in one sentence with no connection made to that computer, and is taken on the next try; a stream of a printed block neither says nor changes which computer that is", { skip: SCRIPT_TOOLS }, async () => {
   const guests = { holidays: { ...HOLIDAYS }, 'holidays-2': { ...HOLIDAYS } }, s = await running({ guests, settings: { guest: { graceMs: 60 } } }), moved = { refused: GUEST_SAYS.moved('holidays') }
   const leadsTo = ({ vouch }) => { guests.holidays.vouch = vouch }
   /* One try that enters: the line let go after it. */
@@ -314,7 +315,7 @@ const UNNUMBERED = [{ run: { id: RUN_ID, command: 'touch /tmp/never', folder: nu
 const STREAMS = [{ stream: STREAM, open: true }, { stream: STREAM, open: true, to: 'workspace' }, { stream: STREAM, data: 'aGk=' }, { stream: STREAM, ack: 2 }]
 const FILE_CALLS = ['openSync', 'readFileSync', 'readdirSync', 'opendirSync', 'createReadStream', 'readFile', 'open', 'readdir', 'opendir', 'writeFileSync', 'mkdirSync', 'mkdtempSync', 'realpathSync.native', 'realpathSync', 'lstatSync', 'statSync', 'rmSync', 'appendFileSync']
 
-test("every frame a room's computer sends of its own, and every stream it opens, is refused with one line in the log, with no program started, no file read, nothing asked or said and nothing kept changed", async () => {
+test("every frame a room's computer sends of its own, and every stream it opens, is refused with one line in the log, with no program started, no file read, nothing asked or said and nothing kept changed", { skip: SCRIPT_TOOLS }, async () => {
   const asks = [], asker = { folder: async (a) => { asks.push(a); return 'always' }, run: async (a) => { asks.push(a); return 'once' } }
   // the run's own look at its kept file put off past the test, so every file touched is the guest line's doing
   const s = await running({ guests: { holidays: HOLIDAYS }, settings: { watchMs: 3_600_000, guest: { refusedMost: 100 } }, held: { asker, run: { env: { PATH: '/usr/bin:/bin' } }, joinedSealed: (j) => asks.push(j) } })
@@ -343,7 +344,7 @@ test("every frame a room's computer sends of its own, and every stream it opens,
   } finally { await s.stop() }
 })
 
-test("a room's computer that goes on sending what a guest line never takes, or a line longer than one frame may be, has its line ended, so it never fills this machine's log or its memory", async () => {
+test("a room's computer that goes on sending what a guest line never takes, or a line longer than one frame may be, has its line ended, so it never fills this machine's log or its memory", { skip: SCRIPT_TOOLS }, async () => {
   const s = await running({ guests: { holidays: HOLIDAYS, kitchen: KITCHEN }, settings: { guest: { refusedMost: 3 } } })
   try {
     const g = await standing(s, 'holidays', roomKey), lines = logged().length
@@ -357,7 +358,7 @@ test("a room's computer that goes on sending what a guest line never takes, or a
   } finally { await s.stop() }
 })
 
-test("a guest line is opened only on the kernel's vouch of the member's kind, for this person and for a computer that is not her own, and her own line takes no vouch of that kind", async () => {
+test("a guest line is opened only on the kernel's vouch of the member's kind, for this person and for a computer that is not her own, and her own line takes no vouch of that kind", { skip: SCRIPT_TOOLS }, async () => {
   const strange = crypto.generateKeyPairSync('ed25519').privateKey
   const refused = {
     ownkind: [() => vouched(ROOM, roomKey, { kind: 'vouch' }), GUEST_VOUCH_SAYS.notAVouch],
@@ -382,7 +383,7 @@ test("a guest line is opened only on the kernel's vouch of the member's kind, fo
   } finally { await s.stop() }
 })
 
-test("her own line, its computer's pin and its streams stand untouched while guest lines to two rooms' computers stand at once and after they close, each pinned apart", async () => {
+test("her own line, its computer's pin and its streams stand untouched while guest lines to two rooms' computers stand at once and after they close, each pinned apart", { skip: SCRIPT_TOOLS }, async () => {
   const s = await running({ guests: { holidays: HOLIDAYS, kitchen: KITCHEN }, settings: { guest: { graceMs: 60 } } }), programs = []
   try {
     const own = await s.door.join(vouchOf({ privateKey: OURS, person: PERSON, computer: OWN, hostKey: ownKey, at: new Date(CLOCK).toISOString() }))
@@ -431,7 +432,7 @@ test("her own line, its computer's pin and its streams stand untouched while gue
   } finally { for (const c of programs) c.destroy(); await s.stop() }
 })
 
-test("a guest line stays while a stream is open and for its grace after, the shorter of this machine's and the one its computer names, and ends with the run", async () => {
+test("a guest line stays while a stream is open and for its grace after, the shorter of this machine's and the one its computer names, and ends with the run", { skip: SCRIPT_TOOLS }, async () => {
   const s = await running({ guests: { holidays: HOLIDAYS, kitchen: KITCHEN } })
   try {
     await standing(s, 'holidays', roomKey, { graceMs: 30 })
@@ -444,7 +445,7 @@ test("a guest line stays while a stream is open and for its grace after, the sho
   } finally { await s.stop() }
 })
 
-test("a room's computer that never acknowledges what a program sent holds no line once that program ended: the stream is closed after the grace and the line let go", async () => {
+test("a room's computer that never acknowledges what a program sent holds no line once that program ended: the stream is closed after the grace and the line let go", { skip: SCRIPT_TOOLS }, async () => {
   const s = await running({ guests: { holidays: HOLIDAYS }, settings: { guest: { graceMs: 60 } } })
   const c = net.connect(s.entry().running.work)
   try {
@@ -458,7 +459,7 @@ test("a room's computer that never acknowledges what a program sent holds no lin
   } finally { c.destroy(); await s.stop() }
 })
 
-test('whoever asks for a room she may not enter, a computer that takes no shells, one she does not have or a program not connected reads one plain sentence that says so', async () => {
+test('whoever asks for a room she may not enter, a computer that takes no shells, one she does not have or a program not connected reads one plain sentence that says so', { skip: SCRIPT_TOOLS }, async () => {
   const s = await running({ guests: {
     left: { closed: VOUCH_MEMBER_SAYS.notInRoom }, company: { closed: VOUCH_MEMBER_SAYS.notAtCompany }, moved: { closed: VOUCH_MEMBER_SAYS.company }, theirs: { closed: VOUCH_MEMBER_SAYS.own },
     old: { closed: MACHINES_DOOR_SAYS.notTaken }, nodoor: HOLIDAYS, many: { status: 429, refused: MACHINES_DOOR_SAYS.tooManyGuests }, shape: { status: 400, refused: MACHINES_DOOR_SAYS.guestShape },
@@ -483,7 +484,7 @@ test('whoever asks for a room she may not enter, a computer that takes no shells
   assert.deepEqual([gone.code, gone.err.trim()], [1, `atelier ssh: ${WORKSPACE_SAYS.notHeld}`], 'no run holds the line')
 })
 
-test("an older door that knows no guest line is said to need a newer Atelier, her own bell rung no second time, and a run that knows no guest line is asked for none, so nothing goes to her own computer in its place", async () => {
+test("an older door that knows no guest line is said to need a newer Atelier, her own bell rung no second time, and a run that knows no guest line is asked for none, so nothing goes to her own computer in its place", { skip: SCRIPT_TOOLS }, async () => {
   const s = await running({ older: true })
   try {
     const r = await atelierRun(['ssh', 'holidays', '--host', s.url, '--', 'true'], s.env)

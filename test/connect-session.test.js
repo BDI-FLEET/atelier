@@ -18,7 +18,8 @@ import { runGiving } from '../connect-run.js'
 import { APP_COMMAND_MARKER, APP_COMMAND_VARIABLE, RUN_COMMAND_MS, RUN_OUTPUT_CHARS, RUN_COMMAND_CHARS, SAID_WHY_CHARS } from '../limits.js'
 import { world, PERSON, MACHINE, AT } from './connect-world.js'
 import { fakeSpawn } from './fake-spawn.js'
-import { within } from './connect-host.js'
+import { within, untilSeen } from './connect-host.js'
+import { MAC_APP, MAC_COMMANDS } from './on-windows.js'
 
 const HOST = 'http://127.0.0.1:9', NAME = 'Ana\'s MacBook', HER_SHELL = '/bin/zsh', ASK = `ra-${'cd'.repeat(16)}`
 const BOUNDS = Object.freeze({ runMs: RUN_COMMAND_MS, outputChars: RUN_OUTPUT_CHARS, commandChars: RUN_COMMAND_CHARS, whyChars: SAID_WHY_CHARS })
@@ -65,7 +66,7 @@ test('the wrapper runs nothing while her whole computer is not given on a joinin
   } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
-test("given, a command runs as her through her login shell and is answered as the run frame's, one line in the log, and one naming the program's own places runs nothing", async () => {
+test("given, a command runs as her through her login shell and is answered as the run frame's, one line in the log, and one naming the program's own places runs nothing", { skip: MAC_COMMANDS }, async () => {
   const w = world(), fake = fakeSpawn((child) => { child.stdout.write('notes.txt\n'); child.end(0) })
   const { runFile, door } = await lineAt(w)
   try {
@@ -85,7 +86,7 @@ test("given, a command runs as her through her login shell and is answered as th
   } finally { door.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
-test("the app's atelier command, once it ran and named itself, has its folder first on the PATH of a command, and no longer once it is removed", async () => {
+test("the app's atelier command, once it ran and named itself, has its folder first on the PATH of a command, and no longer once it is removed", { skip: MAC_APP }, async () => {
   const w = world(), fake = fakeSpawn(), bin = path.join(w.top, 'app-bin'), command = path.join(bin, 'atelier')
   const { runFile, door } = await lineAt(w)
   fs.mkdirSync(bin)
@@ -108,7 +109,7 @@ test("the session's input closing ends the command's process group as a stop", a
   const { runFile, door } = await lineAt(w)
   try {
     const answering = ask(runFile, fake, w, { input })
-    await within((async () => { while (!fake.groups.length) await new Promise((r) => setTimeout(r, 5)) })(), 'its group ended')
+    await untilSeen(() => fake.groups.length > 0, 'its group ended')
     assert.deepEqual(fake.groups[0], [fake.calls[0].child.pid, 'SIGTERM'])
     fake.calls[0].child.end(null, 'SIGTERM')
     assert.equal((await within(answering, 'its answer')).ran.ended, 'stopped')

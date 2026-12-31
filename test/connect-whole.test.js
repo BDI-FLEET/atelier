@@ -18,10 +18,12 @@ import { WHOLE_SAYS, WORD_SAYS } from '../machine.js'
 import { runSwitchedOn, changeAs, changeEntry } from '../connect-state.js'
 import { runGiving } from '../connect-run.js'
 import { world, PERSON, MACHINE, AT, OURS, OURS_PEM } from './connect-world.js'
-import { within, orderOf } from './connect-host.js'
+import { within, orderOf, untilSeen } from './connect-host.js'
+import { afterTest } from './at-end.js'
 import { fakeKeygen, publicLine } from './fake-ssh-keygen.js'
 import { machinesDoor, fakeSsh, vouchOf, LINE_SESSION } from './machine-door.js'
 import { fakeSpawn } from './fake-spawn.js'
+import { SCRIPT_TOOLS } from './on-windows.js'
 
 const COMPUTER = 'computer:1a2b3c4d5e6f7a8b', EXPIRES = '2027-01-11T10:00:00.000Z', NAME = 'Ana\'s MacBook'
 const hostKey = lineKeyOf(publicLine(crypto.randomBytes(32), 'root@computer'))
@@ -64,6 +66,7 @@ async function sealed(w, { before = () => {}, asker, settings = {} } = {}) {
   before(door.url)
   const bin = fakeSsh({ bin: path.join(w.top, 'ssh-bin'), record: path.join(w.top, 'ssh.jsonl') })
   const fake = fakeSpawn(), said = [], ac = new AbortController(), clock = { at: AT + 30_000 }
+  afterTest(() => { ac.abort(); return done })
   const done = holdLine({ host: door.url, sealedAt: MACHINES_DOOR_PATH, session: LINE_SESSION, expires: EXPIRES, person: PERSON, name: NAME, system: 'darwin', home: w.home,
     say: (t) => said.push(t), signal: ac.signal, now: () => clock.at, env: { PATH: bin, [FIXTURE_HOME]: w.home }, settings: { retryFirstMs: 10, retryMaxMs: 40, watchMs: 20, ...settings },
     ...(asker ? { asker } : {}), run: { spawn: fake.spawn, killGroup: fake.killGroup, env: { PATH: '/usr/bin:/bin', HOME: w.home }, shell: () => '/bin/zsh' } })
@@ -90,7 +93,7 @@ async function copied(s, folder) {
   return { files }
 }
 
-test('where her whole computer is given a look and a copy reach a folder never given, a hidden name and a place never allowed, and the program\'s own places stay closed', async () => {
+test('where her whole computer is given a look and a copy reach a folder never given, a hidden name and a place never allowed, and the program\'s own places stay closed', { skip: SCRIPT_TOOLS }, async () => {
   const w = wider(), s = await sealed(w, { before: whole })
   try {
     assert.deepEqual((await joined(s)).hello.can, ['run', 'run-unwalled', 'run-whole'])
@@ -108,7 +111,7 @@ test('where her whole computer is given a look and a copy reach a folder never g
   } finally { await s.stop() }
 })
 
-test('where her whole computer is given a look and a copy refuse the program\'s own places in the contract\'s sentence, inside them, in other letters and by the config folder\'s whole path', async () => {
+test('where her whole computer is given a look and a copy refuse the program\'s own places in the contract\'s sentence, inside them, in other letters and by the config folder\'s whole path', { skip: SCRIPT_TOOLS }, async () => {
   const w = wider(), s = await sealed(w, { before: whole })
   try {
     await joined(s)
@@ -119,7 +122,7 @@ test('where her whole computer is given a look and a copy refuse the program\'s 
   } finally { await s.stop() }
 })
 
-test('where her whole computer is given a look still never follows a link and still holds its bounds on names read and files copied', async () => {
+test('where her whole computer is given a look still never follows a link and still holds its bounds on names read and files copied', { skip: SCRIPT_TOOLS }, async () => {
   const w = wider(), s = await sealed(w, { before: whole, settings: { copyFiles: 4 } })
   try {
     await joined(s, KNOWS_WHOLE, 3)
@@ -134,7 +137,7 @@ test('where her whole computer is given a look still never follows a link and st
   } finally { await s.stop() }
 })
 
-test('where her whole computer is given a folder ask is refused at once in the contract\'s sentence, and no question, dialog or card is shown', async () => {
+test('where her whole computer is given a folder ask is refused at once in the contract\'s sentence, and no question, dialog or card is shown', { skip: SCRIPT_TOOLS }, async () => {
   const w = wider()
   let questions = 0
   const s = await sealed(w, { before: whole, asker: { folder: async () => { questions++; return 'always' } } })
@@ -149,7 +152,7 @@ test('where her whole computer is given a folder ask is refused at once in the c
   } finally { await s.stop() }
 })
 
-test('a Mac whose whole computer is not given keeps every folder rule: a look outside the folders given is refused, and a folder ask is still asked of her', async () => {
+test('a Mac whose whole computer is not given keeps every folder rule: a look outside the folders given is refused, and a folder ask is still asked of her', { skip: SCRIPT_TOOLS }, async () => {
   const w = wider()
   let asked = null
   const s = await sealed(w, { before: asMe, asker: { folder: async (a) => { asked = a; return null } } })
@@ -159,12 +162,12 @@ test('a Mac whose whole computer is not given keeps every folder rule: a look ou
     assert.equal((await s.ask({ look: '.notes' })).refused, FOLDER_SAYS.notAllowed('.notes'))
     assert.deepEqual(names(await s.ask({ look: 'Documents/invoices' })).sort(), ['a.pdf', 'b.pdf', 'sub'], 'no hidden name listed in a folder given')
     assert.deepEqual(await s.ask({ ask: { id: FA(1), folder: 'Downloads', why: 'to find your report' } }), { n: 5, ok: true })
-    await within((async () => { while (!asked) await new Promise((r) => setTimeout(r, 5)) })(), 'the question asked')
+    await untilSeen(() => asked, 'the question asked')
     assert.equal(asked.folder, 'Downloads')
   } finally { await s.stop() }
 })
 
-test('the walls of a look are lifted only by this Mac\'s own sealed record of her whole computer, never by a frame, a hand edit of its file or a computer that does not know the word', async () => {
+test('the walls of a look are lifted only by this Mac\'s own sealed record of her whole computer, never by a frame, a hand edit of its file or a computer that does not know the word', { skip: SCRIPT_TOOLS }, async () => {
   const cases = [
     ['Run as me, and a frame that says whole', asMe, KNOWS_WHOLE],
     ['her whole computer given, and a computer that does not know the word', whole, { run: { unwalled: true } }],

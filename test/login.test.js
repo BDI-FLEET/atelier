@@ -13,6 +13,7 @@ import { screen, SCENE, SCENE_WIDTH } from '../login-screen.js'
 import { resolveHost, unreachable, DEFAULT_HOST } from '../session.js'
 import { stayName } from '../connect-stay.js'
 import { atelierRun, homeEnv } from './connect-world.js'
+import { MODES, ON_WINDOWS } from './on-windows.js'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const CLI = path.resolve(HERE, '..', 'cli.js')
@@ -262,6 +263,7 @@ test('the session is kept private, per host (0600 in a 0700 folder), and never r
     assert.match(r.stdout, /signed in as Alex/)
     assert.ok(!r.out.includes(SECRET), 'the session must never reach the terminal')
     assert.equal(creds(home)[host.url].session, SECRET)
+    if (MODES) return
     assert.equal(fs.statSync(credFile(home)).mode & 0o777, 0o600)
     assert.equal(fs.statSync(path.dirname(credFile(home))).mode & 0o777, 0o700)
   } finally { await host.close() }
@@ -346,10 +348,12 @@ test('atelier login without a number activates through the portal and stores the
     // no terminal here: the words of the screen only, the browser opened on the link with the code in it
     const version = JSON.parse(fs.readFileSync(path.resolve(HERE, '..', 'package.json'), 'utf8')).version
     const link = `${host.url}/activate?code=DOJ83-KKIUQ`
+    // the browser here is a script, which Windows starts none of: there the words say that none opened
+    const [how, above] = ON_WINDOWS ? ['open the link below in a browser where you are signed in, and approve it.', 'The link'] : ['approve it in the browser that just opened.', "Browser didn't open? Use the link below"]
     assert.equal(r.stdout, `Welcome to the atelier · ${version}\n\n`
-      + `This signs this terminal in to your atelier at ${host.url}: approve it in the browser that just opened.\n\n`
-      + `Browser didn't open? Use the link below\n${link}\nCode DOJ83-KKIUQ\n\nwaiting … signed in as Alex\n`)
-    assert.equal(await opened(home), link)
+      + `This signs this terminal in to your atelier at ${host.url}: ${how}\n\n`
+      + `${above}\n${link}\nCode DOJ83-KKIUQ\n\nwaiting … signed in as Alex\n`)
+    if (!ON_WINDOWS) assert.equal(await opened(home), link)
     assert.equal(host.activation.machine, os.hostname().replace(/\.local$/, ''))
     assert.ok(!r.out.includes(SECRET) && !r.out.includes(HANDLE), 'the session and the handle never reach the terminal')
     assert.equal(creds(home)[host.url].session, SECRET)

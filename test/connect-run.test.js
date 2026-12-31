@@ -24,7 +24,8 @@ import { sessionWord } from '../machine-session.js'
 import { setupAt, terminalAsker, TERMINAL_SAYS } from '../connect-terminal.js'
 import { SECRET_HIDDEN } from '../machine.js'
 import { atelierSync, homeEnv, world, PERSON, MACHINE, AT, OURS } from './connect-world.js'
-import { within, orderOf, WAIT_MS } from './connect-host.js'
+import { within, orderOf, WAIT_MS, untilSeen } from './connect-host.js'
+import { afterTest } from './at-end.js'
 import { fakeKeygen, publicLine } from './fake-ssh-keygen.js'
 import { machinesDoor, fakeSsh, vouchOf, LINE_SESSION } from './machine-door.js'
 import { OURS_PEM } from './connect-world.js'
@@ -37,13 +38,14 @@ import os from 'node:os'
 import { spawnSync } from 'node:child_process'
 import { sessionPlace, SSHD } from '../connect-sshd.js'
 import { MACHINE_STREAM_CHUNK_BYTES, MACHINE_STREAM_WINDOW_BYTES, MACHINE_STREAMS, MACHINE_WOKE_MS } from '../limits.js'
+import { SCRIPT_TOOLS } from './on-windows.js'
 
 const COMPUTER = 'computer:1a2b3c4d5e6f7a8b', EXPIRES = '2027-01-11T10:00:00.000Z', NAME = 'Ana\'s MacBook'
 const hostKey = lineKeyOf(publicLine(crypto.randomBytes(32), 'root@computer'))
 const ASK = `ra-${'cd'.repeat(16)}`, ASK2 = `ra-${'ef'.repeat(16)}`
 /* A command asked of her even as her, since it deletes. */
 const ASKED = 'rm notes.txt'
-const waitFor = (what, holds) => within((async () => { while (!holds()) await new Promise((r) => setTimeout(r, 5)) })(), what)
+const waitFor = (what, holds) => untilSeen(holds, what)
 
 /* Her commands switched on as her typing the name at the terminal does it, for the line at `url`. */
 const switchedOn = (url) => changeAs(url, PERSON, { gives: true }, (e) => runSwitchedOn(e, new Date(AT).toISOString()))
@@ -62,6 +64,7 @@ async function sealed(w, { script, held = {}, before = () => {}, clock = { at: A
   before(door.url)
   const bin = fakeSsh({ bin: path.join(w.top, 'ssh-bin'), record: path.join(w.top, 'ssh.jsonl') })
   const fake = fakeSpawn(script), said = [], ac = new AbortController()
+  afterTest(() => { ac.abort(); return done })
   const done = holdLine({ host: door.url, sealedAt: MACHINES_DOOR_PATH, session: LINE_SESSION, expires: EXPIRES, person: PERSON, name: NAME, system: 'darwin', home: w.home,
     say: (t) => said.push(t), signal: ac.signal, now: () => clock.at, env: { PATH: bin, [FIXTURE_HOME]: w.home }, settings: { retryFirstMs: 10, retryMaxMs: 40, watchMs: 20 },
     ...held, run: { spawn: fake.spawn, killGroup: fake.killGroup, ...held.run } })
@@ -97,7 +100,7 @@ const idOf = (n) => `ra-${String(n).padStart(2, '0').repeat(16)}`
 /* A line held at Run as me, with no wall, with her environment, and its joining that knows the level. */
 const asHerLine = (w, more = {}) => sealed(w, { before: asMe, ...more, held: { ...more.held, run: { ...asHerHeld().run, ...more.held?.run } } })
 
-test('the hello says run where commands are switched on, and run-unwalled beside it only at Run as me, with no wall, and atelier connect run off needs no line', async () => {
+test('the hello says run where commands are switched on, and run-unwalled beside it only at Run as me, with no wall, and atelier connect run off needs no line', { skip: SCRIPT_TOOLS }, async () => {
   for (const [before, more, hello] of [
     [switchedOn, {}, { name: NAME, system: 'darwin', can: ['run'], on: ['run'] }],
     [asMe, KNOWS_UNWALLED, { name: NAME, system: 'darwin', can: ['run', 'run-unwalled'], on: ['run'] }]]) {
@@ -245,7 +248,7 @@ test('the kernel\'s key, her computer, the door, the orders seen and her command
   } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
-test('no flag and no variable switches commands on: atelier connect run takes off alone, and a line started with such variables still says commands are off', async () => {
+test('no flag and no variable switches commands on: atelier connect run takes off alone, and a line started with such variables still says commands are off', { skip: SCRIPT_TOOLS }, async () => {
   const w = world()
   const env = { PATH: process.env.PATH, ...homeEnv(w) }
   for (const args of [['run', 'on'], ['run'], ['--run'], ['--commands', 'on'], ['run', 'on', '--yes']]) {
@@ -264,7 +267,7 @@ test('no flag and no variable switches commands on: atelier connect run takes of
   } finally { await cleanup(s, w) }
 })
 
-test('the report says commands and her level, and a command refused names no folder and no exit in what was done lately', async () => {
+test('the report says commands and her level, and a command refused names no folder and no exit in what was done lately', { skip: SCRIPT_TOOLS }, async () => {
   const w = world(), s = await asHerLine(w)
   try {
     await joined(s, KNOWS_UNWALLED)
@@ -276,7 +279,7 @@ test('the report says commands and her level, and a command refused names no fol
   } finally { await cleanup(s, w) }
 })
 
-test('a command refused is answered with the contract\'s sentence and why, nothing run, and its line kept; one asked waits as one act, a second refused as busy', async () => {
+test('a command refused is answered with the contract\'s sentence and why, nothing run, and its line kept; one asked waits as one act, a second refused as busy', { skip: SCRIPT_TOOLS }, async () => {
   const w = world(), s = await asHerLine(w)
   try {
     await joined(s, KNOWS_UNWALLED)
@@ -291,7 +294,7 @@ test('a command refused is answered with the contract\'s sentence and why, nothi
   } finally { await cleanup(s, w) }
 })
 
-test('below Run as me, with no wall nothing of a command is offered or run: the hello says run alone, each report says the start, a run frame and her signed press refused, Turn off still obeyed', async () => {
+test('below Run as me, with no wall nothing of a command is offered or run: the hello says run alone, each report says the start, a run frame and her signed press refused, Turn off still obeyed', { skip: SCRIPT_TOOLS }, async () => {
   const w = world(), s = await sealed(w, { before: switchedOn, held: asHerHeld() })
   try {
     assert.deepEqual((await joined(s, KNOWS_UNWALLED)).hello, { name: NAME, system: 'darwin', can: ['run'], on: ['run'] })
@@ -314,7 +317,7 @@ const declined = (s, n, id, command, folder = 'Documents/invoices') => word(s, n
 const pressed = (s, n, id, command, folder = 'Documents/invoices') => word(s, n, orderOf({ args: { verb: 'machine-run', machine: MACHINE, ask: id, answer: 'once', commandDigest: runDigest(id, folder, command) },
   person: PERSON, privateKey: OURS, at: new Date(s.clock.at).toISOString() }))
 
-test('a press the kernel did not sign, or one asked through a paired computer, is refused on this computer and runs nothing, and Don\'t run is obeyed', async () => {
+test('a press the kernel did not sign, or one asked through a paired computer, is refused on this computer and runs nothing, and Don\'t run is obeyed', { skip: SCRIPT_TOOLS }, async () => {
   const w = world(), s = await asHerLine(w)
   try {
     await joined(s, KNOWS_UNWALLED)
@@ -331,7 +334,7 @@ test('a press the kernel did not sign, or one asked through a paired computer, i
   } finally { await cleanup(s, w) }
 })
 
-test('Turn off is obeyed as it comes: the ask waiting dropped, commands off and kept off, a press and the next ask refused as commands off', async () => {
+test('Turn off is obeyed as it comes: the ask waiting dropped, commands off and kept off, a press and the next ask refused as commands off', { skip: SCRIPT_TOOLS }, async () => {
   const w = world(), s = await asHerLine(w)
   try {
     await joined(s, KNOWS_UNWALLED)
@@ -347,7 +350,7 @@ test('Turn off is obeyed as it comes: the ask waiting dropped, commands off and 
   } finally { await cleanup(s, w) }
 })
 
-test('commands switched off in the kept file are obeyed by her press and by her answer at the terminal as they come, before the file is watched again, and nothing runs', async () => {
+test('commands switched off in the kept file are obeyed by her press and by her answer at the terminal as they come, before the file is watched again, and nothing runs', { skip: SCRIPT_TOOLS }, async () => {
   for (const by of ['press', 'here']) {
     const w = world()
     let seen = null, answer
@@ -368,7 +371,7 @@ test('commands switched off in the kept file are obeyed by her press and by her 
   }
 })
 
-test('a command that could not be started frees the one act, so the next ask is asked and not refused as busy', async () => {
+test('a command that could not be started frees the one act, so the next ask is asked and not refused as busy', { skip: SCRIPT_TOOLS }, async () => {
   const w = world(), s = await asHerLine(w, { held: { run: { spawn: () => { throw new Error('not started') }, killGroup: () => {} } } })
   try {
     await joined(s, KNOWS_UNWALLED)
@@ -378,7 +381,7 @@ test('a command that could not be started frees the one act, so the next ask is 
   } finally { await cleanup(s, w) }
 })
 
-test('a press whose order could not be kept as seen is refused and runs nothing, so it can never be obeyed twice', async () => {
+test('a press whose order could not be kept as seen is refused and runs nothing, so it can never be obeyed twice', { skip: SCRIPT_TOOLS }, async () => {
   const w = world(), s = await asHerLine(w)
   const kept = path.join(w.config, 'atelier')
   try {
@@ -392,7 +395,7 @@ test('a press whose order could not be kept as seen is refused and runs nothing,
   } finally { fs.chmodSync(kept, 0o700); await cleanup(s, w) }
 })
 
-test('a joining\'s end stops the command running by its group and drops the ask held, and a result that comes after it is said here and kept in the log, never sent on another joining', async () => {
+test('a joining\'s end stops the command running by its group and drops the ask held, and a result that comes after it is said here and kept in the log, never sent on another joining', { skip: SCRIPT_TOOLS }, async () => {
   const w = world(), s = await asHerLine(w, { script: () => {} })
   try {
     await joined(s, KNOWS_UNWALLED)
@@ -414,7 +417,7 @@ test('a joining\'s end stops the command running by its group and drops the ask 
   } finally { await cleanup(s2, w2) }
 })
 
-test('Don\'t run is obeyed as it comes and its line kept, and a stop ends the command running by its process group', async () => {
+test('Don\'t run is obeyed as it comes and its line kept, and a stop ends the command running by its process group', { skip: SCRIPT_TOOLS }, async () => {
   const w = world(), s = await asHerLine(w, { script: () => {} })
   try {
     await joined(s, KNOWS_UNWALLED)
@@ -435,7 +438,7 @@ test('Don\'t run is obeyed as it comes and its line kept, and a stop ends the co
   } finally { await cleanup(s, w) }
 })
 
-test('at the terminal the ask shows the command whole, Don\'t run first, that it runs as her, and her answer there runs it and goes up as the machine\'s own word', async () => {
+test('at the terminal the ask shows the command whole, Don\'t run first, that it runs as her, and her answer there runs it and goes up as the machine\'s own word', { skip: SCRIPT_TOOLS }, async () => {
   const w = world()
   let seen = null, answer
   const s = await asHerLine(w, { held: { asker: { folder: async () => null, run: (view) => { seen = view; return new Promise((r) => { answer = r }) } } } })
@@ -470,7 +473,7 @@ test('on a joining that is not sealed nothing of a run is offered, and a run fra
 })
 
 
-test('Run as me, with no wall is set only by this computer\'s name typed at its terminal, by Full access or alone, never by another word, a hand edit, a frame or her page, and an older seal still reads', async () => {
+test('Run as me, with no wall is set only by this computer\'s name typed at its terminal, by Full access or alone, never by another word, a hand edit, a frame or her page, and an older seal still reads', { skip: SCRIPT_TOOLS }, async () => {
   const w = world()
   process.env.XDG_CONFIG_HOME = w.config
   const host = 'http://127.0.0.1:9', at = new Date(AT).toISOString()
@@ -512,7 +515,7 @@ test('Run as me, with no wall is set only by this computer\'s name typed at its 
   } finally { await cleanup(s, w2) }
 })
 
-test('only at Run as me, with no wall does a command start, through her login shell with her environment, and at every level below it nothing starts, her press included, as runGiven says for every class', async () => {
+test('only at Run as me, with no wall does a command start, through her login shell with her environment, and at every level below it nothing starts, her press included, as runGiven says for every class', { skip: SCRIPT_TOOLS }, async () => {
   const at = { system: 'darwin', home: '/Users/ana', given: ['Documents/invoices'], folder: 'Documents/invoices', most: 2000 }
   for (const level of RUN_LEVELS)
     for (const pressed of [false, true])
@@ -540,7 +543,7 @@ test('only at Run as me, with no wall does a command start, through her login sh
   } finally { await cleanup(s, w) }
 })
 
-test('at Run as me, with no wall a command that deletes, changes the system or hides what it runs is asked, a refused program is refused, and nothing runs once she lowers it', async () => {
+test('at Run as me, with no wall a command that deletes, changes the system or hides what it runs is asked, a refused program is refused, and nothing runs once she lowers it', { skip: SCRIPT_TOOLS }, async () => {
   const w = world(), s = await asHerLine(w)
   try {
     const hello = (await joined(s, KNOWS_UNWALLED)).hello
@@ -564,7 +567,7 @@ test('at Run as me, with no wall a command that deletes, changes the system or h
   } finally { await cleanup(s, w) }
 })
 
-test('a computer that does not say it knows Run as me, with no wall, has it held as the start: no run-unwalled in the hello and nothing run', async () => {
+test('a computer that does not say it knows Run as me, with no wall, has it held as the start: no run-unwalled in the hello and nothing run', { skip: SCRIPT_TOOLS }, async () => {
   for (const more of [{ unasked: true, run: { unaskedWrites: true } }, { unasked: true }, {}]) {
     const w = world(), s = await asHerLine(w)
     try {
@@ -577,7 +580,7 @@ test('a computer that does not say it knows Run as me, with no wall, has it held
 })
 
 
-test('where her computer does not say it takes this machine\'s own word, Run as me, with no wall is held as the start: no run-unwalled in the hello, an ask refused, nothing run', async () => {
+test('where her computer does not say it takes this machine\'s own word, Run as me, with no wall is held as the start: no run-unwalled in the hello, an ask refused, nothing run', { skip: SCRIPT_TOOLS }, async () => {
   const w = world(), s = await asHerLine(w)
   try {
     const hello = (await joined(s, { here: false, run: { unwalled: true } })).hello
@@ -597,14 +600,14 @@ const SKIP_SSHD = process.platform === 'darwin' && fs.existsSync(SSHD) && fs.exi
 /* Her press on Connect in the Atelier app, done as connect.js does it: commands switched on and her whole computer given. */
 const connectPressed = (url) => { const r = runGiving({ host: url, person: PERSON, name: NAME, token: () => null, did: () => {} }); assert.ok((r.on() || r.switchOn()) && r.setLevel('whole')) }
 
-test('her press on Connect on a Mac never connected before, made before the line has its machine id, still gives her whole computer in the first hello', async () => {
+test('her press on Connect on a Mac never connected before, made before the line has its machine id, still gives her whole computer in the first hello', { skip: SCRIPT_TOOLS }, async () => {
   const w = world(), s = await sealed(w, { before: (url) => { changeEntry(url, (e) => { delete e.machine }); connectPressed(url) }, held: asHerHeld() })
   try {
     assert.deepEqual((await joined(s, KNOWS_WHOLE)).hello, { name: NAME, system: 'darwin', can: ['run', 'run-unwalled', 'run-whole'], on: ['run'] })
   } finally { await cleanup(s, w) }
 })
 
-test('her press on Connect is reported as commands on at Run as me, with no wall before any joining, while the hello to a computer that does not know the level still says run alone', async () => {
+test('her press on Connect is reported as commands on at Run as me, with no wall before any joining, while the hello to a computer that does not know the level still says run alone', { skip: SCRIPT_TOOLS }, async () => {
   const w = world(), s = await sealed(w, { before: connectPressed, held: asHerHeld() })
   try {
     await waitFor('a report before any joining', () => s.door.reports.length > 0)
@@ -616,7 +619,7 @@ test('her press on Connect is reported as commands on at Run as me, with no wall
   } finally { await cleanup(s, w) }
 })
 
-test('commands turned off or her level lowered after her press on Connect are reported so before any joining', async () => {
+test('commands turned off or her level lowered after her press on Connect are reported so before any joining', { skip: SCRIPT_TOOLS }, async () => {
   const lowered = (url) => { connectPressed(url); assert.ok(runGiving({ host: url, person: PERSON, name: NAME, token: () => null, did: () => {} }).setLevel('ask')) }
   const off = (url) => { connectPressed(url); runGiving({ host: url, person: PERSON, name: NAME, token: () => null, did: () => {} }).off() }
   for (const [before, on] of [[lowered, true], [off, false]]) {
@@ -629,7 +632,7 @@ test('commands turned off or her level lowered after her press on Connect are re
   }
 })
 
-test('her press on Connect while a joining stands is said at once in a new hello on a new joining, Pause in a further one, and a change that alters nothing makes no new joining', async () => {
+test('her press on Connect while a joining stands is said at once in a new hello on a new joining, Pause in a further one, and a change that alters nothing makes no new joining', { skip: SCRIPT_TOOLS }, async () => {
   let look = null
   const w = world(), s = await sealed(w, { held: { ...asHerHeld(), looks: (l) => { look = l }, settings: { retryFirstMs: 600_000, retryMaxMs: 600_000, watchMs: 20 } } })
   const giving = runGiving({ host: s.url, person: PERSON, name: NAME, token: () => null, did: () => {} })
@@ -651,7 +654,7 @@ test('her press on Connect while a joining stands is said at once in a new hello
   } finally { await cleanup(s, w) }
 })
 
-test('a computer that carries no key of its own for the session road, or one where her whole computer is not given, hears no run-ssh and nothing of the road, and this Mac starts no sshd', async () => {
+test('a computer that carries no key of its own for the session road, or one where her whole computer is not given, hears no run-ssh and nothing of the road, and this Mac starts no sshd', { skip: SCRIPT_TOOLS }, async () => {
   for (const [before, more] of [[wholeGiven, KNOWS_WHOLE], [asMe, { ...KNOWS_UNWALLED, ssh: computerEnd() }], [wholeGiven, { run: { unwalled: true }, ssh: computerEnd() }]]) {
     const w = world(), s = await sealed(w, { before, held: asHerHeld() })
     try {
@@ -793,7 +796,7 @@ async function manyLine(w, more = {}) {
     } }
 }
 
-test('the hello says run-many last, only beside her whole computer given and only to a computer whose first frame said how many commands run at once', async () => {
+test('the hello says run-many last, only beside her whole computer given and only to a computer whose first frame said how many commands run at once', { skip: SCRIPT_TOOLS }, async () => {
   const works = { says: { wordsChars: 100, answerChars: 100, answerWaitMs: 1000 }, workspace: { chunkBytes: 1024, windowBytes: 4096, streams: 2 } }
   for (const [before, more, can] of [
     [wholeGiven, manyAt(3), ['run', 'run-unwalled', 'run-whole', 'run-many']],
@@ -808,7 +811,7 @@ test('the hello says run-many last, only beside her whole computer given and onl
   }
 })
 
-test('where her computer said three, three commands run at once and a fourth is refused as busy, until one ends; its bound counts where lower and never above this program\'s own; each command is one line of the log', async () => {
+test('where her computer said three, three commands run at once and a fourth is refused as busy, until one ends; its bound counts where lower and never above this program\'s own; each command is one line of the log', { skip: SCRIPT_TOOLS }, async () => {
   for (const [atOnce, most] of [[3, 3], [2, 2], [9, 3]]) {
     const w = world(), s = await manyLine(w)
     try {
@@ -830,7 +833,7 @@ test('where her computer said three, three commands run at once and a fourth is 
   }
 })
 
-test('the same ask handed down twice runs once', async () => {
+test('the same ask handed down twice runs once', { skip: SCRIPT_TOOLS }, async () => {
   const w = world(), s = await manyLine(w)
   try {
     await s.hello(manyAt(3))
@@ -841,7 +844,7 @@ test('the same ask handed down twice runs once', async () => {
   } finally { await cleanup(s, w) }
 })
 
-test('to a computer that says nothing of several at once this program is as before: no run-many, one command at a time, one of the session road beside it asking no place, and one that cannot be killed keeps its place', async () => {
+test('to a computer that says nothing of several at once this program is as before: no run-many, one command at a time, one of the session road beside it asking no place, and one that cannot be killed keeps its place', { skip: SCRIPT_TOOLS }, async () => {
   const w = world(), s = await manyLine(w, { held: { run: { settings: { stopGraceMs: 10, killWaitMs: 10 } } } })
   try {
     assert.deepEqual(await s.hello(KNOWS_WHOLE), { name: NAME, system: 'darwin', can: ['run', 'run-unwalled', 'run-whole'], on: ['run'] })
@@ -862,7 +865,7 @@ test('to a computer that says nothing of several at once this program is as befo
   } finally { await cleanup(s, w) }
 })
 
-test('a command asked of her is alone both ways: not asked while others run, and nothing starts beside it while it waits or runs, whatever she gives meanwhile', async () => {
+test('a command asked of her is alone both ways: not asked while others run, and nothing starts beside it while it waits or runs, whatever she gives meanwhile', { skip: SCRIPT_TOOLS }, async () => {
   const w = world(), s = await manyLine(w), level = (l) => assert.ok(runGiving({ host: s.url, person: PERSON, name: NAME, token: () => null, did: () => {} }).setLevel(l))
   try {
     await s.hello(manyAt(3))
@@ -889,7 +892,7 @@ test('a command asked of her is alone both ways: not asked while others run, and
   } finally { await cleanup(s, w) }
 })
 
-test('a stop ends the command of its id alone, by its process group, and an id of nothing here ends nothing', async () => {
+test('a stop ends the command of its id alone, by its process group, and an id of nothing here ends nothing', { skip: SCRIPT_TOOLS }, async () => {
   const w = world(), s = await manyLine(w)
   try {
     await s.hello(manyAt(3))
@@ -905,7 +908,7 @@ test('a stop ends the command of its id alone, by its process group, and an id o
   } finally { await cleanup(s, w) }
 })
 
-test('Turn off, commands switched off at a terminal, and the joining\'s end each end every command running', async () => {
+test('Turn off, commands switched off at a terminal, and the joining\'s end each end every command running', { skip: SCRIPT_TOOLS }, async () => {
   for (const [what, ends] of [
     ['Turn off', (s) => s.send(8, { runWord: orderOf({ args: { verb: 'machine-run-off', machine: MACHINE }, person: PERSON, privateKey: OURS, at: new Date(s.clock.at).toISOString() }) })],
     ['a terminal', (s) => runGiving({ host: s.url, person: PERSON, name: NAME, token: () => null, did: () => {} }).off()],
@@ -924,7 +927,7 @@ test('Turn off, commands switched off at a terminal, and the joining\'s end each
   }
 })
 
-test('a command that does not end once it was killed is answered within a bound, saying that it may still run, and its place is free', async () => {
+test('a command that does not end once it was killed is answered within a bound, saying that it may still run, and its place is free', { skip: SCRIPT_TOOLS }, async () => {
   const w = world(), s = await manyLine(w, { held: { run: { settings: { stopGraceMs: 10, killWaitMs: 10 } } } })
   try {
     await s.hello(manyAt(1))
@@ -951,7 +954,7 @@ function sessionAt(w, s, n, more = {}) {
 }
 const PLACED = { atOnce: 3 }
 
-test('a command of the session road counts among those run at once, both ways, is refused as busy past them, gives its place back once it ended, and is stopped by its own id, by its input\'s end and by Turn off', async () => {
+test('a command of the session road counts among those run at once, both ways, is refused as busy past them, gives its place back once it ended, and is stopped by its own id, by its input\'s end and by Turn off', { skip: SCRIPT_TOOLS }, async () => {
   const w = world(), s = await manyLine(w)
   try {
     await s.hello(manyAt(3))

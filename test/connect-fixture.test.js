@@ -13,6 +13,7 @@ import { atelierSpawn, atelierSync, fixtureEnv, homeEnv, world, PERSON, OURS_PEM
 import { within } from './connect-host.js'
 import { machinesDoor, LINE_SESSION } from './machine-door.js'
 import { ROOT } from './ours.js'
+import { MAC_TOOLS } from './on-windows.js'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const RECORDER = path.join(HERE, 'fixture-recorder.js')
@@ -46,7 +47,7 @@ test('a fixture is taken only where it names a folder under the system\'s tempor
   } finally { fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
-test('on a Mac ssh and ssh-keygen are /usr/bin\'s alone, whatever comes first on PATH, and in a fixture only one in a folder of PATH under the temporary folder', () => {
+test('on a Mac ssh and ssh-keygen are /usr/bin\'s alone, whatever comes first on PATH, and in a fixture only one in a folder of PATH under the temporary folder', { skip: MAC_TOOLS }, () => {
   const w = world(), early = aTool(path.join(w.top, 'early'), 'ssh')
   try {
     assert.equal(toolOn({ PATH: `${path.dirname(early)}:/usr/bin` }, 'darwin', SSH_NAMES), '/usr/bin/ssh')

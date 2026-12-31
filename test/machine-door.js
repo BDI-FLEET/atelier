@@ -12,6 +12,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { Duplex } from 'node:stream'
 import { stampBytes } from '../machine.js'
+import { afterTest } from './at-end.js'
 import { within } from './connect-host.js'
 
 export const LINE_SESSION = 'line-test-5e1b9c2a7d4f6e8a0c3b5d7f9a1e2c4b'
@@ -165,6 +166,8 @@ export async function machinesDoor({ door = '/machines', status = null, key = nu
     waiting = null
     w.resolve(end)
   })
+  const close = () => new Promise((r) => { bell?.destroy(); for (const s of sockets) s.destroy(); server.closeAllConnections(); server.close(r) })
+  afterTest(close)
   await new Promise((r) => server.listen(0, '127.0.0.1', r))
   return {
     url: `http://127.0.0.1:${server.address().port}`, door, bells, reports, pipes, others,
@@ -176,7 +179,7 @@ export async function machinesDoor({ door = '/machines', status = null, key = nu
     },
     apart: () => bell?.write(JSON.stringify({ computer: 'apart', own }) + '\n'),
     closeBell: (why) => { const b = bell; bell = null; b?.end(JSON.stringify({ closed: why }) + '\n') },
-    close: () => new Promise((r) => { bell?.destroy(); for (const s of sockets) s.destroy(); server.closeAllConnections(); server.close(r) }),
+    close,
   }
 }
 

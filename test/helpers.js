@@ -13,6 +13,7 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { afterFile } from './at-end.js'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const SERVER = path.resolve(HERE, '..', 'server.js')
@@ -60,22 +61,18 @@ export async function startServer(fixtureDir, extraEnv = {}) {
   let out = ''
   proc.stdout.on('data', (d) => { out += d })
   proc.stderr.on('data', (d) => { out += d })
+  const stop = async () => {
+    if (proc.exitCode != null || proc.signalCode != null) return
+    proc.kill('SIGTERM')
+    await new Promise((res) => {
+      const t = setTimeout(() => { try { proc.kill('SIGKILL') } catch {} res() }, 2500)
+      proc.once('exit', () => { clearTimeout(t); res() })
+    })
+  }
+  afterFile(stop)
   const base = `http://127.0.0.1:${port}`
   await waitReady(base, proc, () => out)
-  return {
-    base,
-    port,
-    proc,
-    output: () => out,
-    async stop() {
-      if (proc.exitCode != null || proc.signalCode != null) return
-      proc.kill('SIGTERM')
-      await new Promise((res) => {
-        const t = setTimeout(() => { try { proc.kill('SIGKILL') } catch {} res() }, 2500)
-        proc.once('exit', () => { clearTimeout(t); res() })
-      })
-    },
-  }
+  return { base, port, proc, output: () => out, stop }
 }
 
 // Ready = the listener answers any HTTP status (200 / 401 / 404 all mean "up").

@@ -10,6 +10,7 @@ import path from 'node:path'
 import { stayOn, stayOff, stayState, stayStart, stayPlan, stayName, stayRestart, movedTo, moveStarts, backgroundEnd, backgroundSay, backgroundLog, stableNode, STAY_SAYS } from '../connect-stay.js'
 import { STAY_THROTTLE_S } from '../limits.js'
 import * as limits from '../limits.js'
+import { MAC_APP, MAC_STAYS, MODES } from './on-windows.js'
 
 const HOST = 'https://portal.example.com'
 const MAC_NODE = '/opt/node/bin/node', MAC_CLI = '/opt/lib/node_modules/atelier/cli.js'
@@ -85,7 +86,7 @@ const plistOf = (w) => `<?xml version="1.0" encoding="UTF-8"?>
 </plist>
 `
 
-test('on macOS staying on writes one LaunchAgent of the user in her own home and loads it into her own session, with no administrator and no other file', async () => {
+test('on macOS staying on writes one LaunchAgent of the user in her own home and loads it into her own session, with no administrator and no other file', { skip: MAC_STAYS }, async () => {
   const w = world()
   try {
     const r = runner(unloads), plist = path.join(w.home, 'Library', 'LaunchAgents', `${LABEL}.plist`)
@@ -105,7 +106,7 @@ test('on macOS staying on writes one LaunchAgent of the user in her own home and
   } finally { w.done() }
 })
 
-test('staying on over a setup that runs waits until macOS has unloaded it before loading the new one, and a load that fails sets up again what was there', async () => {
+test('staying on over a setup that runs waits until macOS has unloaded it before loading the new one, and a load that fails sets up again what was there', { skip: MAC_STAYS }, async () => {
   const w = world()
   try {
     const plist = path.join(w.home, 'Library', 'LaunchAgents', `${LABEL}.plist`)
@@ -137,7 +138,7 @@ test('staying on over a setup that runs waits until macOS has unloaded it before
   } finally { w.done() }
 })
 
-test('staying off on macOS unloads the LaunchAgent from her session and removes its file, and says so plainly when it was never set', async () => {
+test('staying off on macOS unloads the LaunchAgent from her session and removes its file, and says so plainly when it was never set', { skip: MAC_STAYS }, async () => {
   const w = world()
   try {
     await stayOn(mac(w), runner(unloads))
@@ -149,7 +150,7 @@ test('staying off on macOS unloads the LaunchAgent from her session and removes 
   } finally { w.done() }
 })
 
-test('the state on macOS reads the file and the user\'s session and changes nothing: off, on, on from the next log in, or on but starting a program that is gone or another', async () => {
+test('the state on macOS reads the file and the user\'s session and changes nothing: off, on, on from the next log in, or on but starting a program that is gone or another', { skip: MAC_STAYS }, async () => {
   const w = world()
   try {
     const off = runner(() => 113)
@@ -249,9 +250,11 @@ test('once she mended an end, the background is started again at once by the sys
     const r = runner()
     assert.deepEqual(await stayStart(mac(w), r), { started: false })
     assert.deepEqual(r.calls, [], 'no file, no call')
-    await stayOn(mac(w), runner(unloads))
-    assert.deepEqual(await stayStart(mac(w), r), { started: true })
-    assert.deepEqual(r.said(), [['/bin/launchctl', 'kickstart', `gui/501/${LABEL}`]])
+    if (!MAC_STAYS) {
+      await stayOn(mac(w), runner(unloads))
+      assert.deepEqual(await stayStart(mac(w), r), { started: true })
+      assert.deepEqual(r.said(), [['/bin/launchctl', 'kickstart', `gui/501/${LABEL}`]])
+    }
     const q = runner()
     assert.deepEqual(await stayStart(win(w), q), { started: true })
     assert.deepEqual(q.said(), [['C:\\Windows\\System32\\schtasks.exe', '/Run', '/TN', 'Atelier connect portal.example.com']])
@@ -262,13 +265,15 @@ test('once she mended an end, the background is started again at once by the sys
 test('a path with spaces, quotes or markup reaches the plist and the task as text, never as markup or as a second argument', async () => {
   const w = world()
   try {
-    const odd = path.join(w.top, 'a & b <c> "d"'), node = path.join(odd, 'node'), cli = path.join(odd, 'cli.js')
-    fs.mkdirSync(odd)
-    fs.writeFileSync(node, '')
-    fs.writeFileSync(cli, '')
-    const text = stayPlan(mac(w, { node, cli })).text
-    assert.ok(text.includes(`<string>${odd.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')}/node</string>`))
-    assert.equal(text.includes('<c>'), false)
+    if (!MAC_STAYS) {
+      const odd = path.join(w.top, 'a & b <c> "d"'), node = path.join(odd, 'node'), cli = path.join(odd, 'cli.js')
+      fs.mkdirSync(odd)
+      fs.writeFileSync(node, '')
+      fs.writeFileSync(cli, '')
+      const text = stayPlan(mac(w, { node, cli })).text
+      assert.ok(text.includes(`<string>${odd.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')}/node</string>`))
+      assert.equal(text.includes('<c>'), false)
+    }
     const winCli = 'C:\\Users\\ana\\a & b\\say "hi"\\cli.js'
     const task = stayPlan(win(w, { cli: winCli })).text
     assert.ok(task.includes('<Arguments>&quot;C:\\Users\\ana\\a &amp; b\\say \\&quot;hi\\&quot;\\cli.js&quot; connect background --host https://portal.example.com</Arguments>'))
@@ -280,15 +285,17 @@ test('staying on refuses a copy of atelier that would be gone, a host that is no
   const w = world()
   try {
     const npx = path.join(w.home, '.npm', '_npx', 'f00d', 'node_modules', 'atelier', 'cli.js')
-    for (const [o, why] of [[mac(w, { cli: npx }), STAY_SAYS.temporary], [mac(w, { host: 'portal.example.com' }), STAY_SAYS.notAHost], [mac(w, { system: 'linux' }), STAY_SAYS.system],
-      [mac(w, { node: 'node' }), STAY_SAYS.notWhole], [win(w, { env: { SystemRoot: 'C:\\Windows' } }), STAY_SAYS.noUser]]) {
+    for (const [o, why] of [...(MAC_STAYS ? [] : [[mac(w, { cli: npx }), STAY_SAYS.temporary]]), [mac(w, { host: 'portal.example.com' }), STAY_SAYS.notAHost], [mac(w, { system: 'linux' }), STAY_SAYS.system],
+      [mac(w, { node: 'node' }), STAY_SAYS.notWhole], [win(w, { cli: 'C:\\Users\\ana\\_npx\\f00d\\cli.js' }), STAY_SAYS.temporary], [win(w, { env: { SystemRoot: 'C:\\Windows' } }), STAY_SAYS.noUser]]) {
       const r = runner()
       assert.deepEqual(await stayOn(o, r), { why })
       assert.deepEqual(r.calls, [])
     }
-    const failed = runner((cmd, args) => (args[0] === 'bootstrap' ? 5 : unloads(cmd, args)))
-    assert.deepEqual(await stayOn(mac(w), failed), { why: STAY_SAYS.failed(5) })
-    assert.deepEqual(filesUnder(w.home), [], 'the file written for it is removed again')
+    if (!MAC_STAYS) {
+      const failed = runner((cmd, args) => (args[0] === 'bootstrap' ? 5 : unloads(cmd, args)))
+      assert.deepEqual(await stayOn(mac(w), failed), { why: STAY_SAYS.failed(5) })
+      assert.deepEqual(filesUnder(w.home), [], 'the file written for it is removed again')
+    }
     const winFailed = runner(() => 1)
     assert.deepEqual(await stayOn(win(w), winFailed), { why: STAY_SAYS.failed(1) })
     assert.deepEqual(filesUnder(w.state), [])
@@ -300,9 +307,11 @@ test('every end the line meets in the background is final, so neither system sta
     assert.deepEqual(backgroundEnd(result), { exit: 0, why: result.why ?? null }, JSON.stringify(result))
   const w = world()
   try {
-    const text = stayPlan(mac(w)).text
-    assert.match(text, /<key>KeepAlive<\/key>\n\t<dict>\n\t\t<key>Crashed<\/key>\n\t\t<true\/>\n\t<\/dict>/)
-    assert.equal(/SuccessfulExit|<key>KeepAlive<\/key>\n\t<true\/>/.test(text), false, 'an exit is never a reason to start again')
+    if (!MAC_STAYS) {
+      const text = stayPlan(mac(w)).text
+      assert.match(text, /<key>KeepAlive<\/key>\n\t<dict>\n\t\t<key>Crashed<\/key>\n\t\t<true\/>\n\t<\/dict>/)
+      assert.equal(/SuccessfulExit|<key>KeepAlive<\/key>\n\t<true\/>/.test(text), false, 'an exit is never a reason to start again')
+    }
     assert.equal(/RestartOnFailure|<Repetition>/.test(stayPlan(win(w)).text), false)
   } finally { w.done() }
 })
@@ -315,8 +324,7 @@ test('the background\'s lines go to a log of its own in Atelier\'s state folder,
     const say = backgroundSay({ file, bytes: 60, now: () => Date.parse('2026-12-14T10:00:00.000Z') })
     say('The line is open.')
     assert.equal(fs.readFileSync(file, 'utf8'), '2026-12-14T10:00:00.000Z · The line is open.\n')
-    assert.equal(fs.statSync(file).mode & 0o777, 0o600)
-    assert.equal(fs.statSync(w.state).mode & 0o777, 0o700)
+    if (!MODES) assert.deepEqual([fs.statSync(file).mode & 0o777, fs.statSync(w.state).mode & 0o777], [0o600, 0o700])
     say('Connected to Bayard. Nothing is allowed yet.')
     say('Disconnected.')
     assert.equal(fs.readFileSync(`${file}.1`, 'utf8').split('\n').length - 1, 2)
@@ -354,7 +362,7 @@ function launcherIn(w, { cli = w.cli, dir = path.join(w.top, "a launcher's place
 }
 const throughLauncher = (w, launcher, o = {}) => mac(w, { uid: process.getuid(), env: { ...mac(w).env, [LAUNCHER]: launcher }, ...o })
 
-test('started through the installer\'s launcher, which names itself in the program\'s own variable, staying connected runs that launcher alone, no node and no path of the program, so an update keeps it', async () => {
+test('started through the installer\'s launcher, which names itself in the program\'s own variable, staying connected runs that launcher alone, no node and no path of the program, so an update keeps it', { skip: MAC_APP }, async () => {
   const w = world()
   try {
     const launcher = launcherIn(w), o = throughLauncher(w, launcher)
@@ -371,7 +379,7 @@ test('started through the installer\'s launcher, which names itself in the progr
   } finally { w.done() }
 })
 
-test('the launcher in the program\'s variable is taken only as a whole path to a plain file of this user, which only it may change, that names this very copy\'s cli.js, else the paths as before', () => {
+test('the launcher in the program\'s variable is taken only as a whole path to a plain file of this user, which only it may change, that names this very copy\'s cli.js, else the paths as before', { skip: MAC_APP }, () => {
   const w = world()
   try {
     const before = [w.node, w.cli, 'connect', 'background', '--host', HOST]
@@ -407,7 +415,7 @@ test('the launcher in the program\'s variable is taken only as a whole path to a
   } finally { w.done() }
 })
 
-test('after an update puts the launcher over another copy, the run before hands over only where the system starts that launcher and it starts, and the restart ends the running one before it starts the next', async () => {
+test('after an update puts the launcher over another copy, the run before hands over only where the system starts that launcher and it starts, and the restart ends the running one before it starts the next', { skip: MAC_APP }, async () => {
   const w = world()
   try {
     const launcher = launcherIn(w), o = throughLauncher(w, launcher), uid = process.getuid()

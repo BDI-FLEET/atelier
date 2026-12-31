@@ -13,6 +13,7 @@ import { readState } from '../connect-state.js'
 import { setupAt, terminalAsker, TERMINAL_SAYS } from '../connect-terminal.js'
 import { liveAt } from '../connect-state.js'
 import { terminalUi } from '../terminal-select.js'
+import { afterTest } from './at-end.js'
 import { machineHost, SESSION, within } from './connect-host.js'
 import { PERSON, MACHINE, OURS_PEM, FOLDER, ASK, world, asked } from './connect-world.js'
 import { fakeTerminal, KEYS } from './terminal-screen.js'
@@ -36,6 +37,7 @@ async function bench({ on = false, refuse = () => false } = {}) {
   fs.mkdirSync(path.join(w.config, 'atelier'), { recursive: true })
   fs.writeFileSync(path.join(w.config, 'atelier', 'machine.json'), JSON.stringify({ [host.url]: { machine: MACHINE } }))
   const win = new AbortController(), bg = new AbortController(), said = { window: [], background: [] }
+  afterTest(() => { win.abort(); bg.abort() })
   const ui = terminalUi(t.input, t.screen, { env: {}, settleMs: 0, interrupted: () => win.abort() })
   const lineOf = (o) => ({ host: host.url, session: SESSION, expires: '2027-01-11T10:00:00.000Z', person: PERSON, name: 'Ana\'s MacBook', system: 'darwin', home: w.home,
     settings: QUICK, ...o })

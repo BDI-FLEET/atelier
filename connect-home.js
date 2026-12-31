@@ -6,11 +6,10 @@
  * name earlier on PATH is never started; on another system they are found on PATH.
  *
  * A test runs atelier in a fixture of its own: FIXTURE_HOME names a folder under the system's temporary folders
- * (TEMPORARY, fixed, never read from the environment), outside the user's home, and atelier's own folder (session.js
- * credentialsDir) lies under them too, so a fixture never reaches the sign-ins or the keys of a real run. There the
- * home is that folder, the tools are found only in the folders of PATH that lie under the
- * temporary folder. Anywhere else the variable is refused before
- * anything is read: atelier ends saying so.
+ * (temporaryPlaces, never read from the environment), outside the user's home but for the temporary folder Windows keeps in
+ * it, and atelier's own folder (session.js credentialsDir) lies under them too, so a fixture never reaches the sign-ins or
+ * the keys of a real run. There the home is that folder, and the tools are found only in the folders of PATH that lie under
+ * the temporary folder. Anywhere else the variable is refused before anything is read: atelier ends saying so.
  *
  * Kept free of packages (node builtins and connect-folders.js).
  */
@@ -22,8 +21,9 @@ import { credentialsDir } from './session.js';
 
 /* The variable a test names its fixture's home folder in. */
 export const FIXTURE_HOME = 'ATELIER_FIXTURE_HOME';
-/* The system's temporary folders a fixture may lie under: the shared one and each user's own on a Mac. */
-export const TEMPORARY = Object.freeze(['/tmp', '/private/tmp', '/private/var/folders']);
+/* The system's temporary folders a fixture may lie under: the shared one and each user's own on a Mac, on Windows the
+ * user's own, which lies in her home. */
+const temporaryPlaces = () => (process.platform === 'win32' ? [path.join(userHome(), 'AppData', 'Local', 'Temp')] : ['/tmp', '/private/tmp', '/private/var/folders']);
 /* The folders each system keeps the tools the line starts in, where it has a place for them: none where `env` does not say it. */
 export const SYSTEM_TOOLS = Object.freeze({
   darwin: () => ['/usr/bin'],
@@ -37,19 +37,20 @@ export const HOME_SAYS = Object.freeze({
 const realOf = (p) => { try { return fs.realpathSync.native(p); } catch { return null; } };
 /* Where `p` is on the disk though its last names are not there yet: its nearest folder that is, read where it really is, then the rest as written. */
 const placeOf = (p) => { const up = path.dirname(p); return realOf(p) ?? (up === p ? p : path.join(placeOf(up), path.basename(p))); };
-const temporary = () => [...new Set(TEMPORARY.map(realOf).filter(Boolean))];
 const userHome = () => os.userInfo().homedir;
+const temporary = () => [...new Set(temporaryPlaces().map(realOf).filter(Boolean))];
 
 /**
  * The fixture `env` names (FIXTURE_HOME): → null where it names none, { home } where it names a folder that is there,
- * under the system's temporary folder and outside the user's own home, else { why }.
+ * under the system's temporary folder and outside the rest of the user's own home, else { why }.
  */
 export function fixtureOf(env) {
   const at = env?.[FIXTURE_HOME];
   if (at === undefined || at === '') return null;
   const real = typeof at === 'string' && path.isAbsolute(at) ? realOf(at) : null;
   const own = path.resolve(userHome());
-  const under = (p) => !insideOf(own, p) && !insideOf(p, own) && p !== realOf(os.tmpdir()) && temporary().some((t) => p !== t && insideOf(t, p));
+  const apart = (p, t) => !insideOf(own, p) || (process.platform === 'win32' && insideOf(own, t));
+  const under = (p) => !insideOf(p, own) && p !== realOf(os.tmpdir()) && temporary().some((t) => p !== t && insideOf(t, p) && apart(p, t));
   const config = placeOf(path.resolve(credentialsDir()));
   if (!real || !fs.statSync(real).isDirectory() || !under(real) || !under(config)) return { why: HOME_SAYS.notAFixture };
   return { home: real };

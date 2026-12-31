@@ -20,6 +20,7 @@ import { AT, SKIP, own, started, filesOf } from './app-run.js'
 import { atelierRun, homeEnv, PERSON, MACHINE, OURS_PEM } from './connect-world.js'
 import { machinesDoor } from './machine-door.js'
 import { ANTHROPIC_SAMPLE } from './secret-samples.js'
+import { MODES } from './on-windows.js'
 import { SECRET_HIDDEN } from '../machine.js'
 import { MACHINE_PROMPT_CHARS } from '../limits.js'
 
@@ -244,6 +245,7 @@ test('the run gives up a prompt at the end of her computer\'s own bounds, as it 
     p.start()
     hand(ref(5))
     assert.deepEqual([await said(ref(5)), sent.length], [{ away: PROMPTS_HERE.notAwake }, 4])
+    if (MODES) return
     fs.chmodSync(promptsHanded(HOST).path(), 0o755)
     hand(ref(6))
     await new Promise((k) => setTimeout(k, 60))

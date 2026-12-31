@@ -22,12 +22,14 @@ import { lineKeyOf, doorPathOf, VOUCH_SAYS, MACHINES_DOOR_PATH } from '../machin
 import { folderDigest } from '../machine.js'
 import { PIPE_MESSAGE_BYTES, MACHINE_SSH_ALIVE_S, MACHINE_SSH_ALIVE_COUNT, MACHINE_SSH_CONNECT_S } from '../limits.js'
 import { atelierRun, homeEnv, fixtureEnv, world, touchedBy, PERSON, MACHINE, FOLDER, ASK, AT, OURS, OURS_PEM } from './connect-world.js'
-import { within } from './connect-host.js'
+import { within, untilSeen } from './connect-host.js'
+import { afterTest } from './at-end.js'
 import { fakeKeygen } from './fake-ssh-keygen.js'
 import { changeEntry, readState } from '../connect-state.js'
 import { FIXTURE_HOME } from '../connect-home.js'
 import { machinesDoor, fakeSsh, sshRuns, vouchOf, LINE_SESSION } from './machine-door.js'
 import { publicLine } from './fake-ssh-keygen.js'
+import { SCRIPT_TOOLS } from './on-windows.js'
 
 const COMPUTER = 'computer:1a2b3c4d5e6f7a8b', EXPIRES = '2027-01-11T10:00:00.000Z'
 const hostKey = lineKeyOf(publicLine(crypto.randomBytes(32), 'root@computer'))
@@ -45,6 +47,7 @@ async function sealed(w, { held = {}, clock = { at: AT + 30_000 }, door: doorOpt
   assert.equal((await machineKey({ host: door.url, env: { ...keygen, [FIXTURE_HOME]: w.home }, system: 'darwin' })).why, undefined)
   const record = path.join(w.top, 'ssh.jsonl'), bin = fakeSsh({ bin: path.join(w.top, 'ssh-bin'), record })
   const said = [], ac = new AbortController()
+  afterTest(() => { ac.abort(); return done })
   const done = holdLine({ host: door.url, sealedAt: MACHINES_DOOR_PATH, session: LINE_SESSION, expires: EXPIRES, person: PERSON, name: 'Ana\'s MacBook', system: 'darwin', home: w.home,
     say: (t) => said.push(t), signal: ac.signal, now: () => clock.at, env: { PATH: bin, [FIXTURE_HOME]: w.home, SSH_AUTH_SOCK: '/agent.sock', SSH_ASKPASS: '/askpass' },
     settings: { retryFirstMs: 10, retryMaxMs: 40, watchMs: 20 }, ...held })
@@ -60,9 +63,9 @@ async function joinWith(s, vouch, { shown = hostKey } = {}) {
   return { ...j, end }
 }
 const goodVouch = (s, more = {}) => vouchOf({ privateKey: OURS, person: PERSON, computer: COMPUTER, hostKey, at: at(s.clock), ...more })
-const waitFor = (what, holds) => within((async () => { while (!holds()) await new Promise((r) => setTimeout(r, 5)) })(), what)
+const waitFor = (what, holds) => untilSeen(holds, what)
 
-test("the bell rings on this computer's own sign-in, and a joining's ssh starts only once its vouch checked, with its own config, a known-hosts file of the vouched key alone, and none of her environment", async () => {
+test("the bell rings on this computer's own sign-in, and a joining's ssh starts only once its vouch checked, with its own config, a known-hosts file of the vouched key alone, and none of her environment", { skip: SCRIPT_TOOLS }, async () => {
   const w = world(), s = await sealed(w)
   try {
     await s.door.open()
@@ -96,7 +99,7 @@ test("the bell rings on this computer's own sign-in, and a joining's ssh starts 
   } finally { await s.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
-test('a vouch refused for any reason starts no ssh and dials no pipe, and says why', async () => {
+test('a vouch refused for any reason starts no ssh and dials no pipe, and says why', { skip: SCRIPT_TOOLS }, async () => {
   const w = world(), s = await sealed(w)
   try {
     await s.door.open()
@@ -124,7 +127,7 @@ test('a vouch refused for any reason starts no ssh and dials no pipe, and says w
   } finally { await s.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
-test('a host key other than the one vouched for is refused by ssh, and nothing of the joining is read', async () => {
+test('a host key other than the one vouched for is refused by ssh, and nothing of the joining is read', { skip: SCRIPT_TOOLS }, async () => {
   const w = world(), s = await sealed(w)
   try {
     await s.door.open()
@@ -135,7 +138,7 @@ test('a host key other than the one vouched for is refused by ssh, and nothing o
   } finally { await s.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
-test('her answer here goes up the sealed line as her own word once done here, never as a press, and where her computer did not say it takes it, it is not taken', async () => {
+test('her answer here goes up the sealed line as her own word once done here, never as a press, and where her computer did not say it takes it, it is not taken', { skip: SCRIPT_TOOLS }, async () => {
   for (const takes of [true, false]) {
     const w = world()
     let answer
@@ -164,7 +167,7 @@ test('her answer here goes up the sealed line as her own word once done here, ne
   }
 })
 
-test('her same computer with a new key vouched for is taken and said once, and another computer of hers is joined only by her act at a terminal', async () => {
+test('her same computer with a new key vouched for is taken and said once, and another computer of hers is joined only by her act at a terminal', { skip: SCRIPT_TOOLS }, async () => {
   const w = world()
   let asked = 0, act = { why: LINE_SAYS.computerNotConfirmed }
   const s = await sealed(w, { held: { asker: { folder: () => null, computer: async () => { asked++; return act } } } })
@@ -205,7 +208,7 @@ test('her same computer with a new key vouched for is taken and said once, and a
   } finally { await quiet.stop(); fs.rmSync(w2.top, { recursive: true, force: true }) }
 })
 
-test("a line sign-in the door refuses ends the run with the line's own sentence, and says so as atelier connect's, never login's", async () => {
+test("a line sign-in the door refuses ends the run with the line's own sentence, and says so as atelier connect's, never login's", { skip: SCRIPT_TOOLS }, async () => {
   const w = world(), s = await sealed(w, { door: { status: { code: 401, body: { refused: 'the session was revoked' } } } })
   try {
     const r = await within(s.done, 'the line ended')
@@ -342,7 +345,7 @@ test("this computer's own sign-in refused at the door ends the background quietl
   } finally { await door.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
-test("the door's path is the one the system names with its kernel's key, so a copy's door at its own path is reached, and /machines only where the answer names none", async () => {
+test("the door's path is the one the system names with its kernel's key, so a copy's door at its own path is reached, and /machines only where the answer names none", { skip: SCRIPT_TOOLS }, async () => {
   const w = world(), s = await sealed(w, { door: { door: '/staging/machines', names: true } })
   try {
     await s.door.open()
@@ -356,7 +359,7 @@ test("the door's path is the one the system names with its kernel's key, so a co
   } finally { await s.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
-test('the system\'s key she compared under the code is the one kept: a portal that serves another after her approval ends the run as a changed key, and one that serves the same goes on', async () => {
+test('the system\'s key she compared under the code is the one kept: a portal that serves another after her approval ends the run as a changed key, and one that serves the same goes on', { skip: SCRIPT_TOOLS }, async () => {
   const other = crypto.generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'pem' }).toString()
   for (const [compared, ends] of [[other, true], [OURS_PEM, false]]) {
     const w = world(), s = await sealed(w, { kept: { person: PERSON }, before: (url) => keptCompared(url, compared, new Date(AT).toISOString()) })
@@ -367,7 +370,7 @@ test('the system\'s key she compared under the code is the one kept: a portal th
   }
 })
 
-test('a door\'s path kept in the file is taken only in the shape a door\'s path has, so an edit of it never sends the bell elsewhere', async () => {
+test('a door\'s path kept in the file is taken only in the shape a door\'s path has, so an edit of it never sends the bell elsewhere', { skip: SCRIPT_TOOLS }, async () => {
   for (const door of ['nonsense', '@elsewhere.example/machines', '/machines/../x', '//elsewhere.example']) {
     const w = world(), s = await sealed(w, { kept: { person: PERSON, key: OURS_PEM, keyFor: `${PERSON} ${EXPIRES}`, door } })
     try {

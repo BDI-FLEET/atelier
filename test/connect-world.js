@@ -9,6 +9,8 @@ import { fileURLToPath } from 'node:url'
 import { holdLine } from '../connect-line.js'
 import { changeEntry, readState } from '../connect-state.js'
 import { machineHost, within, SESSION } from './connect-host.js'
+import { afterTest } from './at-end.js'
+import { ON_WINDOWS } from './on-windows.js'
 import { FIXTURE_HOME } from '../connect-home.js'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -24,10 +26,12 @@ export const OURS_PEM = OURS_PUBLIC.export({ type: 'spki', format: 'pem' }).toSt
  * folder, so no run ever reads or writes the home of the person running the tests, her sign-ins or her machine's state,
  * and no run starts the wall. */
 export function fixtureEnv(env) {
-  const tmp = [os.tmpdir(), fs.realpathSync(os.tmpdir())].map((t) => path.resolve(t) + path.sep), real = path.resolve(os.userInfo().homedir)
+  const tmp = [os.tmpdir(), fs.realpathSync(os.tmpdir()), fs.realpathSync.native(os.tmpdir())].map((t) => path.resolve(t) + path.sep), real = path.resolve(os.userInfo().homedir)
+  // on Windows the temporary folder lies in the home, so to be under it is to be apart from the rest of the home
+  const apart = (at) => (at !== real && !(at + path.sep).startsWith(real + path.sep)) || (ON_WINDOWS && tmp.some((t) => t.startsWith(real + path.sep)))
   for (const name of ['HOME', 'XDG_CONFIG_HOME', FIXTURE_HOME]) {
     const at = env[name]
-    const fixture = typeof at === 'string' && path.isAbsolute(at) && path.resolve(at) !== real && !(path.resolve(at) + path.sep).startsWith(real + path.sep)
+    const fixture = typeof at === 'string' && path.isAbsolute(at) && apart(path.resolve(at))
       && tmp.some((t) => (path.resolve(at) + path.sep).startsWith(t))
     if (!fixture) throw new Error(`a test runs atelier only with ${name} in a fixture folder of its own, not ${at === undefined ? 'unset' : at}`)
   }
@@ -42,8 +46,11 @@ export const homeEnv = (w) => ({ HOME: w.home, XDG_CONFIG_HOME: w.config, [FIXTU
  * before it, the rest as spawn takes them. */
 const argvOf = (args, cli = CLI, node = []) => [...node, cli, ...args]
 const envOf = (env) => fixtureEnv({ TMPDIR: os.tmpdir(), ...env })
-export const atelierSpawn = (args, env, { cli, node, ...options } = {}) =>
-  spawn(process.execPath, argvOf(args, cli, node), { stdio: ['ignore', 'pipe', 'pipe'], ...options, env: envOf(env) })
+export function atelierSpawn(args, env, { cli, node, ...options } = {}) {
+  const run = spawn(process.execPath, argvOf(args, cli, node), { stdio: ['ignore', 'pipe', 'pipe'], ...options, env: envOf(env) })
+  afterTest(() => { run.kill() })
+  return run
+}
 export const atelierSync = (args, env, { cli, node, ...options } = {}) =>
   spawnSync(process.execPath, argvOf(args, cli, node), { encoding: 'utf8', ...options, env: envOf(env) })
 
@@ -58,6 +65,7 @@ export function givenOf(cli = CLI) {
 /* atelier started with `args` as the app starts it, on the bytes of `given` alone. */
 export function atelierGiven(args, env, given, options = {}) {
   const run = spawn(process.execPath, [...given.node, ...args], { stdio: ['pipe', 'pipe', 'pipe'], ...options, env: envOf(env) })
+  afterTest(() => { run.kill() })
   run.stdin.on('error', () => {})
   run.stdin.write(given.first)
   return run
@@ -78,7 +86,8 @@ export function atelierRun(args, env, input = '', options = {}) {
 /* A home folder: Documents/invoices with two invoices, a folder inside, a hidden file, a password store, a link to a
  * file beside and one to a folder outside; Documents/mail a link into Library/Mail; a folder outside the home folder. */
 export function world() {
-  const top = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-connect-')))
+  // by the names the disk itself keeps, as the program reads them: on Windows the temporary folder may be told by its short one
+  const top = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-connect-')))
   const home = path.join(top, 'home'), inv = path.join(home, 'Documents', 'invoices'), outside = path.join(top, 'outside')
   for (const d of [path.join(inv, 'sub'), path.join(inv, '.git'), path.join(home, 'Library', 'Mail'), outside, path.join(top, 'config')]) fs.mkdirSync(d, { recursive: true })
   fs.writeFileSync(path.join(inv, 'a.pdf'), 'aaa')
@@ -110,6 +119,7 @@ export async function line(w, { key = FIXTURE.publicKey, settings = {}, clock = 
   }
   if (signedOut) host.signOut()
   const said = [], ac = new AbortController()
+  afterTest(() => { ac.abort(); return done })
   const done = holdLine({ host: host.url, session: SESSION, expires, person, name: 'Ana\'s MacBook', system: 'darwin', home: w.home,
     say: (t) => { said.push(t); heard(t) }, signal: ac.signal, now: () => clock.at, confirmKey, settings: { retryFirstMs: 10, retryMaxMs: 40, watchMs: 20, ...settings }, ...held })
   if (signedOut || early) return { host, said, done, abort: () => ac.abort() }

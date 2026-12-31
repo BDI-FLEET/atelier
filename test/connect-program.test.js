@@ -28,9 +28,11 @@ import { STORE_SAYS } from '../connect-store.js'
 import { appCommandFolder, appCommandOf } from '../connect-command.js'
 import { SKIP, filesOf as keepsFiles, own, started } from './app-run.js'
 import { world, line, atelierSync, PERSON, MACHINE, OURS, OURS_PEM, FOLDER, ASK, AT } from './connect-world.js'
-import { within } from './connect-host.js'
+import { within, untilSeen } from './connect-host.js'
+import { afterTest } from './at-end.js'
 import { fakeKeygen, publicLine } from './fake-ssh-keygen.js'
 import { machinesDoor, fakeSsh, vouchOf, LINE_SESSION } from './machine-door.js'
+import { MAC_APP, SCRIPT_TOOLS } from './on-windows.js'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const COMPUTER = 'computer:1a2b3c4d5e6f7a8b', EXPIRES = '2027-01-11T10:00:00.000Z', SHELL = '0.32.2'
@@ -38,7 +40,7 @@ const VERSION = programVersion()
 /* The digest of the tree of three files below, the one the app's self-check holds for the same tree (main.swift). */
 const TREE_DIGEST = '3e27cea9c7ff21c908be857e79ecac44af8c5e97f36ac7796b172c9b3a2e3ac3'
 const hostKey = lineKeyOf(publicLine(crypto.randomBytes(32), 'root@computer'))
-const waitFor = (what, holds) => within((async () => { while (!holds()) await new Promise((r) => setTimeout(r, 5)) })(), what)
+const waitFor = (what, holds) => untilSeen(holds, what)
 
 /* The real package of this tree the app runs, packed once. */
 const PACKAGE = (() => { const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-pack-')); try { return fs.readFileSync(packConnect(ROOT, dir)) } finally { fs.rmSync(dir, { recursive: true, force: true }) } })()
@@ -94,6 +96,7 @@ async function sealed(w, held = {}) {
   assert.equal((await machineKey({ host: door.url, env: { ...keygen, [FIXTURE_HOME]: w.home }, system: 'darwin' })).why, undefined)
   const bin = fakeSsh({ bin: path.join(w.top, 'ssh-bin'), record: path.join(w.top, 'ssh.jsonl') })
   const ac = new AbortController(), clock = { at: AT + 30_000 }
+  afterTest(() => { ac.abort(); return done })
   const done = holdLine({ host: door.url, sealedAt: MACHINES_DOOR_PATH, session: LINE_SESSION, expires: EXPIRES, person: PERSON, name: 'Ana\'s MacBook', system: 'darwin', home: w.home,
     say: () => {}, signal: ac.signal, now: () => clock.at, env: { PATH: bin, [FIXTURE_HOME]: w.home }, settings: { retryFirstMs: 10, retryMaxMs: 40, watchMs: 20, yieldLookMs: 20 }, ...held })
   await door.open()
@@ -102,7 +105,7 @@ async function sealed(w, held = {}) {
   return { door, end, done, stop: async () => { ac.abort(); const r = await within(done, 'the line ended'); await door.close(); return r } }
 }
 
-test("her computer's word on a sealed joining has the host's own package fetched, checked against its sha256, placed whole for that host, and the line let go to it at a quiet moment", async () => {
+test("her computer's word on a sealed joining has the host's own package fetched, checked against its sha256, placed whole for that host, and the line let go to it at a quiet moment", { skip: SCRIPT_TOOLS }, async () => {
   const w = world()
   let updates, s
   try {
@@ -139,7 +142,7 @@ for (const [what, more, after] of [['never tells the app that it joined where it
   }))
 }
 
-test('while an ask of hers is open the placed program waits, and the line goes to it only once nothing is in hand', async () => {
+test('while an ask of hers is open the placed program waits, and the line goes to it only once nothing is in hand', { skip: SCRIPT_TOOLS }, async () => {
   const w = world()
   let updates, s, joined = null, answer
   const herAnswer = new Promise((r) => { answer = r })
@@ -160,7 +163,7 @@ test('while an ask of hers is open the placed program waits, and the line goes t
   } finally { answer?.('no'); await s?.door.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
-test("a word in a frame of the older road, or in any frame but a sealed joining's first, is never handed on", async () => {
+test("a word in a frame of the older road, or in any frame but a sealed joining's first, is never handed on", { skip: SCRIPT_TOOLS }, async () => {
   const w = world()
   const handed = []
   const h = await line(w, { held: { joinedSealed: (j) => handed.push(j) } })
@@ -411,7 +414,7 @@ test("the tree's digest is the one the app computes, file by file in the order o
   } finally { fs.rmSync(top, { recursive: true, force: true }) }
 })
 
-test("with no path kept, the app's atelier command is found where the app places it, and a file there without its marker is not taken", () => {
+test("with no path kept, the app's atelier command is found where the app places it, and a file there without its marker is not taken", { skip: MAC_APP }, () => {
   const w = world(), before = process.env.XDG_CONFIG_HOME, file = path.join(w.home, APP_COMMAND_PLACES[0])
   process.env.XDG_CONFIG_HOME = w.config
   try {
@@ -428,7 +431,7 @@ test("with no path kept, the app's atelier command is found where the app places
   }
 })
 
-test("atelier ssh-config names the app's atelier command as its ProxyCommand only when run through it, a file of the app's own that no one else may change", () => {
+test("atelier ssh-config names the app's atelier command as its ProxyCommand only when run through it, a file of the app's own that no one else may change", { skip: MAC_APP }, () => {
   const top = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-command-')), uid = process.getuid()
   try {
     const file = path.join(top, 'atelier')

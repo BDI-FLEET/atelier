@@ -17,11 +17,12 @@ import { STAY_SAYS } from '../connect-stay.js'
 import { setupAt, terminalAsker, TERMINAL_SAYS, GIVEN_ROWS, USUAL_PLACES } from '../connect-terminal.js'
 import { dialogWords, dialogAsker, folderPicker, MAC_PICK_SCRIPT } from '../connect-dialog.js'
 import { terminalUi } from '../terminal-select.js'
-import { machineHost, orderOf, SESSION, within } from './connect-host.js'
+import { machineHost, orderOf, SESSION, within, untilSeen } from './connect-host.js'
 import { atelierSpawn, homeEnv, PERSON, MACHINE, FOLDER, OURS, OURS_PEM, world, line, asked, keptAt, touchedBy, OPENS } from './connect-world.js'
 import { fakeTerminal, KEYS } from './terminal-screen.js'
 import * as M from '../machine.js'
 import { changeEntry, runAt } from '../connect-state.js'
+import { MAC_TOOLS, MODES } from './on-windows.js'
 
 const { up, down, space, enter, ctrlC } = KEYS
 const idOf = (c) => `fa-${c.repeat(32)}`
@@ -311,7 +312,7 @@ test('an answer at the terminal is said taken only once her word came back and w
     await t.shows(TERMINAL_SAYS.alsoThere)
     t.press(down, down, enter)
     await l.host.nextOp(0)
-    await within(new Promise((ok) => { const look = () => (l.host.ups.some((u) => u.refused === WORD_SAYS.expired) ? ok() : setTimeout(look, 5)); look() }), 'the word refused here')
+    await untilSeen(() => l.host.ups.some((u) => u.refused === WORD_SAYS.expired), 'the word refused here')
     await new Promise((r) => setTimeout(r, 50))
     const screen = t.text()
     assert.equal(screen.split('\n').some((r) => r.startsWith('✔') && r.includes('Always allow this folder')), false, `nothing is said taken: ${screen}`)
@@ -346,7 +347,7 @@ test('a refusal of her press that comes down once its op has ended is still said
     await t.shows(TERMINAL_SAYS.alsoThere)
     t.press(down, down, enter)
     const { op } = await l.host.nextOp(0)
-    await within(new Promise((ok) => { const look = () => (ended ? ok() : setTimeout(look, 5)); look() }), 'the end of her press\'s op')
+    await untilSeen(() => ended, 'the end of her press\'s op')
     const late = (args) => orderOf({ args, person: PERSON, privateKey: OURS, at: '2026-12-12T09:00:00.000Z' })
     const notObeyed = () => l.said.filter((x) => x === LINE_SAYS.notObeyed(FOLDER, WORD_SAYS.expired)).length
     assert.equal((await l.host.send({ word: late({ ...op, kind: 'once' }) })).refused, WORD_SAYS.expired)
@@ -463,7 +464,7 @@ test('the setup reads the folders given once for its question, so what she untic
   assert.deepEqual(chosen.take.map((f) => TERMINAL_SAYS.folderGiven({ folder: f, kind: 'always' })), [shown[0]], 'the folder taken back is the one its row showed')
 })
 
-test('a folder picked in the system\'s window passes the one gate a typed folder does: refused for the same reasons, given only where a typed one would be, and Cancel gives none', async () => {
+test('a folder picked in the system\'s window passes the one gate a typed folder does: refused for the same reasons, given only where a typed one would be, and Cancel gives none', { skip: MAC_TOOLS }, async () => {
   const w = world()
   process.env.XDG_CONFIG_HOME = w.config
   try {
@@ -712,7 +713,7 @@ test('what a terminal gives is written only for the person signed in now: a line
   } finally { await background.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
-test('on macOS a folder the system keeps closed is said in one sentence naming Privacy & Security first, at the terminal, in the line\'s own words and in the answer to a look or a copy', async () => {
+test('on macOS a folder the system keeps closed is said in one sentence naming Privacy & Security first, at the terminal, in the line\'s own words and in the answer to a look or a copy', { skip: MODES }, async () => {
   const w = world()
   const l = await line(w, { key: OURS_PEM })
   givingAt({ host: l.host.url, person: PERSON, ctx: w.ctx }).give(FOLDER)

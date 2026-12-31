@@ -14,10 +14,12 @@ import { PassThrough } from 'node:stream'
 import { folderDigest, MACHINE_SYSTEMS } from '../machine.js'
 import { LINE_SAYS, holdLine } from '../connect-line.js'
 import { dialogAsker } from '../connect-dialog.js'
+import { admitting, endpointAt } from '../connect-endpoint.js'
 import { backgroundLog } from '../connect-stay.js'
 import { changeEntry, openDoor, answers } from '../connect-state.js'
-import { machineHost, orderOf, SESSION, within } from './connect-host.js'
+import { machineHost, orderOf, SESSION, within, untilSeen } from './connect-host.js'
 import { atelierSpawn, homeEnv, PERSON, MACHINE, FOLDER, OURS, OURS_PEM, world, line, asked, keptAt } from './connect-world.js'
+import { ON_WINDOWS, SIGNALS } from './on-windows.js'
 
 const idOf = (c) => `fa-${c.repeat(32)}`
 
@@ -32,7 +34,7 @@ function child() {
 function dialogs(then = () => {}) {
   const shown = []
   const spawned = (cmd, args) => { const c = child(); shown.push({ cmd, args, child: c }); setImmediate(() => then(c)); return c }
-  shown.until = (n) => within(new Promise((ok) => { const look = () => (shown.length >= n ? ok(shown[n - 1]) : setTimeout(look, 5)); look() }), `dialog ${n}`)
+  shown.until = async (n) => { await untilSeen(() => shown.length >= n, `dialog ${n}`); return shown[n - 1] }
   return { spawned, shown }
 }
 const inBackground = (w, d) => line(w, { key: OURS_PEM, held: { asker: dialogAsker({ system: 'darwin', env: {}, spawn: d.spawned }), background: true } })
@@ -100,10 +102,11 @@ function signedIn(w, url) {
 }
 const envOf = (w) => ({ ...process.env, ...homeEnv(w), ATELIER_HOST: '', PATH: w.bin })
 const heldBy = (w, url, running) => changeEntry(url, (e) => { e.machine = MACHINE; e.person = PERSON; e.running = running })
-/* A run's door as the test makes one: a local socket that answers `token` and ends, the record kept for it in the file. */
+/* A run's door as the test makes one: a local socket that answers `token` and ends, on Windows a pipe that does once the
+ * one there proved it knows it, the record kept for it in the file. */
 async function doorOf(token) {
-  const door = path.join(os.tmpdir(), `atelier-test-${token}.sock`)
-  const server = net.createServer((c) => { c.on('error', () => {}); c.end(token) })
+  const door = endpointAt(ON_WINDOWS ? null : os.tmpdir(), `atelier-test-${token}.sock`)
+  const server = net.createServer(admitting(door, token, (c) => { c.on('error', () => {}); c.end(token) }))
   await new Promise((ok) => server.listen(door, ok))
   return { token, door, close: () => new Promise((ok) => server.close(() => ok())) }
 }
@@ -265,7 +268,7 @@ test('an error nothing caught in the background is written to its log before it 
   } finally { await host.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
-test('a second Ctrl-C while the run ends never skips its end: the line is left as no run holding it', { skip: !MACHINE_SYSTEMS.includes(process.platform) }, async () => {
+test('a second Ctrl-C while the run ends never skips its end: the line is left as no run holding it', { skip: !MACHINE_SYSTEMS.includes(process.platform) || SIGNALS }, async () => {
   const w = world(), host = await machineHost({ key: OURS_PEM })
   process.env.XDG_CONFIG_HOME = w.config
   signedIn(w, host.url)
@@ -276,7 +279,7 @@ test('a second Ctrl-C while the run ends never skips its end: the line is left a
   const lock = path.join(w.config, 'atelier', 'machine.json.lock')
   try {
     await host.open()
-    await within(new Promise((ok) => { const look = () => (out.includes(LINE_SAYS.waiting) ? ok() : setTimeout(look, 5)); look() }), 'the line said open')
+    await untilSeen(() => out.includes(LINE_SAYS.waiting), 'the line said open')
     fs.mkdirSync(lock)
     run.kill('SIGINT')
     await new Promise((r) => setTimeout(r, 300))

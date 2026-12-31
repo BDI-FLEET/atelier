@@ -22,6 +22,8 @@ import { homeEnv, world, atelierRun, PERSON, MACHINE, AT, OURS, OURS_PEM } from 
 import { fakeKeygen, publicLine } from './fake-ssh-keygen.js'
 import { machinesDoor, fakeSsh, vouchOf, LINE_SESSION } from './machine-door.js'
 import { within } from './connect-host.js'
+import { afterTest } from './at-end.js'
+import { SCRIPT_TOOLS } from './on-windows.js'
 
 const COMPUTER = 'computer:1a2b3c4d5e6f7a8b', EXPIRES = '2027-01-11T10:00:00.000Z', NAME = 'Ana\'s MacBook', OTHER = 'person:0b0b0b0b'
 const hostKey = lineKeyOf(publicLine(crypto.randomBytes(32), 'root@computer'))
@@ -51,6 +53,7 @@ async function sealed(w, { before = () => {} } = {}) {
   before(door.url)
   const bin = fakeSsh({ bin: path.join(w.top, 'ssh-bin'), record: path.join(w.top, 'ssh.jsonl') })
   const ac = new AbortController(), clock = { at: AT + 30_000 }
+  afterTest(() => { ac.abort(); return done })
   const done = holdLine({ host: door.url, sealedAt: MACHINES_DOOR_PATH, session: LINE_SESSION, expires: EXPIRES, person: PERSON, name: NAME, system: 'darwin', home: w.home,
     say: () => {}, signal: ac.signal, now: () => clock.at, env: { PATH: bin, [FIXTURE_HOME]: w.home }, settings: { retryFirstMs: 10, retryMaxMs: 40, watchMs: 20, says: { lookMs: 20 } },
     run: { env: { PATH: '/usr/bin:/bin', HOME: w.home }, shell: () => '/bin/zsh' } })
@@ -64,7 +67,7 @@ const joined = (s, more = {}) => { s.end.send({ n: 1, joined: { agent: 'Bayard',
 /* The verb as a program on this computer runs it. */
 const verb = (w, url, kind, words) => atelierRun([kind, words, '--host', url], { PATH: process.env.PATH, ...homeEnv(w) })
 
-test("a question asked by a program goes up the sealed line as words of this computer, its answer alone is printed, a result handed waits for nothing but being told, and the log keeps no words", async () => {
+test("a question asked by a program goes up the sealed line as words of this computer, its answer alone is printed, a result handed waits for nothing but being told, and the log keeps no words", { skip: SCRIPT_TOOLS }, async () => {
   const w = world(), s = await sealed(w, { before: asMe })
   try {
     const hello = (await joined(s, { ...KNOWS_UNWALLED, says: BOUNDS })).hello
@@ -89,7 +92,7 @@ test("a question asked by a program goes up the sealed line as words of this com
   } finally { await s.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
-test('her agent not at hand is said on stderr in one sentence at once, and a second question while one waits is refused here before anything goes up', async () => {
+test('her agent not at hand is said on stderr in one sentence at once, and a second question while one waits is refused here before anything goes up', { skip: SCRIPT_TOOLS }, async () => {
   const w = world(), s = await sealed(w, { before: asMe })
   try {
     await joined(s, { ...KNOWS_UNWALLED, says: BOUNDS })
@@ -104,7 +107,7 @@ test('her agent not at hand is said on stderr in one sentence at once, and a sec
   } finally { await s.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
-test('to an older computer that said no bounds, or below Run as me, the hello says nothing of it, nothing goes up, and the program is told its agent is not given this computer', async () => {
+test('to an older computer that said no bounds, or below Run as me, the hello says nothing of it, nothing goes up, and the program is told its agent is not given this computer', { skip: SCRIPT_TOOLS }, async () => {
   for (const [before, more] of [[asMe, KNOWS_UNWALLED], [onOnly, { ...KNOWS_UNWALLED, says: BOUNDS }]]) {
     const w = world(), s = await sealed(w, { before })
     try {
@@ -166,7 +169,7 @@ test("with no host chosen ask takes the one host whose atelier connect holds thi
   } finally { doorA.close(); doorB.close(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
-test("the folder words are handed through is used only while it is this user's alone: with others' rights on it the verb refuses and the run takes nothing", async () => {
+test("the folder words are handed through is used only while it is this user's alone: with others' rights on it the verb refuses and the run takes nothing", { skip: SCRIPT_TOOLS }, async () => {
   const w = world(), s = await sealed(w, { before: asMe })
   try {
     await joined(s, { ...KNOWS_UNWALLED, says: BOUNDS })

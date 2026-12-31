@@ -10,17 +10,26 @@ import http from 'node:http'
 import crypto from 'node:crypto'
 import { stampBytes, marksOf } from '../machine.js'
 import { LINE_REPLACED as REPLACED } from '../connect-line.js'
+import { afterTest } from './at-end.js'
 
 export const SESSION = 'sess_test_4d2a9c7e1b5f3a8d6c0e2f4a6b8c0d1e'
 
 /* How long a test waits for the machine to open its line or answer a frame before it fails, rather than hang. */
 export const WAIT_MS = 5000
+const LOOK_MS = 5
 
 /* `promise`, or a failure saying what never came once WAIT_MS passed. */
 export const within = (promise, what) => new Promise((ok, no) => {
   const t = setTimeout(() => no(new Error(`${what} did not come within ${WAIT_MS} ms`)), WAIT_MS)
   promise.then((v) => { clearTimeout(t); ok(v) }, (e) => { clearTimeout(t); no(e) })
 })
+
+/* Resolves once `is()` holds, looked at again and again, or fails as `within` does. The looking ends with it: one that goes
+ * on past a failed wait keeps node, and so the file, from ending. */
+export async function untilSeen(is, what) {
+  for (const from = performance.now(); !(await is()); await new Promise((r) => setTimeout(r, LOOK_MS)))
+    if (performance.now() - from > WAIT_MS) throw new Error(`${what} did not come within ${WAIT_MS} ms`)
+}
 
 export async function machineHost({ key }) {
   const ups = [], reports = [], lines = [], waiting = new Map(), watchers = new Set(), ops = [], opWatchers = new Set()
@@ -74,6 +83,8 @@ export async function machineHost({ key }) {
     for (const w of watchers) if (w.pred(reports.at(-1))) { watchers.delete(w); w.r(reports.at(-1)) }
     return send(200, { ok: true })
   })
+  const close = () => new Promise((r) => { line?.destroy(); server.closeAllConnections(); server.close(r) })
+  afterTest(close)
   await new Promise((r) => server.listen(0, '127.0.0.1', r))
   let n = 0
   const write = (obj) => line.write(JSON.stringify(obj) + '\n')
@@ -103,7 +114,7 @@ export async function machineHost({ key }) {
     lastReport: () => reports.at(-1),
     /* The first report that `pred` holds true of, among those sent or the next ones. */
     reportWhere: (pred) => new Promise((r) => { const had = reports.find(pred); if (had) r(had); else watchers.add({ pred, r }) }),
-    close: () => new Promise((r) => { line?.destroy(); server.closeAllConnections(); server.close(r) }),
+    close,
   })
 }
 

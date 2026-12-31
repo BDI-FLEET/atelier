@@ -14,6 +14,7 @@ import { runGiving } from '../connect-run.js'
 import { machineHost, orderOf, SESSION, within } from './connect-host.js'
 import { atelierSpawn, atelierSync, atelierRun, homeEnv, FIXTURE, PERSON, MACHINE, ASK, FOLDER, AT, OURS, OURS_PUBLIC, OURS_PEM, world, line, asked, keptAt, touchedBy, OPENS } from './connect-world.js'
 import { changeEntry, allowIn, allowedNow, readState, statePath, runAt, lately, logPath } from '../connect-state.js'
+import { MODES, ONE_NAME } from './on-windows.js'
 
 const FIXTURE_KEY = crypto.createPublicKey(FIXTURE.publicKey)
 const MARGIN = 120_000
@@ -78,7 +79,7 @@ test('nothing is reached outside a folder allowed: another folder, a hidden name
   const w = world()
   try {
     assert.equal(reach('Documents', [FOLDER], w.ctx).refused, FOLDER_SAYS.notAllowed('Documents'))
-    assert.equal(reach(path.join(w.outside), [FOLDER], w.ctx).refused, FOLDER_SAYS.notAllowed(w.outside))
+    assert.equal(reach(path.join(w.outside), [FOLDER], w.ctx).refused, FOLDER_SAYS.notAllowed(w.outside.split(path.sep).join('/')))
     assert.equal(reach(`${FOLDER}/.git`, [FOLDER], w.ctx).refused, NEVER_SAID.hidden(`${FOLDER}/.git`))
     assert.equal(reach(`${FOLDER}/link-out`, [FOLDER], w.ctx).refused, FOLDER_SAYS.link(`${FOLDER}/link-out`))
     assert.equal(reach(`${FOLDER}/link-file`, [FOLDER], w.ctx).refused, FOLDER_SAYS.link(`${FOLDER}/link-file`))
@@ -172,7 +173,7 @@ test('an allowance is kept under the one name of its folder: two spellings an ol
   } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
-test('a name kept on the disk in another Unicode form than the agent writes it is the same name, so reading where a path really is never refuses it as outside', () => {
+test('a name kept on the disk in another Unicode form than the agent writes it is the same name, so reading where a path really is never refuses it as outside', { skip: ONE_NAME }, () => {
   const w = world()
   try {
     fs.mkdirSync(path.join(w.inv, 'Cafe\u0301'))
@@ -275,7 +276,7 @@ test('an ask opens, lists and counts nothing of its folder before her answer, so
   } finally { await l.stop(); fs.rmSync(w.top, { recursive: true, force: true }) }
 })
 
-test('a folder the system keeps closed is still asked, and found closed only once she allowed it, said to her and to her agent in the privacy sentence', async () => {
+test('a folder the system keeps closed is still asked, and found closed only once she allowed it, said to her and to her agent in the privacy sentence', { skip: MODES }, async () => {
   const w = world()
   const l = await line(w)
   fs.chmodSync(w.inv, 0o000)

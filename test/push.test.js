@@ -12,6 +12,8 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { afterTest } from './at-end.js'
+import { SANDBOX } from './on-windows.js'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const CLI = path.resolve(HERE, '..', 'cli.js')
@@ -103,9 +105,11 @@ async function fakeHost() {
     }
     send(404, { error: 'no such route' })
   })
+  const close = () => new Promise((r) => { server.closeAllConnections(); server.close(r) })
+  afterTest(close)
   await new Promise((r) => server.listen(0, '127.0.0.1', r))
   const host = `http://127.0.0.1:${server.address().port}`
-  return { url: host, bare, firstOnK1, hook, calls, close: () => new Promise((r) => { server.closeAllConnections(); server.close(r) }) }
+  return { url: host, bare, firstOnK1, hook, calls, close }
 }
 
 // a home: signed in at the host (or not), a temp folder of its own for the push's helper
@@ -284,7 +288,7 @@ async function fakeComputer(dir, { forge } = {}) {
   return { env: { ATELIER_SOCKET: file, ATELIER_SANDBOX: 'sandbox:3d9f04' }, asked, close: () => new Promise((r) => server.close(r)) }
 }
 
-test('inside a sandbox, push asks the computer to push: no session, no token in the CLI, the same remote: lines and exit codes', async () => {
+test('inside a sandbox, push asks the computer to push: no session, no token in the CLI, the same remote: lines and exit codes', { skip: SANDBOX }, async () => {
   const host = await fakeHost()
   const h = home(null)   // a sandbox's home: never signed in
   const sup = await fakeComputer(h)
@@ -328,7 +332,7 @@ async function refusingComputer(refusal) {
   return { env: { ATELIER_SOCKET: file, ATELIER_SANDBOX: 'sandbox:3d9f04' }, close: () => new Promise((r) => server.close(r)) }
 }
 
-test('inside a sandbox a refusal on the socket exits by its status, never by its words: 403 exits 4, 400 exits 2, one without a status 1', async () => {
+test('inside a sandbox a refusal on the socket exits by its status, never by its words: 403 exits 4, 400 exits 2, one without a status 1', { skip: SANDBOX }, async () => {
   const h = home(null)
   const dir = moduleFolder(h, 'http://127.0.0.1:9/git/alex/reading-list.git')
   const cases = [
@@ -388,7 +392,7 @@ test('create in a folder whose module.json gives a name names the app as remote 
   } finally { await host.close() }
 })
 
-test('inside a sandbox, create points the new app at the computer it runs on, by the token its hello names, in the form the computer reads; the first push from there makes the app live, and a remote naming another computer is refused', async () => {
+test('inside a sandbox, create points the new app at the computer it runs on, by the token its hello names, in the form the computer reads; the first push from there makes the app live, and a remote naming another computer is refused', { skip: SANDBOX }, async () => {
   const host = await fakeHost()
   const h = home(null)   // a sandbox's home: never signed in
   const sup = await fakeComputer(h, { forge: host.url })
@@ -414,7 +418,7 @@ test('inside a sandbox, create points the new app at the computer it runs on, by
   } finally { await sup.close(); await host.close() }
 })
 
-test('inside a sandbox, create that cannot learn its computer makes the folder and says why the remote is not set, never to sign in: a sandbox has no login', async () => {
+test('inside a sandbox, create that cannot learn its computer makes the folder and says why the remote is not set, never to sign in: a sandbox has no login', { skip: SANDBOX }, async () => {
   const h = home(null)
   const gone = await cli(h, h, ['create', 'notes'], null, { ATELIER_SOCKET: path.join(h, 'no.sock'), ATELIER_SANDBOX: 'sandbox:3d9f04' })
   assert.equal(gone.code, 0, gone.out)

@@ -4,7 +4,7 @@
 // `columns` going on in the next, a wide character two cells and a joining mark none; colours and the cursor shown or
 // hidden draw nothing.
 import { PassThrough } from 'node:stream'
-import { within } from './connect-host.js'
+import { untilSeen } from './connect-host.js'
 
 export const KEYS = Object.freeze({ up: '\x1b[A', down: '\x1b[B', space: ' ', enter: '\r', ctrlC: '\x03', back: '\x7f' })
 
@@ -72,10 +72,7 @@ export function fakeTerminal({ keys = true, columns = 80, rows = 24, colours = f
   t.flowing = () => flowingOf(t.text())
   /* Resolves once the screen shows `words` (or `count` times), whole however the drawing broke them into rows, failing
    * within WAIT_MS. */
-  t.shows = (words, count = 1) => within(new Promise((ok) => {
-    const look = () => (t.flowing().split(flowingOf(words)).length > count ? ok() : setTimeout(look, 5))
-    look()
-  }), `the screen showing ${JSON.stringify(words)}`)
+  t.shows = (words, count = 1) => untilSeen(() => t.flowing().split(flowingOf(words)).length > count, `the screen showing ${JSON.stringify(words)}`)
   t.press = (...keysPressed) => input.write(keysPressed.join(''))
   /* Each step once the screen shows its words: [words, keys…]. */
   t.answer = async (steps) => { for (const [words, ...pressed] of steps) { await t.shows(words); t.press(...pressed) } }

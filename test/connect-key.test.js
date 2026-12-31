@@ -18,6 +18,7 @@ import { atelierSpawn, atelierSync, atelierRun, FIXTURE, PERSON } from './connec
 import { LINE_SAYS } from '../connect-line.js'
 import { FIXTURE_HOME } from '../connect-home.js'
 import { fakeKeygen, runsOf, publicLine } from './fake-ssh-keygen.js'
+import { SCRIPT_TOOLS } from './on-windows.js'
 
 const HOST = 'https://portal.example.com', OTHER = 'https://copy.example.com:8443'
 const POSIX = process.platform !== 'win32'
@@ -50,7 +51,7 @@ function terminal(lines = [], { end = false, tty = true } = {}) {
 /* Her act asked at `t`, as atelier connect key again asks it at its own terminal. */
 const confirmAt = (t) => (host, signal) => { const asked = keyAgainAt(t.input, t.screen)(host, signal); t.type(); return asked }
 
-test('a machine makes its own key once for each host with the ssh-keygen found on PATH, an Ed25519 pair with no passphrase and a comment that names nothing of the person or the machine', async () => {
+test('a machine makes its own key once for each host with the ssh-keygen found on PATH, an Ed25519 pair with no passphrase and a comment that names nothing of the person or the machine', { skip: SCRIPT_TOOLS }, async () => {
   const p = place()
   try {
     const first = await machineKey({ host: HOST, env: p.env, system: 'darwin' })
@@ -113,7 +114,7 @@ test('with no ssh-keygen on PATH nothing is made and one sentence says what to i
   } finally { p.end() }
 })
 
-test('a public half that is not one line of an Ed25519 key in base64 within its bound is refused before it can leave, and nothing is kept', async () => {
+test('a public half that is not one line of an Ed25519 key in base64 within its bound is refused before it can leave, and nothing is kept', { skip: SCRIPT_TOOLS }, async () => {
   const raw = crypto.randomBytes(32), good = publicLine(raw)
   const blob = blobOf(good)
   const bad = {
@@ -141,7 +142,7 @@ test('a public half that is not one line of an Ed25519 key in base64 within its 
   } finally { p.end() }
 })
 
-test('an ssh-keygen that does not answer within its bound is stopped and nothing is kept', async () => {
+test('an ssh-keygen that does not answer within its bound is stopped and nothing is kept', { skip: SCRIPT_TOOLS }, async () => {
   const p = place({ slow: true })
   try {
     assert.deepEqual(await within(machineKey({ host: HOST, env: p.env, system: 'darwin', ms: 200 }), 'a key that never comes'), { why: KEY_SAYS.notMade })
@@ -149,7 +150,7 @@ test('an ssh-keygen that does not answer within its bound is stopped and nothing
   } finally { p.end() }
 })
 
-test('two runs making the key at once keep one key, and both answer it', async () => {
+test('two runs making the key at once keep one key, and both answer it', { skip: SCRIPT_TOOLS }, async () => {
   const p = place()
   try {
     const [a, b] = await Promise.all([machineKey({ host: HOST, env: p.env, system: 'darwin' }), machineKey({ host: HOST, env: p.env, system: 'darwin' })])
@@ -169,7 +170,7 @@ test('the line activation carries the machine\'s name and its public half as one
   assert.throws(() => lineActivation({ machine: 'studio', key: `${line}\nmore` }), 'a line that is no key never goes into one')
 })
 
-test('a new key is made only by her act at a terminal: the host\'s name typed makes it and says her computer asks her to approve this computer again, and anything else makes nothing', async () => {
+test('a new key is made only by her act at a terminal: the host\'s name typed makes it and says her computer asks her to approve this computer again, and anything else makes nothing', { skip: SCRIPT_TOOLS }, async () => {
   const p = place()
   try {
     const name = 'portal.example.com', none = await keyAgain({ host: HOST, env: p.env, system: 'darwin', confirm: confirmAt(terminal([name])) })
@@ -219,7 +220,7 @@ test('a key or its folder found open to another user is mended by her act alone:
   } finally { p.end() }
 })
 
-test('a new key that cannot be put in place leaves the one kept whole and says nothing was made', async () => {
+test('a new key that cannot be put in place leaves the one kept whole and says nothing was made', { skip: SCRIPT_TOOLS }, async () => {
   const p = place()
   try {
     const name = 'portal.example.com', first = await machineKey({ host: HOST, env: p.env, system: 'darwin' }), at = keyPlace(HOST)
@@ -235,7 +236,7 @@ test('a new key that cannot be put in place leaves the one kept whole and says n
 
 const atelier = atelierRun
 
-test('atelier connect key again with no terminal makes nothing, atelier connect key shows the key kept, and atelier connect itself never runs ssh-keygen', { skip: !MACHINE_SYSTEMS.includes(process.platform) }, async () => {
+test('atelier connect key again with no terminal makes nothing, atelier connect key shows the key kept, and atelier connect itself never runs ssh-keygen', { skip: !MACHINE_SYSTEMS.includes(process.platform) || SCRIPT_TOOLS }, async () => {
   const p = place()
   const host = await machineHost({ key: FIXTURE.publicKey })
   const env = { ...process.env, ...p.env, XDG_CONFIG_HOME: p.config, ATELIER_HOST: '' }

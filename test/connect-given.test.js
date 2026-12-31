@@ -4,6 +4,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { atelierGiven, givenOf, homeEnv, world } from './connect-world.js'
 import { connectFiles } from '../connect-package.js'
 import { programVersion } from '../login-screen.js'
@@ -47,7 +48,7 @@ test('node runs the bytes it is given and nothing of the changed files, one impo
   const { folder, link, given } = placed(w, { linked: true }), { code, out, err } = await ranWith(w, given, '{"connect":true}\n')
   assert.equal(code, 0, err)
   const [first, second] = out.trim().split('\n').map((l) => JSON.parse(l))
-  assert.deepEqual(first, { said: 'as read', at: `file://${path.join(folder, 'cli.js')}`, words: [path.join(link, 'cli.js'), 'connect', 'app', '--host', 'x'] }, 'by the address and the words it has when started from its file')
+  assert.deepEqual(first, { said: 'as read', at: pathToFileURL(path.join(folder, 'cli.js')).href, words: [path.join(link, 'cli.js'), 'connect', 'app', '--host', 'x'] }, 'by the address and the words it has when started from its file')
   assert.deepEqual([second.heard, second.later], ['{"connect":true}\n', 'as read, later'])
   for (const [what, name] of [['beside', './beside.js'], ['above', '../above.js'], ['named', 'ws']]) assert.equal(second[what], `${name} is not among the files of the program`)
 }))

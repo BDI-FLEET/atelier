@@ -15,6 +15,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { execFileSync, spawn } from 'node:child_process'
 import { keyPlace, KEY_COMMENT } from '../connect-key.js'
+import { reached } from '../connect-endpoint.js'
 import { lineKeyOf } from '../machine-line.js'
 import { changeEntry, openDoor } from '../connect-state.js'
 import { writeCredentials } from '../session.js'
@@ -26,6 +27,7 @@ import { publicLine } from './fake-ssh-keygen.js'
 import { sealed } from './sealed-line.js'
 import { controls } from '../connect-agent.js'
 import { APP_COMMAND_VARIABLE, APP_COMMAND_MARKER, MACHINE_WORKSPACE_KEPT_S, MACHINE_WORKSPACE_SIGNIN_MS, MACHINE_WORKSPACE_WINDOW_BYTES, WORKSPACE_KEPT_CHARS } from '../limits.js'
+import { ON_WINDOWS, SCRIPT_TOOLS } from './on-windows.js'
 
 const REFUSED = 'the workspace is asleep in this test'
 const BOUNDS = { chunkBytes: 16 * 1024, windowBytes: 256 * 1024, streams: 2 }
@@ -33,7 +35,7 @@ const BOUNDS = { chunkBytes: 16 * 1024, windowBytes: 256 * 1024, streams: 2 }
 const SCRATCH = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-workspace-'))
 after(() => fs.rmSync(SCRATCH, { recursive: true, force: true }))
 
-test("the run's door for streams up is this user's alone, refuses a program without the run's token or with another, and refuses every program where no joining stands or its computer said nothing of them", async () => {
+test("the run's door for streams up is this user's alone, refuses a program without the run's token or with another, and refuses every program where no joining stands or its computer said nothing of them", { skip: SCRIPT_TOOLS }, async () => {
   const w = world(), s = await sealed(w)
   try {
     const { work, token } = s.running()
@@ -59,7 +61,7 @@ test("the run's door for streams up is this user's alone, refuses a program with
   } finally { await t.stop(); fs.rmSync(w2.top, { recursive: true, force: true }) }
 })
 
-test('this machine takes a wider window only from a computer that says it does, the lower of both, says so in its hello, and has no more in flight than that', async () => {
+test('this machine takes a wider window only from a computer that says it does, the lower of both, says so in its hello, and has no more in flight than that', { skip: SCRIPT_TOOLS }, async () => {
   const windowMostBytes = 512 * 1024
   for (const [more, taken, most] of [[{}, undefined, BOUNDS.windowBytes], [{ windowMostBytes }, { windowBytes: windowMostBytes }, windowMostBytes],
     [{ windowMostBytes: MACHINE_WORKSPACE_WINDOW_BYTES * 2 }, { windowBytes: MACHINE_WORKSPACE_WINDOW_BYTES }, MACHINE_WORKSPACE_WINDOW_BYTES], [{ windowMostBytes: 1 }, undefined, BOUNDS.windowBytes]]) {
@@ -89,7 +91,7 @@ function packed() {
   return path.join(into, 'cli.js')
 }
 
-test("atelier ssh-proxy from the packed package sends its input up a stream to the workspace and writes what comes back, and says its computer's refusal on stderr, exit 1", async () => {
+test("atelier ssh-proxy from the packed package sends its input up a stream to the workspace and writes what comes back, and says its computer's refusal on stderr, exit 1", { skip: SCRIPT_TOOLS }, async () => {
   const cli = packed(), w = world(), s = await sealed(w, { workspace: BOUNDS })
   const proxy = (input) => atelierRun(['ssh-proxy', '--host', s.url], { PATH: process.env.PATH, ...homeEnv(w) }, input, { cli })
   try {
@@ -120,7 +122,7 @@ test("atelier ssh-proxy from the packed package sends its input up a stream to t
   fs.rmSync(w.top, { recursive: true, force: true })
 })
 
-test("the run keeps the workspace's door her computer tells beside its bounds, its key the one line of a known-hosts file this user's alone and its account in machine.json, and keeps no door not told whole", async () => {
+test("the run keeps the workspace's door her computer tells beside its bounds, its key the one line of a known-hosts file this user's alone and its account in machine.json, and keeps no door not told whole", { skip: SCRIPT_TOOLS }, async () => {
   const w = world(), key = lineKeyOf(publicLine(crypto.randomBytes(32), 'door')), s = await sealed(w, { workspace: { ...BOUNDS, key, user: 'agent' } })
   try {
     const kept = s.running().workDoor
@@ -136,7 +138,7 @@ test("the run keeps the workspace's door her computer tells beside its bounds, i
   } finally { await t.stop(); fs.rmSync(w2.top, { recursive: true, force: true }) }
 })
 
-test("atelier ssh-config from the packed package prints a session that takes the told key alone, strictly, logs in as the told account with this computer's line key alone through its own ssh-proxy, and forwards nothing", async () => {
+test("atelier ssh-config from the packed package prints a session that takes the told key alone, strictly, logs in as the told account with this computer's line key alone through its own ssh-proxy, and forwards nothing", { skip: SCRIPT_TOOLS }, async () => {
   const cli = packed(), w = world(), key = lineKeyOf(publicLine(crypto.randomBytes(32), 'door')), s = await sealed(w, { workspace: { ...BOUNDS, key, user: 'agent' } })
   try {
     const r = await atelierRun(['ssh-config', '--host', s.url], { PATH: process.env.PATH, ...homeEnv(w) }, '', { cli })
@@ -172,7 +174,7 @@ test("atelier ssh-config from the packed package prints a session that takes the
   } finally { await t.stop(); fs.rmSync(w2.top, { recursive: true, force: true }) }
 })
 
-test("with no host chosen the ssh verbs take the one host whose atelier connect holds this computer's line, ssh-config writing it into its ProxyCommand, name several and say where none does", async () => {
+test("with no host chosen the ssh verbs take the one host whose atelier connect holds this computer's line, ssh-config writing it into its ProxyCommand, name several and say where none does", { skip: SCRIPT_TOOLS }, async () => {
   const signIns = () => writeCredentials(Object.fromEntries(['https://one.example', 'https://two.example'].map((h) => [h, { session: 'a-session-of-atelier-login' }])))
   const w = world(), key = lineKeyOf(publicLine(crypto.randomBytes(32), 'door')), s = await sealed(w, { workspace: { ...BOUNDS, key, user: 'agent' } })
   try {
@@ -289,7 +291,7 @@ test("atelier ssh to a computer asleep asks it awake over the line this computer
   } finally { await road.stop() }
 })
 
-test("atelier ssh-proxy waits for a computer asleep to be joined and then carries its input, and two at once ask one wake", async () => {
+test("atelier ssh-proxy waits for a computer asleep to be joined and then carries its input, and two at once ask one wake", { skip: SCRIPT_TOOLS }, async () => {
   const cli = packed(), w = world()
   let s, wakes = 0
   s = await sealed(w, { workspace: BOUNDS }, { asleep: async () => { wakes++; return { code: 200, body: { ok: true, withinMs: 20_000 } } } })
@@ -313,11 +315,11 @@ test("atelier ssh-proxy waits for a computer asleep to be joined and then carrie
 })
 
 test("the run's agent is not held while a computer wakes, stands from the stream's opening however long its workspace takes to speak, and is let go once its ssh had its time to sign in", async (t) => {
-  const folder = fs.mkdtempSync(path.join(SCRATCH, 'door-')), up = [], via = { send: (f) => up.push(f) }
+  const folder = ON_WINDOWS ? null : fs.mkdtempSync(path.join(SCRATCH, 'door-')), up = [], via = { send: (f) => up.push(f) }
   let held = 0, let_ = 0
   const work = workspaceAt({ token: 'the-token', folder, wake: async () => ({ withinMs: 20_000 }), signsIn: async () => { held++; return () => { let_++ } } })
   assert.ok(await work.start())
-  const c = net.connect(work.path), said = []
+  const c = await reached(work.path, 'the-token'), said = []
   c.on('data', (d) => said.push(...d.toString('utf8').trim().split('\n').filter((l) => l.startsWith('{')).map((l) => JSON.parse(l))))
   const until = async (what, is) => { for (const end = Date.now() + 5000; !is(); await new Promise((r) => setImmediate(r))) assert.ok(Date.now() < end, what) }
   try {
@@ -339,7 +341,7 @@ test("the run's agent is not held while a computer wakes, stands from the stream
   } finally { t.mock.timers.reset(); c.destroy(); work.end() }
 })
 
-test("a computer asleep that is not joined in time, one the door would not wake, and a door older than the wake each end atelier ssh and ssh-proxy with one sentence and exit 1", async () => {
+test("a computer asleep that is not joined in time, one the door would not wake, and a door older than the wake each end atelier ssh and ssh-proxy with one sentence and exit 1", { skip: SCRIPT_TOOLS }, async () => {
   const cli = packed(), OFTEN = 'woken from here as often as it may be'
   for (const [what, asleep, sentence, waking] of [
     ['not joined in time', async () => ({ code: 200, body: { ok: true, withinMs: 30 } }), WORKSPACE_SAYS.notAwake, true],
@@ -361,7 +363,7 @@ test("a computer asleep that is not joined in time, one the door would not wake,
   }
 })
 
-test("the run's record is read again before a session: an account not of one word, a known-hosts file other than this host's own, or a door outside the run's own folder opens nothing", async () => {
+test("the run's record is read again before a session: an account not of one word, a known-hosts file other than this host's own, or a door outside the run's own folder opens nothing", { skip: SCRIPT_TOOLS }, async () => {
   const cli = packed(), w = world(), key = lineKeyOf(publicLine(crypto.randomBytes(32), 'door')), s = await sealed(w, { workspace: { ...BOUNDS, key, user: 'agent' } })
   const config = () => atelierRun(['ssh-config', '--host', s.url], { PATH: process.env.PATH, ...homeEnv(w) }, '', { cli })
   const proxy = () => atelierRun(['ssh-proxy', '--host', s.url], { PATH: process.env.PATH, ...homeEnv(w) }, '', { cli })

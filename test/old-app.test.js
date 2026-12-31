@@ -10,6 +10,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { CALLER_HEADER } from '../router.js'
 import { unfoundImports, unfoundSaid } from '../backend-imports.js'
+import { SANDBOX } from './on-windows.js'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const MODULE_SERVE = path.resolve(HERE, '..', 'module-serve.js')
@@ -47,7 +48,7 @@ async function serve(dir = OLD_APP, env = {}) {
   }
 }
 
-test("req.user is { id, name } of the person ctx.caller names, null with no caller and null for an agent's caller: the old skill's example writes by req.user.name", async () => {
+test("req.user is { id, name } of the person ctx.caller names, null with no caller and null for an agent's caller: the old skill's example writes by req.user.name", { skip: SANDBOX }, async () => {
   const app = await serve()
   try {
     const me = await app.request('GET', `${API}/me`, asCaller(person))
@@ -64,7 +65,7 @@ test("req.user is { id, name } of the person ctx.caller names, null with no call
   }
 })
 
-test("its routes answer their address with and without one trailing slash, the root before its own /*, as the old host's did: a page that loads its frame from self.api + '/'", async () => {
+test("its routes answer their address with and without one trailing slash, the root before its own /*, as the old host's did: a page that loads its frame from self.api + '/'", { skip: SANDBOX }, async () => {
   const app = await serve()
   try {
     for (const p of [API, `${API}/`]) {
@@ -78,7 +79,7 @@ test("its routes answer their address with and without one trailing slash, the r
   }
 })
 
-test("its routes by options, all and a trailing /* answer, and a HEAD is answered by its GET route without a body", async () => {
+test("its routes by options, all and a trailing /* answer, and a HEAD is answered by its GET route without a body", { skip: SANDBOX }, async () => {
   const app = await serve()
   try {
     assert.deepEqual((await app.request('GET', `${API}/files/a/b%20c.txt`)).json(), { path: 'a/b c.txt' })
@@ -92,7 +93,7 @@ test("its routes by options, all and a trailing /* answer, and a HEAD is answere
   }
 })
 
-test("ctx.suspendable() is a function that returns nothing, as the old host's did: an app that calls it at its start comes up", async () => {
+test("ctx.suspendable() is a function that returns nothing, as the old host's did: an app that calls it at its start comes up", { skip: SANDBOX }, async () => {
   const app = await serve()
   try {
     assert.deepEqual((await app.request('GET', `${API}/suspendable`)).json(), { returned: 'undefined' })
@@ -101,7 +102,7 @@ test("ctx.suspendable() is a function that returns nothing, as the old host's di
   }
 })
 
-test("a relative import without its extension is served: a file as the file it names, a folder by a redirect to its index; two files it could name are neither, and said", async () => {
+test("a relative import without its extension is served: a file as the file it names, a folder by a redirect to its index; two files it could name are neither, and said", { skip: SANDBOX }, async () => {
   const app = await serve()
   const at = (p) => app.request('GET', `/modules/global/old-app/${p}`)
   try {
@@ -120,7 +121,7 @@ test("a relative import without its extension is served: a file as the file it n
   }
 })
 
-test("a write from the app's own page whose body is JSON without saying so (text/plain, or no content type) is read by req.json(), as the old host read it; from anywhere else, or a form, or a body that is not JSON, it is refused 415 before any route runs", async () => {
+test("a write from the app's own page whose body is JSON without saying so (text/plain, or no content type) is read by req.json(), as the old host read it; from anywhere else, or a form, or a body that is not JSON, it is refused 415 before any route runs", { skip: SANDBOX }, async () => {
   const app = await serve()
   const post = (headers, body = '{"text":"eggs"}') => app.request('POST', `${API}/items`, { ...asCaller(person), ...headers }, body)
   const own = { 'sec-fetch-site': 'same-origin' }
@@ -200,7 +201,7 @@ test("a backend with such an import does not start: its process ends at once, ea
   }
 })
 
-test("an app whose page imports a name no module page resolves keeps its backend up: the page's file is said at the start and not served, the API answers", async () => {
+test("an app whose page imports a name no module page resolves keeps its backend up: the page's file is said at the start and not served, the API answers", { skip: SANDBOX }, async () => {
   const around = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-old-app-bare-'))
   const copy = path.join(around, 'old-app')
   fs.cpSync(OLD_APP, copy, { recursive: true })

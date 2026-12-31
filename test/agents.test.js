@@ -22,8 +22,8 @@ const DESCRIPTION = 'Reads pull requests and says what breaks'
 const RULES = 'the rules the fleet holds, never printed'
 const REVIEWER = { id: 'agent:9b1c4e', name: 'reviewer' }
 const NAMING = '.atelier-agent.json'
-const definitionOf = (name) => `.claude/agents/${name}.md`
-const SETTINGS = '.claude/settings.json'
+const definitionOf = (name) => path.join('.claude', 'agents', `${name}.md`)
+const SETTINGS = path.join('.claude', 'settings.json')
 const laidOut = (name) => [NAMING, definitionOf(name), SETTINGS].sort()
 const ON_MY_WORD = 'on my word'
 
@@ -176,7 +176,7 @@ function definitionIn(file) {
 
 /* What agent new says once the agent made on your own computer is shared with your own 1:1, and once its folder is laid out. */
 const BORN = 'agent reviewer · shared with your 1:1: your agent there may ask it'
-const FOLDER = 'folder ./reviewer/ · .claude/agents/reviewer.md defines it · start it: cd reviewer && claude · or there: claude --agent reviewer'
+const FOLDER = `folder ./reviewer/ · ${definitionOf('reviewer')} defines it · start it: cd reviewer && claude · or there: claude --agent reviewer`
 const newHere = (url, name = 'reviewer', more = []) => ['agent', 'new', name, '--prompt', 'reviewer.md', '--here', '--description', DESCRIPTION, ...more, '--host', url]
 
 test('agent new --here makes and shares the agent as without it, then lays out ./<name>/ as Claude Code\'s agent (definition, settings, a naming file without the session) and says how to start it', async () => {
@@ -342,7 +342,7 @@ test('agent new --here without --prompt is written wrongly, before asking the ho
   try {
     const r = await cli(home, ['agent', 'new', 'reviewer', '--here', '--description', DESCRIPTION, '--host', host.url])
     assert.equal(r.code, 2, r.err)
-    assert.match(r.err, /--here writes its prompt as the body of \.claude\/agents\/reviewer\.md: --prompt <file>/)
+    assert.ok(r.err.includes(`--here writes its prompt as the body of ${definitionOf('reviewer')}: --prompt <file>`), r.err)
     assert.deepEqual(host.asked, [])
     assert.equal(fs.existsSync(path.join(home, 'reviewer')), false)
   } finally { await host.close(); fs.rmSync(home, { recursive: true, force: true }) }
