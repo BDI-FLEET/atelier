@@ -1,0 +1,103 @@
+# Questions a Windows version of the app asks of a real Windows, answered on a hosted runner (windows/README.md): the
+# repository's Node tests as they are, then the probes of windows/probes, their answers one artifact, windows-findings, and
+# the job's summary. It is no gate: no test and no answer fails it, it publishes nothing and holds no secret, and it never
+# runs for `hosted`, the branch the app is published from. Node is the version mac-app/node.pin names, Node's own Windows
+# build, checked against the list of sums Node publishes beside it, since the pin holds the sums of the Mac builds alone.
+name: windows
+
+on:
+  push:
+    branches-ignore: [hosted]
+    paths: ['.github/workflows/windows.yml', 'windows/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  questions:
+    if: github.ref != 'refs/heads/hosted'
+    runs-on: windows-latest
+    timeout-minutes: 75
+    steps:
+      - name: keep every file as the repository holds it, its line ends too
+        run: git config --global core.autocrlf false
+
+      - name: check out the commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: fetch the node mac-app/node.pin names, and name the folder of the findings
+        run: |
+          $version = (Select-String -Path mac-app/node.pin -Pattern '^version=(\d+\.\d+\.\d+)$').Matches[0].Groups[1].Value
+          $build = "node-v$version-win-x64"
+          $from = "https://nodejs.org/dist/v$version"
+          $zip = Join-Path $env:RUNNER_TEMP "$build.zip"
+          Invoke-WebRequest -Uri "$from/$build.zip" -OutFile $zip -MaximumRetryCount 3 -RetryIntervalSec 5
+          $sums = Join-Path $env:RUNNER_TEMP 'node-sums.txt'
+          Invoke-WebRequest -Uri "$from/SHASUMS256.txt" -OutFile $sums -MaximumRetryCount 3 -RetryIntervalSec 5
+          $said = (Get-Content $sums | Where-Object { $_.EndsWith("  $build.zip") } | Select-Object -First 1) -replace ' .*$', ''
+          $got = (Get-FileHash -Algorithm SHA256 -Path $zip).Hash.ToLowerInvariant()
+          if (-not $said -or $got -ne $said) { throw "Node's $build.zip is not the one its list of sums names: its sha256 is $got" }
+          & "$env:SystemRoot\System32\tar.exe" -xf $zip -C $env:RUNNER_TEMP
+          if ($LASTEXITCODE -ne 0) { throw "$build.zip could not be unpacked" }
+          (Join-Path $env:RUNNER_TEMP $build) >> $env:GITHUB_PATH
+          "FINDINGS=$(Join-Path $env:RUNNER_TEMP 'findings')" >> $env:GITHUB_ENV
+
+      - name: install what the tests need
+        continue-on-error: true
+        timeout-minutes: 10
+        run: npm ci --no-audit --no-fund
+
+      - name: run the Node tests as they are
+        continue-on-error: true
+        timeout-minutes: 25
+        run: node windows/tests.js
+
+      - name: probe 1, how ssh.exe splits a ProxyCommand
+        continue-on-error: true
+        timeout-minutes: 10
+        run: node windows/probes/1-proxy-command.js
+
+      - name: probe 2, ssh.exe and an agent on a pipe of our own
+        continue-on-error: true
+        timeout-minutes: 10
+        run: node windows/probes/2-agent-pipe.js
+
+      - name: probe 3, a pipe read by another account
+        continue-on-error: true
+        timeout-minutes: 10
+        run: node windows/probes/3-other-account.js
+
+      - name: probe 4, a variable added after logon
+        continue-on-error: true
+        timeout-minutes: 10
+        run: node windows/probes/4-environment.js
+
+      - name: probes 5 and 6, a job closed and its holder killed
+        continue-on-error: true
+        timeout-minutes: 10
+        run: node windows/probes/5-6-job.js
+
+      - name: gather the answers
+        if: always()
+        continue-on-error: true
+        run: node windows/gather.js
+
+      - name: keep the findings
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-findings
+          path: ${{ env.FINDINGS }}
+          retention-days: 30
