@@ -12,6 +12,7 @@ export const QUESTIONS = Object.freeze({
   5: 'Does closing a job end a grandchild started in it?',
   6: 'Does the grandchild end when the process holding the job is killed hard?',
   7: 'Does the tray show for a standard user, and what does SmartScreen say?',
+  8: 'Can another local account learn anything from the pipes of a run of this program, or have the run do anything?',
 });
 const ANSWERS = ['yes', 'no', 'unknown'];
 const PROBE_MS = 8 * 60_000, SENTENCE_CHARS = 600, RUN_BYTES = 16 * 1024 * 1024;

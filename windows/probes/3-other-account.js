@@ -11,10 +11,10 @@ await probe(3, async () => {
   const secret = crypto.randomBytes(24).toString('hex'), pipe = `atelier-probe-${crypto.randomBytes(8).toString('hex')}`;
   const server = net.createServer((c) => { c.on('error', () => {}); c.end(secret, () => setTimeout(() => c.destroy(), HANG_UP_MS)); });
   await new Promise((ok, no) => { server.once('error', no).listen(`\\\\.\\pipe\\${pipe}`, ok); });
-  const found = await askScript(path.join(import.meta.dirname, '3-other-account.ps1'), ['-Pipe', pipe], { within: SCRIPT_MS });
+  const found = await askScript(path.join(import.meta.dirname, '3-other-account.ps1'), ['-Pipes', pipe], { within: SCRIPT_MS });
   server.close();
 
-  const raw = JSON.parse(JSON.stringify(found).replaceAll(secret, HIDDEN)), { own, other } = found, notes = found.notes.join('; ');
+  const raw = JSON.parse(JSON.stringify(found).replaceAll(secret, HIDDEN)), [own, other] = [found.own, found.other].map((a) => a && { sid: a.sid, ...a.pipes[pipe] }), notes = found.notes.join('; ');
   const access = found.access.map((a) => `${a.who}: ${a.type} ${a.may}`).join('; ') || 'not read';
   const shown = found.access.length ? table(['who', 'allowed or denied', 'what'], found.access.map((a) => [a.who, a.type, a.may])) : undefined;
   const about = `the pipe's access list is ${access}`;

@@ -37,6 +37,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const percent = (w) => w.replaceAll('%', '%%');
 
 await probe(1, async () => {
+  const { LINE_ALIAS, sshConfig, sshEnv } = await import('../../connect-ssh.js');
   const ssh = systemFile('OpenSSH', 'ssh.exe'), onPath = (await run('where.exe', ['ssh'])).stdout.split(/\r?\n/).filter(Boolean);
   if (!fs.existsSync(ssh)) return { answer: 'no', said: `there is no ssh.exe in the system's OpenSSH folder; on PATH: ${onPath.join(', ') || 'none'}`, raw: { onPath } };
   const version = oneLine((await run(ssh, ['-V'])).stderr);
@@ -46,8 +47,9 @@ await probe(1, async () => {
   const spacedNode = path.join(spaced, 'node.exe');
   fs.copyFileSync(process.execPath, spacedNode);
 
-  /* The program starts ssh with SystemRoot alone (connect-ssh.js); the whole environment is asked only where that starts nothing. */
-  let env = { SystemRoot: process.env.SystemRoot }, count = 0;
+  /* What ssh is started with: what the program hands it (connect-ssh.js sshEnv), or the whole environment where that starts nothing. */
+  const handed = sshEnv(process.env, 'win32');
+  let env = handed, count = 0;
   const placed = (within) => {
     const dir = fs.mkdtempSync(path.join(within, 'case-')), recorder = path.join(dir, 'recorder.mjs');
     fs.copyFileSync(path.join(import.meta.dirname, RECORDER), recorder);
@@ -75,29 +77,31 @@ await probe(1, async () => {
     return { style, line, written: line, whole: same(got.words, SENT), ...got };
   }
   async function asTheProgramDoes() {
-    const style = 'the config the program writes today', place = placed(base);
-    try {
-      const { LINE_ALIAS, sshConfig } = await import('../../connect-ssh.js');
-      const config = sshConfig({ identity: path.join(base, 'no-key'), knownHosts: path.join(base, 'no-hosts'), nowhere: 'NUL', proxy: [process.execPath, place.recorder, ...SENT] });
-      const got = await started(place, config, LINE_ALIAS);
-      return { style, line: config, written: config.split('\n').find((l) => l.includes('ProxyCommand')).trim(), whole: same(got.words, SENT), ...got };
-    } catch (e) {
-      return { style, line: null, written: '', whole: false, words: null, commandLine: null, ssh: `not asked: ${e.message}` };
-    }
+    const place = placed(spaced), meant = [...SENT, 'C:\\a folder\\', '100%'];
+    const config = sshConfig({ identity: path.join(base, 'no-key'), knownHosts: path.join(base, 'no-hosts'), proxy: [spacedNode, place.recorder, ...meant] });
+    const got = await started(place, config, LINE_ALIAS);
+    return { style: 'the config the program writes', line: config, written: config.split('\n').find((l) => l.includes('ProxyCommand')).trim(), whole: same(got.words, meant), ...got };
+  }
+  /* Whether ssh starts a ProxyCommand at all with `only` as its environment: → { with, started, ssh }. */
+  async function startedWith(only) {
+    env = only;
+    const { words, ssh: told } = await word(WORDS[0]);
+    return { with: Object.keys(only), started: words !== null, ssh: told };
   }
 
-  let first = await word(WORDS[0]), environment = 'SystemRoot alone';
-  if (!first.words) {
-    env = process.env;
-    const again = await word(WORDS[0]);
-    if (again.words) { first = again; environment = 'the whole environment: with SystemRoot alone it started nothing'; }
-  }
+  const environments = [await startedWith(handed), await startedWith({ SystemRoot: process.env.SystemRoot })];
+  for (const name of Object.keys(handed)) environments.push({ without: name, ...(await startedWith(Object.fromEntries(Object.entries(handed).filter(([n]) => n !== name)))) });
+  env = environments[0].started ? handed : process.env;
+  const missed = environments.filter((e) => e.without && !e.started).map((e) => e.without);
+  const environment = environments[0].started ? `what the program hands it, of which it does not start without ${missed.join(', ') || 'any one, each left out by itself'}`
+    : `the whole environment: with what the program hands it (${environments[0].with.join(', ')}) it started nothing`;
+  const first = await word(WORDS[0]);
   const words = [first], commands = [];
   for (const w of WORDS.slice(1)) words.push(await word(w));
   for (const c of COMMANDS) commands.push(await command(c));
   const today = await asTheProgramDoes(), all = [...words, ...commands, today];
 
-  const raw = { ssh, version, onPath, environment, words, commands, today };
+  const raw = { ssh, version, onPath, environment, environments, words, commands, today };
   const shown = table(['written as', 'in the ProxyCommand', 'the words that arrived', 'whole'],
     all.map((c) => [c.style, code(c.written), c.words ? code(JSON.stringify(c.words)) : `the recorder never started: ${code(c.ssh ?? '')}`, c.whole ? 'yes' : 'no']));
   const about = `${version} at ${ssh}, first on PATH ${onPath[0] ?? 'nothing'}, its environment ${environment}`;
@@ -106,7 +110,7 @@ await probe(1, async () => {
   return {
     answer: whole.whole ? 'yes' : 'no',
     said: `${about}; double-quoted words ${whole.whole ? 'arrive whole' : whole.words ? `arrive as ${JSON.stringify(whole.words)}` : 'never reach the relay'}, `
-      + `'two words' in single quotes arrives as ${JSON.stringify(quoted.words?.slice(1, -1) ?? null)}, the config the program writes today ${today.whole ? 'works' : 'does not work'}`,
+      + `'two words' in single quotes arrives as ${JSON.stringify(quoted.words?.slice(1, -1) ?? null)}, the config the program writes ${today.whole ? 'works' : 'does not work'}`,
     raw, table: shown,
   };
 });
