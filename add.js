@@ -24,17 +24,17 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { resolveRoot, RESERVED_NAMES } from './discovery.js';
+import { resolveRoot, isPathWord, isFromHome, isPathEntry, homeFolder, RESERVED_NAMES } from './discovery.js';
 import { addModule } from './modules-git.js';
 import {
   COLLECTIONS_DIR, collectionDir, collectionsRoot, listCollections, listModuleDirs,
   isModuleFolder, readPkg, git, gitErr, channelHead, aheadOfChannel, extractTreeAt,
-  instanceModuleDirs, installPathFor, extractMetaStatic, CLI_NAME,
+  instanceModuleDirs, installPathFor, extractMetaStatic, npmCall, CLI_NAME,
 } from './collections.js';
 
-const HOME = process.env.HOME || '';
+const HOME = homeFolder();
 const tilde = (p) => (HOME && p.startsWith(HOME + path.sep)) ? '~' + p.slice(HOME.length) : p;
 
 const HOST_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -75,7 +75,7 @@ console.log(`\n  instance: ${ROOT}`);
  * happens to be subscribed here.
  * ---------------------------------------------------------------------------- */
 const isGitUrl = (s) => /^(git\+ssh:\/\/|git\+https:\/\/|ssh:\/\/|git@|file:\/\/)/.test(s) || /^https?:\/\//.test(s);
-const isPathSpec = (s) => /^(\.{1,2}\/|~\/|\/)/.test(s) || s.endsWith('.bundle');
+const isPathSpec = (s) => isPathWord(s) || (s !== '~' && isFromHome(s)) || s.endsWith('.bundle');
 const isSource = (s) => s.startsWith('github:') || isGitUrl(s) || isPathSpec(s);
 const NAME_RE = /^[a-zA-Z0-9][\w.-]*$/;
 
@@ -87,7 +87,7 @@ function cloneUrlFor(source) {
   }
   if (isPathSpec(source)) {
     let p = source;
-    if (p === '~' || p.startsWith('~/')) p = path.join(process.env.HOME || '', p.slice(2));
+    if (isFromHome(p)) p = path.join(HOME, p.slice(2));
     return path.resolve(process.cwd(), p);
   }
   return source.replace(/^git\+/, '');
@@ -171,10 +171,6 @@ function channelOfferings(dir) {
 }
 
 /* ---- install one module out of a mirror -------------------------------------- */
-const runNpm = (npmArgs, opts = {}) => process.env.npm_execpath
-  ? execFileSync(process.execPath, [process.env.npm_execpath, ...npmArgs], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], ...opts })
-  : execFileSync('npm', npmArgs, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], ...opts });
-
 let anyDepsFailed = false;
 
 const pendingStagings = new Set();
@@ -212,7 +208,7 @@ function ensureMounted(absDir) {
   const p = tilde(absDir);
   const resolves = (raw) => {
     if (typeof raw !== 'string' || !raw) return null;
-    const expanded = raw === '~' || raw.startsWith('~/') ? path.join(HOME, raw.slice(1)) : raw;
+    const expanded = isFromHome(raw) ? path.join(HOME, raw.slice(1)) : raw;
     return path.resolve(path.isAbsolute(expanded) ? expanded : path.resolve(ROOT, expanded));
   };
   const sameAbs = (e) => resolves(typeof e === 'string' ? e : e && typeof e === 'object' ? e.path : null) === path.resolve(absDir);
@@ -236,7 +232,7 @@ function ensureMounted(absDir) {
     return;
   }
   const isDeny = (e) => (typeof e === 'string' && e.startsWith('!')) || (e && typeof e === 'object' && typeof e.workspace === 'string' && e.workspace.startsWith('!'));
-  const isPath = (e) => (typeof e === 'string' && /^[.~/]/.test(e)) || (e && typeof e === 'object' && typeof e.path === 'string');
+  const isPath = (e) => (typeof e === 'string' && /^[.~/]/.test(e)) || isPathEntry(e);
   const hasAllow = entries.some((e) => !isDeny(e) && !isPath(e));
   if (!hasAllow && entries.some((e) => !isPath(e))) {
     console.log(`  ! atelier.config.json has no allow-mode filter — a new workspace entry would change its meaning; mount it yourself:\n    { "workspace": "${workspace}", "modules": ["${p}"] }`);
@@ -289,10 +285,7 @@ function installModule(collection, id, head) {
   if (pkg.dependencies && Object.keys(pkg.dependencies).length) {
     console.log(`  installing dependencies for ${id} (${Object.keys(pkg.dependencies).join(', ')})…`);
     try {
-      execFileSync(process.env.npm_execpath ? process.execPath : 'npm',
-        process.env.npm_execpath
-          ? [process.env.npm_execpath, 'install', '--no-fund', '--no-audit']
-          : ['install', '--no-fund', '--no-audit'],
+      execFileSync(...npmCall(['install', '--no-fund', '--no-audit']),
         { cwd: staging, stdio: ['ignore', 'inherit', 'inherit'] });
     } catch {
       depsFailed = true;   // still land the module, fail loud below
@@ -336,7 +329,8 @@ function installModule(collection, id, head) {
 /* ---- system needs — the module's own `atelier` block ------------------------ */
 function reportNeeds(pkg, qualified, yesCmd) {
   const needs = pkg.atelier && typeof pkg.atelier === 'object' ? pkg.atelier : {};
-  const binOk = (b) => { try { execFileSync('/bin/sh', ['-c', `command -v ${b}`], { stdio: 'ignore' }); return true; } catch { return false; } };
+  const looked = (b) => (process.platform === 'win32' ? [path.join(process.env.SystemRoot ?? '', 'System32', 'where.exe'), ['/q', b]] : ['/bin/sh', ['-c', `command -v ${b}`]]);
+  const binOk = (b) => { try { execFileSync(...looked(b), { stdio: 'ignore' }); return true; } catch { return false; } };
   const declaredBins = Object.entries(needs.bins && typeof needs.bins === 'object' ? needs.bins : {})
     .filter(([b]) => /^[A-Za-z0-9._-]+$/.test(b) || (console.log(`  ! ignoring unusable bin name in atelier.bins: ${JSON.stringify(b)}`), false));
   let missingBins = declaredBins.filter(([b]) => !binOk(b));
@@ -344,7 +338,7 @@ function reportNeeds(pkg, qualified, yesCmd) {
     for (const [b, hint] of missingBins) {
       if (!hint) continue;
       console.log(`  running install hint for ${b}:  ${hint}`);
-      try { execFileSync('/bin/sh', ['-c', String(hint)], { stdio: ['ignore', 'inherit', 'inherit'] }); }
+      try { execSync(String(hint), { stdio: ['ignore', 'inherit', 'inherit'] }); }
       catch { console.log(`  ! hint for ${b} exited non-zero`); }
     }
     missingBins = declaredBins.filter(([b]) => !binOk(b));   // re-check honestly

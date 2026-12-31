@@ -105,6 +105,15 @@ export const listCollections = (instanceRoot) => {
   return ents.filter((d) => d.isDirectory() && /^[a-zA-Z0-9]/.test(d.name)).map((d) => d.name);
 };
 
+/* ---- npm ------------------------------------------------------------------ */
+
+/* npm with `args`, as execFileSync takes it: the one this program was started through, else the one on PATH; on Windows,
+ * where that one is a script no program starts by its name, the one that lies beside node. */
+export function npmCall(args, { env = process.env, system = process.platform, node = process.execPath } = {}) {
+  const cli = env.npm_execpath || (system === 'win32' ? path.win32.join(path.win32.dirname(node), 'node_modules', 'npm', 'bin', 'npm-cli.js') : null);
+  return cli ? [node, [cli, ...args]] : ['npm', args];
+}
+
 /* ---- git ------------------------------------------------------------------ */
 
 export function git(args, cwd, opts = {}) {

@@ -1,11 +1,12 @@
 /* atelier · discovery rules + module-config parsing.
  *
  * Shared vocabulary for "what is a module / workspace" and the optional
- * `atelier.config.json` filter. Kept dependency-free (fs/path only) and
+ * `atelier.config.json` filter. Kept dependency-free (node builtins only) and
  * separate from the build pipeline so the runner has one place to ask
  * "should this folder mount, and under what identity?"
  */
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 /* ============================================================================
@@ -138,21 +139,30 @@ export function resolveRoot({ atelierRoot, pwd, cwd, hostDir }) {
 
 export const CONFIG_FILENAME = 'atelier.config.json';
 
-// Path entries start with /, ~, ./, ../, or use the object form { path: ... }.
+// How a word says that it is a path and no name: written from the root or from here, on Windows from a disk or a share
+// too and with either slash (PATH_START), or from the home folder, `~` (HOME_START). Every verb asks it here.
+const PATH_START = { win32: /^(?:[\\/]|[A-Za-z]:[\\/]|\.{1,2}[\\/])/, other: /^(?:\/|\.{1,2}\/)/ };
+const HOME_START = { win32: /^~[\\/]/, other: /^~\// };
+const ofSystem = (forms, system) => forms[system] ?? forms.other;
+export const isPathWord = (s, system = process.platform) => ofSystem(PATH_START, system).test(s);
+export const isFromHome = (s, system = process.platform) => s === '~' || ofSystem(HOME_START, system).test(s);
+// The home folder `~` stands for: HOME, or on Windows, which sets none, the person's own; '' where none is known.
+export const homeFolder = () => process.env.HOME || (process.platform === 'win32' ? os.homedir() : '');
+
+// Path entries are written as a path or from `~`, or use the object form { path: ... }.
 // Module names can't start with those chars, so this is a clean discriminator.
 export function isPathEntry(s) {
   if (s && typeof s === 'object' && !Array.isArray(s) && typeof s.path === 'string') return true;
-  return typeof s === 'string'
-    && (s.startsWith('/') || s.startsWith('~') || s.startsWith('./') || s.startsWith('../'));
+  return typeof s === 'string' && (isPathWord(s) || s.startsWith('~'));
 }
 
-// Resolve `~` (and `~/foo`) to $HOME-anchored absolute paths. Relative paths
+// Resolve `~` (and `~/foo`) to absolute paths in the home folder. Relative paths
 // resolve against `base` (typically the workspace root).
 export function resolvePathEntry(p, base) {
   if (typeof p !== 'string' || !p) return null;
   let s = p;
-  if (s === '~' || s.startsWith('~/')) {
-    const home = process.env.HOME;
+  if (isFromHome(s)) {
+    const home = homeFolder();
     if (!home) return null;
     s = s === '~' ? home : path.join(home, s.slice(2));
   }

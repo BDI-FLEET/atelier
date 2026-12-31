@@ -41,7 +41,7 @@ import { resolveRoot } from './discovery.js';
 import {
   COLLECTIONS_DIR, collectionDir, listCollections, readPkg, readModuleMeta,
   copyModuleFiltered, git, gitErr, gitHead, channelHead, aheadOfChannel, extractTreeAt,
-  instanceModuleDirs, CLI_NAME,
+  instanceModuleDirs, npmCall, CLI_NAME,
 } from './collections.js';
 import { buildProblems } from './gate.js';
 import { updateModules } from './modules-git.js';
@@ -207,10 +207,7 @@ function landModule(srcDir, m, newCommit) {
   if (pkg.dependencies && Object.keys(pkg.dependencies).length) {
     console.log(`  installing dependencies for ${m.id} (${Object.keys(pkg.dependencies).join(', ')})…`);
     try {
-      execFileSync(process.env.npm_execpath ? process.execPath : 'npm',
-        process.env.npm_execpath
-          ? [process.env.npm_execpath, 'install', '--no-fund', '--no-audit']
-          : ['install', '--no-fund', '--no-audit'],
+      execFileSync(...npmCall(['install', '--no-fund', '--no-audit']),
         { cwd: staging, stdio: ['ignore', 'inherit', 'inherit'] });
     } catch {
       fs.rmSync(staging, { recursive: true, force: true });

@@ -10,6 +10,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { build } from 'esbuild'
 import { staticImports } from '../build.js'
+import { npmCall } from '../collections.js'
 import { ROOT, read } from './ours.js'
 
 const SCRIPTS = [['/assets/client.js', 'client.jsx'], ['/_frame/frame.js', 'frame.jsx']]
@@ -32,7 +33,7 @@ test('every file the page imports from client.jsx and frame.jsx, and every file 
 test('the file npm pack makes holds every file cli.js reaches through its imports and the verbs it names, and the host verbs push, clone, catalog, install, login, files, agent and attach, and no trial', async () => {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-pack-'))
   try {
-    const [{ files }] = JSON.parse(execFileSync('npm', ['pack', '--dry-run', '--json', '--ignore-scripts', '--cache', scratch], { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }))
+    const [{ files }] = JSON.parse(execFileSync(...npmCall(['pack', '--dry-run', '--json', '--ignore-scripts', '--cache', scratch]), { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }))
     const packed = new Set(files.map((f) => f.path))
     const cli = read('cli.js')
     const verbFiles = [...cli.matchAll(/'\.\/([\w-]+\.js)'/g)].map((m) => m[1])

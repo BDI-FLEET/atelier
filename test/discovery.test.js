@@ -9,7 +9,7 @@ import os from 'node:os'
 import path from 'node:path'
 import {
   RESERVED_NAMES, GLOBAL_WORKSPACE,
-  isSpecialDir, isWorkspaceDir, workspaceName, isPathEntry, resolvePathEntry,
+  isSpecialDir, isWorkspaceDir, workspaceName, isPathEntry, isPathWord, isFromHome, homeFolder, resolvePathEntry,
   loadConfig, loadModuleConfig, shouldIncludeModule, collectConfigPaths, CONFIG_FILENAME,
 } from '../discovery.js'
 
@@ -56,10 +56,17 @@ test('isPathEntry discriminates paths from names', () => {
   assert.equal(isPathEntry({ workspace: 'w' }), false)
 })
 
+test('what starts as a path does is one, on Windows from a disk or a share too and with either slash, and what does not is a name', () => {
+  for (const p of ['/abs/x', './x', '../x']) for (const system of ['darwin', 'linux', 'win32']) assert.equal(isPathWord(p, system), true, `${system} ${p}`)
+  for (const p of ['C:\\Users\\ana\\x', 'd:/x', '\\\\server\\share', '\\x', '.\\x', '..\\x']) assert.deepEqual([isPathWord(p, 'win32'), isPathWord(p, 'darwin')], [true, false], p)
+  for (const s of ['kanban', 'app/notes', '.hidden', '..', 'C:', 'C:notes', 'github:a/b', 'https://a.example/b', '!C:\\x', '~/x', '']) for (const system of ['darwin', 'win32']) assert.equal(isPathWord(s, system), false, `${system} ${s}`)
+  assert.deepEqual(['~', '~/x', '~\\x', '~ana/x', './~/x'].map((s) => [isFromHome(s, 'win32'), isFromHome(s, 'darwin')]), [[true, true], [true, true], [true, false], [false, false], [false, false]])
+})
+
 test('resolvePathEntry resolves ~ and relative', () => {
   assert.equal(resolvePathEntry('/abs/x', '/base'), path.normalize('/abs/x'))
-  assert.equal(resolvePathEntry('./x', '/base'), path.normalize('/base/x'))
-  if (process.env.HOME) assert.equal(resolvePathEntry('~/x', '/base'), path.join(process.env.HOME, 'x'))
+  assert.equal(resolvePathEntry('./x', '/base'), path.resolve('/base', 'x'))
+  if (homeFolder()) assert.equal(resolvePathEntry('~/x', '/base'), path.join(homeFolder(), 'x'))
 })
 
 test('loadConfig: {} for missing file, raw object otherwise', () => {

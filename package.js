@@ -128,7 +128,8 @@ fs.mkdirSync(collDir, { recursive: true });
 if (!isGitRepo(collDir)) git(['init', '-q'], collDir);
 
 // SQLite databases in data/ are snapshotted through sqlite's own backup API
-// (`sqlite3 src ".backup dest"`), which takes a CONSISTENT copy while the
+// (`sqlite3 src ".backup dest"`, dest with `/` alone, as sqlite3 reads a `\`
+// there as an escape), which takes a CONSISTENT copy while the
 // running module keeps writing — no unmount, no quiet period needed. Only if
 // that fails (no sqlite3 binary, not actually a sqlite file) do we fall back
 // to the plain copy and say so.
@@ -144,7 +145,7 @@ function snapshotDatabases(srcData, destData) {
       const src = path.join(srcData, rel);
       try {
         fs.rmSync(p);
-        execFileSync('sqlite3', [src, `.backup "${p}"`], { stdio: ['ignore', 'pipe', 'pipe'] });
+        execFileSync('sqlite3', [src, `.backup "${p.split(path.sep).join('/')}"`], { stdio: ['ignore', 'pipe', 'pipe'] });
         for (const sfx of ['-wal', '-shm']) fs.rmSync(p + sfx, { force: true });
         snapped.push(rel);
       } catch {

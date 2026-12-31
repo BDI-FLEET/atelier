@@ -457,7 +457,8 @@ async function extractMetaSandboxed(src) {
           // Every bare specifier (npm package, node: builtin, @atelier/kit)
           // resolves to a deep-proxy stub — CJS, so esbuild's interop makes
           // both default and named imports land on the proxy.
-          b.onResolve({ filter: /^[^./]/ }, () => ({ path: 'stub', namespace: 'atelier-meta-stub' }));
+          // The module's own file is none, though on Windows its path starts with a letter.
+          b.onResolve({ filter: /^[^./]/ }, (a) => (a.kind === 'entry-point' ? undefined : { path: 'stub', namespace: 'atelier-meta-stub' }));
           b.onLoad({ filter: /.*/, namespace: 'atelier-meta-stub' }, () => ({
             loader: 'js',
             contents: 'module.exports = globalThis.__atelierDeepStub();',

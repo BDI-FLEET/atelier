@@ -12,6 +12,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { freePort, sleep, awayFromHome } from './helpers.js'
 import { atTerminal, NO_TERMINAL } from './at-terminal.js'
+import { npmCall } from '../collections.js'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const CLI = path.resolve(HERE, '..', 'cli.js')
@@ -165,7 +166,7 @@ test('at a terminal package takes the pinned chrome in and asks nothing, as with
 })
 
 test('package --data snapshots sqlite databases live-consistently (no wal/shm in the cut)', (t) => {
-  try { spawnSync('sqlite3', ['--version']) } catch { return t.skip('no sqlite3 binary') }
+  if (spawnSync('sqlite3', ['--version']).error) return t.skip('no sqlite3 binary')
   const root = mkInstance()
   const dir = mkModule(root, 'ledger', {})
   // the module's own .gitignore MUST NOT hide data/ from the collection's git
@@ -325,7 +326,7 @@ test('forgot --yes: the exact re-run command is printed and WORKS on the install
   const root = mkInstance()
   const marker = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-hint-')), 'hint-ran')
   mkModule(root, 'tool', {
-    pkg: { name: 'tool', version: '1.0.0', atelier: { bins: { 'no-such-bin-x9q': `touch ${marker}` } } },
+    pkg: { name: 'tool', version: '1.0.0', atelier: { bins: { 'no-such-bin-x9q': `echo ran > "${marker}"` } } },
   })
   assert.equal(cli(root, ['package', 'tool', '--yes']).code, 0)
 
@@ -341,6 +342,12 @@ test('forgot --yes: the exact re-run command is printed and WORKS on the install
   assert.equal(r2.code, 0, r2.out)
   assert.match(r2.out, /already installed — kept/)
   assert.ok(fs.existsSync(marker), 'install hint executed on re-run with --yes')
+})
+
+test('npm is the one this program was started through, else the one on PATH, and on Windows, where that is a script, the one beside node', () => {
+  assert.deepEqual(npmCall(['install'], { env: { npm_execpath: '/n/npm-cli.js' }, system: 'darwin', node: '/n/node' }), ['/n/node', ['/n/npm-cli.js', 'install']])
+  assert.deepEqual(npmCall(['install'], { env: {}, system: 'darwin', node: '/n/node' }), ['npm', ['install']])
+  assert.deepEqual(npmCall(['install'], { env: {}, system: 'win32', node: 'C:\\n\\node.exe' }), ['C:\\n\\node.exe', ['C:\\n\\node_modules\\npm\\bin\\npm-cli.js', 'install']])
 })
 
 /* ---- publish ------------------------------------------------------------------ */
