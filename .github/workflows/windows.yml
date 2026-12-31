@@ -8,7 +8,7 @@ name: windows
 on:
   push:
     branches-ignore: [hosted]
-    paths: ['.github/workflows/windows.yml', 'windows/**', 'test/windows-*.test.js']
+    paths: ['.github/workflows/windows.yml', 'windows/**', 'connect-*.js', 'backend-*.js', 'test/**']
   workflow_dispatch:
 
 permissions:

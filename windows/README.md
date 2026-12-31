@@ -10,7 +10,8 @@ never runs for the branch `hosted`.
 
 ## Start it
 
-- Push a commit that touches `windows/`, `test/windows-*.test.js` or the workflow, on any branch but `hosted`.
+- Push a commit that touches `windows/`, `test/`, a `connect-*.js` or `backend-*.js` of the program or the workflow, on any
+  branch but `hosted`.
 - By hand, on GitHub: Actions, `windows`, **Run workflow**, and pick a branch that is not `hosted`. GitHub shows that button
   only once the workflow is on the repository's default branch.
 - Again, for a run already there: open it and choose **Re-run all jobs**.
@@ -57,4 +58,8 @@ whether its own ssh config starts the relay, whether `ssh.exe` reaches the agent
 whole line opens. They run first, one at a time, and are skipped on every other system.
 
 [`RUN-1-FAILURES.md`](RUN-1-FAILURES.md) says of each test that failed in the first run whether the program or the test is
-wrong on Windows.
+wrong on Windows, and [`RUN-2-FAILURES.md`](RUN-2-FAILURES.md) of each file that failed or never ended in the second, with
+what was changed since.
+
+A test that stands on something Windows has not (a script started as a program, a file's mode, a LaunchAgent) is skipped
+there with its reason, one of those in `test/on-windows.js`; `tests.md` counts the skipped by their reasons.

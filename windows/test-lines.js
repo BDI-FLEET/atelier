@@ -12,7 +12,7 @@ export default async function* testLines(source) {
     if (type !== 'test:pass' && type !== 'test:fail') continue;
     const { error, type: kind } = data.details ?? {}, broke = error && data.file === data.name && ERROR_LINE.exec(printed.get(data.file) ?? '');
     yield `${JSON.stringify({
-      ok: type === 'test:pass', kind, file: data.file ?? null, name: data.name, skipped: data.skip !== undefined,
+      ok: type === 'test:pass', kind, file: data.file ?? null, name: data.name, skipped: data.skip !== undefined, reason: typeof data.skip === 'string' ? data.skip : null,
       failure: error?.failureType ?? null, why: broke ? firstLine(broke[0].trim()) : error ? firstLine(own(error)?.message ?? error.cause ?? error.message) : null,
     })}\n`;
   }

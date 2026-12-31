@@ -47,6 +47,7 @@ try { fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 5 }); } cat
 /* A test that failed only because one inside it did is told by that one. */
 const failedIn = (r) => r.tests.filter((t) => !t.ok && t.failure !== 'subtestsFailed'), all = results.flatMap((r) => r.tests), failed = results.flatMap(failedIn);
 const late = results.filter((r) => r.late), silent = results.filter((r) => !r.late && !r.counts), withFailure = results.filter((r) => failedIn(r).length).sort((a, b) => (a.file < b.file ? -1 : 1));
+const reasons = Object.entries(Object.groupBy(all.filter((t) => t.skipped), (t) => t.reason ?? 'no reason said')).sort(([, a], [, b]) => b.length - a.length);
 const list = (rows) => rows.map((r) => r.file).join(', ');
 const said = `${results.length} of ${files.length} files run: ${all.filter((t) => t.ok && !t.skipped).length} tests passed, ${failed.length} failed, ${all.filter((t) => t.skipped).length} skipped.`;
 const shown = [
@@ -54,6 +55,7 @@ const shown = [
   ...(silent.length ? ['', `Ended with no count of their tests: ${list(silent)}.`] : []),
   ...(waiting.length ? ['', `Not begun within ${RUN_MS / 60_000} minutes: ${waiting.join(', ')}.`] : []),
   ...(failed.length ? ['', `Files with a failure: ${withFailure.length}.`, '', table(['file', 'test', 'why'], withFailure.flatMap((r) => failedIn(r).map((t) => [r.file, code(t.name), code(t.why ?? '')])))] : []),
+  ...(reasons.length ? ['', 'Skipped here, and why:', '', table(['tests', 'why'], reasons.map(([why, tests]) => [String(tests.length), why]))] : []),
   '', `The slowest: ${results.toSorted((a, b) => b.seconds - a.seconds).slice(0, SLOWEST).map((r) => `${r.file} ${r.seconds} s`).join(', ')}.`,
 ];
 fs.writeFileSync(at('tests.md'), `${[said, ...shown].join('\n')}\n`);
