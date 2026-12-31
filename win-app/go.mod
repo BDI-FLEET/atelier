@@ -1,4 +1,4 @@
-module github.com/pA1nD/atelier/win-app
+module atelier/win-app
 
 go 1.26.0
 
