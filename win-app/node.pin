@@ -1,0 +1,5 @@
+# The node a bundle carries: Node's own build for Windows, at this version, from Node's site
+# (https://nodejs.org/dist/v<version>/win-<x64|arm64>/node.exe). Shipped beside the shell, which starts that node only where
+# its sha256 is the one here: one line for each kind of processor, x64=<sha256> or arm64=<sha256>, as Node's
+# SHASUMS256.txt of the version says of win-<x64|arm64>/node.exe. A processor with no line here has no node to start.
+version=24.24.0
