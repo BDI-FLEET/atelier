@@ -21,7 +21,6 @@ import { sessionWord } from '../machine-session.js'
 import { RUN_SAYS, RUN_REFUSED_SAYS } from '../machine.js'
 import { changeAs, changeEntry, runSwitchedOn, openDoor, WORK_SOCKET } from '../connect-state.js'
 import { runGiving } from '../connect-run.js'
-import { TUNNEL_SAYS } from '../connect-tunnel.js'
 
 const READY = process.platform === 'darwin' && [SSHD, '/usr/bin/ssh', '/usr/bin/ssh-keygen'].every((p) => fs.existsSync(p))
 const SKIP = READY ? false : "macOS's own sshd, ssh and ssh-keygen alone"
@@ -59,7 +58,6 @@ const portOpen = (port) => new Promise((done) => {
   s.once('connect', () => { s.destroy(); done(true) })
   s.once('error', () => done(false))
 })
-const freePort = () => new Promise((done) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => done(port)) }) })
 const BOUNDS = Object.freeze({ runMs: RUN_COMMAND_MS, outputChars: RUN_OUTPUT_CHARS, commandChars: RUN_COMMAND_CHARS, whyChars: SAID_WHY_CHARS })
 const computerEnd = (key) => ({ key, chunkBytes: MACHINE_STREAM_CHUNK_BYTES, windowBytes: MACHINE_STREAM_WINDOW_BYTES, streams: MACHINE_STREAMS })
 
@@ -364,163 +362,6 @@ test("this Mac's sshd takes as many commands at once on one connection as its en
     for (const c of conns) c.destroy()
     await road.end()
     for (const s of [computer, door, work]) await new Promise((r) => s.close(r))
-    fs.rmSync(top, { recursive: true, force: true })
-  }
-})
-
-test("this Mac's sshd on a private network listens at this computer's own address there alone, from that network's interface and in the range told, only while she switched it on and gives her whole computer, and goes with every connection it took", { skip: SKIP }, async () => {
-  const top = tempTop(), config = path.join(top, 'config'), home = path.join(top, 'home')
-  fs.mkdirSync(home)
-  process.env.XDG_CONFIG_HOME = config
-  const macPort = await freePort()
-  const address = { family: 'IPv4', address: '127.0.0.1' }, network = { utun9: [{ family: 'IPv6', address: 'fe80::1' }, address] }, named = { up: '127.0.0.1:2201', range: '127.0.0.0/30', macPort }
-  let given = true, on = false, here = network
-  const log = [], ended = () => log.findLast((l) => l.startsWith('tunnel: its sshd ended')).replace(/with \d+ open/, 'with 1 open')
-  const road = sessionRoad({ host: HOST, person: PERSON, token: () => 'tok', system: 'darwin', home, env: { PATH: '/usr/bin:/bin' }, runs: { canWhole: () => given, boundsNow: () => BOUNDS },
-    tunnel: { on: () => on, changed: () => {}, interfaces: () => here, watchMs: 20 }, log: (line) => log.push(line) })
-  const shut = async (why) => { await waitFor(why, async () => road.listens() === null && !(await portOpen(macPort))) }
-  const listens = async (why) => { await waitFor(why, async () => road.listens() === `127.0.0.1:${macPort}` && (await portOpen(macPort))) }
-  /* One connection taken, and how long it lives past `cut`. */
-  const cutBy = async (cut) => {
-    const c = net.connect(macPort, '127.0.0.1')
-    c.on('error', () => {})
-    await new Promise((r) => c.once('data', r))
-    const gone = new Promise((r) => c.once('close', r)), from = Date.now()
-    cut()
-    await within(gone, 'its connection ended')
-    assert.ok(Date.now() - from < 1000, `ended ${Date.now() - from} ms after`)
-  }
-  const watched = (change) => () => { change(); road.watch() }
-  try {
-    const computer = keyPair(top, 'computer'), end = computerEnd(computer.pub), join = (told) => road.joined({ send: () => {} }, end, { through: told })
-    assert.ok(await join(named))
-    assert.equal(road.listens(), null, 'not while she has not switched it on')
-    assert.deepEqual(log, [], 'and nothing said of a network she does not use')
-    on = true
-    await join(undefined)
-    assert.equal(road.listens(), null, 'nor for a computer that names no network')
-    await join({ ...named, range: '0.0.0.0/0' })
-    assert.equal(road.listens(), null, 'nor for one that names every address')
-    for (const other of [{ en0: [address], lo0: [address] }, { utun9: [{ family: 'IPv4', address: '100.64.0.1' }] }, {}]) {
-      here = other
-      await join(named)
-      assert.equal(road.listens(), null, `nor at ${JSON.stringify(other)}`)
-      assert.equal(await portOpen(macPort), false)
-      assert.equal(log.at(-1), TUNNEL_SAYS.down(TUNNEL_SAYS.noAddress))
-    }
-    here = network
-    await listens('listening as the network comes, with nothing told')
-    assert.match(fs.readFileSync(sessionPlace(HOST, 'tunnel').conf, 'utf8'), new RegExp(`^ListenAddress 127\\.0\\.0\\.1:${macPort}\\n[^]*\\nAllowUsers ${os.userInfo().username}@127\\.0\\.0\\.1\\n`), 'that address alone, for sessions from its far end alone')
-    await cutBy(() => { here = {} })
-    await shut('gone with the network')
-    assert.equal(ended(), TUNNEL_SAYS.over(TUNNEL_SAYS.noAddress, 1))
-    here = network
-    await listens('back with it')
-    await cutBy(watched(() => { given = false }))
-    await shut('gone at her pause')
-    assert.equal(ended(), TUNNEL_SAYS.over(TUNNEL_SAYS.notGiven, 1))
-    watched(() => { given = true })()
-    await listens('back as she resumes')
-    await cutBy(watched(() => { on = false }))
-    await shut('gone as she switches it off')
-    assert.equal(ended(), TUNNEL_SAYS.over(TUNNEL_SAYS.off, 1))
-    watched(() => { on = true })()
-    await listens('back once on')
-    await cutBy(() => { void road.end() })
-    await shut('gone with the line')
-    assert.equal(ended(), TUNNEL_SAYS.over(TUNNEL_SAYS.apart, 1))
-  } finally {
-    await road.end()
-    assert.equal(await portOpen(macPort), false, 'nothing of it left open')
-    fs.rmSync(top, { recursive: true, force: true })
-  }
-})
-
-test("a connection through the private network is one of the road: an idle one is no command and goes with the ask to let go, one a command runs on is busy and stays, her pause ends it with its command, and with the network gone a command sent through it runs nowhere", { skip: SKIP }, async () => {
-  const top = tempTop(), config = path.join(top, 'config'), home = path.join(top, 'home'), at = path.join(top, 'running')
-  fs.mkdirSync(home)
-  process.env.XDG_CONFIG_HOME = config
-  changeEntry(HOST, (e) => { e.machine = `mc-${'ab'.repeat(16)}`; e.person = PERSON })
-  changeAs(HOST, PERSON, { gives: true }, (e) => runSwitchedOn(e, new Date().toISOString()))
-  assert.ok(runGiving({ host: HOST, person: PERSON, name: 'Studio laptop', token: () => 'tok', did: () => {} }).setLevel('whole'))
-  const door = net.createServer((c) => { c.on('error', () => {}); c.end('tok') })
-  await new Promise((r) => door.listen(path.join(top, 'door'), r))
-  changeEntry(HOST, (e) => { e.running = { token: 'tok', door: path.join(top, 'door'), pid: process.pid, joined: true } })
-  const macPort = await freePort(), network = { utun9: [{ family: 'IPv4', address: '127.0.0.1' }] }, named = { up: '127.0.0.1:2201', range: '127.0.0.0/30', macPort }
-  let given = true, here = network, held = 0
-  const log = [], up = [], ssh = []
-  const road = sessionRoad({ host: HOST, person: PERSON, token: () => 'tok', system: 'darwin', home, env: { PATH: '/usr/bin:/bin' }, runs: { canWhole: () => given, boundsNow: () => BOUNDS },
-    tunnel: { on: () => true, changed: () => {}, interfaces: () => here, watchMs: 20 }, log: (line) => log.push(line) })
-  /* Her computer, which answers each ask to let go with how many it holds, and leaves the closing to this Mac. */
-  const j = { send: (f) => { up.push(f); if (f.letGo) setImmediate(() => road.onLetGone({ n: 1, letGone: { ref: f.letGo.ref, held } }, j)) } }
-  const sshIn = (args) => { const c = spawn('/usr/bin/ssh', args, { cwd: top, env: { PATH: '/usr/bin:/bin' }, stdio: ['pipe', 'pipe', 'ignore'] }); c.stdout.resume(); c.over = new Promise((r) => c.once('close', r)); ssh.push(c); return c }
-  try {
-    const key = keyPair(top, 'computer'), own = await road.joined(j, computerEnd(key.pub), { byLetGo: true, through: named })
-    const to = (word, more = []) => sshArgs({ port: macPort, key: key.file, hostKey: own.key, dir: top, word, more })
-    const keeps = async () => {
-      const c = sshIn(to(null, ['-N', '-o', 'ControlMaster=yes', '-o', 'ControlPath=c']).slice(0, -1))
-      await waitFor('the connection kept', () => fs.existsSync(path.join(top, 'c')) && log.at(-1).includes('signed in'))
-      return c
-    }
-    const running = (word = `touch '${at}'; while [ -e '${at}' ]; do sleep 0.05; done`) => sessionWord({ id: `ra-${'cd'.repeat(16)}`, command: word, folder: null, why: 'to see' })
-    const runs = async () => { const c = sshIn(['-F', '/dev/null', '-o', 'ControlMaster=no', '-o', 'ControlPath=c', `${os.userInfo().username}@127.0.0.1`, running()]); await waitFor('the command runs', () => fs.existsSync(at)); return c }
-
-    const idle = await keeps()
-    assert.equal(road.open(), true, 'counted among what is open')
-    assert.deepEqual(log.slice(-2).map((l) => l.replace(/tunnel \d+/, 'tunnel P').replace(/\d+ ms/, 'N ms')), ["tunnel P: a connection arrived from the network's far end", 'tunnel P: signed in after N ms'])
-    assert.equal(await road.letGo(), false, 'only kept: nothing in hand')
-    assert.match(log.at(-1), /^let-go [0-9a-f]{32}: 1 closed$/)
-    assert.equal(road.open(), false)
-    await within(idle.over, 'the idle connection ended here')
-
-    const kept = await keeps(), command = await runs(), asks = up.length
-    assert.deepEqual([await road.busy(), await road.letGo(), road.open(), up.length], [true, true, true, asks], 'a command on it: busy, nothing asked and nothing closed')
-    given = false
-    road.watch()
-    await within(Promise.all([kept.over, command.over]), 'the connection ended at her pause')
-    assert.equal(road.open(), false)
-    await waitFor('its command ended with it', () => !spawnSync('/bin/ps', ['-xww', '-o', 'command='], { encoding: 'utf8' }).stdout.includes(at))
-    fs.rmSync(at)
-
-    given = true
-    road.watch()
-    await waitFor('back as she resumes', () => road.listens() !== null)
-    here = {}
-    await waitFor('gone with the network', () => road.listens() === null)
-    const sent = up.length, gone = sshIn(to(running(`touch '${at}'`)))
-    assert.notEqual(await within(gone.over, 'its ssh ended'), 0)
-    assert.deepEqual([fs.existsSync(at), road.open(), up.length], [false, false, sent], 'it ran nowhere, by no other road')
-    assert.equal(log.at(-1), TUNNEL_SAYS.over(TUNNEL_SAYS.noAddress, 0))
-  } finally {
-    for (const c of ssh) c.kill('SIGKILL')
-    await road.end()
-    await new Promise((r) => door.close(r))
-    assert.equal(await portOpen(macPort), false, 'nothing of it left open')
-    fs.rmSync(top, { recursive: true, force: true })
-  }
-})
-
-test("a program killed hard leaves nothing listening on the private network: its sshd there and a connection it took end with it", { skip: SKIP }, async () => {
-  const top = tempTop(), port = await freePort(), computer = keyPair(top, 'computer')
-  const o = { key: computer.pub, run: { host: HOST, person: PERSON, token: 'tok', home: top, system: 'darwin', bounds: BOUNDS }, tunnel: { address: '127.0.0.1', port, from: '127.0.0.1' } }
-  const program = spawn(process.execPath, ['--input-type=module', '-e', `import { startSshd } from ${JSON.stringify(new URL('../connect-sshd.js', import.meta.url).href)}
-const s = await startSshd(${JSON.stringify(o)}); process.stdout.write(JSON.stringify({ pid: s.pid ?? null, why: s.why }) + '\\n'); setInterval(() => {}, 1000)`],
-  { env: { PATH: '/usr/bin:/bin', XDG_CONFIG_HOME: path.join(top, 'config') }, stdio: ['ignore', 'pipe', 'inherit'] })
-  let sshd = null
-  const lives = () => { try { process.kill(sshd, 0); return true } catch { return false } }
-  try {
-    const said = JSON.parse(await within(new Promise((r) => program.stdout.once('data', r)), 'it listens'))
-    assert.equal(said.why, undefined)
-    sshd = said.pid
-    const c = net.connect(port, '127.0.0.1'), gone = new Promise((r) => c.once('close', r))
-    c.on('error', () => {})
-    await new Promise((r) => c.once('data', r))
-    program.kill('SIGKILL')
-    await within(gone, 'the connection it took ended')
-    await waitFor('its sshd ended', async () => !lives() && !(await portOpen(port)))
-  } finally {
-    program.kill('SIGKILL')
-    if (sshd && lives()) process.kill(sshd, 'SIGKILL')
     fs.rmSync(top, { recursive: true, force: true })
   }
 })

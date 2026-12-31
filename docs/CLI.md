@@ -406,7 +406,6 @@ $ atelier connect forget Documents/invoices
 $ atelier connect run off         # commands here off at once
 $ atelier connect verbs on        # the atelier command here goes through this line to her own computer, as her: see Your verbs through this computer's line
 $ atelier connect verbs off
-$ atelier connect tunnel on       # ssh between this computer and her own computer may go through a private network the two share: see ssh through a private network
 $ atelier connect stay on         # this computer connected without a window, each time she logs in: see below
 $ atelier connect stay status
 $ atelier connect stay off
@@ -610,24 +609,6 @@ Where the Atelier app keeps this computer's key in the Keychain, the block names
 $ atelier ssh
 $ atelier ssh -- 'cd files && ls'
 $ atelier ssh-config >> ~/.ssh/config.atelier   # then put it first in ~/.ssh/config
-```
-
-### ssh through a private network
-
-Where this computer and her own computer share a private network (a VPN she switches on herself, by whatever holds it here), `ssh` between them may go through it in place of the line (`connect-tunnel.js`, `connect-sshd.js`; core `contract/machine-session.ts` `TunnelRoad`). It is off until she types `atelier connect tunnel on` at a terminal on this computer, and there only where her computer's first frame names that network (`joined.tunnel`: where to dial there, the network's addresses, this computer's port). The line stays: it rings, wakes her computer, vouches for it and carries everything else.
-
-**Into her workspace.** `atelier ssh-config --tunnel` prints a block of its own, `Host my.atelier-vpn`. Its `ssh-proxy --tunnel` asks the run that holds the line as any other does, so a computer asleep is woken first, is told where to dial, and joins `ssh` to a plain connection there; the run carries none of its bytes. The keys and the host key are the same as without it. It never falls back to the line: with the network away it says so in one sentence.
-
-**Her agent's commands here.** While she gives her agent this whole computer and has not paused, a second `sshd` of this program listens at this computer's own address in that network, on the port her computer named, beside the one on the loopback: the same one key, the same wrapper, as many commands at once on one connection, and sessions from the network's far end alone. A connection it took is one of the session road like a lane: counted in what is open, a command on it seen by the same look for its wrapper, let go by the same ask (`letGo`), ended with the joining after a long sleep. With a computer that lets go of none by itself the run ends an idle one here, by its process, only while no command runs and that `sshd` logged nothing for `MACHINE_SESSION_STILL_MS`. The address is read from a `utun` interface of this computer that holds one in the range named, no wider than a `/24`, looked at every second: with none there, nothing listens, and it never listens at any other address. The hello says `tunnel` only while it listens. macOS may ask once whether `sshd` may take connections.
-
-**What ends it.** Pause, Disconnect, quitting, `atelier connect tunnel off`, the network gone, her whole computer given no longer and the joining's end each end that `sshd` with every connection it took, at once. Her own shells through the network end as she switches it off, as the network goes, and with the joining, as every shell does. A command that came through the network runs nowhere else: the run says in `connect.log` that nothing listens there and why, joins again with a hello that says `tunnel` no more, and what her computer asks from then on it asks by the line. A command that ran on a connection ended so is any other command of the session road: Pause, Turn off, Disconnect and quitting end it at once by its place; where the line itself broke, though the network's own interface stays, it is held here and asked after at the next joining, and where only the network went or was switched off it goes on and is asked after by the line at once, as a command that outlives its line does (above); with a computer that does not say `heldMs` it ends with its connection. A program killed hard leaves nothing listening there: a process beside that `sshd` (`connect-tunnel-guard.js`) ends it, with its connections, as that program is gone. Nothing of this is offered to a room's computer, or taken from one: `atelier ssh-proxy` and the run's door refuse a room with it, and a room's line starts no `sshd` (`connect-guest.js`).
-
-**What `connect.log` says of it**, under `session`: `tunnel: its sshd listens` or `ended`, and why; `tunnel <id>: a connection arrived`, `signed in after N ms`, `over after N ms`, the id its port at the far end.
-
-```
-$ atelier connect tunnel on
-$ atelier ssh-config --tunnel >> ~/.ssh/config.atelier
-$ ssh my.atelier-vpn
 ```
 
 ### Your verbs through this computer's line

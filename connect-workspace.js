@@ -66,12 +66,6 @@
  * each label led to as `atelier ssh` or `atelier ssh-config` last asked by it: a label that leads to another one opens
  * nothing once and is said (guestEntered). A stream of ssh-proxy alone neither asks nor changes that: its ssh was given one
  * computer's host key and refuses any other. `atelier ssh` says on stderr whose computer it enters, before its ssh starts.
- *
- * A program whose line says { tunnel: true } (`atelier ssh-proxy --tunnel`) goes through the private network this computer
- * shares with hers (connect-tunnel.js): it is let in, woken for and counted as any other, then answered { ok: true, up },
- * where it dials itself, and none of its bytes come here; it writes one line more as her workspace first answered it, from
- * which the run's agent has its time, and its connection here stands as long as the one there, ended with the joining, with
- * the network, or as she switches that off.
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -80,7 +74,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { LANE_TO, STREAM_TO, SESSION_USER, hostPortOf, workspaceDoorOf } from './machine-session.js';
+import { LANE_TO, STREAM_TO, SESSION_USER, workspaceDoorOf } from './machine-session.js';
 import { credentialsDir } from './session.js';
 import { stayName } from './connect-stay.js';
 import { keyPlace } from './connect-key.js';
@@ -89,7 +83,6 @@ import { toolOn } from './connect-home.js';
 import { appCommandOf } from './connect-command.js';
 import { laneOpening, streamsOf, verbBoundsOf, workspaceBoundsOf } from './connect-streams.js';
 import { VERBS_CAN, VERBS_SAYS } from './connect-verbs.js';
-import { TUNNEL_CAN, TUNNEL_SAYS, tunnelled } from './connect-tunnel.js';
 import { GUEST_COMPUTER, GUEST_SAYS } from './connect-guest.js';
 import { readState, changeEntry, answers, lineHost, appPlace, workOf, WORK_SOCKET } from './connect-state.js';
 import { linePerson } from './connect-signin.js';
@@ -103,8 +96,6 @@ import { MACHINE_WAKE_MAX_MS, MACHINE_WAKE_JOIN_MS, MACHINE_WORKSPACE_CONNECT_S,
 export const WORKSPACE_CAN = 'workspace';
 /* The name ssh knows the workspace's door by, in its config and its known-hosts file alike, and the name ssh-config prints for it. */
 export const WORKSPACE_ALIAS = 'atelier-workspace', WORKSPACE_HOST = 'my.atelier';
-/* The same through the private network the two share. */
-export const TUNNEL_HOST = 'my.atelier-vpn';
 /* What the block `atelier ssh-config` prints says first, as comments: where it goes, and whose the far end is. */
 export const SSH_CONFIG_NOTE = Object.freeze([
   '# A shell in the workspace of your own computer (atelier ssh-config). Put this block FIRST in ~/.ssh/config, above any',
@@ -128,8 +119,6 @@ const SSH = Object.freeze({ win32: 'ssh.exe', other: 'ssh' });
 export const SSH_PROXY = fileURLToPath(new URL('./ssh-proxy.js', import.meta.url));
 /* What an ssh-proxy says whose ssh signs in through the run's agent. */
 const BY_AGENT = Object.freeze({ flag: '--agent', help: 'the Atelier app keeps this computer\'s key, and ssh signs in through it' });
-/* What an ssh-proxy says that goes through the private network, and what ssh-config is asked for one. */
-const BY_TUNNEL = Object.freeze({ flag: '--tunnel', help: 'through the private network this computer shares with yours, in place of its line' });
 
 export const WORKSPACE_SAYS = Object.freeze({
   notAnAsk: 'a stream up starts with one line { token, to } and nothing else came',
@@ -146,13 +135,13 @@ export const WORKSPACE_SAYS = Object.freeze({
   olderLines: 'the lines this ssh reads (~/.ssh/config) name this computer\'s key another way than it is kept now: type atelier ssh-config and put what it prints in their place',
   noGuests: 'the atelier connect that holds this computer\'s line opens no shells into a room\'s computer: update the Atelier app',
   myTaken: `${WORKSPACE_HOST} is the name of your own computer, so no block is printed for a room called my: atelier ssh my opens a shell in it`,
-  usage: 'usage: atelier ssh-proxy [<room>] [--agent] [--tunnel] [--host <url>]',
+  usage: 'usage: atelier ssh-proxy [<room>] [--agent] [--host <url>]',
   noSession: 'your computer told no door for a session into its workspace: it may be older than this program, or not joined yet',
   noSsh: 'this computer has no ssh in /usr/bin, where macOS keeps the system\'s own tool, so no session was opened',
   unsafe: (place) => `${place} holds a character ssh cannot be given, so no session was opened`,
   tooLong: (place) => `${place} is longer than a path ssh can reach this computer's key by, so no session was opened`,
   sshUsage: 'usage: atelier ssh [<room>] [--host <url>] [-- command…]',
-  configUsage: 'usage: atelier ssh-config [<room>] [--tunnel] [--host <url>]',
+  configUsage: 'usage: atelier ssh-config [<room>] [--host <url>]',
 });
 
 const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -184,19 +173,16 @@ const NO_VERBS = Object.freeze([VERBS_SAYS.off, VERBS_SAYS.notTaken]);
  * (none: no wake), `wakeJoinMs` what the wait has past the door's own, `signsIn()` the run's agent held open for an ssh to
  * sign in, → its release, where the app keeps the key, `guests` the run's guest lines (connect-guest.js guestLines; none: no
  * room's computer), `verbs()` whether she switched the atelier command on here, `asked(ask)` the answer to an ask of another process (connect-state.js askRun), `placed(id, stop)` a command's place
- * (connect-run.js onSession; none: no place), `tunnel()` where an ssh of hers dials through a private network now, { host, port }
- * or null, `unkept()` the connections kept into her workspace told to keep no more, → how many (keptLetGo).
+ * (connect-run.js onSession; none: no place), `unkept()` the connections kept into her workspace told to keep no more, → how many (keptLetGo).
  * → { path, start(), joined(first frame's `joined`, joining), takes(to) whether that computer said its bounds for a place of
  * STREAM_TO, taken() the hello's `workspace` beside its word, verbs() whether this door takes her verbs as far as it knows,
  * watch() her switch read again, awake() her computer asked awake where no joining stands, → null once one does or why none
  * does, said(joining, hello) once that hello went up, has(id), heard(frame, joining), busy(), letGo() every connection only being
  * kept closed, → once none is up or only what is in use, apart(joining?), end() }.
  */
-export function workspaceAt({ token, folder, log = () => {}, closed = () => {}, wake = null, wakeJoinMs = MACHINE_WAKE_JOIN_MS, signsIn = async () => () => {}, guests = null, verbs = () => false, asked = null, placed = null, tunnel = () => null, unkept = async () => 0 }) {
+export function workspaceAt({ token, folder, log = () => {}, closed = () => {}, wake = null, wakeJoinMs = MACHINE_WAKE_JOIN_MS, signsIn = async () => () => {}, guests = null, verbs = () => false, asked = null, placed = null, unkept = async () => 0 }) {
   const at = folder ? path.join(folder, WORK_SOCKET) : null;
-  let joining = null, server = null, door = null, older = false, saidTunnel = false;
-  /* What ends each ssh of hers that goes through the private network. */
-  const dialled = new Set();
+  let joining = null, server = null, door = null, older = false;
   /* The places of the joining now, each { bounds, streams, lane, lanes, open }, `lane` what starts one there (none: streams alone),
    * `lanes` those open, `open` once the hello that says it went up; `older`:
    * the last computer joined takes none of her verbs; the verbs left here, of which that computer may still say something. */
@@ -234,7 +220,6 @@ export function workspaceAt({ token, folder, log = () => {}, closed = () => {}, 
     if (!STREAM_TO.includes(ask.to)) return WORKSPACE_SAYS.nowhere;
     if (ask.to === VERBS_CAN && ask.computer !== undefined) return VERBS_SAYS.ownOnly;
     if (ask.to === VERBS_CAN && !verbs()) return VERBS_SAYS.off;
-    if (ask.computer !== undefined && ask.tunnel === true) return TUNNEL_SAYS.ownOnly;
     if (ask.computer !== undefined) return guests ? null : WORKSPACE_SAYS.noGuests;
     if (!joining) return WORKSPACE_SAYS.notJoined;
     const place = places.get(ask.to);
@@ -320,26 +305,12 @@ export function workspaceAt({ token, folder, log = () => {}, closed = () => {}, 
       c.once('close', () => { clearTimeout(over); signedIn(); });
       const late = c.destroyed ? WORKSPACE_SAYS.noAnswer : refusalOf(ask);
       if (late) { signedIn(); refuse(late); return; }
-      if (ask.tunnel === true) { if (!dials(ask, signedIn)) { signedIn(); refuse(TUNNEL_SAYS.notOpen); } return; }
       let answered = false;
       const answer = (line) => { if (!answered) { answered = true; over = setTimeout(signedIn, MACHINE_WORKSPACE_SIGNIN_MS); over.unref?.(); c.write(`${JSON.stringify(line)}\n`); } };
       const how = { first: () => answer({ ok: true }), refused: (said) => answer({ refused: outsideLine(said, SAID_HOST_CHARS) || unanswered(computer) }) };
       const no = computer !== undefined ? (await guests.up(computer, c, how)).refused : up(places.get(ask.to), c, ask.to, how) ? null : WORKSPACE_SAYS.tooMany(places.get(ask.to).bounds.streams);
       if (no) { signedIn(); refuse(no); return; }
       c.resume();
-    }
-    /* An ssh of hers that dials through the private network, counted among its place's while it stands: → whether it was told where. */
-    function dials(ask, signedIn) {
-      const up = saidTunnel ? tunnel() : null, one = { kill: () => c.destroy() }, { lanes } = places.get(ask.to);
-      if (!up) return false;
-      lanes.add(one);
-      dialled.add(one);
-      c.once('data', () => { setTimeout(signedIn, MACHINE_WORKSPACE_SIGNIN_MS).unref?.(); });
-      c.once('close', () => { lanes.delete(one); dialled.delete(one); over(); });
-      c.once('end', () => c.end());
-      say({ ok: true, up: `${up.host}:${up.port}` });
-      c.resume();
-      return true;
     }
     c.on('data', first);
   }
@@ -376,7 +347,6 @@ export function workspaceAt({ token, folder, log = () => {}, closed = () => {}, 
     left.clear();
     joining = null;
     door = null;
-    saidTunnel = false;
   }
   return {
     path: at,
@@ -404,13 +374,11 @@ export function workspaceAt({ token, folder, log = () => {}, closed = () => {}, 
     watch() {
       const place = verbs() ? null : places.get(VERBS_CAN);
       if (place) { place.streams.closeAll(); for (const lane of place.lanes) lane.kill(); }
-      if (dialled.size && !tunnel()) for (const one of dialled) one.kill();
     },
     awake: () => (joining ? Promise.resolve(null) : wakeAsked().done),
     said(via, { can = [], on = [] }) {
       if (!via || via !== joining) return;
       for (const [to, place] of places) place.open = to === VERBS_CAN ? on.includes(to) : can.includes(to);
-      saidTunnel = can.includes(TUNNEL_CAN);
       wakeOver(null);
     },
     /* What the hello says of the window it takes for streams up to her workspace, where the joining's computer says it takes a wider one. */
@@ -492,14 +460,12 @@ export async function runPlace(host, id, stop) {
 /**
  * One stream up from this program: `input` piped to the door of the run that holds the sealed line at `host` for
  * `person`, what comes back written to `output`, once the door said ok, to the workspace of the computer labelled `computer`,
- * her own where none is; `tunnel` through the private network the two share, its bytes then joined here to a connection of
- * this program's own; `agent` whether its ssh signs in through the run's
+ * her own where none is; `agent` whether its ssh signs in through the run's
  * agent, refused where the key is not kept that way; a computer asleep woken first, `waking()` told while it is waited for.
  * With no `input` the joining alone is waited for and no stream opened. → { code, err?, said? }: 0 once the stream ended, 1 with
  * the sentence why nothing was opened, `said` the door's answer.
  */
-export async function sshProxy({ host, person, input = null, output = null, agent = false, tunnel = false, waking = sayWaking, computer }) {
-  if (tunnel && computer !== undefined) return { code: 1, err: TUNNEL_SAYS.ownOnly };
+export async function sshProxy({ host, person, input = null, output = null, agent = false, waking = sayWaking, computer }) {
   const { e, work, err } = await heldRun({ host, person, computer });
   if (err) return { code: 1, err };
   if (!work) return { code: 1, err: WORKSPACE_SAYS.noDoor };
@@ -510,8 +476,8 @@ export async function sshProxy({ host, person, input = null, output = null, agen
     const settle = (r) => { if (settled) return; settled = true; input?.unpipe?.(c); input?.pause?.(); done(r); };
     c.on('error', () => settle({ code: 1, err: WORKSPACE_SAYS.noDoor }));
     c.on('connect', () => {
-      c.write(`${JSON.stringify({ token: e.running.token, to: STREAM_TO[0], computer, wakes: true, ...(tunnel ? { tunnel: true } : {}), ...(input ? {} : { opens: false }) })}\n`);
-      if (!tunnel) input?.pipe(c);
+      c.write(`${JSON.stringify({ token: e.running.token, to: STREAM_TO[0], computer, wakes: true, ...(input ? {} : { opens: false }) })}\n`);
+      input?.pipe(c);
     });
     c.on('data', (chunk) => {
       if (answered) { if (!output.write(chunk)) { c.pause(); output.once('drain', () => c.resume()); } return; }
@@ -524,14 +490,6 @@ export async function sshProxy({ host, person, input = null, output = null, agen
       if (said?.ok !== true) { c.destroy(); settle({ code: 1, err: typeof said?.refused === 'string' ? outsideLine(said.refused, SAID_HOST_CHARS) : unanswered(computer) }); return; }
       answered = true;
       if (!input) { c.destroy(); settle({ code: 0, said }); return; }
-      if (tunnel) {
-        const up = hostPortOf(said.up);
-        if (!up) { c.destroy(); settle({ code: 1, err: TUNNEL_SAYS.older }); return; }
-        const t = tunnelled({ up, input, output, heard: () => c.write('\n') });
-        c.on('close', t.end);
-        void t.over.then(({ err }) => { settle(err ? { code: 1, err } : { code: 0 }); c.destroy(); });
-        return;
-      }
       const rest = head.subarray(nl + 1);
       if (rest.length) output.write(rest);
     });
@@ -545,11 +503,11 @@ const isWaking = (line) => { try { return JSON.parse(line.toString('utf8'))?.wak
 /* The verb `atelier ssh-proxy`: what `ssh -o ProxyCommand="atelier ssh-proxy"` runs, its input and output the stream's. */
 export async function sshProxyVerb() {
   const fail = failer('ssh-proxy');
-  const { opts, words: [word] } = readArgs(process.argv.slice(2), { usage: WORKSPACE_SAYS.usage.slice('usage: '.length), options: [HOST, BY_AGENT, BY_TUNNEL], most: 1 }, fail);
+  const { opts, words: [word] } = readArgs(process.argv.slice(2), { usage: WORKSPACE_SAYS.usage.slice('usage: '.length), options: [HOST, BY_AGENT], most: 1 }, fail);
   const computer = roomNamed(word);
   if (inSandbox()) fail(NO_LOGIN_IN_SANDBOX, 1);
   const host = await lineHost(opts.host, fail, WORKSPACE_SAYS.notHeld);
-  const r = await sshProxy({ host, person: linePerson(host), input: process.stdin, output: process.stdout, agent: opts.agent === true, tunnel: opts.tunnel === true, computer, waking: (named) => sayWaking(named, proxySays) });
+  const r = await sshProxy({ host, person: linePerson(host), input: process.stdin, output: process.stdout, agent: opts.agent === true, computer, waking: (named) => sayWaking(named, proxySays) });
   if (r.err) proxySays(`atelier ssh-proxy: ${r.err}\n`);
   const exit = () => process.exit(r.code);
   if (process.stdout.writableLength) process.stdout.once('drain', exit); else exit();
@@ -689,15 +647,15 @@ export function workspaceSshConfig({ name, user, known, identity, agent, proxy, 
 /**
  * What a session into the workspace of `host` is made of, for `person`, from the run that holds the sealed line, into that
  * of the computer labelled `computer`, whose line then stands, her own where none is: → { config (its text for the Host
- * `name`) } or { err }, the sentence why none. `tunnel` through the private network the two share, `node` the node the stream up runs on.
+ * `name`) } or { err }, the sentence why none. `node` the node the stream up runs on.
  */
-export async function workspaceSession({ host, person, name, computer, tunnel = false, node = process.execPath, env = process.env, uid = process.getuid?.(), system = process.platform }) {
+export async function workspaceSession({ host, person, name, computer, node = process.execPath, env = process.env, uid = process.getuid?.(), system = process.platform }) {
   const { e, work, err } = await heldRun({ host, person, computer });
   if (err) return { err };
   const d = computer === undefined ? ownDoor(host, e, work) : await guestDoor({ host, person, computer, agent: e.byApp === true });
   if (d.err) return { err: d.err };
   const command = appCommandOf({ env, uid }), app = e.byApp ? appPlace(host) : null, identity = app?.pub ?? keyPlace(host).file;
-  const proxy = [...(command ? [command, 'ssh-proxy'] : [node, SSH_PROXY]), ...(app ? [BY_AGENT.flag] : []), ...(tunnel ? [BY_TUNNEL.flag] : []), ...(computer === undefined ? [] : [computer]), '--host', host];
+  const proxy = [...(command ? [command, 'ssh-proxy'] : [node, SSH_PROXY]), ...(app ? [BY_AGENT.flag] : []), ...(computer === undefined ? [] : [computer]), '--host', host];
   for (const place of [identity, app?.agent ?? '', d.known, ...proxy]) if (UNSAFE.test(place)) return { err: WORKSPACE_SAYS.unsafe(place) };
   if (app && !reaches(app.agent)) return { err: WORKSPACE_SAYS.tooLong(app.agent) };
   return { config: workspaceSshConfig({ name, user: d.user, known: d.known, identity, agent: app?.agent, proxy, kept: computer === undefined ? keptAt(host, d, [identity, ...proxy], system) : null }) };
@@ -763,17 +721,15 @@ export async function sshVerb() {
   process.exit(r.code);
 }
 
-/* The verb `atelier ssh-config [<room>] [--tunnel] [--host <url>]`: the block for ~/.ssh/config, printed; nothing written. */
+/* The verb `atelier ssh-config [<room>] [--host <url>]`: the block for ~/.ssh/config, printed; nothing written. */
 export async function sshConfigVerb() {
   const fail = failer('ssh-config');
-  const { opts, words: [word] } = readArgs(process.argv.slice(2), { usage: WORKSPACE_SAYS.configUsage.slice('usage: '.length), options: [HOST, BY_TUNNEL], most: 1 }, fail);
+  const { opts, words: [word] } = readArgs(process.argv.slice(2), { usage: WORKSPACE_SAYS.configUsage.slice('usage: '.length), options: [HOST], most: 1 }, fail);
   const computer = roomNamed(word);
   if (inSandbox()) fail(NO_LOGIN_IN_SANDBOX, 1);
-  const tunnel = opts.tunnel === true;
-  if (tunnel && computer !== undefined) fail(TUNNEL_SAYS.ownOnly, 1);
   if (computer !== undefined && hostOfBlock(computer) === WORKSPACE_HOST) fail(WORKSPACE_SAYS.myTaken, 1);
   const host = await lineHost(opts.host, fail, WORKSPACE_SAYS.notHeld);
-  const s = await workspaceSession({ host, person: linePerson(host), name: tunnel ? TUNNEL_HOST : hostOfBlock(computer), computer, tunnel });
+  const s = await workspaceSession({ host, person: linePerson(host), name: hostOfBlock(computer), computer });
   if (s.err) fail(s.err, 1);
   process.stdout.write(`${(computer === undefined ? SSH_CONFIG_NOTE : ROOM_CONFIG_NOTE).join('\n')}\n${s.config}`);
 }

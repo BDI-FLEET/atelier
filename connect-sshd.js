@@ -30,15 +30,6 @@
  * That computer's ssh keeps a connection between two commands of its agent, so one that is open is no work in hand: a
  * command runs where the wrapper sshd started for it does (`busy`). Where the run needs the road quiet it asks that
  * computer, which alone knows what it is about to send, to let go of those it only keeps (`letGo`).
- *
- * Where she switched on the private network this computer shares with hers and that computer's first frame named it
- * (connect-tunnel.js), a second sshd of the same key, account and wrapper listens beside it, at this computer's own address
- * in that network and the port told, and takes sessions from the network's far end alone. It is held to the same as the
- * first, and to that address: looked at every `watchMs`, gone as the address goes and back as it comes, never at any other
- * address. A connection it took is one of the road like any other, counted, let go and ended with them; as nothing here
- * carries its bytes, it is known by what that sshd logs of it and by its process. A command on one goes on past it as past
- * a lane's (connect-run.js), held by its place. Where this program is killed hard a process beside that sshd ends it
- * (connect-tunnel-guard.js). Its files lie in session/<host>/tunnel/.
  */
 import { execFile, spawn, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
@@ -46,7 +37,6 @@ import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { credentialsDir } from './session.js';
 import { toolOn } from './connect-home.js';
@@ -56,27 +46,18 @@ import { lineKeyOf, LINE_KEY_TYPE, MACHINE_SSH } from './machine-line.js';
 import { RUN_SAYS } from './machine.js';
 import { runAt, logLine } from './connect-state.js';
 import { laneOpening, streamsOf, STREAMS_SAYS } from './connect-streams.js';
-import { TUNNEL_SAYS, tunnelAddress } from './connect-tunnel.js';
-import { laneWord, letGoFrame, letGoneOf, STREAM_ID, tunnelRoadOf } from './machine-session.js';
+import { laneWord, letGoFrame, letGoneOf, STREAM_ID } from './machine-session.js';
 import {
   MACHINE_KEYGEN_MS, MACHINE_SSHD_START_MS, MACHINE_SSHD_PORT_TRIES, MACHINE_SSHD_STOP_MS, MACHINE_SSHD_LOOK_MS, MACHINE_STREAM_CHUNK_BYTES, MACHINE_STREAM_WINDOW_BYTES, MACHINE_STREAMS,
-  MACHINE_SESSION_LET_GO_MS, MACHINE_SESSION_STILL_MS, MACHINE_PS_BYTES, MACHINE_WATCH_MS,
+  MACHINE_SESSION_LET_GO_MS, MACHINE_SESSION_STILL_MS, MACHINE_PS_BYTES,
 } from './limits.js';
 
 /* macOS's own sshd. */
 export const SSHD = '/usr/sbin/sshd';
 /* The wrapper sshd forces on the computer's key. */
 export const WRAPPER = fileURLToPath(new URL('./connect-session-start.js', import.meta.url));
-/* What ends the sshd on a private network once this program is gone. */
-export const GUARD = fileURLToPath(new URL('./connect-tunnel-guard.js', import.meta.url));
 /* This machine's end of the session road (SessionEnd), its key beside it once made. */
 export const OWN_END = Object.freeze({ chunkBytes: MACHINE_STREAM_CHUNK_BYTES, windowBytes: MACHINE_STREAM_WINDOW_BYTES, streams: MACHINE_STREAMS });
-
-/* The folder in a host's own where the files of the sshd on a private network lie. */
-const TUNNEL_FOLDER = 'tunnel';
-
-/* What sshd logs, at VERBOSE, of a connection that arrived and of one that signed in: where from and its port there. */
-const ARRIVED = /^Connection from (\S+) port (\d+) on /, SIGNED_IN = /^Accepted publickey for .+ port (\d+) ssh2/;
 
 /* The word of the hello, and of a lane, that this machine meets each connection of the session road with a lane. */
 export const DOWN_CAN = 'down';
@@ -106,13 +87,13 @@ const UNSAFE = /["'\\%\r\n\0]/;
 const OTHERS = 0o077, WRITERS = 0o022;
 
 /* Where the session road keeps its files: its folder and the host key in it, one for every host; with `host`, that host's
- * own folder in it and the files each start for that host writes there, those of the sshd on a private network in `part`. */
-export function sessionPlace(host, part = '') {
+ * own folder in it and the files each start for that host writes there. */
+export function sessionPlace(host) {
   const dir = path.join(credentialsDir(), 'session'), hostKey = path.join(dir, 'host');
   if (host === undefined) return { dir, hostKey };
   const name = stayName(host);
   if (!name) throw new Error(SSHD_SAYS.noHost);
-  const hostFolder = path.join(dir, name, part);
+  const hostFolder = path.join(dir, name);
   return { dir, hostKey, hostFolder, conf: path.join(hostFolder, 'sshd.conf'), authorized: path.join(hostFolder, 'authorized'), run: path.join(hostFolder, 'run.json'),
     pid: path.join(hostFolder, 'sshd.pid') };
 }
@@ -137,10 +118,10 @@ function commandOf(pid) {
 /* Whether a wrapper started for `host` runs now, as ps lists this user's processes: from sshd starting it until the command
  * it ran ended. Where ps does not say, one is taken to run. */
 function wrapperRuns(host) {
-  const wrapper = path.basename(WRAPPER), records = ['', TUNNEL_FOLDER].map((part) => path.join('session', stayName(host), part, 'run.json'));
+  const words = [path.basename(WRAPPER), path.join('session', stayName(host), 'run.json')];
   return new Promise((done) => {
     execFile('/bin/ps', ['-xww', '-o', 'command='], { env: {}, encoding: 'latin1', timeout: MACHINE_SSHD_STOP_MS, maxBuffer: MACHINE_PS_BYTES },
-      (e, listed) => done(!!e || listed.split('\n').some((line) => line.includes(wrapper) && records.some((r) => line.includes(r)))));
+      (e, listed) => done(!!e || listed.split('\n').some((line) => words.every((w) => line.includes(w)))));
   });
 }
 
@@ -149,47 +130,14 @@ function keepPid(file, pid) { fs.writeFileSync(file, `${pid}\n`, { mode: 0o600 }
 /* `file` removed where it still names `pid`. */
 function forgetPid(file, pid) { try { if (fs.readFileSync(file, 'utf8').trim() === String(pid)) fs.rmSync(file, { force: true }); } catch {} }
 
-/* What ps is asked for every process and its parent, and what it said read: each { pid, parent, name }. */
-const PROCESSES = ['-axo', 'pid=,ppid=,command='];
-const processesOf = (listed) => String(listed).split('\n').map((l) => l.trim().split(/\s+/)).map(([pid, parent, name = '']) => ({ pid: Number(pid), parent: Number(parent), name }));
-const childrenOf = (all, pid) => all.filter((p) => p.parent === pid);
-/* What sshd's own processes of a connection are named by: what its session runs, the wrapper among it, never is. */
-const SSHD_OWN = 'sshd-';
-const kill = (pid, signal) => { try { process.kill(pid, signal); return true; } catch { return false; } };
-const lives = (pid) => kill(pid, 0);
-
-/* The connections the sshd `pid` has now, each by the process it started for it, or null where ps does not say. */
-const connectionsAt = (pid) => new Promise((done) => {
-  execFile('/bin/ps', PROCESSES, { env: {}, encoding: 'latin1', timeout: MACHINE_SSHD_STOP_MS, maxBuffer: MACHINE_PS_BYTES }, (e, listed) => done(e ? null : childrenOf(processesOf(listed), pid).map((p) => p.pid).sort((a, b) => a - b)));
-});
-const processesNow = () => processesOf(spawnSync('/bin/ps', PROCESSES, { encoding: 'latin1', env: {}, timeout: MACHINE_SSHD_STOP_MS, maxBuffer: MACHINE_PS_BYTES }).stdout);
-/* The connection of the process `pid` ended: that one and each of sshd's own under it, which holds the connection too. The
- * wrapper is left: it ends its command as its input closes, or goes on with it, held by its place (connect-session.js). */
-function endConnection(pid, all) {
-  for (const p of childrenOf(all, pid)) if (p.name.startsWith(SSHD_OWN)) endConnection(p.pid, all);
-  kill(pid, 'SIGKILL');
-}
-/* The sshd `pid` ended with every connection it took: it is held still first, so it takes no more. */
-function endSshd(pid) {
-  if (!kill(pid, 'SIGSTOP')) return;
-  const all = processesNow();
-  for (const p of childrenOf(all, pid)) endConnection(p.pid, all);
-  kill(pid, 'SIGKILL');
-}
-/* Whether the process `pid` is `sshd` on the settings file `conf` (isOurSshd). */
-const isOurs = (pid, started) => Number.isSafeInteger(pid) && pid > 1 && isOurSshd(commandOf(pid), started);
-/* That one ended with every connection it took, where it is still that sshd. */
-export function endOurSshd(pid, started) { if (isOurs(pid, started)) endSshd(pid); }
-
 /* A leftover of an earlier start for this host, never ended because the program was killed hard: ended where its pid file
  * names a live process that is `sshd` on this host's settings file, by its pid, SIGKILL only where it is still that past
- * MACHINE_SSHD_STOP_MS, or at once with its connections where it was reached from outside this computer (`whole`); any other process is left alone. The pid file is removed either way. */
-async function endLeftover(at, sshd, whole = false) {
+ * MACHINE_SSHD_STOP_MS; any other process is left alone. The pid file is removed either way. */
+async function endLeftover(at, sshd) {
   let pid = NaN;
   try { pid = Number(fs.readFileSync(at.pid, 'utf8').trim()); } catch { return; }
-  const started = { sshd, conf: at.conf }, ours = () => isOurs(pid, started);
-  if (whole) endOurSshd(pid, started);
-  else if (ours()) {
+  const ours = () => Number.isSafeInteger(pid) && pid > 1 && isOurSshd(commandOf(pid), { sshd, conf: at.conf });
+  if (ours()) {
     try { process.kill(pid, 'SIGTERM'); } catch {}
     for (const until = Date.now() + MACHINE_SSHD_STOP_MS; Date.now() < until && ours();) await new Promise((done) => setTimeout(done, MACHINE_SSHD_LOOK_MS));
     if (ours()) try { process.kill(pid, 'SIGKILL'); } catch {}
@@ -215,20 +163,17 @@ export function notStrict(dir) {
   }
 }
 
-/* This computer alone. */
-const LOOPBACK = '127.0.0.1';
-
-/* sshd's settings, a setting a line, the only ones it runs with: `address` alone on `port`, its own host key, her user
- * alone, from the address `from` alone where one is named, by the one key in `authorized`, nothing but `command`, forced here as on
- * that key, `sessions` at once on one connection, at most MACHINE_STREAMS connections not yet signed in, its log at `logLevel` on its error output, which nobody keeps. */
-export function sshdConfig({ hostKey, authorized, address = LOOPBACK, port, user, from, command, sessions, logLevel = 'INFO' }) {
+/* sshd's settings, a setting a line, the only ones it runs with: 127.0.0.1 alone on `port`, its own host key, her user
+ * alone by the one key in `authorized`, nothing but `command`, forced here as on that key, `sessions` at once on one
+ * connection, at most MACHINE_STREAMS connections not yet signed in, its log on its error output, which nobody keeps. */
+export function sshdConfig({ hostKey, authorized, port, user, command, sessions }) {
   return ([
-    ['ListenAddress', `${address}:${port}`],
+    ['ListenAddress', `127.0.0.1:${port}`],
     ['HostKey', `"${hostKey}"`],
     ['AuthorizedKeysFile', `"${authorized}"`],
     ['HostKeyAlgorithms', LINE_KEY_TYPE],
     ['PubkeyAcceptedAlgorithms', LINE_KEY_TYPE],
-    ['AllowUsers', from ? `${user}@${from}` : user],
+    ['AllowUsers', user],
     ['PermitRootLogin', 'no'],
     ['AuthenticationMethods', 'publickey'],
     ['PubkeyAuthentication', 'yes'],
@@ -260,7 +205,7 @@ export function sshdConfig({ hostKey, authorized, address = LOOPBACK, port, user
     ['PrintMotd', 'no'],
     ['PrintLastLog', 'no'],
     ['PidFile', 'none'],
-    ['LogLevel', logLevel],
+    ['LogLevel', 'INFO'],
   ]).map(([k, v]) => `${k} ${v}\n`).join('');
 }
 
@@ -294,35 +239,22 @@ export async function sessionHostKey({ env = process.env, system = process.platf
 const freePort = () => new Promise((done, fail) => {
   const s = net.createServer();
   s.once('error', fail);
-  s.listen(0, LOOPBACK, () => { const { port } = s.address(); s.close(() => done(port)); });
+  s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => done(port)); });
 });
 
-/* What ends `child`, sshd on `conf`, once this program is gone; it is over with that sshd. */
-function guarded(child, sshd, conf) {
-  const guard = spawn(process.execPath, [GUARD, sshd, conf, String(child.pid)], { env: {}, stdio: ['pipe', 'ignore', 'ignore'], detached: true });
-  guard.once('error', () => child.kill('SIGKILL'));
-  guard.stdin.on('error', () => {});
-  child.once('exit', () => guard.stdin.end());
-  guard.unref();
-  guard.stdin.unref?.();
-}
-
-/* sshd started on `conf`, its pid kept in `pidFile` until it ended: the child once it says it listens at `address` on `port`, or null
- * where it ended or said nothing within `ms`. On a private network (`tunnel`) each line it logs is told to `heard`, and a
- * process beside it ends it where this program is gone (connect-tunnel-guard.js); with none there, it is not left to listen. */
-function listening(sshd, conf, { address, port, heard: line }, ms, pidFile, tunnel) {
+/* sshd started on `conf`, its pid kept in `pidFile` until it ended: the child once it says it listens on `port`, or null
+ * where it ended or said nothing within `ms`. */
+function listening(sshd, conf, port, ms, pidFile) {
   return new Promise((done) => {
     const child = spawn(sshd, sshdArgs(conf), { env: {}, stdio: ['ignore', 'ignore', 'pipe'] });
     if (child.pid) {
       child.once('exit', () => forgetPid(pidFile, child.pid));
       try { keepPid(pidFile, child.pid); } catch { child.kill('SIGKILL'); }
-      if (tunnel) guarded(child, sshd, conf);
     }
     let said = '', settled = false;
     const settle = (v) => { if (settled) return; settled = true; clearTimeout(t); child.stderr.off('data', heard); child.stderr.resume(); done(v); };
-    const heard = (d) => { said += d.toString('utf8'); if (said.includes(`Server listening on ${address} port ${port}.`)) settle(child); };
+    const heard = (d) => { said += d.toString('utf8'); if (said.includes(`Server listening on 127.0.0.1 port ${port}.`)) settle(child); };
     const t = setTimeout(() => { child.kill('SIGKILL'); settle(null); }, ms);
-    if (line) readline.createInterface({ input: child.stderr }).on('line', line);
     child.stderr.on('data', heard);
     child.once('error', () => settle(null));
     child.once('exit', () => settle(null));
@@ -332,16 +264,15 @@ function listening(sshd, conf, { address, port, heard: line }, ms, pidFile, tunn
 /**
  * sshd started for one joining: `key` the computer's key, the one authorized; `run` what the wrapper holds to ({ host,
  * person, token, home, system, bounds }); `command` the words of its forced command (the wrapper and its record, run by
- * this node, unless named). `tunnel` ({ address, port, from, heard }) has it listen there in place of a loopback port, its
- * connections ended with it, each line it logs told to `heard`. → { address, port, pid, sessions, ended, stop() } once it
- * listens, `sessions` how many it takes at once on one connection, one for each command that may run at once, or { why } with nothing of it left.
+ * this node, unless named). → { port, pid, sessions, ended, stop() } once it listens, `sessions` how many it takes at once on
+ * one connection, one for each command that may run at once, or { why } with nothing of it left.
  */
 export async function startSshd({ key, run, command, env = process.env, system = process.platform, sshd = SSHD, user = os.userInfo().username,
-  startMs = MACHINE_SSHD_START_MS, tries = MACHINE_SSHD_PORT_TRIES, tunnel = null }) {
+  startMs = MACHINE_SSHD_START_MS, tries = MACHINE_SSHD_PORT_TRIES }) {
   if (!fs.existsSync(sshd)) return { why: SSHD_SAYS.noSshd };
   if (typeof key !== 'string' || lineKeyOf(key) !== key) return { why: SSHD_SAYS.notAKey };
   if (!stayName(run?.host)) return { why: SSHD_SAYS.noHost };
-  const at = sessionPlace(run.host, tunnel ? TUNNEL_FOLDER : undefined), sessions = run.bounds?.atOnce ?? 1;
+  const at = sessionPlace(run.host), sessions = run.bounds?.atOnce ?? 1;
   const words = command ?? [process.execPath, WRAPPER, at.run];
   for (const w of [...words, at.hostFolder]) if (UNSAFE.test(w)) return { why: SSHD_SAYS.unsafe(w) };
   if (UNSAFE.test(user) || /\s/.test(user)) return { why: SSHD_SAYS.unsafe(user) };
@@ -350,35 +281,34 @@ export async function startSshd({ key, run, command, env = process.env, system =
   ownFolder(at.hostFolder);
   const strict = notStrict(at.hostFolder);
   if (strict) return { why: SSHD_SAYS.notStrict(strict) };
-  await endLeftover(at, sshd, !!tunnel);
+  await endLeftover(at, sshd);
   const gone = () => { for (const f of [at.authorized, at.run]) fs.rmSync(f, { force: true }); };
   const write = (file, text) => { fs.writeFileSync(file, text, { mode: 0o600 }); fs.chmodSync(file, 0o600); };
   write(at.run, JSON.stringify({ config: path.dirname(credentialsDir()), ...run }));
   const forced = words.map((w) => `'${w}'`).join(' ');
   write(at.authorized, authorizedLine({ key, command: forced }));
   for (let i = 0; i < tries; i++) {
-    const place = tunnel ?? { address: LOOPBACK, port: await freePort() };
-    write(at.conf, sshdConfig({ hostKey: at.hostKey, authorized: at.authorized, ...place, user, command: forced, sessions, ...(tunnel ? { logLevel: 'VERBOSE' } : {}) }));
-    const child = await listening(sshd, at.conf, place, startMs, at.pid, !!tunnel);
+    const port = await freePort();
+    write(at.conf, sshdConfig({ hostKey: at.hostKey, authorized: at.authorized, port, user, command: forced, sessions }));
+    const child = await listening(sshd, at.conf, port, startMs, at.pid);
     if (!child) continue;
     const ended = new Promise((done) => { if (child.exitCode !== null || child.signalCode !== null) done(); else child.once('exit', () => done()); });
-    const runs = () => child.exitCode === null && child.signalCode === null;
-    const onExit = () => { if (tunnel && runs()) endSshd(child.pid); else try { child.kill('SIGKILL'); } catch {} };
+    const onExit = () => { try { child.kill('SIGKILL'); } catch {} };
     process.once('exit', onExit);
     let stopping = null;
     const stop = () => stopping ??= (async () => {
       process.off('exit', onExit);
-      if (tunnel && runs()) endSshd(child.pid); else child.kill('SIGTERM');
+      child.kill('SIGTERM');
       let t;
       await Promise.race([ended, new Promise((done) => { t = setTimeout(done, MACHINE_SSHD_STOP_MS); })]);
       clearTimeout(t);
-      if (runs()) { child.kill('SIGKILL'); await ended; }
+      if (child.exitCode === null && child.signalCode === null) { child.kill('SIGKILL'); await ended; }
       gone();
     })();
-    return { address: place.address, port: place.port, pid: child.pid, sessions, ended, stop };
+    return { port, pid: child.pid, sessions, ended, stop };
   }
   gone();
-  return { why: tunnel ? TUNNEL_SAYS.notStarted : SSHD_SAYS.notStarted };
+  return { why: SSHD_SAYS.notStarted };
 }
 
 /* Whether `end` is a whole end of the session road, its key in its one form. */
@@ -395,28 +325,20 @@ const isEnd = (end) => !!end && typeof end === 'object' && typeof end.key === 's
  * given, once its sshd listens; nothing else opens it. `watch` and `apart` hold sshd to that: running while the joining
  * stands and her whole computer is given, ended otherwise, every stream closed with it; one that ended by itself is started
  * again, at most MACHINE_SSHD_PORT_TRIES times a joining. `open()` says whether a connection is open on it now, `busy()` whether
- * a command runs on one or one is being opened for it, those the sshd on a private network took counted in both.
- * `through` is the private network that computer's first frame named, as it came. `tunnel` = { on(), changed(), interfaces?,
- * watchMs? }: whether she switched the private network on, told as this computer's address there or what listens at it
- * changes, this computer's interfaces (the system's own unless named) and how often they are looked at; `tunnelUp()` where
- * her own ssh dials through it now, `listens()` the place its sshd listens at, each null where none.
+ * a command runs on one or one is being opened for it.
  */
-export function sessionRoad({ host, person, token, system, home, env, runs, report = () => {}, log, sshd: sshdPath, tunnel = null }) {
+export function sessionRoad({ host, person, token, system, home, env, runs, report = () => {}, log, sshd: sshdPath }) {
   const say = log ?? ((why) => logLine(host, 'session', null, new Date().toISOString(), why));
   /* The lanes open, by the id asked, each { lane, socket }, its ssh and its connection to sshd once it has one. */
   const lanes = new Map();
   /* Whether that computer lets go when asked, when bytes last came down a connection, the ask to let go not answered yet and the letting go under way. */
   let letsGo = false, heardAt = 0, asked = null, letting = null;
   let joining = null, peer = null, streams = null, laned = false, server = null, ended = false, chain = Promise.resolve(), restarts = 0;
-  /* The private network the joining's computer named, this computer's address in it as last looked at, the sshd there, the address it failed at, the clock that looks. */
-  let named = null, addressNow = null, inner = null, failedAt = null, clock = null;
-  /* The connections the sshd there took, by their port at its far end, each { at, signedIn, pid }: when it arrived, whether it signed in, its process once known. */
-  const through = new Map();
   const wanted = () => !ended && joining !== null && peer !== null && runs.canWhole();
   const refusal = () => (!runAt(host, person).on ? RUN_SAYS.off : wanted() && server ? null : RUN_SAYS.notGiven);
 
   /* How many connections of the road are open. */
-  const size = () => (streams?.size() ?? 0) + lanes.size + through.size;
+  const size = () => (streams?.size() ?? 0) + lanes.size;
   /* That computer told that the lane it asked under `id` is not opened, `refused` the one sentence why where there is one. */
   const notOpened = (id, refused) => joining?.send({ stream: id, close: true, ...(refused ? { refused } : {}) });
   /* A lane ended, its ssh and its connection with it. */
@@ -457,25 +379,15 @@ export function sessionRoad({ host, person, token, system, home, env, runs, repo
     socket.once('close', () => lane.stdin.end());
   }
 
-  const open = () => [...lanes.keys(), ...(streams?.ids() ?? []), ...through.keys()];
-  /* A connection the sshd on the private network took ended, its processes with it; one whose process is not known yet stays open. */
-  function tunnelClosed(id) {
-    const { pid } = through.get(id);
-    if (!pid) return;
-    through.delete(id);
-    const all = processesNow();
-    if (childrenOf(all, inner.pid).some((p) => p.pid === pid)) endConnection(pid, all);
-    void report();
-  }
+  const open = () => [...lanes.keys(), ...(streams?.ids() ?? [])];
   /* The connections of `ids` still open closed, → how many. */
   function closed(ids) {
     const left = open().filter((id) => ids.includes(id));
-    for (const id of left) if (lanes.has(id)) laneEnded(id); else if (through.has(id)) tunnelClosed(id); else streams.drop(id);
+    for (const id of left) if (lanes.has(id)) laneEnded(id); else streams.drop(id);
     return left.length;
   }
-  /* Whether a command runs on a connection, from its wrapper's start on, or one is still opening for a command. */
-  const opening = () => [...lanes.values()].some((l) => !l.socket) || [...through.values()].some((t) => !t.signedIn);
-  const working = async () => size() > 0 && (opening() || await wrapperRuns(host));
+  /* Whether a command runs on a connection, from its wrapper's start on, or a lane is still opening for one. */
+  const working = async () => size() > 0 && ([...lanes.values()].some((l) => !l.socket) || await wrapperRuns(host));
   /* The same, or something came down a connection just now: the command it asks may not have a wrapper yet. */
   const busy = async () => await working() || (size() > 0 && Date.now() - heardAt < MACHINE_SESSION_STILL_MS);
   /* That computer asked to let go: → how many connections it still holds a command on, or null where it did not say in time. */
@@ -503,69 +415,8 @@ export function sessionRoad({ host, person, token, system, home, env, runs, repo
     return false;
   }
 
-  const tunnelAddressNow = () => (named && tunnel?.on() ? tunnelAddress(named.range, tunnel.interfaces) : null);
-  /* Why nothing listens on the private network now, or null where its sshd is wanted. */
-  const tunnelNot = () => (ended || !joining || !peer ? TUNNEL_SAYS.apart : !runs.canWhole() ? TUNNEL_SAYS.notGiven : !tunnel?.on() ? TUNNEL_SAYS.off : !named ? TUNNEL_SAYS.noNetwork : !tunnelAddressNow() ? TUNNEL_SAYS.noAddress : null);
-  const tunnelWanted = () => (tunnelNot() ? null : tunnelAddressNow());
-  /* The connections that sshd has now: those whose process ended forgotten, and one that arrived paired with its process. Two
-   * that arrive at once may be paired crosswise, which changes only the id a line of the log names one by. */
-  async function tunnelLook() {
-    const s = inner;
-    for (const [id, t] of through) if (t.pid && !lives(t.pid)) { through.delete(id); say(TUNNEL_SAYS.connectionOver(id, Date.now() - t.at)); void report(); }
-    const arrived = [...through].filter(([, t]) => !t.pid);
-    if (!s || !arrived.length) return;
-    const taken = await connectionsAt(s.pid);
-    if (inner !== s || !taken) return;
-    const known = new Set([...through.values()].map((t) => t.pid)), fresh = taken.filter((pid) => !known.has(pid));
-    for (const [id, t] of arrived) if (through.get(id) === t && !t.pid) { t.pid = fresh.shift() ?? null; if (!t.pid) { through.delete(id); void report(); } }
-  }
-  /* A line that sshd logged: a connection that arrived is one of the road from here, its id its port at the far end. */
-  function tunnelHeard(line) {
-    heardAt = Date.now();
-    const [, from, came] = ARRIVED.exec(line) ?? [], [, signed] = SIGNED_IN.exec(line) ?? [], t = through.get(signed);
-    if (came) {
-      through.set(came, { at: heardAt, signedIn: false, pid: null });
-      say(from === named?.up.host ? TUNNEL_SAYS.arrived(came) : TUNNEL_SAYS.stranger(came));
-      void tunnelLook();
-    } else if (t) { t.signedIn = true; say(TUNNEL_SAYS.signedIn(signed, heardAt - t.at)); }
-  }
-  /* The sshd on the private network ended at once, whatever else is still in hand, its connections first. */
-  function tunnelEnded(why) {
-    const s = inner, count = through.size;
-    inner = null;
-    through.clear();
-    const over = s.stop();
-    chain = chain.then(() => over);
-    say(TUNNEL_SAYS.over(why, count));
-    tunnel.changed();
-  }
-  async function tunnelStarted() {
-    const address = tunnelWanted();
-    if (!address || !server || inner || failedAt === address) return;
-    const from = Date.now();
-    let s = null;
-    s = await startSshd({ key: peer.key, run: { host, person, token: token(), home, system, bounds: runs.boundsNow() }, env, system, ...(sshdPath ? { sshd: sshdPath } : {}),
-      tunnel: { address, port: named.macPort, from: named.up.host, heard: (line) => { if (inner === s) tunnelHeard(line); } } });
-    if (s.why) { failedAt = address; say(TUNNEL_SAYS.down(s.why)); return; }
-    if (tunnelWanted() !== address) { await s.stop(); return; }
-    inner = s;
-    say(TUNNEL_SAYS.listens(Date.now() - from));
-    void s.ended.then(() => { if (inner === s) { failedAt = address; tunnelEnded(TUNNEL_SAYS.stopped); } });
-    tunnel.changed();
-  }
-  function tunnelLooked() {
-    void tunnelLook();
-    const now = tunnelAddressNow();
-    if (now === addressNow) return;
-    addressNow = now;
-    failedAt = null;
-    tunnel.changed();
-    void hold();
-  }
-
-  /* Each sshd held to whether it is wanted now, one change at a time, the one on a private network ended before anything is waited for. */
+  /* sshd held to whether it is wanted now, one change at a time. */
   function hold() {
-    if (inner && inner.address !== tunnelWanted()) tunnelEnded(tunnelNot() ?? TUNNEL_SAYS.moved);
     chain = chain.then(async () => {
       if (wanted() && !server) {
         const s = await startSshd({ key: peer.key, run: { host, person, token: token(), home, system, bounds: runs.boundsNow() }, env, system, ...(sshdPath ? { sshd: sshdPath } : {}) });
@@ -587,7 +438,6 @@ export function sessionRoad({ host, person, token, system, home, env, runs, repo
         lanesEnded();
         await s.stop();
       }
-      await tunnelStarted();
     }).catch((e) => say(e.message));
     return chain;
   }
@@ -599,15 +449,10 @@ export function sessionRoad({ host, person, token, system, home, env, runs, repo
     streams = null;
     joining = null;
     peer = null;
-    named = null;
-    clearInterval(clock);
     return hold();
   }
-  if (tunnel && system === 'darwin') chain = chain.then(() => endLeftover(sessionPlace(host, TUNNEL_FOLDER), sshdPath ?? SSHD, true)).catch(() => {});
   return {
     port: () => server?.port ?? null,
-    tunnelUp: () => (tunnelAddressNow() ? named.up : null),
-    listens: () => (inner ? `${inner.address}:${inner.port}` : null),
     open: () => size() > 0,
     busy,
     /* The connections only kept closed, none a command is on: that computer asked, or, where it lets go of none by itself,
@@ -619,7 +464,7 @@ export function sessionRoad({ host, person, token, system, home, env, runs, repo
       if (j === joining && asked && said?.ref === asked.ref) asked.answered(said.held);
       return { ok: true };
     },
-    async joined(j, theirs, { byLanes = false, byLetGo = false, through: network = null } = {}) {
+    async joined(j, theirs, { byLanes = false, byLetGo = false } = {}) {
       const before = apart();
       if (ended || system !== 'darwin' || !isEnd(theirs) || !runs.canWhole()) { await before; return null; }
       /* The joining stands from here, with no computer's key yet: nothing starts for it until its checks passed, and an apart meanwhile ends it. */
@@ -633,16 +478,9 @@ export function sessionRoad({ host, person, token, system, home, env, runs, repo
       laned = byLanes;
       letsGo = byLetGo;
       restarts = 0;
-      named = tunnel ? tunnelRoadOf(network) : null;
-      if (named) {
-        [addressNow, failedAt] = [tunnelAddressNow(), null];
-        clock = setInterval(tunnelLooked, tunnel.watchMs ?? MACHINE_WATCH_MS);
-        clock.unref?.();
-      }
       streams = streamsOf({ send: (f) => { if (joining === j) j.send(f); }, connect: () => (server ? net.connect(server.port, '127.0.0.1') : null),
         own: OWN_END, peer: theirs, may: refusal, log: say, closed: () => void report() });
       await hold();
-      if (joining === j && tunnel?.on() && tunnelNot()) say(TUNNEL_SAYS.down(tunnelNot()));
       if (joining === j && server) return { key: made.key, user: os.userInfo().username, ...OWN_END, sessions: server.sessions };
       await apart(j);
       return null;
@@ -652,7 +490,7 @@ export function sessionRoad({ host, person, token, system, home, env, runs, repo
       heardAt = Date.now();
       if (laned && f.open === true && f.lane === DOWN_CAN && STREAM_ID.test(f.stream)) void laneDown(f.stream); else streams.heard(f);
     },
-    watch() { if (named) tunnelLooked(); void hold(); },
+    watch() { void hold(); },
     apart,
     async end() { ended = true; await apart(); },
   };

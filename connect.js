@@ -17,8 +17,6 @@
  *                                                   atelier connect starts, by typing this computer's name
  *   atelier connect verbs on|off [--host <url>]     the atelier command here goes through this computer's line to your own
  *                                                   computer, as you, or no longer; on only at a terminal
- *   atelier connect tunnel on|off [--host <url>]    ssh between this computer and your own may go through a private network the two
- *                                                   share (connect-tunnel.js), or no longer; on only at a terminal
  *   atelier connect stay on|off|status [--host <url>]  this computer connected without a window, each time you log in
  *   atelier connect background [--host <url>]       the run the system starts for that, its lines in its own log
  *   atelier connect key [again] [--host <url>]      this computer's own key for the host and the system's key it took, by their
@@ -28,8 +26,8 @@
  *   atelier connect logout [--host <url>]           this computer's own sign-in signed out and its line closed; atelier
  *                                                   login's is untouched
  *
- * Where the Atelier app keeps this computer's secrets for the host (connect-kept.js), status, key, off, forget, run off,
- * tunnel and logout ask the run the app started (askRun), and every other one says that the app does it.
+ * Where the Atelier app keeps this computer's secrets for the host (connect-kept.js), status, key, off, forget, run off and
+ * logout ask the run the app started (askRun), and every other one says that the app does it.
  *
  * Which road (docs/CLI.md, Which road): where this computer holds its own sign-in for the host (connect-signin.js), or
  * held one there since its last atelier connect logout, the machines' door, sealed by SSH, and never anything else; where
@@ -66,7 +64,7 @@ import { terminalUi, outsideLine } from './terminal-select.js';
 import { ownForm } from './connect-folders.js';
 import { homeOf } from './connect-home.js';
 import { atTerminal } from './value-in.js';
-import { askRun, readState, changeEntry, changeAs, isOwn, allowedNow, allowedOut, lately, logLine, liveAt, runAt, runSwitchedOff, byApp, appPlace, pairedHosts, unpaired, tunnelAt, tunnelSwitched, verbsAt, verbsSwitched } from './connect-state.js';
+import { askRun, readState, changeEntry, changeAs, isOwn, allowedNow, allowedOut, lately, logLine, liveAt, runAt, runSwitchedOff, byApp, appPlace, pairedHosts, unpaired, verbsAt, verbsSwitched } from './connect-state.js';
 import { runGiving, RUN_SYSTEMS, RUN_OFF_SAYS } from './connect-run.js';
 import { backgroundRun, windowRun, movedToThisCopy } from './connect-window.js';
 import { appWire, connectPressed, connectWord, ownRun, signinPressed, APP_SAYS, APP_LATELY_MOST } from './connect-app.js';
@@ -76,7 +74,6 @@ import { keptIn, signinKept, KEPT_SAYS } from './connect-kept.js';
 import { WORKSPACE_SAYS } from './connect-workspace.js';
 import { PROMPTS_HERE, PROMPTS_SWITCH_SAYS } from './connect-prompts.js';
 import { VERBS_SAYS } from './connect-verbs.js';
-import { TUNNEL_SAYS } from './connect-tunnel.js';
 import { fingerprintOf } from './machine-key.js';
 import { programVersion } from './login-screen.js';
 import { folderPath, notAFolder } from './machine.js';
@@ -85,17 +82,16 @@ import { APP_SETTLE_MS, APP_SHELL_VARIABLE, APP_STORE_NAMED_MS, APP_STORE_SINCE,
 /* The program the system starts to keep this computer connected: this package's own launcher. */
 const LAUNCHER = fileURLToPath(new URL('./cli.js', import.meta.url));
 
-const SUBS = ['again', 'status', 'off', 'forget', 'run', 'verbs', 'tunnel', 'stay', 'background', 'app', 'key', 'logout'];
+const SUBS = ['again', 'status', 'off', 'forget', 'run', 'verbs', 'stay', 'background', 'app', 'key', 'logout'];
 const STAY_WORDS = ['on', 'off', 'status'];
-const SWITCH_WORDS = ['on', 'off'];
+const VERBS_WORDS = ['on', 'off'];
 const KEY_WORDS = ['again'];
 const APP_WORDS = ['logout'];
 const SPEC = {
-  usage: 'atelier connect [again] [--host <url>]\n       atelier connect status | off | logout [--host <url>]\n       atelier connect forget <folder> [--host <url>]\n       atelier connect run off [--host <url>]\n       atelier connect verbs on | off [--host <url>]\n       atelier connect tunnel on | off [--host <url>]\n       atelier connect stay on | off | status [--host <url>]\n       atelier connect key [again] [--host <url>]',
+  usage: 'atelier connect [again] [--host <url>]\n       atelier connect status | off | logout [--host <url>]\n       atelier connect forget <folder> [--host <url>]\n       atelier connect run off [--host <url>]\n       atelier connect verbs on | off [--host <url>]\n       atelier connect stay on | off | status [--host <url>]\n       atelier connect key [again] [--host <url>]',
   words: [['<folder>', 'as it is shown, from your home folder: Documents/invoices'],
     ['run off', 'commands here switched off at once; you switch them on only at a terminal with atelier connect, by typing this computer\'s name'],
     ['verbs on | off', 'the atelier command here goes through this computer\'s line to your own computer, as you and with no other sign-in, or no longer; on only at a terminal'],
-    ['tunnel on | off', 'ssh between this computer and your own computer may go through a private network the two share, once you connected that network, or no longer; on only at a terminal'],
     ['on | off | status', 'stay: this computer connected without a window each time you log in, no longer, or whether it is'],
     ['again', 'key: a new key for this computer, made once you typed the host\'s name at a terminal; your computer then asks you to approve this computer again'],
     ['logout', 'this computer\'s own sign-in signed out and its line closed; atelier login\'s sign-in is untouched']],
@@ -104,7 +100,7 @@ const SPEC = {
 const fail = failer('connect');
 const argv = process.argv.slice(2);
 const sub = SUBS.includes(argv[0]) ? argv.shift() : null;
-const { opts, words } = readArgs(argv, { ...SPEC, sub, most: ['forget', 'run', 'verbs', 'tunnel', 'stay', 'key', 'app'].includes(sub) ? 1 : 0 }, fail);
+const { opts, words } = readArgs(argv, { ...SPEC, sub, most: ['forget', 'run', 'verbs', 'stay', 'key', 'app'].includes(sub) ? 1 : 0 }, fail);
 if (inSandbox()) fail(NO_LOGIN_IN_SANDBOX, 1);
 if (sub === 'app' && words.length && !APP_WORDS.includes(words[0])) fail(`app takes logout or nothing\n\n${helpOf(SPEC)}`);
 const host = hostOf(opts.host, fail);
@@ -225,38 +221,21 @@ if (sub === 'run') {
   process.exit(0);
 }
 
-/* A switch of hers at this computer's line, the atelier command's or the private network's, on or off for `person`, a line of the log: → whether it is as asked. */
-const switchTo = (name, isOn, switched) => (person, on) => {
-  const at = new Date().toISOString(), was = isOn(host, person), done = switched(host, person, on, at);
-  if (done && was !== on) logLine(host, `${name}-${on ? 'on' : 'off'}`, null, at);
+/* The atelier command switched on or off at this computer's line for `person`, a line of the log: → whether it is as asked. */
+function verbsTo(person, on) {
+  const at = new Date().toISOString(), was = verbsAt(host, person), done = verbsSwitched(host, person, on, at);
+  if (done && was !== on) logLine(host, on ? 'verbs-on' : 'verbs-off', null, at);
   return done;
-};
-const verbsTo = switchTo('verbs', verbsAt, verbsSwitched), tunnelTo = switchTo('tunnel', tunnelAt, tunnelSwitched);
+}
 
 if (sub === 'verbs') {
-  if (!SWITCH_WORDS.includes(words[0])) fail(`verbs takes on or off\n\n${helpOf(SPEC)}`);
+  if (!VERBS_WORDS.includes(words[0])) fail(`verbs takes on or off\n\n${helpOf(SPEC)}`);
   if (appKeeps) fail(VERBS_SAYS.byApp, 1);
   const on = words[0] === 'on', person = on ? linePerson(host) : readState()[host]?.person, was = verbsAt(host, person);
   if (on && !atTerminal(process.stdin, process.stdout)) fail(VERBS_SAYS.atTerminal, 1);
   if (on && (!person || !pairedHosts().includes(host))) fail(VERBS_SAYS.notPaired(hostName(host)), 1);
   if (!verbsTo(person, on)) fail(LINE_SAYS.otherPerson, 1);
   console.log(`\n  ${on ? VERBS_SAYS.on : was ? VERBS_SAYS.turnedOff : VERBS_SAYS.wasOff}\n`);
-  process.exit(0);
-}
-
-if (sub === 'tunnel') {
-  if (!SWITCH_WORDS.includes(words[0])) fail(`tunnel takes on or off\n\n${helpOf(SPEC)}`);
-  const on = words[0] === 'on';
-  if (on && !atTerminal(process.stdin, process.stdout)) fail(TUNNEL_SAYS.atTerminal, 1);
-  let was;
-  if (appKeeps) ({ was } = await askedApp({ ask: 'tunnel', on }));
-  else {
-    const person = on ? linePerson(host) : readState()[host]?.person;
-    was = tunnelAt(host, person);
-    if (on && (!person || !pairedHosts().includes(host))) fail(VERBS_SAYS.notPaired(hostName(host)), 1);
-    if (!tunnelTo(person, on)) fail(LINE_SAYS.otherPerson, 1);
-  }
-  console.log(`\n  ${on ? TUNNEL_SAYS.on : was ? TUNNEL_SAYS.turnedOff : TUNNEL_SAYS.wasOff}\n`);
   process.exit(0);
 }
 
@@ -281,7 +260,7 @@ if (sub === 'status') {
   const run = appKeeps ? await askRun(host, { ask: 'given' }) ?? {} : runAt(host, e.person);
   if (RUN_SYSTEMS.includes(process.platform)) lines.push(run.on ? 'Commands: on. atelier connect run off switches them off.' : 'Commands: off. You give them by Connect in the Atelier app, or at a terminal with atelier connect.');
   if (appKeeps) lines.push(PROMPTS_HERE.status(run.prompts === true, run.promptsWord));
-  if (pairedHosts().includes(host)) lines.push(VERBS_SAYS.status(appKeeps ? run.verbs === true : verbsAt(host, e.person), appKeeps), TUNNEL_SAYS.status(appKeeps ? run.tunnel === true : tunnelAt(host, e.person), r?.tunnel));
+  if (pairedHosts().includes(host)) lines.push(VERBS_SAYS.status(appKeeps ? run.verbs === true : verbsAt(host, e.person), appKeeps));
   const stays = await stayState(stayOf());
   lines.push(stays.said ?? stays.why);
   const done = lately(host, MACHINE_STATUS_LINES);
@@ -341,8 +320,8 @@ async function road(signins = SIGNIN_FILE) {
 const signedAs = (way, entry) => ({ session: entry.session, expires: entry.expires, person: entry.person?.id,
   ...(way === 'door' ? { sealedAt: MACHINES_DOOR_PATH, env: process.env } : {}) });
 /* A line that ended on this computer's own sign-in refused: forgotten, so the next run at a terminal asks it again, and what
- * she switched on for the atelier command and the private network with it. */
-const forgetEnded = async (result, signins = SIGNIN_FILE) => { if (result?.lineEnded) { await signins.forget(host); changeEntry(host, (e) => { delete e.verbs; delete e.tunnel; }); } return result; };
+ * she switched on for the atelier command with it. */
+const forgetEnded = async (result, signins = SIGNIN_FILE) => { if (result?.lineEnded) { await signins.forget(host); changeEntry(host, (e) => { delete e.verbs; }); } return result; };
 
 /* The copies of this program the launcher came to start after an update, each looked at once: where the system would
  * start it in this run's place (connect-stay.js moveStarts) the line goes to it at a quiet moment, else that is said in
@@ -520,13 +499,12 @@ async function app() {
     void updates.told(joined.program).then(() => { if (updates.ready() === null) settle(); });
   };
   /* What another process of this program asks this run at its door (askRun), since the store is this run's alone. */
-  const asked = async ({ ask, folder, on: wants, method, path, bodySha256 }) => {
+  const asked = async ({ ask, folder, method, path, bodySha256 }) => {
     const off = () => { changeEntry(host, (e) => { if (e.running?.token === ownToken) e.running.off = ownToken; e.offAt = new Date().toISOString(); }); };
-    if (ask === 'given') { const { on, level, whole, prompts, promptsWord } = runAt(host, person); return { on, level, whole, prompts, promptsWord, verbs: verbsAt(host, person), tunnel: tunnelAt(host, person), kernelKey: kernelKeyFingerprint(readState()[host]?.key) }; }
+    if (ask === 'given') { const { on, level, whole, prompts, promptsWord } = runAt(host, person); return { on, level, whole, prompts, promptsWord, verbs: verbsAt(host, person), kernelKey: kernelKeyFingerprint(readState()[host]?.key) }; }
     if (ask === 'off') { off(); return { ok: true }; }
     if (ask === 'forget' && typeof folder === 'string') return { was: forgotten(folder) };
     if (ask === 'run off') { const was = runOff(person); look?.(); holds(); return { was }; }
-    if (ask === 'tunnel' && typeof wants === 'boolean') { const was = tunnelAt(host, person); if (!tunnelTo(person, wants)) return { refused: LINE_SAYS.otherPerson }; look?.(); return { was }; }
     if (ask === 'logout') return { said: (await signOut()).said };
     if (ask === 'sign' && [method, path, bodySha256].every((v) => typeof v === 'string')) {
       const held = signins.at(host)?.session, own = kept?.own();

@@ -3,7 +3,7 @@
  *
  *   machine.json   per host: { machine, key, keyFor, door, computer, person, allowed: [{ folder, kind, at, ask?, until? }],
  *                  seen: { <order id>: <ms> }, run?: { on, level, kinds, until, lasts, at, always?, whole?, prompts?, promptsAt?, seal },
- *                  verbs?: { on, at, seal? }, tunnel?: { on, at, seal? }, running?: { token, door, pid, since, connected, agent, off?, background?, sealed?, work?, workDoor?, rooms?, verbs?, tunnel? }, waiting?: { token, door,
+ *                  verbs?: { on, at, seal? }, running?: { token, door, pid, since, connected, agent, off?, background?, sealed?, work?, workDoor?, rooms?, verbs? }, waiting?: { token, door,
  *                  pid, since }, a background waiting to take the line, guests?: { <computer id>: { key } },
  *                  guestLabels?: { <label>: <computer id> }, own?, offAt?, when an off last ended it, seal,
  *                  broken?, set where a seal did not check }
@@ -44,8 +44,6 @@
  * `verbs`, that the atelier command here goes through this computer's line as her (connect-verbs.js), is on only as she
  * switched it on, by the Atelier app's word or at a terminal here, and sealed by itself, outside the entry's seal, which an
  * older version of this program then still checks; one that does not check reads as off, and its off is kept plain.
- * `tunnel`, that ssh both ways may go through a private network this computer shares with hers (connect-tunnel.js), is a switch
- * kept the same way, set by her act at a terminal here.
  * Where the Atelier app keeps this computer's secrets for a host (connect-kept.js), that host's entry lies apart, in a file
  * of the same shape in a folder of its own (appPlace), sealed with a key the app keeps in the Keychain (appHolds). That
  * seal does not stop a file of an earlier time put back whole, which still checks:
@@ -66,8 +64,7 @@
  * step (claim). `work`, kept by a run that holds the sealed line, is the path of its door for streams up to her workspace
  * (connect-workspace.js), in its door's own folder; `workDoor`, { user, known }, the workspace's door her computer told:
  * the account its SSH server takes a session as and the known-hosts file holding its key; `rooms`, that this run opens lines
- * to rooms' computers too (connect-guest.js); `verbs`, that it takes her verbs for her own computer now (connect-verbs.js); `tunnel`, where in that private network its sshd listens now, for
- * atelier connect status alone. Those computers lie in `guests`, each under its id, its line's key as last
+ * to rooms' computers too (connect-guest.js); `verbs`, that it takes her verbs for her own computer now (connect-verbs.js). Those computers lie in `guests`, each under its id, its line's key as last
  * vouched for, apart from `computer`, her own, and `guestLabels` holds the computer each label last led to: both outside the
  * seal, since each line's vouch proves its computer again and what is kept only ever refuses. `own`, the label her remotes name her
  * own computer by, is as the door last said it on this line, outside the seal too: it only picks the road of a verb
@@ -381,30 +378,25 @@ export function runSwitchedOff(entry, person, at) {
   return was;
 }
 
-/* A switch of hers kept by its name in an entry (`verbs`, `tunnel`), on for `person` only as she switched it on there, its
- * record sealed as her commands' switch is. */
-const switchSeal = (name, key, entry, { at }) => crypto.createHmac('sha256', key).update(JSON.stringify([name, entry.person, entry.machine ?? null, at])).digest('hex');
-function switchAt(name, host, person) {
-  const entry = readState()[host], v = entry?.[name], key = v?.on === true && entry.person === person ? keyFor(entry) : null;
-  return !!key && typeof v.seal === 'string' && v.seal.length === 64 && crypto.timingSafeEqual(Buffer.from(switchSeal(name, key, entry, v)), Buffer.from(v.seal));
+/* Whether the atelier command goes through this computer's line at `entry`'s host as `person`: only as she switched it on
+ * there, its record sealed as her commands' switch is. */
+const verbsSeal = (key, entry, { at }) => crypto.createHmac('sha256', key).update(JSON.stringify(['verbs', entry.person, entry.machine ?? null, at])).digest('hex');
+function verbsOf(entry, person) {
+  const v = entry?.verbs, key = v?.on === true && entry.person === person ? keyFor(entry) : null;
+  return !!key && typeof v.seal === 'string' && v.seal.length === 64 && crypto.timingSafeEqual(Buffer.from(verbsSeal(key, entry, v)), Buffer.from(v.seal));
 }
-/* The switch `name` on or off for `person` at `host` by her act, at `at`: → whether it is as asked. */
-function switched(name, host, person, on, at) {
-  if (readState()[host]?.[name]?.on === on && switchAt(name, host, person) === on) return true;
+export const verbsAt = (host, person) => verbsOf(readState()[host], person);
+/* That switched on or off for `person` at `host` by her act, at `at`: → whether it is as asked. */
+export function verbsSwitched(host, person, on, at) {
+  if (readState()[host]?.verbs?.on === on && verbsAt(host, person) === on) return true;
   return changeAs(host, person, { gives: on }, (e) => {
     e.machine ??= newMachineId();
-    e[name] = { on, at };
-    if (on) e[name].seal = switchSeal(name, keyFor(e, { make: true }), e, e[name]);
+    e.verbs = { on, at };
+    if (on) e.verbs.seal = verbsSeal(keyFor(e, { make: true }), e, e.verbs);
   }) !== OTHER_PERSON;
 }
-/* Whether the atelier command goes through this computer's line at `host` as `person`. */
-export const verbsAt = (host, person) => switchAt('verbs', host, person);
-export const verbsSwitched = (host, person, on, at) => switched('verbs', host, person, on, at);
-/* Whether ssh between this computer and hers may go through the private network the two share. */
-export const tunnelAt = (host, person) => switchAt('tunnel', host, person);
-export const tunnelSwitched = (host, person, on, at) => switched('tunnel', host, person, on, at);
-/* This computer paired with `host` no longer, and what she switched on there gone with it. */
-export const unpaired = (host) => changeEntry(host, (e) => { delete e.sealed; delete e.verbs; delete e.tunnel; delete e.own; });
+/* This computer paired with `host` no longer, and what she switched on for the atelier command there gone with it. */
+export const unpaired = (host) => changeEntry(host, (e) => { delete e.sealed; delete e.verbs; delete e.own; });
 
 /* `line` appended to the log, moved aside first past MACHINE_LOG_BYTES. */
 function logged(line) {

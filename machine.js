@@ -57,10 +57,8 @@ export const MACHINE_DIDS = Object.freeze(['asked', 'allowed', 'declined', 'remo
  * computer to let go of that road's connections no command is on, said only to a computer whose first frame said `letGo`.
  * Beside `run-ssh` and `run-many` alone, `run-held` (connect-run.js): a command of that road goes on for a while once its
  * connection is gone, and her computer asks after it by its id, said only to a computer whose first frame said how long
- * (RunBounds `heldMs`). Beside `run-ssh` alone, `tunnel` (connect-tunnel.js): this
- * machine's own sshd listens at its address in a private network the two share now, said only to a computer whose first frame
- * named that network. */
-export const MACHINE_CANS = Object.freeze(['run', 'run-unwalled', 'run-whole', 'says', 'run-ssh', 'workspace', PROMPTS_CAN, 'run-many', 'verbs', 'down', 'let-go', 'run-held', 'tunnel']);
+ * (RunBounds `heldMs`). */
+export const MACHINE_CANS = Object.freeze(['run', 'run-unwalled', 'run-whole', 'says', 'run-ssh', 'workspace', PROMPTS_CAN, 'run-many', 'verbs', 'down', 'let-go', 'run-held']);
 /* A run ask by the id its computer's supervisor gives it: idShape('ra'). */
 export const RUN_ASK_ID = /^ra-[0-9a-f]{8}(?:[0-9a-f]{24})?$/;
 /* How much runs on her machine without her answer each time, lowest first, said in RUN_LEVEL_SAID: a command runs only at
