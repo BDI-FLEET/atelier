@@ -2,8 +2,8 @@
  * each found in this one place.
  *
  * The home is the user's own as the system keeps it (its user record), never HOME. The system's tools are taken on
- * macOS from /usr/bin alone, so a program of the same name earlier on PATH is never started; on another system they are
- * found on PATH.
+ * macOS from /usr/bin alone and on Windows from OpenSSH's folder under the system root alone, so a program of the same
+ * name earlier on PATH is never started; on another system they are found on PATH.
  *
  * A test runs atelier in a fixture of its own: FIXTURE_HOME names a folder under the system's temporary folders
  * (TEMPORARY, fixed, never read from the environment), outside the user's home, and atelier's own folder (session.js
@@ -24,8 +24,11 @@ import { credentialsDir } from './session.js';
 export const FIXTURE_HOME = 'ATELIER_FIXTURE_HOME';
 /* The system's temporary folders a fixture may lie under: the shared one and each user's own on a Mac. */
 export const TEMPORARY = Object.freeze(['/tmp', '/private/tmp', '/private/var/folders']);
-/* Where each system keeps the tools the line starts, where it has one place for them. */
-export const SYSTEM_TOOLS = Object.freeze({ darwin: '/usr/bin' });
+/* The folders each system keeps the tools the line starts in, where it has a place for them: none where `env` does not say it. */
+export const SYSTEM_TOOLS = Object.freeze({
+  darwin: () => ['/usr/bin'],
+  win32: (env) => (path.win32.isAbsolute(env.SystemRoot ?? '') ? [path.win32.join(env.SystemRoot, 'System32', 'OpenSSH')] : []),
+});
 
 export const HOME_SAYS = Object.freeze({
   notAFixture: `${FIXTURE_HOME} names no folder of its own under the system's temporary folders, or atelier's own folder lies outside them, so nothing was read: unset it`,
@@ -71,6 +74,6 @@ export function toolOn(env, system, names) {
   if (fixture?.why) return null;
   const dirs = String(env.PATH ?? env.Path ?? '').split(path.delimiter).filter((d) => path.isAbsolute(d));
   const places = fixture ? dirs.filter((d) => { const r = realOf(d); return r && temporary().some((t) => insideOf(t, r)); })
-    : SYSTEM_TOOLS[system] ? [SYSTEM_TOOLS[system]] : dirs;
+    : SYSTEM_TOOLS[system]?.(env) ?? dirs;
   return places.map((dir) => path.join(dir, name)).find(startable) ?? null;
 }

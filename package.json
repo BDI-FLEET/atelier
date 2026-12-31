@@ -47,6 +47,7 @@
     "connect-line.js",
     "login-shell.js",
     "connect-agent.js",
+    "connect-endpoint.js",
     "connect-app.js",
     "connect-program.js",
     "connect-folders.js",

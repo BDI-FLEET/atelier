@@ -45,7 +45,7 @@ import { FOLDER_ASK_ID, RUN_ASK_ID, checkWord, argsOf, folderDigest, folderPath,
 import { commandsDoor, runGiving, ownPlaces, RUN_SYSTEMS, COMMAND_SAYS } from './connect-run.js';
 import { credentialsDir } from './session.js';
 import { machinesPathOf, doorPathOf, checkVouch, isDoorRefusal, kernelKeyFingerprint, JOINING_ID, SEALED_ONLY, NOT_SEALED } from './machine-line.js';
-import { sealedJoining, SSH_SAYS } from './connect-ssh.js';
+import { linePlace, sealedJoining, SSH_SAYS } from './connect-ssh.js';
 import { DOWN_CAN, sessionRoad } from './connect-sshd.js';
 import { workspaceAt, keepDoor, keptLetGo, keepGuest, guestEntered, WORKSPACE_CAN, WORKSPACE_SAYS } from './connect-workspace.js';
 import { VERBS_CAN } from './connect-verbs.js';
@@ -796,7 +796,7 @@ export async function holdLine(o) {
     const said = (text) => notice('pipe', text);
     try {
       signedIn = await agentHere.hold();
-      pipe = await relayHere({ folder: runDoor.folder, host, door: doorPath, joining: id, session, error: said });
+      pipe = await relayHere({ folder: runDoor.folder, secrets: linePlace(host), host, door: doorPath, joining: id, session, error: said });
     } catch { signedIn?.(); return null; }
     return { own: { identity: appPlace(host).pub, agent: agentHere.at, relay: pipe.words }, over: signedIn, gone: () => { signedIn(); pipe.end(); } };
   }

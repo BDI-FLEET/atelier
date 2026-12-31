@@ -153,7 +153,7 @@ test("the system's ssh with the line's own config signs in through the agent to 
   const { link, agent } = agentOf(own)
   await agent.hold()
   // the line's own config, her account in place of the line's, and nc in place of its relay
-  fs.writeFileSync(config, sshConfig({ identity: pub, agent: link, knownHosts: known, nowhere: '/dev/null', proxy: ['/usr/bin/nc', '127.0.0.1', String(server.address().port)] }).replace(`User ${LINE_USER}`, `User ${me}`))
+  fs.writeFileSync(config, sshConfig({ identity: pub, agent: link, knownHosts: known, proxy: ['/usr/bin/nc', '127.0.0.1', String(server.address().port)] }).replace(`User ${LINE_USER}`, `User ${me}`))
   const ssh = () => new Promise((done) => {
     const c = spawn('/usr/bin/ssh', ['-F', config, 'atelier-line', 'echo reached'], { env: {}, stdio: ['ignore', 'pipe', 'pipe'] })
     let out = '', err = ''

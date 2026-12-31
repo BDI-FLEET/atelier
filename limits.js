@@ -246,8 +246,20 @@ export const MACHINE_PROMPT_WAIT_MS = 900_000;
 /* The random bytes of the token a running atelier connect answers at its door, so another run can tell it still runs: 24 hex, short enough for a socket's path. */
 export const MACHINE_TOKEN_BYTES = 12;
 
-/* How long one run waits for another's door to answer its token before it counts that run as ended: a run that ended refuses at once, so only a live run busy past this long, as with a count of a folder of many names, is waited for. */
+/* How long one run waits for another's door to answer its token before it counts that run as ended: a run that ended refuses at once, so only a live run busy past this long, as with a count of a folder of many names, is waited for. A run waits as long for a program at a named pipe of its own to prove it may be there (connect-endpoint.js). */
 export const MACHINE_DOOR_MS = 10_000;
+
+/* How many programs at one named pipe of a run may still owe that proof at once, past which the oldest is dropped: a program of hers gives it as soon as it connects, so only one that never will waits. */
+export const MACHINE_DOOR_SILENT = 64;
+
+/* The random bytes of the name of a run's named pipe: as many as no other account guesses before the pipe is there. */
+export const DOOR_PIPE_BYTES = 16;
+
+/* The random bytes each side of that proof gives, so that none is of use twice. */
+export const DOOR_NONCE_BYTES = 32;
+
+/* The random bytes of the secret one joining's relay proves itself with to the run at a named pipe. */
+export const RELAY_SECRET_BYTES = 32;
 
 /* How long a lock on a connected machine's file is held at most before it counts as left behind by a process that ended. */
 export const MACHINE_LOCK_STALE_MS = 10_000;

@@ -11,7 +11,8 @@
  * To the program at the door the two are one.
  *
  * The run's door for them: a unix socket, work.sock, in the run's own door folder (connect-state.js openDoor), which only
- * this user may enter, its path kept as `work` beside the run's token in machine.json. A program connects and writes one
+ * this user may enter, its path kept as `work` beside the run's token in machine.json; on Windows a named pipe, where the
+ * program and the run first prove to each other that they know that token (connect-endpoint.js). A program connects and writes one
  * line, { token, to }: the token of the run that holds the line as machine.json keeps it, which only this user can read,
  * compared in constant time, and the place its stream goes, then its bytes. The door answers one line before any byte:
  * { ok: true } as the first bytes from her computer come, or { refused }, one sentence, and hangs up: no token or another
@@ -53,7 +54,8 @@
  * The wait is said once, on stderr whatever it is, so a command's output stays its own. Where the Atelier app keeps that key
  * (connect-kept.js) the config names its public half and the run's agent, which the door opens before it opens the stream
  * and lets go once ssh signed in (connect-agent.js), and its ssh-proxy says so (BY_AGENT); lines printed before the app kept
- * the key are refused at the door in one sentence. `atelier ssh-config` prints the same as a block for ~/.ssh/config, and writes nothing.
+ * the key are refused at the door in one sentence. On Windows, where that agent has no place that stays the same, there is no
+ * session while the app keeps the key (notByApp). `atelier ssh-config` prints the same as a block for ~/.ssh/config, and writes nothing.
  *
  * Each of the three verbs takes the label of a room's computer (`atelier ssh <room>`): the stream then goes to that room's
  * workspace, over a guest line the run rings for it (connect-guest.js), and never over her own. A program asks the door for
@@ -86,6 +88,8 @@ import { stayName } from './connect-stay.js';
 import { keyPlace } from './connect-key.js';
 import { AGENT_SAYS, controls, reaches } from './connect-agent.js';
 import { toolOn } from './connect-home.js';
+import { sshWords } from './connect-ssh.js';
+import { admitting, endpointAt, isPipe, reached } from './connect-endpoint.js';
 import { appCommandOf } from './connect-command.js';
 import { laneOpening, streamsOf, verbBoundsOf, workspaceBoundsOf } from './connect-streams.js';
 import { VERBS_CAN, VERBS_SAYS } from './connect-verbs.js';
@@ -148,7 +152,9 @@ export const WORKSPACE_SAYS = Object.freeze({
   myTaken: `${WORKSPACE_HOST} is the name of your own computer, so no block is printed for a room called my: atelier ssh my opens a shell in it`,
   usage: 'usage: atelier ssh-proxy [<room>] [--agent] [--tunnel] [--host <url>]',
   noSession: 'your computer told no door for a session into its workspace: it may be older than this program, or not joined yet',
-  noSsh: 'this computer has no ssh in /usr/bin, where macOS keeps the system\'s own tool, so no session was opened',
+  noSsh: (system) => (system === 'win32' ? 'this computer has no ssh, the system\'s own tool, so no session was opened: switch on OpenSSH Client in Settings, under System, Optional features'
+    : 'this computer has no ssh in /usr/bin, where macOS keeps the system\'s own tool, so no session was opened'),
+  notByApp: 'on Windows no session is opened from a terminal yet while the Atelier app keeps this computer\'s key',
   unsafe: (place) => `${place} holds a character ssh cannot be given, so no session was opened`,
   tooLong: (place) => `${place} is longer than a path ssh can reach this computer's key by, so no session was opened`,
   sshUsage: 'usage: atelier ssh [<room>] [--host <url>] [-- command…]',
@@ -179,7 +185,7 @@ const openAt = (place) => place.streams.size() + place.lanes.size;
 const NO_VERBS = Object.freeze([VERBS_SAYS.off, VERBS_SAYS.notTaken]);
 
 /**
- * The run's part, while it holds the line: `token` the run's own, `folder` its door's folder (none: no door), `log(why)`,
+ * The run's part, while it holds the line: `token` the run's own, `folder` its door's folder (null: a pipe in its place; none: no door), `log(why)`,
  * `closed()` told after each stream ended, `wake()` the machines' door asked to wake her computer, { withinMs } or { why }
  * (none: no wake), `wakeJoinMs` what the wait has past the door's own, `signsIn()` the run's agent held open for an ssh to
  * sign in, → its release, where the app keeps the key, `guests` the run's guest lines (connect-guest.js guestLines; none: no
@@ -193,7 +199,7 @@ const NO_VERBS = Object.freeze([VERBS_SAYS.off, VERBS_SAYS.notTaken]);
  * kept closed, → once none is up or only what is in use, apart(joining?), end() }.
  */
 export function workspaceAt({ token, folder, log = () => {}, closed = () => {}, wake = null, wakeJoinMs = MACHINE_WAKE_JOIN_MS, signsIn = async () => () => {}, guests = null, verbs = () => false, asked = null, placed = null, tunnel = () => null, unkept = async () => 0 }) {
-  const at = folder ? path.join(folder, WORK_SOCKET) : null;
+  const at = folder === undefined ? null : endpointAt(folder, WORK_SOCKET), socket = at !== null && !isPipe(at);
   let joining = null, server = null, door = null, older = false, saidTunnel = false;
   /* What ends each ssh of hers that goes through the private network. */
   const dialled = new Set();
@@ -383,9 +389,9 @@ export function workspaceAt({ token, folder, log = () => {}, closed = () => {}, 
     /* The door opened, only this user's: → whether it listens. */
     start: () => new Promise((done) => {
       if (!at || server) { done(!!server); return; }
-      const s = net.createServer({ allowHalfOpen: true }, served);
+      const s = net.createServer({ allowHalfOpen: true }, admitting(at, token, served));
       s.once('error', () => done(false));
-      s.listen(at, () => { try { fs.chmodSync(at, 0o600); } catch {} s.unref(); server = s; done(true); });
+      s.listen(at, () => { if (socket) try { fs.chmodSync(at, 0o600); } catch {} s.unref(); server = s; done(true); });
     }),
     joined(first, via) {
       apart();
@@ -429,7 +435,7 @@ export function workspaceAt({ token, folder, log = () => {}, closed = () => {}, 
       });
     },
     apart,
-    end() { apart(); wakeOver(WORKSPACE_SAYS.notJoined); server?.close(); server = null; if (at) fs.rmSync(at, { force: true }); },
+    end() { apart(); wakeOver(WORKSPACE_SAYS.notJoined); server?.close(); server = null; if (socket) fs.rmSync(at, { force: true }); },
   };
 }
 
@@ -463,9 +469,9 @@ export async function heldRun({ host, person, computer }) {
  */
 export async function runPlace(host, id, stop) {
   const running = readState()[host]?.running, work = workOf(running);
-  if (!work) return null;
+  const c = work ? await reached(work, running.token, { allowHalfOpen: true }) : null;
+  if (!c) return null;
   return new Promise((done) => {
-    const c = net.connect({ path: work, allowHalfOpen: true });
     let got = '', holds = false;
     const ended = () => { if (holds) { holds = false; stop(); } };
     const over = (answer) => new Promise((written) => {
@@ -475,7 +481,6 @@ export async function runPlace(host, id, stop) {
       c.end(`${JSON.stringify(answer)}\n`, written);
     });
     c.setEncoding('utf8');
-    c.on('connect', () => c.write(`${JSON.stringify({ token: running.token, place: id })}\n`));
     c.on('data', (d) => {
       if (holds) return;
       got += d;
@@ -486,6 +491,7 @@ export async function runPlace(host, id, stop) {
     c.on('error', () => {});
     c.on('end', ended);
     c.on('close', () => { ended(); done(null); });
+    c.write(`${JSON.stringify({ token: running.token, place: id })}\n`);
   });
 }
 
@@ -504,15 +510,12 @@ export async function sshProxy({ host, person, input = null, output = null, agen
   if (err) return { code: 1, err };
   if (!work) return { code: 1, err: WORKSPACE_SAYS.noDoor };
   if (agent !== (e.byApp === true)) return { code: 1, err: WORKSPACE_SAYS.olderLines };
+  const c = await reached(work, e.running.token);
+  if (!c) return { code: 1, err: WORKSPACE_SAYS.noDoor };
   return new Promise((done) => {
-    const c = net.connect(work);
     let head = Buffer.alloc(0), answered = false, settled = false;
     const settle = (r) => { if (settled) return; settled = true; input?.unpipe?.(c); input?.pause?.(); done(r); };
     c.on('error', () => settle({ code: 1, err: WORKSPACE_SAYS.noDoor }));
-    c.on('connect', () => {
-      c.write(`${JSON.stringify({ token: e.running.token, to: STREAM_TO[0], computer, wakes: true, ...(tunnel ? { tunnel: true } : {}), ...(input ? {} : { opens: false }) })}\n`);
-      if (!tunnel) input?.pipe(c);
-    });
     c.on('data', (chunk) => {
       if (answered) { if (!output.write(chunk)) { c.pause(); output.once('drain', () => c.resume()); } return; }
       head = Buffer.concat([head, chunk]);
@@ -536,6 +539,8 @@ export async function sshProxy({ host, person, input = null, output = null, agen
       if (rest.length) output.write(rest);
     });
     c.on('close', () => settle(answered ? { code: 0 } : { code: 1, err: unanswered(computer) }));
+    c.write(`${JSON.stringify({ token: e.running.token, to: STREAM_TO[0], computer, wakes: true, ...(tunnel ? { tunnel: true } : {}), ...(input ? {} : { opens: false }) })}\n`);
+    if (!tunnel) input?.pipe(c);
   });
 }
 
@@ -635,34 +640,30 @@ export function guestEntered(host, name, computer) {
   });
 }
 
-/* A path as ssh's config reads one: quoted, each `%` doubled. */
-const configPath = (p) => `"${p.replaceAll('%', '%%')}"`;
-/* A word of the ProxyCommand as the shell ssh runs it with reads one: single-quoted, each `%` doubled. */
-const shellWord = (w) => `'${String(w).replaceAll('%', '%%')}'`;
-
 /**
  * The config of a session into the workspace: `name` the Host it answers to, `user` the account the computer told,
  * `known` its known-hosts file, `identity` this computer's own line key, or its public half with `agent`, the socket of the
- * agent that signs with it, `proxy` the words of the stream up, `nowhere`
- * the system's empty file, `kept` the socket its connection is kept at (none: not kept). → its text.
+ * agent that signs with it, `proxy` the words of the stream up, `kept` the socket its connection is kept at (none: not
+ * kept), `system` whose ssh reads it. → its text.
  */
-export function workspaceSshConfig({ name, user, known, identity, agent, proxy, nowhere = '/dev/null', kept = null }) {
+export function workspaceSshConfig({ name, user, known, identity, agent, proxy, kept = null, system = process.platform }) {
+  const { word, place, nowhere } = sshWords(system);
   return [
     `Host ${name}`,
     `  HostName ${WORKSPACE_ALIAS}`,
     `  User ${user}`,
-    `  ProxyCommand ${proxy.map(shellWord).join(' ')}`,
+    `  ProxyCommand ${proxy.map(word).join(' ')}`,
     `  HostKeyAlias ${WORKSPACE_ALIAS}`,
-    `  UserKnownHostsFile ${configPath(known)}`,
+    `  UserKnownHostsFile ${place(known)}`,
     `  GlobalKnownHostsFile ${nowhere}`,
     '  StrictHostKeyChecking yes',
     '  HostKeyAlgorithms ssh-ed25519',
     '  CheckHostIP no',
     '  UpdateHostKeys no',
     '  VerifyHostKeyDNS no',
-    `  IdentityFile ${configPath(identity)}`,
+    `  IdentityFile ${place(identity)}`,
     '  IdentitiesOnly yes',
-    `  IdentityAgent ${agent ? configPath(agent) : 'none'}`,
+    `  IdentityAgent ${agent ? place(agent) : 'none'}`,
     '  AddKeysToAgent no',
     '  PubkeyAuthentication yes',
     '  PreferredAuthentications publickey',
@@ -678,7 +679,7 @@ export function workspaceSshConfig({ name, user, known, identity, agent, proxy, 
     '  PermitLocalCommand no',
     '  RequestTTY auto',
     `  ControlMaster ${kept ? 'auto' : 'no'}`,
-    `  ControlPath ${kept ? configPath(kept) : 'none'}`,
+    `  ControlPath ${kept ? place(kept) : 'none'}`,
     ...(kept ? [`  ControlPersist ${MACHINE_WORKSPACE_KEPT_S}`] : []),
     `  ConnectTimeout ${MACHINE_WORKSPACE_CONNECT_S}`,
     '  ServerAliveInterval 0',
@@ -694,13 +695,14 @@ export function workspaceSshConfig({ name, user, known, identity, agent, proxy, 
 export async function workspaceSession({ host, person, name, computer, tunnel = false, node = process.execPath, env = process.env, uid = process.getuid?.(), system = process.platform }) {
   const { e, work, err } = await heldRun({ host, person, computer });
   if (err) return { err };
+  if (e.byApp && system === 'win32') return { err: WORKSPACE_SAYS.notByApp };
   const d = computer === undefined ? ownDoor(host, e, work) : await guestDoor({ host, person, computer, agent: e.byApp === true });
   if (d.err) return { err: d.err };
   const command = appCommandOf({ env, uid }), app = e.byApp ? appPlace(host) : null, identity = app?.pub ?? keyPlace(host).file;
   const proxy = [...(command ? [command, 'ssh-proxy'] : [node, SSH_PROXY]), ...(app ? [BY_AGENT.flag] : []), ...(tunnel ? [BY_TUNNEL.flag] : []), ...(computer === undefined ? [] : [computer]), '--host', host];
   for (const place of [identity, app?.agent ?? '', d.known, ...proxy]) if (UNSAFE.test(place)) return { err: WORKSPACE_SAYS.unsafe(place) };
   if (app && !reaches(app.agent)) return { err: WORKSPACE_SAYS.tooLong(app.agent) };
-  return { config: workspaceSshConfig({ name, user: d.user, known: d.known, identity, agent: app?.agent, proxy, kept: computer === undefined ? keptAt(host, d, [identity, ...proxy], system) : null }) };
+  return { config: workspaceSshConfig({ name, user: d.user, known: d.known, identity, agent: app?.agent, proxy, system, kept: computer === undefined ? keptAt(host, d, [identity, ...proxy], system) : null }) };
 }
 
 /* Her own workspace's door as the run's record keeps it, read again, never taken as the record says it: an account of one
@@ -735,7 +737,7 @@ export async function sshIntoWorkspace({ host, person, command, computer, env = 
   const s = await workspaceSession({ host, person, name: WORKSPACE_ALIAS, computer, system });
   if (s.err) return { code: 1, err: s.err };
   const ssh = toolOn(env, system, SSH);
-  if (!ssh) return { code: 1, err: WORKSPACE_SAYS.noSsh };
+  if (!ssh) return { code: 1, err: WORKSPACE_SAYS.noSsh(system) };
   if (computer !== undefined) sayAside(GUEST_SAYS.entering(computer));
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-ssh-')), config = path.join(dir, 'config'), said = path.join(dir, 'said');
   try {
@@ -743,7 +745,7 @@ export async function sshIntoWorkspace({ host, person, command, computer, env = 
     const ended = await new Promise((done) => {
       // every word after `--` the far side's, never an option of ssh's, which reads options after the Host too
       const child = spawn(ssh, ['-F', config, WORKSPACE_ALIAS, ...(command.length ? ['--', ...command] : [])], { env: { ...sshEnv(env), [SSH_SAID_VARIABLE]: said }, stdio: 'inherit' });
-      child.once('error', () => done({ code: 1, err: WORKSPACE_SAYS.noSsh }));
+      child.once('error', () => done({ code: 1, err: WORKSPACE_SAYS.noSsh(system) }));
       child.once('exit', (code, signal) => done({ code: code ?? 128 + (os.constants.signals[signal] ?? 0) }));
     });
     if (fs.existsSync(said)) process.stderr.write(fs.readFileSync(said, 'utf8'));

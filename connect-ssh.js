@@ -17,7 +17,7 @@
  * and as its ProxyCommand the relay of this joining's pipe (connect-pipe.js), run by this very node, handed the file of
  * this computer's sign-in or, where the app keeps that, the socket at which the run dials the pipe itself. ssh runs with no
  * environment of hers, so no agent's socket nor askpass reaches it. Paths go in quoted, `%` doubled so ssh expands
- * none, and a path ssh cannot be given whole is refused. Its one remote word is the machine's id (MACHINE_ID), which her
+ * none, each as the ssh of this system reads it (sshWords), and a path ssh cannot be given whole is refused. Its one remote word is the machine's id (MACHINE_ID), which her
  * computer takes the machine by; it runs nothing of it.
  *
  * Inside the session the frames ride one JSON object a line each way (machine-line.js frameLine).
@@ -45,7 +45,6 @@ import { MACHINE_SSH_SAID_BYTES, SAID_HOST_CHARS } from './limits.js';
 /* The name ssh knows her computer by, in the config and the known-hosts file alike. */
 export const LINE_ALIAS = 'atelier-line';
 const SSH = Object.freeze({ win32: 'ssh.exe', other: 'ssh' });
-const NOWHERE = Object.freeze({ win32: 'NUL', other: '/dev/null' });
 
 export const SSH_SAYS = Object.freeze({
   noRelay: 'the way to your computer\'s door could not be opened on this computer, so the sealed line was not opened.',
@@ -62,26 +61,37 @@ export const linePlace = (host) => path.join(credentialsDir(), 'line', stayName(
 
 const UNSAFE = /["'\r\n\0]/;
 const LINE_END = 0x0a;
-/* A path as ssh's config reads one: quoted, each `%` doubled. */
-const configPath = (p) => `"${p.replaceAll('%', '%%')}"`;
-/* A word of the ProxyCommand as the shell ssh runs it with reads one: single-quoted, each `%` doubled. */
-const shellWord = (w) => `'${String(w).replaceAll('%', '%%')}'`;
+/* What ssh is written so that it expands none of it. */
+const unexpanded = (text) => String(text).replaceAll('%', '%%');
+const WORDS = Object.freeze({
+  other: Object.freeze({ word: (w) => `'${unexpanded(w)}'`, place: (p) => `"${unexpanded(p)}"`, nowhere: '/dev/null' }),
+  win32: Object.freeze({ word: (w) => `"${unexpanded(w).replace(/(\\*)("|$)/g, (_, slashes, quote) => slashes + slashes + (quote && '\\"'))}"`,
+    place: (p) => `"${unexpanded(p).replaceAll('\\', '\\\\')}"`, nowhere: 'NUL' }),
+});
+/**
+ * How the config of the ssh of `system` is written: → { word(w) a word of the ProxyCommand, place(p) a path in any other
+ * setting, nowhere the system's empty file }. ssh hands a ProxyCommand to a shell, which reads single quotes; Windows' ssh
+ * starts it with none, and the program started reads its own words out of double quotes, a backslash its own but before a
+ * quote. Windows' ssh reads two backslashes of a path as one.
+ */
+export const sshWords = (system) => WORDS[system] ?? WORDS.other;
 
 /**
  * The config of one joining: `identity` this computer's private key, or its public one with `agent`, the socket of the
  * agent that signs with the key, `knownHosts` its own file, `proxy` the words of the
- * relay's command, `nowhere` the system's empty file, `control` the socket its connection is shared at (none: not shared),
- * `master` whether this ssh is the one that makes that connection. → its text.
+ * relay's command, `control` the socket its connection is shared at (none: not shared),
+ * `master` whether this ssh is the one that makes that connection, `system` whose ssh reads it. → its text.
  */
-export function sshConfig({ identity, agent, knownHosts, proxy, nowhere, control = null, master = true }) {
+export function sshConfig({ identity, agent, knownHosts, proxy, control = null, master = true, system = process.platform }) {
+  const { word, place, nowhere } = sshWords(system);
   return [
     `Host ${LINE_ALIAS}`,
     `  HostName ${LINE_ALIAS}`,
     `  User ${LINE_USER}`,
-    `  ProxyCommand ${proxy.map(shellWord).join(' ')}`,
-    `  IdentityFile ${configPath(identity)}`,
+    `  ProxyCommand ${proxy.map(word).join(' ')}`,
+    `  IdentityFile ${place(identity)}`,
     '  IdentitiesOnly yes',
-    `  IdentityAgent ${agent ? configPath(agent) : 'none'}`,
+    `  IdentityAgent ${agent ? place(agent) : 'none'}`,
     '  AddKeysToAgent no',
     '  PubkeyAuthentication yes',
     '  PreferredAuthentications publickey',
@@ -90,7 +100,7 @@ export function sshConfig({ identity, agent, knownHosts, proxy, nowhere, control
     '  HostbasedAuthentication no',
     '  GSSAPIAuthentication no',
     '  BatchMode yes',
-    `  UserKnownHostsFile ${configPath(knownHosts)}`,
+    `  UserKnownHostsFile ${place(knownHosts)}`,
     `  GlobalKnownHostsFile ${nowhere}`,
     '  StrictHostKeyChecking yes',
     `  HostKeyAlias ${LINE_ALIAS}`,
@@ -106,7 +116,7 @@ export function sshConfig({ identity, agent, knownHosts, proxy, nowhere, control
     '  EscapeChar none',
     '  PermitLocalCommand no',
     `  ControlMaster ${control && master ? 'yes' : 'no'}`,
-    `  ControlPath ${control ? configPath(control) : 'none'}`,
+    `  ControlPath ${control ? place(control) : 'none'}`,
     `  ServerAliveInterval ${MACHINE_SSH.aliveS}`,
     `  ServerAliveCountMax ${MACHINE_SSH.aliveCount}`,
     `  ConnectTimeout ${MACHINE_SSH.connectS}`,
@@ -133,8 +143,10 @@ async function* linesWithin(input, most) {
   }
 }
 
+/* What Windows itself says to every program of every account, and its ssh does not start without. */
+const WINDOWS_SAYS = Object.freeze(['SystemRoot', 'windir', 'SystemDrive', 'ProgramData', 'ComSpec', 'PATHEXT']);
 /* The environment ssh runs with: none of hers, only what the system needs to start a program. */
-const sshEnv = (env, system) => (system === 'win32' ? { SystemRoot: env.SystemRoot } : {});
+export const sshEnv = (env, system) => (system === 'win32' ? Object.fromEntries(WINDOWS_SAYS.filter((name) => env[name] !== undefined).map((name) => [name, env[name]])) : {});
 
 /**
  * The joining `joining` of `host`'s door at `door` opened for the machine `machine` (its id), sealed by ssh against `hostKey` alone (the vouched key in its
@@ -155,7 +167,7 @@ export function sealedJoining({ host, door, joining, machine, hostKey, env, syst
   const dir = fs.mkdtempSync(path.join(base, 'jn-'));
   const knownHosts = path.join(dir, 'known_hosts'), config = path.join(dir, 'config'), laneConfig = path.join(dir, 'lane');
   fs.writeFileSync(knownHosts, `${LINE_ALIAS} ${hostKey}\n`, { mode: 0o600 });
-  const set = { identity, agent: own?.agent, knownHosts, nowhere: NOWHERE[system] ?? NOWHERE.other, control };
+  const set = { identity, agent: own?.agent, knownHosts, control, system };
   fs.writeFileSync(config, sshConfig({ ...set, proxy: [node, RELAY, ...relay] }), { mode: 0o600 });
   if (control) fs.writeFileSync(laneConfig, sshConfig({ ...set, proxy: NO_ROAD, master: false }), { mode: 0o600 });
   const child = spawn(ssh, sshArgs(config, machine), { env: sshEnv(env, system), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
