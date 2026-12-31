@@ -1,6 +1,7 @@
-# Makes a second, ordinary account with a password made here, reads the pipe as this account and as that one, reports the
-# pipe's access list, and removes the account. Prints one JSON value.
-param([string]$Pipe)
+# Makes a second, ordinary account with a password made here, asks the pipes (their names parted by commas), and with -Kept
+# more of them and for that file (3-reader.ps1), as this account and as that one, reports the access list of the first,
+# and removes the account. Prints one JSON value.
+param([string]$Pipes, [string]$Kept)
 $ErrorActionPreference = 'Stop'
 
 $name = 'probe-' + [Guid]::NewGuid().ToString('N').Substring(0, 8)
@@ -8,6 +9,8 @@ $password = 'Aa1!' + [Guid]::NewGuid().ToString('N')
 $shared = Join-Path $env:PUBLIC $name
 $reader = Join-Path $shared 'reader.ps1'
 $powershell = Join-Path $PSHOME 'powershell.exe'
+$first = $Pipes.Split(',')[0]
+$more = if ($Kept) { "-Kept `"$Kept`"" } else { '' }
 $result = @{ own = $null; other = $null; how = $null; notes = @(); sddl = $null; access = @() }
 
 function Get-Found([string]$File) {
@@ -48,11 +51,13 @@ try {
   Copy-Item -LiteralPath (Join-Path $PSScriptRoot '3-reader.ps1') -Destination $reader
 
   $own = Join-Path $shared 'own.json'
-  & $powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $reader -Pipe $Pipe -Out $own | Out-Null
+  $asked = @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $reader, '-Pipes', $Pipes, '-Out', $own)
+  if ($Kept) { $asked += @('-Kept', $Kept) }
+  & $powershell @asked | Out-Null
   $result.own = Get-Found $own
 
   try {
-    $client = [IO.Pipes.NamedPipeClientStream]::new('.', $Pipe, [IO.Pipes.PipeDirection]::In)
+    $client = [IO.Pipes.NamedPipeClientStream]::new('.', $first, [IO.Pipes.PipeDirection]::In)
     $client.Connect(10000)
     $security = $client.GetAccessControl()
     $result.sddl = $security.GetSecurityDescriptorSddlForm([Security.AccessControl.AccessControlSections]'Access, Owner, Group')
@@ -71,9 +76,9 @@ try {
   $other = Join-Path $shared 'other.json'
   try {
     $credential = [Management.Automation.PSCredential]::new("$env:COMPUTERNAME\$name", $secure)
-    $words = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$reader`" -Pipe $Pipe -Out `"$other`""
+    $words = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$reader`" -Pipes $Pipes -Out `"$other`" $more"
     $started = Start-Process -FilePath $powershell -ArgumentList $words -Credential $credential -WorkingDirectory $shared -WindowStyle Hidden -PassThru
-    if (-not $started.WaitForExit(90000)) { $started.Kill(); $result.notes += 'the process of the second account did not end' }
+    if (-not $started.WaitForExit(150000)) { $started.Kill(); $result.notes += 'the process of the second account did not end' }
     $result.other = Get-Found $other
     if ($result.other) { $result.how = 'a process of that account' } else { $result.notes += "the process of the second account left no answer, its exit code $($started.ExitCode)" }
   } catch { $result.notes += "no process of the second account could be started: $($_.Exception.GetBaseException().Message)" }
@@ -81,8 +86,8 @@ try {
   if (-not $result.other) {
     try {
       Add-Type -TypeDefinition $impersonation -ReferencedAssemblies 'System.Core'
-      $read = [OtherAccount]::Read($name, $password, $Pipe)
-      $result.other = @{ sid = $read[0]; In = @{ $read[1] = $read[2] } }
+      $read = [OtherAccount]::Read($name, $password, $first)
+      $result.other = @{ sid = $read[0]; pipes = @{ $first = @{ In = @{ $read[1] = $read[2] } } } }
       $result.how = 'this process with that account''s token'
     } catch { $result.notes += "the second account's token could not be used: $($_.Exception.GetBaseException().Message)" }
   }

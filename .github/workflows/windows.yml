@@ -8,7 +8,7 @@ name: windows
 on:
   push:
     branches-ignore: [hosted]
-    paths: ['.github/workflows/windows.yml', 'windows/**']
+    paths: ['.github/workflows/windows.yml', 'windows/**', 'test/windows-*.test.js']
   workflow_dispatch:
 
 permissions:
@@ -26,7 +26,7 @@ jobs:
   questions:
     if: github.ref != 'refs/heads/hosted'
     runs-on: windows-latest
-    timeout-minutes: 75
+    timeout-minutes: 150
     steps:
       - name: keep every file as the repository holds it, its line ends too
         run: git config --global core.autocrlf false
@@ -60,7 +60,7 @@ jobs:
 
       - name: run the Node tests as they are
         continue-on-error: true
-        timeout-minutes: 25
+        timeout-minutes: 80
         run: node windows/tests.js
 
       - name: probe 1, how ssh.exe splits a ProxyCommand
@@ -87,6 +87,11 @@ jobs:
         continue-on-error: true
         timeout-minutes: 10
         run: node windows/probes/5-6-job.js
+
+      - name: probe 8, the pipes of a run of this program asked by another account
+        continue-on-error: true
+        timeout-minutes: 10
+        run: node windows/probes/8-own-pipes.js
 
       - name: gather the answers
         if: always()
