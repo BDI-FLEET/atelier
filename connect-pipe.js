@@ -10,7 +10,8 @@
  *
  * Where the Atelier app keeps that sign-in, no program of ssh's is handed it: the run dials the pipe itself (relayHere) and
  * takes one connection at a socket of its own, and ssh's ProxyCommand, `node connect-pipe.js THROUGH <socket>`, only
- * carries ssh's bytes to it and back.
+ * carries ssh's bytes to it and back. On Windows that is a named pipe, and a third word names the file, in atelier's own
+ * folder and gone with the joining, that holds the secret the two prove themselves with there (connect-endpoint.js).
  *
  * Node's own web socket client, no package: where the node running it has none, it says so in one line and ends 1.
  * That client says how much it holds unsent and never when it drained: past PIPE_HIGH_WATER_BYTES the relay stops
@@ -25,7 +26,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { lineSigninAt } from './connect-signin.js';
 import { machinesPathOf, JOINING_HEADER } from './machine-line.js';
-import { PIPE_MESSAGE_BYTES, PIPE_HIGH_WATER_BYTES, PIPE_DRAIN_MS, PIPE_NAME_BYTES } from './limits.js';
+import { admitting, endpointAt, isPipe, reached } from './connect-endpoint.js';
+import { PIPE_MESSAGE_BYTES, PIPE_HIGH_WATER_BYTES, PIPE_DRAIN_MS, PIPE_NAME_BYTES, RELAY_SECRET_BYTES } from './limits.js';
 
 /* This file, as ssh runs it. */
 export const RELAY = fileURLToPath(import.meta.url);
@@ -87,36 +89,46 @@ export function relay(o) {
 
 /**
  * One joining's pipe dialled by this process for the one ssh that comes to a socket made for it in `folder`, which only
- * this user may enter: `o` = { host, door, joining, session, error(text) } as relay takes them. → { words, end() }, the
+ * this user may enter, or at a pipe where it is null, its secret then in a file of `secrets`, a folder of atelier's own:
+ * `o` = { host, door, joining, session, error(text) } as relay takes them. → { words, end() }, the
  * relay's words for ssh's ProxyCommand; the socket is gone once taken, or at `end`. Fails where none could be opened.
  */
-export async function relayHere({ folder, ...o }) {
-  const at = path.join(folder, `p${crypto.randomBytes(PIPE_NAME_BYTES).toString('hex')}`);
+export async function relayHere({ folder, secrets, ...o }) {
+  const name = `p${crypto.randomBytes(PIPE_NAME_BYTES).toString('hex')}`, at = endpointAt(folder, name);
+  const secret = crypto.randomBytes(RELAY_SECRET_BYTES).toString('hex'), kept = isPipe(at) ? path.join(secrets, name) : null;
   let taken = false;
-  const server = net.createServer((c) => {
+  const server = net.createServer(admitting(at, secret, (c) => {
     c.on('error', () => {});
     if (taken) { c.destroy(); return; }
     taken = true;
     end();
     void relay({ ...o, input: c, output: c }).then(() => c.end());
-  });
-  const end = () => { server.close(); fs.rmSync(at, { force: true }); };
-  await new Promise((ok, no) => { server.once('error', no); server.listen(at, ok); });
-  fs.chmodSync(at, 0o600);
+  }));
+  const end = () => { server.close(); fs.rmSync(kept ?? at, { force: true }); };
+  try {
+    if (kept) {
+      fs.mkdirSync(secrets, { recursive: true, mode: 0o700 });
+      fs.writeFileSync(kept, secret, { mode: 0o600 });
+    }
+    await new Promise((ok, no) => { server.once('error', no); server.listen(at, ok); });
+    if (!kept) fs.chmodSync(at, 0o600);
+  } catch (e) { end(); throw e; }
   server.unref();
-  return { words: [THROUGH, at], end };
+  return { words: [THROUGH, at, ...(kept ? [kept] : [])], end };
 }
 
-/* ssh's bytes carried to the run's socket at `at` and back: ends once the run hung up, 1 where it was not there. */
-function carried(at) {
-  const c = net.connect(at);
+/* ssh's bytes carried to the run's socket at `at` and back, the file `kept` holding what it proves itself with at a pipe:
+ * ends once the run hung up, 1 where it was not there. */
+async function carried(at, kept) {
+  const c = await reached(at, kept && fs.readFileSync(kept, 'utf8'));
+  if (!c) process.exit(1);
   c.on('error', () => process.exit(1));
   c.on('close', () => process.exit(0));
   process.stdin.pipe(c);
   c.pipe(process.stdout);
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1] && process.argv[2] === THROUGH) carried(process.argv[3]);
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1] && process.argv[2] === THROUGH) await carried(...process.argv.slice(3)).catch(() => process.exit(1));
 else if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const [signins, host, door, joining] = process.argv.slice(2);
   const entry = lineSigninAt(host, signins);

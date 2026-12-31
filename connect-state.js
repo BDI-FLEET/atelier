@@ -58,11 +58,13 @@
  * forgotten in one terminal is never lost to a write in another.
  *
  * Which run holds the line, or waits for it, is read from the run itself, never from a pid nor a clock: each run opens a
- * door (openDoor), a local socket in a folder of its own only its user may enter (a named pipe on Windows) only it
+ * door (openDoor), a local socket in a folder of its own only its user may enter, only it
  * listens on, which answers a token made at random and is gone with the run; `running` and `waiting` keep the token and
- * the door, and a run kept there still runs only while its door answers its token (answers). The line is claimed in one
+ * the door, and a run kept there still runs only while its door answers its token (answers). On Windows the door is a
+ * named pipe, which any account may open: there the token is said to nobody, and the run and whoever asks each prove to the
+ * other that they know it (connect-endpoint.js), this file being closed to other accounts as her profile is. The line is claimed in one
  * step (claim). `work`, kept by a run that holds the sealed line, is the path of its door for streams up to her workspace
- * (connect-workspace.js), in its door's own folder; `workDoor`, { user, known }, the workspace's door her computer told:
+ * (connect-workspace.js), in its door's own folder or a pipe beside it; `workDoor`, { user, known }, the workspace's door her computer told:
  * the account its SSH server takes a session as and the known-hosts file holding its key; `rooms`, that this run opens lines
  * to rooms' computers too (connect-guest.js); `verbs`, that it takes her verbs for her own computer now (connect-verbs.js). Those computers lie in `guests`, each under its id, its line's key as last
  * vouched for, apart from `computer`, her own, and `guestLabels` holds the computer each label last led to: both outside the
@@ -75,6 +77,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { admitting, endpointAt, isPipe, reached } from './connect-endpoint.js';
 import { credentialsDir, resolveHost } from './session.js';
 import { PROMPT_DIDS } from './machine-prompts.js';
 import { newMachineId, MACHINE_DIDS, RUN_DIDS, RUN_LEVELS, RUN_LEVEL_START, cutToLine } from './machine.js';
@@ -474,8 +477,8 @@ const DOOR_FOLDER = 'atelier-door-', DOOR_SOCKET = 'door.sock';
 
 /* Where this run's door may listen, tried in turn: a named pipe on Windows; else a socket in a folder of its own
  * (doorFolder) under the user's temporary folder, or under /tmp when that one's path would be too long for a socket. */
-const doorsAt = (token) => (process.platform === 'win32' ? [() => ({ door: `\\\\.\\pipe\\atelier-${token}` })]
-  : [os.tmpdir(), '/tmp'].map((base) => () => { const folder = doorFolder(base); return folder && { door: path.join(folder, DOOR_SOCKET), folder }; }));
+const doorsAt = () => (process.platform === 'win32' ? [() => ({ door: endpointAt(null), folder: null })]
+  : [os.tmpdir(), '/tmp'].map((base) => () => { const folder = doorFolder(base); return folder && { door: endpointAt(folder, DOOR_SOCKET), folder }; }));
 
 const listened = (server, at) => new Promise((ok) => {
   const failed = () => ok(false);
@@ -486,26 +489,28 @@ const listened = (server, at) => new Promise((ok) => {
 /**
  * This run's door: → { token, door, folder, close() }, the token made at random, the door answering it to whoever connects
  * and then hanging up (one who hangs up first is no error), `folder` its own folder only this user may enter (null for a
- * named pipe); it never keeps the process alive, and `close` ends it and removes its folder. Throws when no door could be
+ * named pipe, which only proves that it knows the token, to one who proved the same); it never keeps the process alive, and `close` ends it and removes its folder. Throws when no door could be
  * opened.
  */
 export async function openDoor() {
   const token = crypto.randomBytes(MACHINE_TOKEN_BYTES).toString('hex');
-  const server = net.createServer((c) => { c.on('error', () => {}); c.end(token); });
-  for (const at of doorsAt(token)) {
+  for (const at of doorsAt()) {
     const place = at();
     if (!place) continue;
+    const server = net.createServer(admitting(place.door, token, isPipe(place.door) ? (c) => c.end() : (c) => { c.on('error', () => {}); c.end(token); }));
     const gone = () => { if (place.folder) fs.rmSync(place.folder, { recursive: true, force: true }); };
     if (!(await listened(server, place.door))) { gone(); continue; }
     server.unref();
-    return { token, door: place.door, folder: place.folder ?? null, close: () => { server.close(); gone(); } };
+    return { token, door: place.door, folder: place.folder, close: () => { server.close(); gone(); } };
   }
   throw new Error('no local door could be opened for this run');
 }
 
-/* Whether the run kept as `record` ({ token, door }) still runs: its door answers its token within MACHINE_DOOR_MS. */
+/* Whether the run kept as `record` ({ token, door }) still runs: its door answers its token, or proves that it knows it,
+ * within MACHINE_DOOR_MS. */
 export function answers(record) {
   if (typeof record?.token !== 'string' || typeof record?.door !== 'string') return Promise.resolve(false);
+  if (isPipe(record.door)) return reached(record.door, record.token).then((c) => { c?.destroy(); return c !== null; });
   return new Promise((resolve) => {
     let got = '';
     const c = net.connect(record.door);
@@ -520,9 +525,9 @@ export function answers(record) {
 
 /* The socket of a run's door for streams up, in the run's door folder, its name no longer than the run's own door's. */
 export const WORK_SOCKET = 'work.sock';
-/* The run's door for streams up as its record keeps it, only where it is WORK_SOCKET in the folder of the run's own door; else null. */
-export const workOf = (running) => (typeof running?.work === 'string' && typeof running.door === 'string' && path.basename(running.work) === WORK_SOCKET
-  && path.dirname(running.work) === path.dirname(running.door) ? running.work : null);
+/* The run's door for streams up as its record keeps it, only where it is WORK_SOCKET in the folder of the run's own door, or a pipe as that door is; else null. */
+const besideDoor = (work, door) => (isPipe(door) ? isPipe(work) : path.basename(work) === WORK_SOCKET && path.dirname(work) === path.dirname(door));
+export const workOf = (running) => (typeof running?.work === 'string' && typeof running.door === 'string' && besideDoor(running.work, running.door) ? running.work : null);
 
 /**
  * One ask of the run the app started that holds the line at `host`, at its door: `ask` = { ask, … } as connect.js answers
@@ -530,15 +535,15 @@ export const workOf = (running) => (typeof running?.work === 'string' && typeof 
  */
 export async function askRun(host, ask) {
   const running = readState()[host]?.running, work = workOf(running);
-  if (!work || !(await answers(running))) return null;
+  const c = work && (await answers(running)) ? await reached(work, running.token) : null;
+  if (!c) return null;
   return new Promise((done) => {
-    const c = net.connect(work);
     let got = '';
     c.setEncoding('utf8');
-    c.on('connect', () => c.write(`${JSON.stringify({ ...ask, token: running.token })}\n`));
     c.on('data', (d) => { got += d; });
     c.on('error', () => done(null));
     c.on('close', () => { let said = null; try { said = JSON.parse(got); } catch {} done(isEntry(said) ? said : null); });
+    c.write(`${JSON.stringify({ ...ask, token: running.token })}\n`);
   });
 }
 

@@ -12,12 +12,16 @@
  * connections, or at the last release before that. It lies in a folder of its own, 0700, in the run's door folder
  * (connect-state.js openDoor), itself 0600, and `link`, one place that stays the same, points to it for as long, since the
  * lines atelier ssh-config prints are written once; a link too long for a program to reach a socket by (reaches) is not one a session is given.
+ *
+ * On Windows it stands on a named pipe in place of the socket (connect-endpoint.js), under another name each time it is
+ * opened, so no other account can wait at a name it saw; there is no link to it, so only the run's own ssh is told of it.
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { KEY_TYPE, fingerprintOf } from './machine-key.js';
+import { endpointAt } from './connect-endpoint.js';
 import { AGENT_MESSAGE_BYTES, SOCKET_PATH_BYTES, SSH_CONTROL_ADDED_BYTES } from './limits.js';
 
 /* The bytes an Ed25519 private key is made of. */
@@ -91,16 +95,18 @@ function answerTo(message, own) {
 }
 
 /**
- * The agent of `own()`, the key now (keyOfSeed), its socket `at` under `folder`, pointed to by `link`: → { at, hold(), end() }.
+ * The agent of `own()`, the key now (keyOfSeed), its socket `at` under `folder`, pointed to by `link`, or a pipe where
+ * `folder` is null, `at` then where it was opened last: → { at, hold(), end() }.
  * `hold()`, one for each sign-in, resolves once the socket stands, with the release that lets it go sooner, and fails with a
  * sentence where it could not be opened; `end()` removes it whoever holds it.
  */
 export function keyAgent({ own, folder, link }) {
-  const dir = path.join(folder, FOLDER), at = path.join(dir, SOCKET), conns = new Set();
+  const dir = folder === null ? null : path.join(folder, FOLDER), conns = new Set();
   const holders = new Set();
+  let at = endpointAt(dir, SOCKET);
   /* `unsigned`: how many of the sign-ins it was held for since it opened no signature was given to. */
   let unsigned = 0, server = null, ended = false, chain = Promise.resolve();
-  const gone = () => { for (const p of [link, dir]) try { fs.rmSync(p, { recursive: true, force: true }); } catch {} };
+  const gone = () => { for (const p of dir ? [link, dir] : []) try { fs.rmSync(p, { recursive: true, force: true }); } catch {} };
 
   function served(c) {
     conns.add(c);
@@ -122,10 +128,11 @@ export function keyAgent({ own, folder, link }) {
   }
   async function open() {
     gone();
-    fs.mkdirSync(dir, { mode: 0o700 });
+    if (dir) fs.mkdirSync(dir, { mode: 0o700 });
+    at = endpointAt(dir, SOCKET);
     const s = net.createServer(served);
     await new Promise((ok, no) => { s.once('error', no); s.listen(at, ok); });
-    try {
+    if (dir) try {
       fs.chmodSync(at, 0o600);
       fs.mkdirSync(path.dirname(link), { recursive: true, mode: 0o700 });
       fs.symlinkSync(at, link);
@@ -161,7 +168,7 @@ export function keyAgent({ own, folder, link }) {
     else if ((holders.size === 0 || ended) && server) shut();
   });
   return {
-    at,
+    get at() { return at; },
     async hold() {
       const holder = {};
       holders.add(holder);

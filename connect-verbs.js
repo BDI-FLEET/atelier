@@ -20,8 +20,8 @@
  *
  * Kept free of packages (node builtins and the files beside it).
  */
-import net from 'node:net';
 import { readCredentials, sessionFor } from './session.js';
+import { reached } from './connect-endpoint.js';
 import { readState, answers, workOf } from './connect-state.js';
 import { PRESS_VERBS } from './machine-verbs.js';
 import { OWN } from './args.js';
@@ -97,8 +97,9 @@ export async function* jsonLines(body) {
  * computer's answer; `close()` its end here. Or { refused, none } where nothing was asked.
  */
 export async function verbAsked({ work, token }, ask, waking) {
-  const socket = net.connect(work), lines = jsonLines(socket), waits = new Map();
-  socket.on('error', () => {});
+  const socket = await reached(work, token);
+  if (!socket) return { refused: VERBS_SAYS.ended, none: false };
+  const lines = jsonLines(socket), waits = new Map();
   socket.write(`${JSON.stringify({ token, to: VERBS_CAN, wakes: true })}\n`);
   const said = async () => { try { return (await lines.next()).value; } catch { return undefined; } };
   let first = await said();
