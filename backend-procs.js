@@ -3,7 +3,9 @@
  * The shell starts each module's backend as its own node process: a module that crashes or loops takes down its own
  * process and nothing else. Each backend.js is bundled by the shell and handed to a fresh node process running
  * backend-host.js, which mounts it with the same router and ctx and listens on a unix socket in a folder only this user
- * can open. The shell proxies the module's `/api/<ws>/<id>/…` lane to that socket and relays its `ctx.broadcast` (IPC)
+ * can open, or on Windows on a named pipe, where the two first prove to each other that they know a secret the shell made
+ * for that process (connect-endpoint.js): any account may open a pipe, and what the shell says there of who is asking is
+ * believed. The shell proxies the module's `/api/<ws>/<id>/…` lane to that socket and relays its `ctx.broadcast` (IPC)
  * onto the module's real-time topic.
  *
  *   • A crash (an uncaught throw, process.exit, out of memory) ends that process: the shell logs one line, the
@@ -21,7 +23,7 @@
  *
  * server.js hands `createBackendProcs` what a process is started with (its folder, the instance's settings, the
  * configured auth module, the bundler) and where its news goes (the module's topic, the backend-error state). `fork`,
- * when given, stands for node's own, and `every` for the timer that runs the watchdog.
+ * when given, stands for node's own, `every` for the timer that runs the watchdog, and `system` for this one.
  */
 
 import fs from 'node:fs';
@@ -31,18 +33,24 @@ import http from 'node:http';
 import crypto from 'node:crypto';
 import { fork } from 'node:child_process';
 import { GLOBAL_WORKSPACE } from './discovery.js';
+import { endpointAt, isPipe, reached } from './connect-endpoint.js';
 import { CALLER_HEADER, SHELL_HEADER } from './router.js';
-import { BACKEND_LOOP_PINGS, BACKEND_PING_MS, BACKEND_STOP_MS, BACKEND_RESTART_FIRST_MS, BACKEND_RESTART_MAX_MS, BACKEND_STEADY_MS, SOCKET_HASH_CHARS } from './limits.js';
+import { BACKEND_LOOP_PINGS, BACKEND_PING_MS, BACKEND_STOP_MS, BACKEND_RESTART_FIRST_MS, BACKEND_RESTART_MAX_MS, BACKEND_STEADY_MS, BACKEND_SECRET_BYTES, SOCKET_HASH_CHARS } from './limits.js';
 
+/* What http keeps its connections to the pipe `at` in, each made once the process there proved that it knows `secret`. */
+const provingAgent = (at, secret) => Object.assign(new http.Agent({ keepAlive: true }), {
+  createConnection: (_options, made) => { void reached(at, secret).then((c) => (c ? made(null, c) : made(new Error('the backend did not prove itself')))); },
+});
 const exitWords = (b, r) => b.crashMessage || (r.error ? `the backend process could not start: ${r.error}` : `the backend process ended (${r.signal || `exit ${r.code}`})`);
 
 export function createBackendProcs(shell) {
   const { hostDir, auth, label, port, host, baseUrl } = shell;
   const forkProcess = shell.fork ?? fork;
+  const onWindows = (shell.system ?? process.platform) === 'win32';
   const every = shell.every ?? ((round, ms) => setInterval(round, ms).unref());
   const backendProcs = new Map();       // qid → { m, b (current process or null), backoff, upSince, restartTimer, gone }
   const BACKEND_HOST = path.join(hostDir, 'backend-host.js');
-  const SOCK_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-'));   // 0700: the sockets are the shell's alone
+  const SOCK_DIR = onWindows ? null : fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-'));   // 0700: the sockets are the shell's alone
   let sockGen = 0;
   let loads = 0;
   // qid → how many stops it has seen: a start or reload that began under an older count discards what it loaded.
@@ -61,9 +69,10 @@ export function createBackendProcs(shell) {
   // next message of those types, or { type: 'exit' } if the process ends first. `order` says when its load began.
   // A process that could not be forked (no pid: EAGAIN, ENOMEM) ends with its error's words, as no exit follows.
   function forkBackend(m, code, order) {
-    const socketPath = path.join(SOCK_DIR, `${crypto.createHash('sha1').update(m.qualifiedId).digest('hex').slice(0, SOCKET_HASH_CHARS)}-${++sockGen}.sock`);
+    const socketPath = endpointAt(SOCK_DIR, `${crypto.createHash('sha1').update(m.qualifiedId).digest('hex').slice(0, SOCKET_HASH_CHARS)}-${++sockGen}.sock`);
+    const secret = isPipe(socketPath) ? crypto.randomBytes(BACKEND_SECRET_BYTES).toString('hex') : null, agent = secret ? provingAgent(socketPath, secret) : undefined;
     const child = forkProcess(BACKEND_HOST, [], { stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
-    const b = { m, child, socketPath, order, alive: true, crashMessage: null, unanswered: 0, stopping: false, loop: false, onExit: null, _wait: null };
+    const b = { m, child, socketPath, agent, order, alive: true, crashMessage: null, unanswered: 0, stopping: false, loop: false, onExit: null, _wait: null };
     b.wait = (types) => new Promise((res) => { b._wait = { types, res }; });
     child.on('message', (msg) => {
       if (!msg || typeof msg !== 'object') return;
@@ -75,7 +84,7 @@ export function createBackendProcs(shell) {
     const end = (r) => {
       if (!b.alive) return;
       b.alive = false;
-      try { fs.unlinkSync(socketPath); } catch {}
+      if (!isPipe(socketPath)) try { fs.unlinkSync(socketPath); } catch {}
       if (b._wait) { const w = b._wait; b._wait = null; w.res({ type: 'exit', ...r }); }
       b.onExit?.(r);
     };
@@ -87,7 +96,7 @@ export function createBackendProcs(shell) {
       info: {
         id: m.id, workspace: m.workspace, qualifiedId: m.qualifiedId,
         label, port, host, baseUrl,
-        dataDir: path.join(m.dir, 'data'), socketPath,
+        dataDir: path.join(m.dir, 'data'), socketPath, ...(secret ? { secret } : {}),
       },
     });
     return b;
@@ -234,7 +243,8 @@ export function createBackendProcs(shell) {
   }, BACKEND_PING_MS);
 
   // The module's lane, forwarded to its process. `decided` is what the shell decided about the request (the user the
-  // gate resolved, the caller); it rides on a header only the shell sets, on a socket only the shell can open.
+  // gate resolved, the caller); it rides on a header only the shell sets, on a socket only the shell can open, or a pipe
+  // where the two proved themselves to each other.
   async function proxyToBackend(req, res, e, decided) {
     const qid = e.m.qualifiedId;
     const b = e.b;
@@ -256,7 +266,7 @@ export function createBackendProcs(shell) {
     // A body the module stopped reading (a 413) is drained here, as the in-process router did, so the connection stays
     // usable for the browser's next request.
     const drain = () => { if (!req.complete) { req.unpipe(preq); req.resume(); } };
-    const preq = http.request({ socketPath: b.socketPath, method: req.method, path: req.url, headers }, (pres) => {
+    const preq = http.request({ socketPath: b.socketPath, agent: b.agent, method: req.method, path: req.url, headers }, (pres) => {
       res.writeHead(pres.statusCode, pres.statusMessage, pres.headers);
       pres.pipe(res);
       pres.on('end', drain);
@@ -285,15 +295,15 @@ export function createBackendProcs(shell) {
     /** Forwards the module's lane to its process, with what the shell decided: { user, caller }. */
     proxy: (req, res, qid, decided) => proxyToBackend(req, res, backendProcs.get(qid), decided),
     /**
-     * Stops every process at shutdown: SIGTERM, which their host turns into the module's teardown and an exit. (Should
-     * the shell die without this, each process sees its IPC channel close and tears down the same way.) → how many
-     * were running.
+     * Stops every process at shutdown: SIGTERM, which their host turns into the module's teardown and an exit; on Windows,
+     * where a signal ends a process before it tears anything down, the word that does the same. (Should the shell die
+     * without this, each process sees its IPC channel close and tears down the same way.) → how many were running.
      */
     stopAll() {
       const running = [...backendProcs.values()].filter((e) => e.b?.alive).length;
       for (const qid of generations.keys()) advance(qid);
-      for (const e of backendProcs.values()) { e.gone = true; clearTimeout(e.restartTimer); killBackend(e.b, 'SIGTERM'); }
-      try { fs.rmSync(SOCK_DIR, { recursive: true, force: true }); } catch {}
+      for (const e of backendProcs.values()) { e.gone = true; clearTimeout(e.restartTimer); if (onWindows) void stopBackend(e.b); else killBackend(e.b, 'SIGTERM'); }
+      if (SOCK_DIR) try { fs.rmSync(SOCK_DIR, { recursive: true, force: true }); } catch {}
       return running;
     },
   };

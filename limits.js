@@ -102,6 +102,9 @@ export const BACKEND_STEADY_MS = 60_000;
 /* The hex characters of a module's hash in its socket's file name: short, as a socket path is at most about 100 characters. */
 export const SOCKET_HASH_CHARS = 10;
 
+/* The random bytes of the secret the shell and one backend's process know of each other at a named pipe, where Windows has no socket only its user may open. */
+export const BACKEND_SECRET_BYTES = 32;
+
 /* The port an http address means when it names none: a frame's parent on such an address is reached on it. */
 export const HTTP_PORT = 80;
 

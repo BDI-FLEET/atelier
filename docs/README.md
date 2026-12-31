@@ -88,7 +88,7 @@ A typical "production" folder sets something like `{ "hotReload": false, "auth":
 - `server.js` — runner, router, discovery, settings resolution (defaults ← config ← env), WebSocket multiplex (`/_atelier/ws`), hot-reload broadcaster, the auth slot, chrome-slot resolution.
 - `build.js` — build pipeline (esbuild JSX + Tailwind v4 + oxide).
 - `backend-procs.js` — the shell's side of a process per backend: starts, reloads and stops each module's process, restarts one that crashed or looped, and forwards the module's `/api/<ws>/<id>/…` lane to it.
-- `backend-host.js` — the process each module's backend runs in: mounts it with the scoped router and `ctx`, listens on a private socket the shell forwards to.
+- `backend-host.js` — the process each module's backend runs in: mounts it with the scoped router and `ctx`, listens on a private socket the shell forwards to (on Windows a named pipe where the two prove themselves to each other, `connect-endpoint.js`).
 - `frames.js` — every module on its own origin: the frame document, the frame's runtime and the chrome's stylesheet and kit for it, the module's own files and API, and a real-time channel carrying only its topic.
 - `frame.jsx` — the module's side of its frame, served on the module's own origin at `/_frame/frame.js`: `self`, `subscribe`, `useRoute`, the bridge.
 - `module-frame.jsx` — the page's side of a module's frame: the iframe and its bridge (route, title, theme, keys, dim).

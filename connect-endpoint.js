@@ -1,7 +1,9 @@
 /* atelier connect · the places on this computer where another program of hers, or ssh, reaches a run: the run's door
  * (connect-state.js openDoor), its door for streams (connect-workspace.js), the relay's (connect-pipe.js relayHere) and the
  * key's agent (connect-agent.js). Each is a socket in the run's own door folder, which no other user may enter; where a
- * system has none of those, on Windows, it is a named pipe, its name made at random and telling nothing.
+ * system has none of those, on Windows, it is a named pipe, its name made at random and telling nothing. The app shell and
+ * each backend it starts (backend-procs.js, backend-host.js) meet at the same two, the shell the program and the backend the
+ * run: what the shell says there of who is asking is believed.
  *
  * node cannot say who may open a pipe it makes: Windows lets every account of the computer list its name, open it and read
  * what it says, and no other ordinary account write to it. So a run says nothing on a pipe before the program there proved

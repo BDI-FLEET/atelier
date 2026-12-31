@@ -1,7 +1,8 @@
 // The process one module's backend runs in. The shell forks one per module (backend-procs.js, a process per backend),
 // hands it the module's bundled backend over IPC, and proxies `/api/<workspace>/<id>/…` to it over a private unix
-// socket. The module sees the module contract: `mountRoutes(router, ctx)`, scoped routes, `req.json()`, `res.json()`,
-// `req.user`, a teardown it may return, `ctx.broadcast` onto its own real-time topic, and `ctx.caller`.
+// socket, or on Windows a named pipe where each proves itself to the other (connect-endpoint.js). The module sees the
+// module contract: `mountRoutes(router, ctx)`, scoped routes, `req.json()`, `res.json()`, `req.user`, a teardown it may
+// return, `ctx.broadcast` onto its own real-time topic, and `ctx.caller`.
 //
 // A crash ends this process and nothing else: an uncaught throw is reported to the shell once, then the process exits.
 // The shell logs one line and starts a fresh one with backoff.
@@ -10,12 +11,14 @@
 //           here → shell: loaded · load-error {message} · ready · broadcast {event} · pong · crash {message}
 
 import http from 'node:http';
+import net from 'node:net';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createRouter, headerObject, SHELL_HEADER } from './router.js';
+import { isPipe, proving } from './connect-endpoint.js';
 import { MAX_HEADER_BYTES, CRASH_REPORT_MS, STOP_FLUSH_MS } from './limits.js';
 
 const callerStore = new AsyncLocalStorage();
-let info = null;          // { id, workspace, qualifiedId, dir, label, port, host, baseUrl, socketPath }
+let info = null;          // { id, workspace, qualifiedId, dir, label, port, host, baseUrl, socketPath, secret? }
 let plug = null;
 let teardown = null;
 let server = null;
@@ -110,8 +113,9 @@ process.on('message', async (msg) => {
       send({ type: 'load-error', message: `mountRoutes threw: ${err?.message || err}` }, () => process.exit(0));
       return;
     }
-    server = http.createServer({ maxHeaderSize: MAX_HEADER_BYTES }, (req, res) => { handle(req, res); });
+    const { socketPath, secret } = info, answers = http.createServer({ maxHeaderSize: MAX_HEADER_BYTES }, (req, res) => { handle(req, res); });
+    server = isPipe(socketPath) ? net.createServer(proving(socketPath, secret, (c) => answers.emit('connection', c))) : answers;
     server.on('error', (err) => send({ type: 'load-error', message: `could not listen: ${err.message}` }, () => process.exit(0)));
-    server.listen(info.socketPath, () => send({ type: 'ready' }));
+    server.listen(socketPath, () => send({ type: 'ready' }));
   }
 });
