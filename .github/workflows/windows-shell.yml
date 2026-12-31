@@ -1,0 +1,107 @@
+# The shell of the Windows app (win-app/README.md) built and tried on a hosted Windows runner, its tests that only Windows can
+# answer among them. What each asked and saw is one artifact, windows-shell-findings, and the job's summary. Only a build that
+# fails turns the job red, or a runner that could not be set up: a test that fails is a finding. It publishes nothing and
+# holds no secret, and it never runs for `hosted`, the branch the app is published from. Node is the version win-app/node.pin
+# names, Node's own Windows build, checked against the list of sums Node publishes beside it; that list's line for node.exe is
+# held to the one in win-app/node.pin, or said where there is none yet.
+name: windows-shell
+
+on:
+  push:
+    branches-ignore: [hosted]
+    paths: ['.github/workflows/windows-shell.yml', 'win-app/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-shell-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  shell:
+    if: github.ref != 'refs/heads/hosted'
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - name: keep every file as the repository holds it, its line ends too
+        run: git config --global core.autocrlf false
+
+      - name: check out the commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: fetch the node win-app/node.pin names, and take the newest Go the runner has
+        run: |
+          $version = (Select-String -Path win-app/node.pin -Pattern '^version=(\d+\.\d+\.\d+)$').Matches[0].Groups[1].Value
+          $build = "node-v$version-win-x64"
+          $from = "https://nodejs.org/dist/v$version"
+          $zip = Join-Path $env:RUNNER_TEMP "$build.zip"
+          Invoke-WebRequest -Uri "$from/$build.zip" -OutFile $zip -MaximumRetryCount 3 -RetryIntervalSec 5
+          $sums = Join-Path $env:RUNNER_TEMP 'node-sums.txt'
+          Invoke-WebRequest -Uri "$from/SHASUMS256.txt" -OutFile $sums -MaximumRetryCount 3 -RetryIntervalSec 5
+          function Get-Said([string]$file) { (Get-Content $sums | Where-Object { $_.EndsWith("  $file") } | Select-Object -First 1) -replace ' .*$', '' }
+          function Get-Sum([string]$file) { (Get-FileHash -Algorithm SHA256 -Path $file).Hash.ToLowerInvariant() }
+          if ((Get-Sum $zip) -ne (Get-Said "$build.zip")) { throw "Node's $build.zip is not the one its list of sums names: its sha256 is $(Get-Sum $zip)" }
+          & "$env:SystemRoot\System32\tar.exe" -xf $zip -C $env:RUNNER_TEMP
+          if ($LASTEXITCODE -ne 0) { throw "$build.zip could not be unpacked" }
+          $node = Join-Path $env:RUNNER_TEMP $build
+          $sum = Get-Sum (Join-Path $node 'node.exe')
+          if ($sum -ne (Get-Said 'win-x64/node.exe')) { throw "the node.exe of $build.zip is not the one Node's list of sums names: its sha256 is $sum" }
+          $pinned = Select-String -Path win-app/node.pin -Pattern '^x64=([0-9a-f]{64})$'
+          if ($pinned -and $pinned.Matches[0].Groups[1].Value -ne $sum) { throw "win-app/node.pin names another node.exe than Node's list of sums: that one is $sum" }
+          $pin = if ($pinned) { 'win-app/node.pin holds the sum of this node.exe.' } else { "win-app/node.pin has no line for this node.exe yet: x64=$sum" }
+          $node >> $env:GITHUB_PATH
+          $go = Get-ChildItem env: | Where-Object Name -Match '^GOROOT_1_\d+_X64$' | Sort-Object { [int]$_.Name.Split('_')[2] } | Select-Object -Last 1
+          if ($go) { (Join-Path $go.Value 'bin') >> $env:GITHUB_PATH }
+          $findings = Join-Path $env:RUNNER_TEMP 'findings'
+          New-Item -ItemType Directory -Path $findings | Out-Null
+          "FINDINGS=$findings" >> $env:GITHUB_ENV
+          "ABOUT_PIN=$pin" >> $env:GITHUB_ENV
+
+      - name: install what the program carries
+        continue-on-error: true
+        timeout-minutes: 10
+        run: npm ci --no-audit --no-fund
+
+      - name: build the shell for both kinds of processor
+        working-directory: win-app
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          go version
+          go vet .
+          $sizes = foreach ($processor in 'amd64', 'arm64') {
+            $env:GOARCH = $processor
+            $exe = Join-Path $env:RUNNER_TEMP "atelier-shell-$processor.exe"
+            go build -trimpath -ldflags '-s -w' -o $exe .
+            "$processor $((Get-Item $exe).Length) bytes"
+          }
+          "ABOUT_BUILD=Built by $(go env GOVERSION): $($sizes -join ', '). $env:ABOUT_PIN" >> $env:GITHUB_ENV
+
+      - name: run its tests, the ones that only Windows can answer among them
+        continue-on-error: true
+        timeout-minutes: 15
+        working-directory: win-app
+        env:
+          ATELIER_THROWAWAY_COMPUTER: '1'
+        run: go test -count=1 -timeout 10m -json . > (Join-Path $env:FINDINGS 'tests.jsonl')
+
+      - name: write down what they saw
+        if: always()
+        continue-on-error: true
+        run: node win-app/findings.mjs (Join-Path $env:FINDINGS 'tests.jsonl') (Join-Path $env:FINDINGS 'findings.md')
+
+      - name: keep the findings
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-shell-findings
+          path: ${{ env.FINDINGS }}
+          retention-days: 30
